@@ -637,7 +637,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                             <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
                                 <div className={cn('hidden items-center gap-3 border-b border-emerald-200 bg-emerald-50 px-3 py-3 text-xs font-semibold uppercase tracking-wide text-emerald-800 sm:px-4 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 lg:grid', productRowGridClassName)}>
                                     <div>Type</div>
-                                    <div>Category</div>
+                                    <div>Category / Sub-category</div>
                                     <div>Manufacturer</div>
                                     <div>Specifications</div>
                                     <div className="text-right">Actions</div>
@@ -672,17 +672,18 @@ export default function Index({ filters, options, products }: IndexProps) {
                                             </div>
                                             <div className="min-w-0">
                                                 <DirectoryFieldLabel hideFrom="lg">
-                                                    Category
+                                                    Category / Sub-category
                                                 </DirectoryFieldLabel>
                                                 <p className="text-sm font-semibold wrap-break-word text-emerald-800 dark:text-emerald-200">
                                                     {product.category?.name ||
                                                         'No category'}
+                                                    {product.subcategory?.name ? (
+                                                        <span className="font-medium text-foreground">
+                                                            {' · '}
+                                                            {product.subcategory.name}
+                                                        </span>
+                                                    ) : null}
                                                 </p>
-                                                {product.subcategory?.name ? (
-                                                    <p className="text-sm wrap-break-word text-foreground">
-                                                        {product.subcategory.name}
-                                                    </p>
-                                                ) : null}
                                                 <p className="font-medium text-foreground wrap-break-word">
                                                     {product.name}
                                                 </p>
