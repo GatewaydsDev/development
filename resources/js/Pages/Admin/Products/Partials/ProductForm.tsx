@@ -569,6 +569,8 @@ export default function ProductForm({
             {selectedType && isDoor ? (
                 <DoorProductSections
                     data={data}
+                    categories={options.categories ?? []}
+                    subcategories={options.subcategories ?? []}
                     manufacturers={options.manufacturers ?? []}
                     configurations={options.configurations ?? []}
                     handings={options.handings ?? []}

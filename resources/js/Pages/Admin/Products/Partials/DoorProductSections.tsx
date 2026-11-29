@@ -53,11 +53,15 @@ import { FieldErrors, FieldPath, PathValue } from 'react-hook-form';
 import type {
     DoorConfigurationOption,
     ManufacturerOption,
+    ProductCategoryOption,
     ProductFormData,
+    ProductSubcategoryOption,
 } from '../types';
 
 type DoorProductSectionsProps = {
     data: ProductFormData;
+    categories: ProductCategoryOption[];
+    subcategories: ProductSubcategoryOption[];
     manufacturers: ManufacturerOption[];
     configurations: DoorConfigurationOption[];
     handings: DoorConfigurationOption[];
@@ -100,6 +104,8 @@ function errorMessage(
 
 export default function DoorProductSections({
     data,
+    categories,
+    subcategories,
     manufacturers,
     configurations,
     handings,
@@ -278,14 +284,25 @@ export default function DoorProductSections({
             placeholder: 'Select or add a threshold',
         },
     ];
+    const categoryName =
+        categories.find(
+            (option) =>
+                String(option.id) === String(data.product_category_id ?? ''),
+        )?.name ?? '';
+    const subcategoryName =
+        subcategories.find(
+            (option) =>
+                String(option.id) === String(data.product_subcategory_id ?? ''),
+        )?.name ?? '';
     const manufacturerName =
         manufacturers.find(
             (option) => String(option.id) === String(data.manufacturer_id ?? ''),
         )?.name ?? '';
     const summaryHeadline = [
+        categoryName,
+        subcategoryName,
         manufacturerName,
         data.name?.trim() ?? '',
-        data.abbreviation?.trim() ?? '',
     ].filter((value) => value !== '');
     const summaryFacts = [
         {
@@ -523,77 +540,76 @@ export default function DoorProductSections({
                 tone="emerald"
             >
             <Trace>
-                <TraceCollapsible>
-                    <TraceCollapsibleTrigger>
-                        <TraceLine>
-                            <TraceIcon className="text-emerald-600 dark:text-emerald-300">
-                                <DoorOpenIcon />
-                            </TraceIcon>
-                            <TraceTitle>
-                                {summaryHeadline.length > 0
-                                    ? summaryHeadline.join(' · ')
-                                    : 'Final door configuration'}
-                            </TraceTitle>
-                        </TraceLine>
-                    </TraceCollapsibleTrigger>
-                    <TraceCollapsibleContent>
-                        {summaryFacts.length > 0 || summaryCatalogs.length > 0 ? (
-                            <Trace>
-                                {summaryFacts.map((row) => (
-                                    <TraceLine key={row.key}>
-                                        <TraceIcon className={row.iconClassName}>
-                                            <row.icon />
-                                        </TraceIcon>
-                                        <TraceTitle>{row.title}</TraceTitle>
-                                        <TraceDescription>
-                                            {row.description}
-                                        </TraceDescription>
-                                    </TraceLine>
-                                ))}
-                                {summaryCatalogs.map((catalog) => (
-                                    <TraceCollapsible key={catalog.id}>
-                                        <TraceCollapsibleTrigger>
-                                            <TraceLine>
-                                                <TraceIcon
-                                                    className={
-                                                        summaryIconClass[
-                                                            catalog.tone
-                                                        ]
-                                                    }
+                <TraceLine className="w-full">
+                    <TraceIcon className="text-emerald-600 dark:text-emerald-300">
+                        <DoorOpenIcon />
+                    </TraceIcon>
+                    <TraceTitle className="whitespace-normal">
+                        {summaryHeadline.length > 0
+                            ? summaryHeadline.join(' - ')
+                            : 'Final door configuration'}
+                    </TraceTitle>
+                </TraceLine>
+                <div className="mb-1 ml-2 mt-2 min-w-0 border-l border-border py-1 pl-4">
+                    {summaryFacts.length > 0 || summaryCatalogs.length > 0 ? (
+                        <Trace>
+                            {summaryFacts.map((row) => (
+                                <TraceLine key={row.key}>
+                                    <TraceIcon className={row.iconClassName}>
+                                        <row.icon />
+                                    </TraceIcon>
+                                    <TraceTitle>{row.title}</TraceTitle>
+                                    <TraceDescription>
+                                        {row.description}
+                                    </TraceDescription>
+                                </TraceLine>
+                            ))}
+                            {summaryCatalogs.map((catalog) => (
+                                <TraceCollapsible
+                                    key={catalog.id}
+                                    defaultOpen
+                                >
+                                    <TraceCollapsibleTrigger>
+                                        <TraceLine>
+                                            <TraceIcon
+                                                className={
+                                                    summaryIconClass[
+                                                        catalog.tone
+                                                    ]
+                                                }
+                                            >
+                                                <catalog.icon />
+                                            </TraceIcon>
+                                            <TraceTitle>
+                                                {catalog.title}
+                                            </TraceTitle>
+                                            <TraceDescription>
+                                                {catalog.names.length}
+                                            </TraceDescription>
+                                        </TraceLine>
+                                    </TraceCollapsibleTrigger>
+                                    <TraceCollapsibleContent>
+                                        <Trace>
+                                            {catalog.names.map((name) => (
+                                                <TraceLine
+                                                    key={`${catalog.id}-${name}`}
                                                 >
-                                                    <catalog.icon />
-                                                </TraceIcon>
-                                                <TraceTitle>
-                                                    {catalog.title}
-                                                </TraceTitle>
-                                                <TraceDescription>
-                                                    {catalog.names.length}
-                                                </TraceDescription>
-                                            </TraceLine>
-                                        </TraceCollapsibleTrigger>
-                                        <TraceCollapsibleContent>
-                                            <Trace>
-                                                {catalog.names.map((name) => (
-                                                    <TraceLine
-                                                        key={`${catalog.id}-${name}`}
-                                                    >
-                                                        <TraceTitle>
-                                                            {name}
-                                                        </TraceTitle>
-                                                    </TraceLine>
-                                                ))}
-                                            </Trace>
-                                        </TraceCollapsibleContent>
-                                    </TraceCollapsible>
-                                ))}
-                            </Trace>
-                        ) : (
-                            <p className="text-sm text-muted-foreground">
-                                No specifications yet.
-                            </p>
-                        )}
-                    </TraceCollapsibleContent>
-                </TraceCollapsible>
+                                                    <TraceTitle>
+                                                        {name}
+                                                    </TraceTitle>
+                                                </TraceLine>
+                                            ))}
+                                        </Trace>
+                                    </TraceCollapsibleContent>
+                                </TraceCollapsible>
+                            ))}
+                        </Trace>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
+                            No specifications yet.
+                        </p>
+                    )}
+                </div>
             </Trace>
             </FormSection>
 

@@ -3,9 +3,23 @@ import InputError from '@/Components/InputError';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import { cn } from '@/lib/utils';
-import { XIcon } from 'lucide-react';
+import {
+    AppWindowIcon,
+    AudioLinesIcon,
+    ChevronDownIcon,
+    DoorOpenIcon,
+    FileTextIcon,
+    FlameIcon,
+    HashIcon,
+    PackageIcon,
+    RulerIcon,
+    TagsIcon,
+    Trash2Icon,
+    XIcon,
+    type LucideIcon,
+} from 'lucide-react';
 import type { PageProps } from '@/types';
-import { usePage } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { OpeningForm } from './OpeningEditor';
@@ -80,43 +94,265 @@ function SingleCheck({ name, value, options, onChange }: { name: string; value: 
     );
 }
 
-function ProductFacts({ product }: { product: CatalogProduct }) {
-    const kind = product.kind === 'window' ? 'Window' : product.kind === 'part' ? 'Part' : product.kind === 'door' ? 'Door' : null;
-    const facts = [
-        ['Type', kind],
-        ['Supplier', product.supplier_name],
-        ['SKU', product.sku],
-        ['Glass', product.glass_type],
-        ['Glazing', product.glazing_type],
-        ['Seal', product.seal],
-        ['Fire', product.fire_label],
-        ['STC', product.stc_rating],
-        ['RF', product.rf_shielding],
-        ['Thickness', product.thickness],
-    ].flatMap(([label, value]) => {
-        const shown = text(value);
+const sectionTones = {
+    emerald: {
+        section: 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30',
+        icon: 'bg-emerald-600 text-white',
+        title: 'text-emerald-800 dark:text-emerald-200',
+    },
+    sky: {
+        section: 'border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30',
+        icon: 'bg-sky-600 text-white',
+        title: 'text-sky-800 dark:text-sky-200',
+    },
+    amber: {
+        section: 'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30',
+        icon: 'bg-amber-600 text-white',
+        title: 'text-amber-800 dark:text-amber-200',
+    },
+    violet: {
+        section: 'border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30',
+        icon: 'bg-violet-600 text-white',
+        title: 'text-violet-800 dark:text-violet-200',
+    },
+} as const;
 
-        return shown ? [[label, shown] as const] : [];
-    });
+function productKind(product: CatalogProduct): { label: string; icon: LucideIcon; tone: keyof typeof sectionTones } {
+    if (product.kind === 'window') {
+        return { label: 'Window', icon: AppWindowIcon, tone: 'sky' };
+    }
+
+    if (product.kind === 'part') {
+        return { label: 'Part', icon: PackageIcon, tone: 'amber' };
+    }
+
+    return { label: 'Door', icon: DoorOpenIcon, tone: 'emerald' };
+}
+
+function SelectedProductCard({
+    product,
+    configuration,
+    handing,
+    onRemove,
+}: {
+    product: CatalogProduct;
+    configuration: string;
+    handing: string;
+    onRemove: () => void;
+}) {
+    const kind = productKind(product);
+    const tone = sectionTones[kind.tone];
+    const Icon = kind.icon;
+    const title = [
+        product.category_name,
+        product.subcategory_name,
+        product.supplier_name,
+        product.name,
+    ].map((value) => text(value)).filter(Boolean).join(' - ');
+    const chips = [
+        { icon: HashIcon, label: product.sku ? `SKU ${product.sku}` : '' },
+        { icon: AudioLinesIcon, label: product.stc_rating ? `STC ${product.stc_rating}` : '' },
+        { icon: FlameIcon, label: product.fire_label ? `Fire ${product.fire_label}` : '' },
+        { icon: RulerIcon, label: product.thickness ? product.thickness : '' },
+        { icon: AppWindowIcon, label: [product.glass_type, product.glazing_type, product.seal].map((value) => text(value)).filter(Boolean).join(' · ') },
+    ].filter((chip) => chip.label !== '');
 
     return (
-        <dl className="grid gap-2 rounded-md border border-border bg-background p-3 sm:grid-cols-2">
-            {facts.map(([label, value]) => (
-                <div key={label} className="min-w-0">
-                    <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-                    <dd className="truncate text-sm text-foreground">{value}</dd>
+        <div className={cn('rounded-lg border p-4', tone.section)}>
+            <div className="flex items-start gap-3">
+                <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-md', tone.icon)}>
+                    <Icon className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                    <p className={cn('text-xs font-semibold uppercase tracking-wide', tone.title)}>
+                        Selected {kind.label}
+                    </p>
+                    <p className="mt-1 text-base font-semibold wrap-break-word text-foreground">
+                        {title || product.name}
+                    </p>
+                    {product.abbreviation ? (
+                        <p className="mt-1 text-sm text-muted-foreground">{product.abbreviation}</p>
+                    ) : null}
                 </div>
-            ))}
-        </dl>
+                <Button type="button" variant="outline" size="sm" onClick={onRemove}>
+                    <Trash2Icon className="size-4" />
+                    Remove
+                </Button>
+            </div>
+            {chips.length > 0 ? (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                    {chips.map((chip) => (
+                        <span key={chip.label} className="inline-flex items-center gap-1 rounded-md bg-background/80 px-2 py-1 text-xs font-medium text-foreground">
+                            <chip.icon className="size-3.5 text-muted-foreground" />
+                            {chip.label}
+                        </span>
+                    ))}
+                </div>
+            ) : null}
+            {configuration || handing ? (
+                <p className="mt-3 text-sm text-foreground">
+                    {[configuration ? `Configuration ${configuration}` : null, handing ? `Handing ${handing}` : null].filter(Boolean).join(' · ')}
+                </p>
+            ) : null}
+        </div>
     );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+    title,
+    icon: Icon,
+    tone,
+    children,
+}: {
+    title: string;
+    icon: LucideIcon;
+    tone: keyof typeof sectionTones;
+    children: ReactNode;
+}) {
+    const colors = sectionTones[tone];
+
     return (
-        <section className="rounded-lg border border-border bg-muted/20 p-4">
-            <h3 className="mb-4 text-xs font-semibold uppercase tracking-wide text-[#16324F] dark:text-emerald-200">{title}</h3>
+        <section className={cn('rounded-lg border p-4', colors.section)}>
+            <h3 className={cn('mb-4 flex items-center gap-2 text-sm font-semibold', colors.title)}>
+                <span className={cn('flex size-7 items-center justify-center rounded-md', colors.icon)}>
+                    <Icon className="size-4" />
+                </span>
+                {title}
+            </h3>
             {children}
         </section>
+    );
+}
+
+function productChoice(product: CatalogProduct) {
+    const ada = product.ada === true ? 'ADA yes' : product.ada === false ? 'ADA no' : '';
+
+    return {
+        group: [text(product.category_name), text(product.subcategory_name)].filter(Boolean).join(' - '),
+        identity: [text(product.supplier_name), text(product.name)].filter(Boolean).join(' - '),
+        specs: [
+            text(product.stc_rating) ? `STC ${text(product.stc_rating)}` : '',
+            ada,
+            text(product.fire_label) ? `Fire ${text(product.fire_label)}` : '',
+            text(product.thickness),
+        ].filter(Boolean),
+    };
+}
+
+function ProductPicker({
+    products,
+    value,
+    onChange,
+}: {
+    products: CatalogProduct[];
+    value: string;
+    onChange: (id: string) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState('');
+    const selected = products.find((product) => String(product.id) === value) ?? null;
+    const selectedChoice = selected ? productChoice(selected) : null;
+    const needle = query.trim().toLowerCase();
+    const matches = products.filter((product) => {
+        if (needle === '') {
+            return true;
+        }
+
+        const choice = productChoice(product);
+
+        return [choice.group, choice.identity, ...choice.specs, product.name]
+            .join(' ')
+            .toLowerCase()
+            .includes(needle);
+    });
+
+    return (
+        <div className="grid gap-2">
+            <button
+                type="button"
+                className={cn(controlClass, 'flex h-auto min-h-10 items-center justify-between gap-2 py-1.5 text-left')}
+                aria-expanded={open}
+                onClick={() => setOpen((current) => !current)}
+            >
+                <span className="min-w-0">
+                    <span className="block truncate">
+                        {selectedChoice?.identity || 'Select a product'}
+                    </span>
+                    {selectedChoice && (selectedChoice.group || selectedChoice.specs.length > 0) ? (
+                        <span className="block truncate text-xs text-muted-foreground">
+                            {[selectedChoice.group, selectedChoice.specs.join(' · ')].filter(Boolean).join(' · ')}
+                        </span>
+                    ) : null}
+                </span>
+                <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
+            </button>
+            {open ? (
+                <div className="overflow-hidden rounded-md border border-border bg-background shadow-sm">
+                    <div className="border-b border-border p-2">
+                        <input
+                            value={query}
+                            onChange={(event) => setQuery(event.target.value)}
+                            placeholder="Search category, manufacturer, model, STC..."
+                            aria-label="Search products"
+                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                            autoFocus
+                        />
+                    </div>
+                    <div className="max-h-72 overflow-y-auto">
+                        <button
+                            type="button"
+                            className="block w-full px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted"
+                            onClick={() => {
+                                onChange('');
+                                setQuery('');
+                                setOpen(false);
+                            }}
+                        >
+                            No product
+                        </button>
+                        {matches.map((product) => {
+                            const choice = productChoice(product);
+                            const active = String(product.id) === value;
+
+                            return (
+                                <button
+                                    key={product.id}
+                                    type="button"
+                                    className={cn(
+                                        'block w-full border-t border-border px-3 py-2 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/30',
+                                        active && 'bg-emerald-50 dark:bg-emerald-950/40',
+                                    )}
+                                    onClick={() => {
+                                        onChange(String(product.id));
+                                        setQuery('');
+                                        setOpen(false);
+                                    }}
+                                >
+                                    {choice.group ? (
+                                        <span className="block text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                                            {choice.group}
+                                        </span>
+                                    ) : null}
+                                    <span className="block text-sm font-medium text-foreground">
+                                        {choice.identity || product.name}
+                                    </span>
+                                    {choice.specs.length > 0 ? (
+                                        <span className="mt-0.5 block text-xs text-muted-foreground">
+                                            {choice.specs.join(' · ')}
+                                        </span>
+                                    ) : null}
+                                </button>
+                            );
+                        })}
+                        {matches.length === 0 ? (
+                            <p className="border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                                No products match.
+                            </p>
+                        ) : null}
+                    </div>
+                </div>
+            ) : null}
+        </div>
     );
 }
 
@@ -253,6 +489,7 @@ export default function OpeningRowDialog({
                 product_model: '',
                 manufacturer: '',
                 door_configuration_id: '',
+                handing: '',
             });
 
             return;
@@ -277,6 +514,18 @@ export default function OpeningRowDialog({
             ...(product.kind === 'window' && glazing ? { glazing } : {}),
             ...(!form.scheduled_thickness && product.thickness ? { scheduled_thickness: product.thickness } : {}),
         });
+    };
+
+    const removeProduct = () => {
+        const linked = inclusions.find((item) => String(item.product_id) === String(form.product_id));
+
+        chooseProduct('');
+
+        if (linked && takeoffUuid && openingId) {
+            router.delete(route('admin.takeoffs.inclusions.destroy', [takeoffUuid, openingId, linked.id]), {
+                preserveScroll: true,
+            });
+        }
     };
 
     const saveOpening = () => {
@@ -340,27 +589,29 @@ export default function OpeningRowDialog({
                 <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); saveOpening(); }}>
                     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5">
                         {extraErrors.map(([name, message]) => <InputError key={name} message={message} />)}
-                        <Section title="Product">
+                        {selectedProduct ? (
+                            <SelectedProductCard
+                                product={selectedProduct}
+                                configuration={selectedConfiguration}
+                                handing={form.handing}
+                                onRemove={removeProduct}
+                            />
+                        ) : null}
+                        <Section title="Product" icon={PackageIcon} tone="emerald">
                             <div className="grid gap-5">
-                                <label className="grid gap-2 text-sm">
+                                <div className="grid gap-2 text-sm">
                                     <span className="font-medium text-foreground">Verified product</span>
-                                    <select className={controlClass} value={form.product_id} onChange={(event) => chooseProduct(event.target.value)}>
-                                        <option value="">Select a product</option>
-                                        {catalogProducts.map((product) => (
-                                            <option key={product.id} value={product.id}>{product.name}</option>
-                                        ))}
-                                    </select>
-                                </label>
-                                {selectedProduct ? <ProductFacts product={selectedProduct} /> : (
+                                    <ProductPicker
+                                        products={catalogProducts}
+                                        value={form.product_id}
+                                        onChange={chooseProduct}
+                                    />
+                                </div>
+                                {selectedProduct ? null : (
                                     <p className="text-sm text-muted-foreground">Select a product. Its details, configuration, and handing show here so you can choose what this opening uses.</p>
                                 )}
                                 {selectedProduct?.kind === 'door' ? (
                                     <div className="grid gap-5">
-                                        {selectedConfiguration || form.handing ? (
-                                            <p className="text-sm text-foreground">
-                                                {[selectedConfiguration ? `Configuration ${selectedConfiguration}` : null, form.handing ? `Handing ${form.handing}` : null].filter(Boolean).join(' · ')}
-                                            </p>
-                                        ) : null}
                                         <div className="grid gap-2">
                                             <span className="text-sm font-medium text-foreground">Configuration</span>
                                             <SingleCheck
@@ -387,7 +638,7 @@ export default function OpeningRowDialog({
                                 <InputError message={choiceError} />
                             </div>
                         </Section>
-                        <Section title="Opening">
+                        <Section title="Opening" icon={DoorOpenIcon} tone="sky">
                             <div className="grid gap-5 sm:grid-cols-2">
                                 <Field label={form.opening_type.toLowerCase().includes('window') ? 'Window number' : 'Door number'} className="sm:col-span-2" error={errors.tag}>
                                     <TextInput className="h-10" value={form.tag} onChange={(event) => onChange({ tag: event.target.value })} placeholder="101 or W1" />
@@ -447,7 +698,7 @@ export default function OpeningRowDialog({
                                 </Field>
                             </div>
                         </Section>
-                        <Section title={form.opening_type.toLowerCase().includes('window') ? 'Window size' : 'Door size'}>
+                        <Section title={form.opening_type.toLowerCase().includes('window') ? 'Window size' : 'Door size'} icon={RulerIcon} tone="amber">
                             <div className="grid gap-5 sm:grid-cols-2">
                                 <Field label="Width" error={errors.width}>
                                     <TextInput className="h-10" value={form.width} onChange={(event) => onChange({ width: event.target.value })} />
@@ -465,10 +716,10 @@ export default function OpeningRowDialog({
                                 </Field>
                             </div>
                         </Section>
-                        <Section title="Drawing specifications">
+                        <Section title="Drawing specifications" icon={FileTextIcon} tone="violet">
                             <DrawingSpecFields takeoffUuid={takeoffUuid} form={form} errors={errors} canEdit onChange={onChange} />
                         </Section>
-                        <Section title="Classification">
+                        <Section title="Classification" icon={TagsIcon} tone="sky">
                             <div className="grid gap-5 sm:grid-cols-2">
                                 <CreatableSelect
                                     id="opening-row-category"

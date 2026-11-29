@@ -3,6 +3,7 @@ import MaskedDecimalInput from '@/Components/MaskedDecimalInput';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import { router, usePage } from '@inertiajs/react';
+import { BadgeDollarSignIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { money, type OpeningInclusion, type SupplierQuote } from '../types';
 
@@ -13,8 +14,11 @@ export type CatalogProduct = {
     abbreviation?: string | null;
     kind?: string | null;
     supplier_name?: string | null;
+    category_name?: string | null;
+    subcategory_name?: string | null;
     fire_label?: string | null;
     stc_rating?: string | null;
+    ada?: boolean | null;
     rf_shielding?: string | null;
     thickness?: string | null;
     glass_type?: string | null;
@@ -173,11 +177,16 @@ export default function OpeningInclusions({
     const selectClass = 'h-10 w-full rounded-md border-input bg-background px-3 text-sm text-foreground shadow-sm';
 
     return (
-        <section className={`space-y-4 rounded-lg border border-border p-4 ${embedded ? 'bg-muted/20' : 'bg-muted/30 sm:col-span-2'}`}>
+        <section className={`space-y-4 rounded-lg border p-4 ${embedded ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30' : 'border-border bg-muted/30 sm:col-span-2'}`}>
             <div className="flex items-start justify-between gap-3">
-                <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-[#16324F] dark:text-emerald-200">Products</h3>
+                <div className="flex items-start gap-2">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-emerald-600 text-white">
+                        <BadgeDollarSignIcon className="size-4" />
+                    </span>
+                    <div>
+                    <h3 className="text-sm font-semibold text-emerald-800 dark:text-emerald-200">{embedded ? 'Supplier price' : 'Products'}</h3>
                     <p className="mt-1 text-xs text-muted-foreground">Verified product, supplier, state, and unit price for this opening.</p>
+                    </div>
                 </div>
                 <span className="rounded-full bg-background px-2 py-0.5 text-xs font-semibold text-muted-foreground">{inclusions.length}</span>
             </div>
