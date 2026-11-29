@@ -36,6 +36,8 @@ class Product extends Model
         'sku',
         'kind',
         'description',
+        'description_title',
+        'spec_sections',
         'notes',
         'rf_shielding',
         'stc_rating',
@@ -58,6 +60,7 @@ class Product extends Model
     protected function casts(): array
     {
         return [
+            'spec_sections' => 'array',
             'price' => 'decimal:2',
             'markup_percent' => 'decimal:2',
             'min_markup_percent' => 'decimal:2',
@@ -116,6 +119,55 @@ class Product extends Model
     public function configurations(): BelongsToMany
     {
         return $this->belongsToMany(DoorConfiguration::class, 'product_door_configuration')
+            ->withTimestamps()
+            ->orderBy('name');
+    }
+
+    public function frames(): BelongsToMany
+    {
+        return $this->belongsToMany(DoorFrame::class, 'product_door_frame')
+            ->withTimestamps()
+            ->orderBy('name');
+    }
+
+    public function panels(): BelongsToMany
+    {
+        return $this->belongsToMany(DoorPanel::class, 'product_door_panel')
+            ->withTimestamps()
+            ->orderBy('name');
+    }
+
+    public function finishes(): BelongsToMany
+    {
+        return $this->belongsToMany(DoorFinish::class, 'product_door_finish')
+            ->withTimestamps()
+            ->orderBy('name');
+    }
+
+    public function hinges(): BelongsToMany
+    {
+        return $this->belongsToMany(DoorHinge::class, 'product_door_hinge')
+            ->withTimestamps()
+            ->orderBy('name');
+    }
+
+    public function soundSeals(): BelongsToMany
+    {
+        return $this->belongsToMany(DoorSoundSeal::class, 'product_door_sound_seal')
+            ->withTimestamps()
+            ->orderBy('name');
+    }
+
+    public function visionLights(): BelongsToMany
+    {
+        return $this->belongsToMany(DoorVisionLight::class, 'product_door_vision_light')
+            ->withTimestamps()
+            ->orderBy('name');
+    }
+
+    public function thresholds(): BelongsToMany
+    {
+        return $this->belongsToMany(DoorThreshold::class, 'product_door_threshold')
             ->withTimestamps()
             ->orderBy('name');
     }

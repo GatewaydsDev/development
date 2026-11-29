@@ -13,6 +13,13 @@ use App\Models\Contractor;
 use App\Models\ContractorContact;
 use App\Models\DailyTaskTitle;
 use App\Models\DoorConfiguration;
+use App\Models\DoorFinish;
+use App\Models\DoorHinge;
+use App\Models\DoorSoundSeal;
+use App\Models\DoorThreshold;
+use App\Models\DoorVisionLight;
+use App\Models\DoorFrame;
+use App\Models\DoorPanel;
 use App\Models\DoorConstruction;
 use App\Models\DoorHanding;
 use App\Models\Employee;
@@ -150,6 +157,13 @@ class RecordCorrections
             'door_constructions' => self::named(DoorConstruction::class, 'Door constructions'),
             'door_handings' => self::named(DoorHanding::class, 'Door handings'),
             'door_configurations' => self::named(DoorConfiguration::class, 'Door configurations'),
+            'door_frames' => self::named(DoorFrame::class, 'Door frames'),
+            'door_panels' => self::named(DoorPanel::class, 'Door panels'),
+            'door_finishes' => self::named(DoorFinish::class, 'Door finishes'),
+            'door_hinges' => self::named(DoorHinge::class, 'Door hinges'),
+            'door_sound_seals' => self::named(DoorSoundSeal::class, 'Door sound seals'),
+            'door_vision_lights' => self::named(DoorVisionLight::class, 'Door vision lights'),
+            'door_thresholds' => self::named(DoorThreshold::class, 'Door thresholds'),
             'window_glass_types' => self::named(WindowGlassType::class, 'Window glass types'),
             'window_glazing_types' => self::named(WindowGlazingType::class, 'Window glazing types'),
             'window_seals' => self::named(WindowSeal::class, 'Window seals'),

@@ -6,6 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\DoorConfiguration;
 use App\Models\DoorConstruction;
+use App\Models\DoorFinish;
+use App\Models\DoorHinge;
+use App\Models\DoorSoundSeal;
+use App\Models\DoorThreshold;
+use App\Models\DoorVisionLight;
+use App\Models\DoorFrame;
+use App\Models\DoorPanel;
 use App\Models\DoorHanding;
 use App\Models\Manufacturer;
 use App\Models\Product;
@@ -28,7 +35,6 @@ use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -204,15 +210,10 @@ class ProductController extends Controller
         $name = trim($validated['name']);
         $canonical = collect(ProductType::canonicalNames())
             ->first(fn (string $canonicalName): bool => strcasecmp($canonicalName, $name) === 0);
-
-        if ($canonical === null) {
-            throw ValidationException::withMessages([
-                'name' => 'Product type must be Door, Window, or Part.',
-            ]);
-        }
+        $storedName = $canonical ?? $name;
 
         $existing = ProductType::query()
-            ->whereRaw('LOWER(name) = ?', [mb_strtolower($canonical)])
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($storedName)])
             ->first();
 
         if ($existing) {
@@ -220,9 +221,9 @@ class ProductController extends Controller
         }
 
         ProductType::create([
-            'name' => $canonical,
-            'allows_parts' => ProductType::allowsPartsFromName($canonical),
-            'sort_order' => ProductType::sortOrderForName($canonical),
+            'name' => $storedName,
+            'allows_parts' => ProductType::allowsPartsFromName($storedName),
+            'sort_order' => ProductType::sortOrderForName($storedName),
         ]);
 
         return back()->with('success', 'Type added successfully.');
@@ -276,6 +277,181 @@ class ProductController extends Controller
         DoorConfiguration::create(['name' => $name]);
 
         return back()->with('success', 'Configuration added successfully.');
+    }
+
+    public function storeFrame(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+
+        $name = trim($validated['name']);
+        $existing = DoorFrame::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing) {
+            return back()->with('success', 'Frame already exists.');
+        }
+
+        DoorFrame::create(['name' => $name]);
+
+        return back()->with('success', 'Frame added successfully.');
+    }
+
+    public function storePanel(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+
+        $name = trim($validated['name']);
+        $existing = DoorPanel::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing) {
+            return back()->with('success', 'Door panel already exists.');
+        }
+
+        DoorPanel::create(['name' => $name]);
+
+        return back()->with('success', 'Door panel added successfully.');
+    }
+
+    public function storeFinish(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+
+        $name = trim($validated['name']);
+        $existing = DoorFinish::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing) {
+            return back()->with('success', 'Finish already exists.');
+        }
+
+        DoorFinish::create(['name' => $name]);
+
+        return back()->with('success', 'Finish added successfully.');
+    }
+
+    public function storeHinge(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+
+        $name = trim($validated['name']);
+        $existing = DoorHinge::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing) {
+            return back()->with('success', 'Hinge already exists.');
+        }
+
+        DoorHinge::create(['name' => $name]);
+
+        return back()->with('success', 'Hinge added successfully.');
+    }
+
+    public function storeSoundSeal(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+
+        $name = trim($validated['name']);
+        $existing = DoorSoundSeal::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing) {
+            return back()->with('success', 'Sound seal already exists.');
+        }
+
+        DoorSoundSeal::create(['name' => $name]);
+
+        return back()->with('success', 'Sound seal added successfully.');
+    }
+
+    public function storeVisionLight(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+
+        $name = trim($validated['name']);
+        $existing = DoorVisionLight::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing) {
+            return back()->with('success', 'Vision light already exists.');
+        }
+
+        DoorVisionLight::create(['name' => $name]);
+
+        return back()->with('success', 'Vision light added successfully.');
+    }
+
+    public function storeThreshold(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+
+        $name = trim($validated['name']);
+        $existing = DoorThreshold::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing) {
+            return back()->with('success', 'Threshold already exists.');
+        }
+
+        DoorThreshold::create(['name' => $name]);
+
+        return back()->with('success', 'Threshold added successfully.');
     }
 
     public function storeHanding(Request $request): RedirectResponse
@@ -355,7 +531,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canView($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'parts', 'doors', 'constructions', 'configurations', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
 
         return Inertia::render('Admin/Products/Show', [
             'product' => $this->productPayload($product),
@@ -367,7 +543,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canUpdate($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'parts', 'doors', 'constructions', 'configurations', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
 
         return Inertia::render('Admin/Products/Edit', [
             'product' => $this->productPayload($product),
@@ -460,8 +636,13 @@ class ProductController extends Controller
                 'integer',
                 Rule::exists(ProductType::class, 'id'),
             ],
-            'description' => ['nullable', 'string', 'max:5000'],
-            'notes' => ['nullable', 'string', 'max:5000'],
+            'description' => ['nullable', 'string', 'max:65000'],
+            'description_title' => ['nullable', 'string', 'max:255'],
+            'spec_sections' => ['array'],
+            'spec_sections.*.key' => ['required', 'string', 'max:100'],
+            'spec_sections.*.title' => ['nullable', 'string', 'max:255'],
+            'spec_sections.*.body' => ['nullable', 'string', 'max:65000'],
+            'notes' => ['nullable', 'string', 'max:65000'],
             'rf_shielding' => ['nullable', 'string', 'max:255'],
             'stc_rating' => [
                 'nullable',
@@ -534,6 +715,55 @@ class ProductController extends Controller
                 'distinct',
                 Rule::exists(DoorConfiguration::class, 'id'),
             ],
+            'frames' => ['array'],
+            'frames.*.frame_id' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists(DoorFrame::class, 'id'),
+            ],
+            'panels' => ['array'],
+            'panels.*.panel_id' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists(DoorPanel::class, 'id'),
+            ],
+            'finishes' => ['array'],
+            'finishes.*.finish_id' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists(DoorFinish::class, 'id'),
+            ],
+            'hinges' => ['array'],
+            'hinges.*.hinge_id' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists(DoorHinge::class, 'id'),
+            ],
+            'sound_seals' => ['array'],
+            'sound_seals.*.sound_seal_id' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists(DoorSoundSeal::class, 'id'),
+            ],
+            'vision_lights' => ['array'],
+            'vision_lights.*.vision_light_id' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists(DoorVisionLight::class, 'id'),
+            ],
+            'thresholds' => ['array'],
+            'thresholds.*.threshold_id' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists(DoorThreshold::class, 'id'),
+            ],
             'handings' => ['array'],
             'handings.*.handing_id' => [
                 'required',
@@ -598,11 +828,6 @@ class ProductController extends Controller
             'sku' => $this->nullableString($validated['sku'] ?? null),
             'description' => $validated['description'] ?? null,
             'notes' => $validated['notes'] ?? null,
-            'price' => $isAssembly ? null : ($validated['price'] ?? null),
-            'markup_percent' => $isAssembly ? null : ($validated['markup_percent'] ?? null),
-            'min_markup_percent' => $isAssembly ? null : ($validated['min_markup_percent'] ?? null),
-            'tax_state_id' => $taxStateId,
-            'tax_rate' => $taxStateId ? ($validated['tax_rate'] ?? null) : null,
             'rf_shielding' => $isDoor ? ($this->nullableString($validated['rf_shielding'] ?? null)) : null,
             'stc_rating' => $isWindow && isset($validated['stc_rating']) && $validated['stc_rating'] !== '' && $validated['stc_rating'] !== null
                 ? (string) (int) $validated['stc_rating']
@@ -616,6 +841,28 @@ class ProductController extends Controller
             'window_glazing_type_id' => $isWindow ? $this->nullableId($validated['window_glazing_type_id'] ?? null) : null,
             'window_seal_id' => $isWindow ? $this->nullableId($validated['window_seal_id'] ?? null) : null,
         ];
+
+        if (array_key_exists('description_title', $validated)) {
+            $attributes['description_title'] = $this->nullableString($validated['description_title'] ?? null);
+        }
+
+        if (array_key_exists('spec_sections', $validated)) {
+            $attributes['spec_sections'] = $isDoor ? array_values($validated['spec_sections']) : null;
+        }
+
+        if (
+            array_key_exists('price', $validated)
+            || array_key_exists('markup_percent', $validated)
+            || array_key_exists('min_markup_percent', $validated)
+            || array_key_exists('tax_state_id', $validated)
+            || array_key_exists('tax_rate', $validated)
+        ) {
+            $attributes['price'] = $isAssembly ? null : ($validated['price'] ?? null);
+            $attributes['markup_percent'] = $isAssembly ? null : ($validated['markup_percent'] ?? null);
+            $attributes['min_markup_percent'] = $isAssembly ? null : ($validated['min_markup_percent'] ?? null);
+            $attributes['tax_state_id'] = $taxStateId;
+            $attributes['tax_rate'] = $taxStateId ? ($validated['tax_rate'] ?? null) : null;
+        }
 
         if (! $isAssembly) {
             if ($product?->spec_pdf_path) {
@@ -754,11 +1001,53 @@ class ProductController extends Controller
      */
     private function syncRelatedCatalogs(Product $product, array $validated): void
     {
-        $this->syncParts($product, $validated['parts'] ?? []);
-        $this->syncConstructions($product, $validated['constructions'] ?? []);
-        $this->syncConfigurations($product, $validated['configurations'] ?? []);
-        $this->syncHandings($product, $validated['handings'] ?? []);
-        $this->syncStatePrices($product, $validated['state_prices'] ?? []);
+        if (array_key_exists('parts', $validated)) {
+            $this->syncParts($product, $validated['parts'] ?? []);
+        }
+
+        if (array_key_exists('constructions', $validated)) {
+            $this->syncConstructions($product, $validated['constructions'] ?? []);
+        }
+
+        if (array_key_exists('configurations', $validated)) {
+            $this->syncConfigurations($product, $validated['configurations'] ?? []);
+        }
+
+        if (array_key_exists('frames', $validated)) {
+            $this->syncFrames($product, $validated['frames'] ?? []);
+        }
+
+        if (array_key_exists('panels', $validated)) {
+            $this->syncPanels($product, $validated['panels'] ?? []);
+        }
+
+        if (array_key_exists('finishes', $validated)) {
+            $this->syncFinishes($product, $validated['finishes'] ?? []);
+        }
+
+        if (array_key_exists('hinges', $validated)) {
+            $this->syncHinges($product, $validated['hinges'] ?? []);
+        }
+
+        if (array_key_exists('sound_seals', $validated)) {
+            $this->syncSoundSeals($product, $validated['sound_seals'] ?? []);
+        }
+
+        if (array_key_exists('vision_lights', $validated)) {
+            $this->syncVisionLights($product, $validated['vision_lights'] ?? []);
+        }
+
+        if (array_key_exists('thresholds', $validated)) {
+            $this->syncThresholds($product, $validated['thresholds'] ?? []);
+        }
+
+        if (array_key_exists('handings', $validated)) {
+            $this->syncHandings($product, $validated['handings'] ?? []);
+        }
+
+        if (array_key_exists('state_prices', $validated)) {
+            $this->syncStatePrices($product, $validated['state_prices'] ?? []);
+        }
     }
 
     /**
@@ -826,6 +1115,160 @@ class ProductController extends Controller
             ->all();
 
         $product->configurations()->sync($configurationIds);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $frames
+     */
+    private function syncFrames(Product $product, array $frames): void
+    {
+        if (! $product->isDoor()) {
+            $product->frames()->sync([]);
+
+            return;
+        }
+
+        $frameIds = collect($frames)
+            ->pluck('frame_id')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $product->frames()->sync($frameIds);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $panels
+     */
+    private function syncPanels(Product $product, array $panels): void
+    {
+        if (! $product->isDoor()) {
+            $product->panels()->sync([]);
+
+            return;
+        }
+
+        $panelIds = collect($panels)
+            ->pluck('panel_id')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $product->panels()->sync($panelIds);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $finishes
+     */
+    private function syncFinishes(Product $product, array $finishes): void
+    {
+        if (! $product->isDoor()) {
+            $product->finishes()->sync([]);
+
+            return;
+        }
+
+        $finishIds = collect($finishes)
+            ->pluck('finish_id')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $product->finishes()->sync($finishIds);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $hinges
+     */
+    private function syncHinges(Product $product, array $hinges): void
+    {
+        if (! $product->isDoor()) {
+            $product->hinges()->sync([]);
+
+            return;
+        }
+
+        $hingeIds = collect($hinges)
+            ->pluck('hinge_id')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $product->hinges()->sync($hingeIds);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $soundSeals
+     */
+    private function syncSoundSeals(Product $product, array $soundSeals): void
+    {
+        if (! $product->isDoor()) {
+            $product->soundSeals()->sync([]);
+
+            return;
+        }
+
+        $sealIds = collect($soundSeals)
+            ->pluck('sound_seal_id')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $product->soundSeals()->sync($sealIds);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $visionLights
+     */
+    private function syncVisionLights(Product $product, array $visionLights): void
+    {
+        if (! $product->isDoor()) {
+            $product->visionLights()->sync([]);
+
+            return;
+        }
+
+        $lightIds = collect($visionLights)
+            ->pluck('vision_light_id')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $product->visionLights()->sync($lightIds);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $thresholds
+     */
+    private function syncThresholds(Product $product, array $thresholds): void
+    {
+        if (! $product->isDoor()) {
+            $product->thresholds()->sync([]);
+
+            return;
+        }
+
+        $thresholdIds = collect($thresholds)
+            ->pluck('threshold_id')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $product->thresholds()->sync($thresholdIds);
     }
 
     /**
@@ -1029,6 +1472,69 @@ class ProductController extends Controller
                     ->values()
                     ->all()
                 : [],
+            'frames' => $product->relationLoaded('frames')
+                ? $product->frames
+                    ->map(fn (DoorFrame $frame): array => [
+                        'id' => $frame->id,
+                        'name' => $frame->name,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
+            'panels' => $product->relationLoaded('panels')
+                ? $product->panels
+                    ->map(fn (DoorPanel $panel): array => [
+                        'id' => $panel->id,
+                        'name' => $panel->name,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
+            'finishes' => $product->relationLoaded('finishes')
+                ? $product->finishes
+                    ->map(fn (DoorFinish $finish): array => [
+                        'id' => $finish->id,
+                        'name' => $finish->name,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
+            'hinges' => $product->relationLoaded('hinges')
+                ? $product->hinges
+                    ->map(fn (DoorHinge $hinge): array => [
+                        'id' => $hinge->id,
+                        'name' => $hinge->name,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
+            'sound_seals' => $product->relationLoaded('soundSeals')
+                ? $product->soundSeals
+                    ->map(fn (DoorSoundSeal $seal): array => [
+                        'id' => $seal->id,
+                        'name' => $seal->name,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
+            'vision_lights' => $product->relationLoaded('visionLights')
+                ? $product->visionLights
+                    ->map(fn (DoorVisionLight $light): array => [
+                        'id' => $light->id,
+                        'name' => $light->name,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
+            'thresholds' => $product->relationLoaded('thresholds')
+                ? $product->thresholds
+                    ->map(fn (DoorThreshold $threshold): array => [
+                        'id' => $threshold->id,
+                        'name' => $threshold->name,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
             'handings' => $product->relationLoaded('handings')
                 ? $product->handings
                     ->map(fn (DoorHanding $handing): array => [
@@ -1040,6 +1546,8 @@ class ProductController extends Controller
                 : [],
             'kind' => $product->kind,
             'description' => $summary ? null : $product->description,
+            'description_title' => $summary ? null : $product->description_title,
+            'spec_sections' => $summary ? null : ($product->spec_sections ?? []),
             'notes' => $summary ? null : $product->notes,
             'rf_shielding' => $summary ? null : $product->rf_shielding,
             'stc_rating' => $summary ? null : $product->stc_rating,
@@ -1170,6 +1678,13 @@ class ProductController extends Controller
                     'name' => $manufacturer->name,
                 ])
                 ->all(),
+            'frames' => $this->namedCatalogOptions(DoorFrame::class),
+            'panels' => $this->namedCatalogOptions(DoorPanel::class),
+            'finishes' => $this->namedCatalogOptions(DoorFinish::class),
+            'hinges' => $this->namedCatalogOptions(DoorHinge::class),
+            'soundSeals' => $this->namedCatalogOptions(DoorSoundSeal::class),
+            'visionLights' => $this->namedCatalogOptions(DoorVisionLight::class),
+            'thresholds' => $this->namedCatalogOptions(DoorThreshold::class),
             'configurations' => DoorConfiguration::query()
                 ->orderBy('name')
                 ->get(['id', 'name'])

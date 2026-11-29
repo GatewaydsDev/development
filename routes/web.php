@@ -975,6 +975,20 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('door-constructions.store');
         Route::post('/door-configurations', [ProductController::class, 'storeConfiguration'])
             ->name('door-configurations.store');
+        Route::post('/door-frames', [ProductController::class, 'storeFrame'])
+            ->name('door-frames.store');
+        Route::post('/door-panels', [ProductController::class, 'storePanel'])
+            ->name('door-panels.store');
+        Route::post('/door-finishes', [ProductController::class, 'storeFinish'])
+            ->name('door-finishes.store');
+        Route::post('/door-hinges', [ProductController::class, 'storeHinge'])
+            ->name('door-hinges.store');
+        Route::post('/door-sound-seals', [ProductController::class, 'storeSoundSeal'])
+            ->name('door-sound-seals.store');
+        Route::post('/door-vision-lights', [ProductController::class, 'storeVisionLight'])
+            ->name('door-vision-lights.store');
+        Route::post('/door-thresholds', [ProductController::class, 'storeThreshold'])
+            ->name('door-thresholds.store');
         Route::post('/door-handings', [ProductController::class, 'storeHanding'])
             ->name('door-handings.store');
         Route::post('/window-glass-types', [ProductController::class, 'storeGlassType'])

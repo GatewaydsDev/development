@@ -1,3 +1,5 @@
+import { doorSpecSections } from './doorSpecSections';
+
 export type ProductKind = 'door' | 'window' | 'part';
 
 export type ManufacturerOption = {
@@ -75,6 +77,13 @@ export type ProductOptions = {
     models?: ProductModelOption[];
     constructions?: DoorConstructionOption[];
     configurations?: DoorConfigurationOption[];
+    frames?: DoorConfigurationOption[];
+    panels?: DoorConfigurationOption[];
+    finishes?: DoorConfigurationOption[];
+    hinges?: DoorConfigurationOption[];
+    soundSeals?: DoorConfigurationOption[];
+    visionLights?: DoorConfigurationOption[];
+    thresholds?: DoorConfigurationOption[];
     handings?: DoorHandingOption[];
     glassTypes?: WindowCatalogOption[];
     glazingTypes?: WindowCatalogOption[];
@@ -97,9 +106,22 @@ export type ProductPayload = {
     abbreviation?: string | null;
     sku?: string | null;
     configurations?: DoorConfigurationOption[];
+    frames?: DoorConfigurationOption[];
+    panels?: DoorConfigurationOption[];
+    finishes?: DoorConfigurationOption[];
+    hinges?: DoorConfigurationOption[];
+    sound_seals?: DoorConfigurationOption[];
+    vision_lights?: DoorConfigurationOption[];
+    thresholds?: DoorConfigurationOption[];
     handings?: DoorHandingOption[];
     kind: ProductKind;
     description?: string | null;
+    description_title?: string | null;
+    spec_sections?: Array<{
+        key: string;
+        title: string;
+        body: string;
+    }> | null;
     notes?: string | null;
     rf_shielding?: string | null;
     stc_rating?: string | null;
@@ -141,6 +163,12 @@ export type ProductFormData = {
     abbreviation: string;
     sku: string;
     description: string;
+    description_title: string;
+    spec_sections: Array<{
+        key: string;
+        title: string;
+        body: string;
+    }>;
     notes: string;
     rf_shielding: string;
     stc_rating: string;
@@ -168,6 +196,27 @@ export type ProductFormData = {
     }>;
     configurations: Array<{
         configuration_id: string;
+    }>;
+    frames: Array<{
+        frame_id: string;
+    }>;
+    panels: Array<{
+        panel_id: string;
+    }>;
+    finishes: Array<{
+        finish_id: string;
+    }>;
+    hinges: Array<{
+        hinge_id: string;
+    }>;
+    sound_seals: Array<{
+        sound_seal_id: string;
+    }>;
+    vision_lights: Array<{
+        vision_light_id: string;
+    }>;
+    thresholds: Array<{
+        threshold_id: string;
     }>;
     handings: Array<{
         handing_id: string;
@@ -297,6 +346,11 @@ export const productToFormData = (
     abbreviation: product?.abbreviation ?? '',
     sku: product?.sku ?? '',
     description: product?.description ?? '',
+    description_title: product?.description_title ?? '',
+    spec_sections:
+        !product || product.kind === 'door' || product.type?.kind === 'door'
+            ? doorSpecSections(product?.spec_sections)
+            : [],
     notes: product?.notes ?? '',
     rf_shielding: product?.rf_shielding ?? '',
     stc_rating: product?.stc_rating ?? '',
@@ -390,6 +444,48 @@ export const productToFormData = (
         product?.configurations?.length
             ? product.configurations.map((configuration) => ({
                   configuration_id: String(configuration.id),
+              }))
+            : [],
+    frames:
+        product?.frames?.length
+            ? product.frames.map((frame) => ({
+                  frame_id: String(frame.id),
+              }))
+            : [],
+    panels:
+        product?.panels?.length
+            ? product.panels.map((panel) => ({
+                  panel_id: String(panel.id),
+              }))
+            : [],
+    finishes:
+        product?.finishes?.length
+            ? product.finishes.map((finish) => ({
+                  finish_id: String(finish.id),
+              }))
+            : [],
+    hinges:
+        product?.hinges?.length
+            ? product.hinges.map((hinge) => ({
+                  hinge_id: String(hinge.id),
+              }))
+            : [],
+    sound_seals:
+        product?.sound_seals?.length
+            ? product.sound_seals.map((seal) => ({
+                  sound_seal_id: String(seal.id),
+              }))
+            : [],
+    vision_lights:
+        product?.vision_lights?.length
+            ? product.vision_lights.map((light) => ({
+                  vision_light_id: String(light.id),
+              }))
+            : [],
+    thresholds:
+        product?.thresholds?.length
+            ? product.thresholds.map((threshold) => ({
+                  threshold_id: String(threshold.id),
               }))
             : [],
     handings:

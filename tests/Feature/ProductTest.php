@@ -2,7 +2,14 @@
 
 use App\Models\DoorConfiguration;
 use App\Models\DoorConstruction;
+use App\Models\DoorFinish;
+use App\Models\DoorHinge;
+use App\Models\DoorSoundSeal;
+use App\Models\DoorThreshold;
+use App\Models\DoorVisionLight;
+use App\Models\DoorFrame;
 use App\Models\DoorHanding;
+use App\Models\DoorPanel;
 use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\ProductModel;
@@ -44,6 +51,13 @@ test('the create product page includes reusable part options', function () {
             ->has('options.models')
             ->has('options.constructions')
             ->has('options.configurations')
+            ->has('options.frames')
+            ->has('options.panels')
+            ->has('options.finishes')
+            ->has('options.hinges')
+            ->has('options.soundSeals')
+            ->has('options.visionLights')
+            ->has('options.thresholds')
             ->has('options.handings')
             ->has('options.glassTypes')
             ->has('options.glazingTypes')
@@ -315,17 +329,17 @@ test('a product tax percent can differ from the state default', function () {
     expect((float) $connecticut->fresh()->rate)->toBe(6.35);
 });
 
-test('product types are limited to door window and part', function () {
+test('another product type can be added beside door and window', function () {
     $admin = productAdmin();
 
     $this->actingAs($admin)
         ->from(route('admin.products.create'))
         ->post(route('admin.product-types.store'), [
-            'name' => 'Blast Door',
+            'name' => 'Hardware',
         ])
-        ->assertSessionHasErrors('name');
+        ->assertSessionHasNoErrors();
 
-    expect(ProductType::query()->whereRaw('LOWER(name) = ?', ['blast door'])->exists())->toBeFalse();
+    expect(ProductType::query()->whereRaw('LOWER(name) = ?', ['hardware'])->exists())->toBeTrue();
 
     $this->actingAs($admin)
         ->post(route('admin.product-types.store'), [
@@ -333,8 +347,6 @@ test('product types are limited to door window and part', function () {
         ])
         ->assertSessionHasNoErrors()
         ->assertSessionHas('success', 'Type already exists.');
-
-    expect(ProductType::query()->whereIn('name', ProductType::canonicalNames())->count())->toBe(3);
 });
 
 test('manufacturers can be created and reused on products', function () {
@@ -413,6 +425,19 @@ test('a door can be created with construction ratings and a specification pdf', 
     $wood = DoorConstruction::query()->firstOrCreate(['name' => 'Wood']);
     $single = DoorConfiguration::query()->where('name', 'Single')->firstOrFail();
     $double = DoorConfiguration::query()->where('name', 'Double')->firstOrFail();
+    $slipIn = DoorFrame::query()->where('name', 'Slip-in with trim')->firstOrFail();
+    $zAnchor = DoorFrame::query()->where('name', 'Z anchor')->firstOrFail();
+    $thickPanel = DoorPanel::query()->where('name', '1¾″ thick panel')->firstOrFail();
+    $doorBottom = DoorPanel::query()->where('name', 'Adjustable door bottom')->firstOrFail();
+    $woodVeneer = DoorFinish::query()->where('name', 'Wood Veneer Available')->firstOrFail();
+    $stainless = DoorFinish::query()->where('name', 'Stainless Steel')->firstOrFail();
+    $standardHinge = DoorHinge::query()->where('name', 'Standard hinge, up to STC 45')->firstOrFail();
+    $electrifiedHinge = DoorHinge::query()->where('name', 'Electrified hinge')->firstOrFail();
+    $perimeterSeal = DoorSoundSeal::query()->where('name', 'NC3 perimeter seal')->firstOrFail();
+    $bottomSeal = DoorSoundSeal::query()->where('name', 'NC2 door bottom seal')->firstOrFail();
+    $visionLight = DoorVisionLight::query()->where('name', 'Vision lights')->firstOrFail();
+    $transom = DoorVisionLight::query()->where('name', 'Transoms')->firstOrFail();
+    $threshold = DoorThreshold::query()->where('name', '¼″ aluminum threshold')->firstOrFail();
     $leftHand = DoorHanding::query()->where('name', 'Left Hand')->firstOrFail();
     $rightHand = DoorHanding::query()->where('name', 'Right Hand')->firstOrFail();
     $pdf = UploadedFile::fake()->create('door-spec.pdf', 120, 'application/pdf');
@@ -426,6 +451,33 @@ test('a door can be created with construction ratings and a specification pdf', 
             'configurations' => [
                 ['configuration_id' => $single->id],
                 ['configuration_id' => $double->id],
+            ],
+            'frames' => [
+                ['frame_id' => $slipIn->id],
+                ['frame_id' => $zAnchor->id],
+            ],
+            'panels' => [
+                ['panel_id' => $thickPanel->id],
+                ['panel_id' => $doorBottom->id],
+            ],
+            'finishes' => [
+                ['finish_id' => $woodVeneer->id],
+                ['finish_id' => $stainless->id],
+            ],
+            'hinges' => [
+                ['hinge_id' => $standardHinge->id],
+                ['hinge_id' => $electrifiedHinge->id],
+            ],
+            'sound_seals' => [
+                ['sound_seal_id' => $perimeterSeal->id],
+                ['sound_seal_id' => $bottomSeal->id],
+            ],
+            'vision_lights' => [
+                ['vision_light_id' => $visionLight->id],
+                ['vision_light_id' => $transom->id],
+            ],
+            'thresholds' => [
+                ['threshold_id' => $threshold->id],
             ],
             'handings' => [
                 ['handing_id' => $leftHand->id],
@@ -448,11 +500,18 @@ test('a door can be created with construction ratings and a specification pdf', 
 
     $door = Product::query()
         ->where('name', 'KriegerShield 40 dB Hollow Metal Door')
-        ->with(['constructions', 'configurations', 'handings'])
+        ->with(['constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings'])
         ->firstOrFail();
 
     expect($door->abbreviation)->toBe('RF-HM-40dB');
     expect($door->configurations->pluck('name')->all())->toEqualCanonicalizing(['Single', 'Double']);
+    expect($door->frames->pluck('name')->all())->toEqualCanonicalizing(['Slip-in with trim', 'Z anchor']);
+    expect($door->panels->pluck('name')->all())->toEqualCanonicalizing(['1¾″ thick panel', 'Adjustable door bottom']);
+    expect($door->finishes->pluck('name')->all())->toEqualCanonicalizing(['Wood Veneer Available', 'Stainless Steel']);
+    expect($door->hinges->pluck('name')->all())->toEqualCanonicalizing(['Standard hinge, up to STC 45', 'Electrified hinge']);
+    expect($door->soundSeals->pluck('name')->all())->toEqualCanonicalizing(['NC3 perimeter seal', 'NC2 door bottom seal']);
+    expect($door->visionLights->pluck('name')->all())->toEqualCanonicalizing(['Vision lights', 'Transoms']);
+    expect($door->thresholds->pluck('name')->all())->toEqual(['¼″ aluminum threshold']);
     expect($door->handings->pluck('name')->all())->toEqualCanonicalizing(['Left Hand', 'Right Hand']);
     expect($door->rf_shielding)->toBe('60 dB');
     expect($door->stc_rating)->toBe('52');
@@ -498,6 +557,132 @@ test('door configurations can be created and reused', function () {
         ->assertSessionHasNoErrors();
 
     expect(DoorConfiguration::query()->whereRaw('LOWER(name) = ?', ['paired'])->count())->toBe(1);
+});
+
+test('door frames can be created and reused', function () {
+    $admin = productAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-frames.store'), [
+            'name' => 'Punch and dimple',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-frames.store'), [
+            'name' => 'punch and dimple',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(DoorFrame::query()->whereRaw('LOWER(name) = ?', ['punch and dimple'])->count())->toBe(1);
+});
+
+test('door panels can be created and reused', function () {
+    $admin = productAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-panels.store'), [
+            'name' => 'Seamless edge',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-panels.store'), [
+            'name' => 'seamless edge',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(DoorPanel::query()->whereRaw('LOWER(name) = ?', ['seamless edge'])->count())->toBe(1);
+});
+
+test('door finishes can be created and reused', function () {
+    $admin = productAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-finishes.store'), [
+            'name' => 'Anodized Bronze',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-finishes.store'), [
+            'name' => 'anodized bronze',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(DoorFinish::query()->whereRaw('LOWER(name) = ?', ['anodized bronze'])->count())->toBe(1);
+});
+
+test('door hinges can be created and reused', function () {
+    $admin = productAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-hinges.store'), [
+            'name' => 'Continuous hinge',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-hinges.store'), [
+            'name' => 'continuous hinge',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(DoorHinge::query()->whereRaw('LOWER(name) = ?', ['continuous hinge'])->count())->toBe(1);
+});
+
+test('door sound seals can be created and reused', function () {
+    $admin = productAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-sound-seals.store'), [
+            'name' => 'Automatic door bottom',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-sound-seals.store'), [
+            'name' => 'automatic door bottom',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(DoorSoundSeal::query()->whereRaw('LOWER(name) = ?', ['automatic door bottom'])->count())->toBe(1);
+});
+
+test('door vision lights can be created and reused', function () {
+    $admin = productAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-vision-lights.store'), [
+            'name' => 'Borrowed light',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-vision-lights.store'), [
+            'name' => 'borrowed light',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(DoorVisionLight::query()->whereRaw('LOWER(name) = ?', ['borrowed light'])->count())->toBe(1);
+});
+
+test('door thresholds can be created and reused', function () {
+    $admin = productAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-thresholds.store'), [
+            'name' => 'Saddle threshold',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.door-thresholds.store'), [
+            'name' => 'saddle threshold',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(DoorThreshold::query()->whereRaw('LOWER(name) = ?', ['saddle threshold'])->count())->toBe(1);
 });
 
 test('door handings can be created and reused', function () {
