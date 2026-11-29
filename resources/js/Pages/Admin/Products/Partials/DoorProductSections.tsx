@@ -30,6 +30,7 @@ import { notesToHtml } from '@/lib/notesHtml';
 import { cn } from '@/lib/utils';
 import {
     AppWindowIcon,
+    ArrowLeftRightIcon,
     AudioLinesIcon,
     Columns3Icon,
     DoorOpenIcon,
@@ -74,6 +75,7 @@ type DoorProductSectionsProps = {
     data: ProductFormData;
     manufacturers: ManufacturerOption[];
     configurations: DoorConfigurationOption[];
+    handings: DoorConfigurationOption[];
     frames: DoorConfigurationOption[];
     panels: DoorConfigurationOption[];
     finishes: DoorConfigurationOption[];
@@ -115,6 +117,7 @@ export default function DoorProductSections({
     data,
     manufacturers,
     configurations,
+    handings,
     frames,
     panels,
     finishes,
@@ -142,6 +145,7 @@ export default function DoorProductSections({
             section.key !== 'thresholds',
     );
     const configurationRows = data.configurations ?? [];
+    const handingRows = data.handings ?? [];
     const frameRows = data.frames ?? [];
     const panelRows = data.panels ?? [];
     const finishRows = data.finishes ?? [];
@@ -172,6 +176,22 @@ export default function DoorProductSections({
             catalogKey: 'configurations',
             entityLabel: 'configuration',
             placeholder: 'Select or add a configuration',
+        },
+        {
+            id: 'product-handing',
+            icon: ArrowLeftRightIcon,
+            title: 'Handing',
+            description:
+                'Left hand, right hand, and reverse swings. A door can be offered in more than one handing.',
+            tone: 'amber',
+            field: 'handings',
+            idKey: 'handing_id',
+            rows: handingRows,
+            options: handings,
+            createRoute: route('admin.door-handings.store'),
+            catalogKey: 'handings',
+            entityLabel: 'handing',
+            placeholder: 'Left Hand, Right Hand...',
         },
         {
             id: 'product-frame',

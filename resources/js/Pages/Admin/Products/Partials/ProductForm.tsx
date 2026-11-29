@@ -423,11 +423,9 @@ export default function ProductForm({
                           (item) => item.threshold_id.trim() !== '',
                       )
                     : undefined,
-                handings: isDoor
-                    ? undefined
-                    : values.handings.filter(
-                          (item) => item.handing_id.trim() !== '',
-                      ),
+                handings: values.handings.filter(
+                    (item) => item.handing_id.trim() !== '',
+                ),
                 rf_shielding: isDoor ? values.rf_shielding : null,
                 stc_rating: isAssembly
                     ? values.stc_rating.trim() || null
@@ -606,6 +604,7 @@ export default function ProductForm({
                     data={data}
                     manufacturers={options.manufacturers ?? []}
                     configurations={options.configurations ?? []}
+                    handings={options.handings ?? []}
                     frames={options.frames ?? []}
                     panels={options.panels ?? []}
                     finishes={options.finishes ?? []}

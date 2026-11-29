@@ -25,6 +25,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import {
     AppWindowIcon,
+    ArrowLeftRightIcon,
     AudioLinesIcon,
     Columns3Icon,
     EditIcon,
@@ -595,6 +596,29 @@ export default function Show({ product, options }: ShowProps) {
                                 ) : (
                                     <p className="text-sm text-muted-foreground">
                                         No configurations added yet.
+                                    </p>
+                                )}
+                            </FormSection>
+                            <FormSection
+                                icon={ArrowLeftRightIcon}
+                                title="Handing"
+                                description="Left hand, right hand, and reverse swings. A door can be offered in more than one handing."
+                                tone="amber"
+                            >
+                                {(product.handings ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.handings?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        No handings added yet.
                                     </p>
                                 )}
                             </FormSection>

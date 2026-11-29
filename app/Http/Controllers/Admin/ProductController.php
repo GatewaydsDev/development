@@ -25,6 +25,7 @@ use App\Models\WindowGlassType;
 use App\Models\WindowGlazingType;
 use App\Models\WindowSeal;
 use App\Support\ProductAccess;
+use App\Support\ProductViews;
 use App\Support\ProductCatalogDocument;
 use App\Support\StateInitials;
 use Illuminate\Database\Eloquent\Builder;
@@ -49,6 +50,17 @@ class ProductController extends Controller
         $typeId = (int) $request->query('type', 0);
         $highlight = (string) $request->query('highlight', '');
 
+        $products = $this->productListingQuery($request)
+            ->when($highlight !== '', function ($query) use ($highlight): void {
+                $query->orderByRaw('CASE WHEN uuid = ? THEN 0 ELSE 1 END', [$highlight]);
+            })
+            ->orderBy('id')
+            ->paginate(10)
+            ->withQueryString();
+        $doorOverview = ProductViews::forProducts(
+            $products->getCollection()->pluck('id')->map(fn ($id): int => (int) $id)->all(),
+        );
+
         return Inertia::render('Admin/Products/Index', [
             'filters' => [
                 'search' => $search,
@@ -56,14 +68,13 @@ class ProductController extends Controller
                 'highlight' => $highlight !== '' ? $highlight : null,
             ],
             'options' => $this->options($request->user()),
-            'products' => $this->productListingQuery($request)
-                ->when($highlight !== '', function ($query) use ($highlight): void {
-                    $query->orderByRaw('CASE WHEN uuid = ? THEN 0 ELSE 1 END', [$highlight]);
-                })
-                ->orderBy('id')
-                ->paginate(10)
-                ->withQueryString()
-                ->through(fn (Product $product): array => $this->productPayload($product, summary: true)),
+            'products' => $products->through(
+                fn (Product $product): array => $this->productPayload(
+                    $product,
+                    summary: true,
+                    doorOverview: $doorOverview[$product->id] ?? null,
+                ),
+            ),
         ]);
     }
 
@@ -534,7 +545,7 @@ class ProductController extends Controller
         $product->load(['manufacturer', 'productModel', 'productType', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
 
         return Inertia::render('Admin/Products/Show', [
-            'product' => $this->productPayload($product),
+            'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
             'options' => $this->options($request->user()),
         ]);
     }
@@ -546,7 +557,7 @@ class ProductController extends Controller
         $product->load(['manufacturer', 'productModel', 'productType', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
 
         return Inertia::render('Admin/Products/Edit', [
-            'product' => $this->productPayload($product),
+            'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
             'options' => $this->options($request->user(), $product),
         ]);
     }
@@ -1354,6 +1365,13 @@ class ProductController extends Controller
                 'doors:id,name',
                 'constructions:id,name',
                 'configurations:id,name',
+                'frames:id,name',
+                'panels:id,name',
+                'finishes:id,name',
+                'hinges:id,name',
+                'soundSeals:id,name',
+                'visionLights:id,name',
+                'thresholds:id,name',
                 'handings:id,name',
                 'glassType:id,name',
                 'glazingType:id,name',
@@ -1432,9 +1450,9 @@ class ProductController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function productPayload(Product $product, bool $summary = false): array
+    private function productPayload(Product $product, bool $summary = false, ?array $doorOverview = null): array
     {
-        return [
+        $payload = [
             'id' => $product->id,
             'uuid' => $product->uuid,
             'manufacturer_id' => $product->manufacturer_id,
@@ -1550,9 +1568,9 @@ class ProductController extends Controller
             'spec_sections' => $summary ? null : ($product->spec_sections ?? []),
             'notes' => $summary ? null : $product->notes,
             'rf_shielding' => $summary ? null : $product->rf_shielding,
-            'stc_rating' => $summary ? null : $product->stc_rating,
+            'stc_rating' => $product->stc_rating,
             'ada' => $product->ada === null ? null : (bool) $product->ada,
-            'fire_label' => $summary ? null : $product->fire_label,
+            'fire_label' => $product->fire_label,
             'thickness' => $product->thickness,
             'area_tested' => $product->area_tested,
             'weight' => $product->weight,
@@ -1637,6 +1655,46 @@ class ProductController extends Controller
                     ->values()
                     ->all(),
         ];
+
+        return $this->applyDoorOverview($payload, $doorOverview);
+    }
+
+    /**
+     * The door form and the product list read one-to-many choices from the
+     * MySQL view, where each catalog is a JSON list of id and name.
+     *
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>|null  $doorOverview
+     * @return array<string, mixed>
+     */
+    private function applyDoorOverview(array $payload, ?array $doorOverview): array
+    {
+        if ($doorOverview === null) {
+            return $payload;
+        }
+
+        foreach ([
+            'configurations',
+            'frames',
+            'panels',
+            'finishes',
+            'hinges',
+            'sound_seals',
+            'vision_lights',
+            'thresholds',
+            'handings',
+            'constructions',
+        ] as $key) {
+            $payload[$key] = $doorOverview[$key] ?? [];
+        }
+
+        foreach (['stc_rating', 'fire_label', 'thickness', 'sku', 'abbreviation'] as $key) {
+            $payload[$key] = $doorOverview[$key] ?? $payload[$key] ?? null;
+        }
+
+        $payload['ada'] = $doorOverview['ada'] ?? null;
+
+        return $payload;
     }
 
     /**

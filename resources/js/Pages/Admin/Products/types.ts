@@ -256,6 +256,10 @@ export const isWindowProduct = (
     product?: Pick<ProductPayload, 'kind' | 'type'> | null,
 ) => product?.kind === 'window' || product?.type?.kind === 'window';
 
+export const isDoorProduct = (
+    product?: Pick<ProductPayload, 'kind' | 'type'> | null,
+) => product?.kind === 'door' || product?.type?.kind === 'door';
+
 export const isAssemblyProduct = (
     product?: Pick<ProductPayload, 'kind' | 'type'> | null,
 ) =>
