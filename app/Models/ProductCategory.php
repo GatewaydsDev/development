@@ -11,7 +11,6 @@ class ProductCategory extends Model
     protected $fillable = [
         'uuid',
         'name',
-        'kind',
         'sort_order',
     ];
 
@@ -20,6 +19,11 @@ class ProductCategory extends Model
         static::creating(function (ProductCategory $category): void {
             $category->uuid ??= (string) Str::uuid();
         });
+    }
+
+    public function subcategories(): HasMany
+    {
+        return $this->hasMany(ProductSubcategory::class)->orderBy('sort_order')->orderBy('name');
     }
 
     public function products(): HasMany

@@ -30,6 +30,7 @@ class Product extends Model
         'manufacturer_id',
         'product_type_id',
         'product_category_id',
+        'product_subcategory_id',
         'product_model_id',
         'name',
         'abbreviation',
@@ -93,6 +94,11 @@ class Product extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(ProductCategory::class, 'product_category_id');
+    }
+
+    public function subcategory(): BelongsTo
+    {
+        return $this->belongsTo(ProductSubcategory::class, 'product_subcategory_id');
     }
 
     public function productModel(): BelongsTo

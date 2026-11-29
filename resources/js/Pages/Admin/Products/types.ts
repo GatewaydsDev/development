@@ -23,6 +23,12 @@ export type ProductTypeOption = {
 export type ProductCategoryOption = {
     id: number;
     name: string;
+};
+
+export type ProductSubcategoryOption = {
+    id: number;
+    name: string;
+    product_category_id: number;
     kind: 'door' | 'window';
 };
 
@@ -79,6 +85,7 @@ export type ProductCapabilities = {
 
 export type ProductOptions = {
     categories?: ProductCategoryOption[];
+    subcategories?: ProductSubcategoryOption[];
     types?: ProductTypeOption[];
     manufacturers?: ManufacturerOption[];
     models?: ProductModelOption[];
@@ -108,6 +115,8 @@ export type ProductPayload = {
     product_type_id?: number | null;
     product_category_id?: number | null;
     category?: ProductCategoryOption | null;
+    product_subcategory_id?: number | null;
+    subcategory?: ProductSubcategoryOption | null;
     type?: ProductTypeOption | null;
     product_model_id?: number | null;
     model?: ProductModelOption | null;
@@ -168,6 +177,7 @@ export type ProductPayload = {
 export type ProductFormData = {
     product_type_id: string;
     product_category_id: string;
+    product_subcategory_id: string;
     manufacturer_id: string;
     name: string;
     abbreviation: string;
@@ -346,6 +356,11 @@ export const productToFormData = (
         ? String(product.product_category_id)
         : product?.category?.id
           ? String(product.category.id)
+          : '',
+    product_subcategory_id: product?.product_subcategory_id
+        ? String(product.product_subcategory_id)
+        : product?.subcategory?.id
+          ? String(product.subcategory.id)
           : '',
     manufacturer_id: product?.manufacturer_id
         ? String(product.manufacturer_id)

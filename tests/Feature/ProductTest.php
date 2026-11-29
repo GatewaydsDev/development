@@ -13,6 +13,7 @@ use App\Models\DoorPanel;
 use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductSubcategory;
 use App\Models\ProductModel;
 use App\Models\ProductType;
 use App\Models\TaxState;
@@ -42,16 +43,22 @@ test('the create product page includes reusable part options', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Admin/Products/Create')
-            ->has('options.categories', 6)
-            ->where('options.categories.0.name', 'Acoustical Hollow Metal Doors')
-            ->where('options.categories.0.kind', 'door')
-            ->where('options.categories.1.name', 'Acoustical Wood Veneer Doors')
-            ->where('options.categories.2.name', 'SCIF Compliant Hollow Metal Doors')
-            ->where('options.categories.3.name', 'SCIF Compliant Wood Veneer Doors')
-            ->where('options.categories.4.name', 'Door and Lock All in One Box')
-            ->where('options.categories.4.kind', 'door')
-            ->where('options.categories.5.name', 'Acoustical Windows')
-            ->where('options.categories.5.kind', 'window')
+            ->has('options.categories', 5)
+            ->where('options.categories.0.name', 'Acoustical & SCIF')
+            ->where('options.categories.1.name', 'Bullet & Forced Entry')
+            ->where('options.categories.2.name', 'Radio Frequency')
+            ->where('options.categories.3.name', 'Blast & Pressure')
+            ->where('options.categories.4.name', '705 Door & Lock Package')
+            ->has('options.subcategories', 6)
+            ->where('options.subcategories.0.name', 'Acoustical Hollow Metal Doors')
+            ->where('options.subcategories.0.kind', 'door')
+            ->where('options.subcategories.1.name', 'Acoustical Wood Veneer Doors')
+            ->where('options.subcategories.2.name', 'SCIF Compliant Hollow Metal Doors')
+            ->where('options.subcategories.3.name', 'SCIF Compliant Wood Veneer Doors')
+            ->where('options.subcategories.4.name', 'Acoustical Windows')
+            ->where('options.subcategories.4.kind', 'window')
+            ->where('options.subcategories.5.name', 'Door and Lock All in One Box')
+            ->where('options.subcategories.5.kind', 'door')
             ->has('options.types')
             ->where('options.types.0.name', 'Door')
             ->where('options.types.1.name', 'Window')
@@ -121,12 +128,13 @@ test('a product stores the selected category', function () {
     $admin = productAdmin();
     $manufacturer = Manufacturer::create(['name' => 'Gateway Door Systems']);
     $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
-    $category = ProductCategory::query()->where('name', 'SCIF Compliant Hollow Metal Doors')->firstOrFail();
+    $subcategory = ProductSubcategory::query()->where('name', 'SCIF Compliant Hollow Metal Doors')->firstOrFail();
 
     $this->actingAs($admin)
         ->post(route('admin.products.store'), [
             'product_type_id' => $doorType->id,
-            'product_category_id' => $category->id,
+            'product_category_id' => $subcategory->product_category_id,
+            'product_subcategory_id' => $subcategory->id,
             'manufacturer_id' => $manufacturer->id,
             'name' => 'SCIF Door',
         ])
@@ -134,8 +142,48 @@ test('a product stores the selected category', function () {
 
     $product = Product::query()->where('name', 'SCIF Door')->firstOrFail();
 
-    expect($product->product_category_id)->toBe($category->id);
-    expect($product->category?->kind)->toBe('door');
+    expect($product->product_category_id)->toBe($subcategory->product_category_id);
+    expect($product->product_subcategory_id)->toBe($subcategory->id);
+    expect($product->category?->name)->toBe('Acoustical & SCIF');
+    expect($product->subcategory?->kind)->toBe('door');
+});
+
+test('a subcategory can be added under the selected category', function () {
+    $admin = productAdmin();
+    $bullet = ProductCategory::query()->where('name', 'Bullet & Forced Entry')->firstOrFail();
+    $blast = ProductCategory::query()->where('name', 'Blast & Pressure')->firstOrFail();
+
+    $this->actingAs($admin)
+        ->post(route('admin.product-subcategories.store'), [
+            'name' => 'Bullet Resistant Hollow Metal Doors',
+            'product_category_id' => $bullet->id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.product-subcategories.store'), [
+            'name' => 'bullet resistant hollow metal doors',
+            'product_category_id' => $bullet->id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $created = ProductSubcategory::query()
+        ->where('product_category_id', $bullet->id)
+        ->whereRaw('LOWER(name) = ?', ['bullet resistant hollow metal doors'])
+        ->get();
+
+    expect($created)->toHaveCount(1);
+    expect($created->first()?->kind)->toBe('door');
+
+    $this->actingAs($admin)
+        ->post(route('admin.product-subcategories.store'), [
+            'name' => 'Blast Windows',
+            'product_category_id' => $blast->id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(ProductSubcategory::query()->where('name', 'Blast Windows')->firstOrFail()->kind)->toBe('window');
+    expect(ProductSubcategory::query()->where('name', 'Blast Windows')->firstOrFail()->product_category_id)->toBe($blast->id);
 });
 
 test('a door can be created with reusable parts', function () {

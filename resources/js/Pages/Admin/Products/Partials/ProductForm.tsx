@@ -57,8 +57,9 @@ type ProductFormProps = {
 };
 
 const schema = z.object({
-    product_type_id: z.string().trim().min(1, 'Select a category.'),
+    product_type_id: z.string().trim().min(1, 'Select a subcategory.'),
     product_category_id: z.string().trim().min(1, 'Select a category.'),
+    product_subcategory_id: z.string().trim().min(1, 'Select a subcategory.'),
     manufacturer_id: z.string(),
     name: z.string().trim().min(1, 'Enter a name.').max(255),
     abbreviation: z.string().trim().max(255),
@@ -294,15 +295,39 @@ export default function ProductForm({
 
     const selectCategory = (categoryId: string) => {
         setData('product_category_id', categoryId);
-        const category = (options.categories ?? []).find(
-            (item) => String(item.id) === String(categoryId),
-        );
+        setData('product_subcategory_id', '');
+        setData('product_type_id', '');
+    };
 
-        if (!category) {
+    const selectSubcategory = (
+        subcategoryId: string,
+        option?: { product_category_id?: number | string; kind?: string | null },
+    ) => {
+        const saved = (options.subcategories ?? []).find(
+            (item) => String(item.id) === String(subcategoryId),
+        );
+        const subcategory =
+            saved ??
+            (option?.kind
+                ? {
+                      id: Number(subcategoryId),
+                      product_category_id: Number(option.product_category_id),
+                      kind:
+                          option.kind === 'window'
+                              ? ('window' as const)
+                              : ('door' as const),
+                  }
+                : undefined);
+
+        setData('product_subcategory_id', subcategoryId);
+
+        if (!subcategory) {
             return;
         }
 
-        const typeName = category.kind === 'window' ? 'window' : 'door';
+        setData('product_category_id', String(subcategory.product_category_id));
+
+        const typeName = subcategory.kind === 'window' ? 'window' : 'door';
         const type = (options.types ?? []).find(
             (item) => item.name.trim().toLowerCase() === typeName,
         );
@@ -311,6 +336,15 @@ export default function ProductForm({
             selectType(type);
         }
     };
+
+    const subcategoryOptions = (options.subcategories ?? []).filter(
+        (item) =>
+            String(item.product_category_id) ===
+            String(data.product_category_id ?? ''),
+    );
+    const selectedCategoryName = (options.categories ?? []).find(
+        (item) => String(item.id) === String(data.product_category_id ?? ''),
+    )?.name;
 
     const currentModelId = product?.product_model_id ?? product?.model?.id ?? null;
 
@@ -353,6 +387,8 @@ export default function ProductForm({
             const payload = {
                 product_type_id: values.product_type_id,
                 product_category_id: values.product_category_id.trim() || null,
+                product_subcategory_id:
+                    values.product_subcategory_id.trim() || null,
                 manufacturer_id: values.manufacturer_id,
                 name: values.name.trim(),
                 abbreviation: values.abbreviation.trim() || null,
@@ -472,26 +508,60 @@ export default function ProductForm({
                 <CardHeader>
                     <CardTitle>Category</CardTitle>
                     <CardDescription>
-                        {description} Choose the category first. Door
-                        categories open the door form. Acoustical Windows
-                        opens the window form.
+                        {description} Choose the category, then the
+                        subcategory. A door subcategory opens the door form.
+                        A window subcategory opens the window form.
                     </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="grid gap-4 sm:grid-cols-2">
                     <OptionDropdown
                         id="product-category"
                         label="Category"
                         value={data.product_category_id ?? ''}
                         options={options.categories ?? []}
                         placeholder="Select a category"
+                        error={errorMessage(
+                            validationErrors,
+                            'product_category_id',
+                        )}
+                        onChange={(categoryId) => selectCategory(categoryId)}
+                    />
+                    <CreatableSelect
+                        id="product-subcategory"
+                        label="Subcategory"
+                        value={data.product_subcategory_id ?? ''}
+                        options={subcategoryOptions}
+                        popup
+                        allowCreate={Boolean(data.product_category_id)}
+                        disabled={!data.product_category_id}
+                        createRoute={route('admin.product-subcategories.store')}
+                        createExtras={{
+                            product_category_id: String(
+                                data.product_category_id ?? '',
+                            ),
+                        }}
+                        catalogKey="subcategories"
+                        entityLabel="subcategory"
+                        placeholder={
+                            data.product_category_id
+                                ? 'Select or add a subcategory'
+                                : 'Select a category first'
+                        }
+                        hint={
+                            selectedCategoryName
+                                ? `Select an existing subcategory, or add a new subcategory under ${selectedCategoryName}.`
+                                : undefined
+                        }
                         error={
                             errorMessage(
                                 validationErrors,
-                                'product_category_id',
+                                'product_subcategory_id',
                             ) ||
                             errorMessage(validationErrors, 'product_type_id')
                         }
-                        onChange={(categoryId) => selectCategory(categoryId)}
+                        onChange={(subcategoryId, option) =>
+                            selectSubcategory(subcategoryId, option)
+                        }
                     />
                 </CardContent>
             </Card>

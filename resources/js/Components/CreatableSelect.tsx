@@ -494,9 +494,31 @@ export default function CreatableSelect({
                                         ...(catalog?.products ?? []),
                                         ...(catalog?.parts ?? []),
                                     ];
-                            const created = list.find((option) =>
-                                optionMatchesQuery(option, pendingName),
-                            );
+                            const parentId = createExtras.product_category_id;
+                            const created = list.find((option) => {
+                                if (!optionMatchesQuery(option, pendingName)) {
+                                    return false;
+                                }
+
+                                if (
+                                    !parentId ||
+                                    !('product_category_id' in option)
+                                ) {
+                                    return true;
+                                }
+
+                                return (
+                                    String(
+                                        (
+                                            option as CreatableOption & {
+                                                product_category_id?:
+                                                    | number
+                                                    | string;
+                                            }
+                                        ).product_category_id,
+                                    ) === String(parentId)
+                                );
+                            });
 
                             if (created) {
                                 onChange(String(created.id), created);

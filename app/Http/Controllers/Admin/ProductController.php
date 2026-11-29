@@ -17,6 +17,7 @@ use App\Models\DoorHanding;
 use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductSubcategory;
 use App\Models\ProductModel;
 use App\Models\ProductStatePrice;
 use App\Models\ProductType;
@@ -49,6 +50,7 @@ class ProductController extends Controller
         $search = (string) $request->query('search', '');
         $typeId = (int) $request->query('type', 0);
         $categoryId = (int) $request->query('category', 0);
+        $subcategoryId = (int) $request->query('subcategory', 0);
         $highlight = (string) $request->query('highlight', '');
         $specFilters = $this->doorSpecFilters($request);
 
@@ -57,6 +59,7 @@ class ProductController extends Controller
                 $query->orderByRaw('CASE WHEN products.uuid = ? THEN 0 ELSE 1 END', [$highlight]);
             })
             ->orderByRaw('COALESCE((SELECT sort_order FROM product_categories WHERE product_categories.id = products.product_category_id), 9999)')
+            ->orderByRaw('COALESCE((SELECT sort_order FROM product_subcategories WHERE product_subcategories.id = products.product_subcategory_id), 9999)')
             ->orderBy('products.name')
             ->paginate(10)
             ->withQueryString();
@@ -69,6 +72,7 @@ class ProductController extends Controller
                 'search' => $search,
                 'type' => $typeId > 0 ? $typeId : '',
                 'category' => $categoryId > 0 ? $categoryId : '',
+                'subcategory' => $subcategoryId > 0 ? $subcategoryId : '',
                 'specs' => $specFilters,
                 'highlight' => $highlight !== '' ? $highlight : null,
             ],
@@ -495,6 +499,47 @@ class ProductController extends Controller
         return back()->with('success', 'Handing added successfully.');
     }
 
+    public function storeSubcategory(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'product_category_id' => [
+                'required',
+                'integer',
+                Rule::exists(ProductCategory::class, 'id'),
+            ],
+        ]);
+
+        $name = trim($validated['name']);
+        $categoryId = (int) $validated['product_category_id'];
+        $existing = ProductSubcategory::query()
+            ->where('product_category_id', $categoryId)
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing) {
+            return back()->with('success', 'Subcategory already exists.');
+        }
+
+        $sortOrder = (int) ProductSubcategory::query()
+            ->where('product_category_id', $categoryId)
+            ->max('sort_order');
+
+        ProductSubcategory::create([
+            'product_category_id' => $categoryId,
+            'name' => $name,
+            'kind' => preg_match('/\bwindows?\b/i', $name) === 1 ? 'window' : 'door',
+            'sort_order' => $sortOrder + 1,
+        ]);
+
+        return back()->with('success', 'Subcategory added successfully.');
+    }
+
     public function storeGlassType(Request $request): RedirectResponse
     {
         return $this->storeReusableCatalog($request, WindowGlassType::class, 'Glass type');
@@ -547,7 +592,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canView($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
 
         return Inertia::render('Admin/Products/Show', [
             'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
@@ -559,7 +604,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canUpdate($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
 
         return Inertia::render('Admin/Products/Edit', [
             'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
@@ -656,6 +701,11 @@ class ProductController extends Controller
                 'nullable',
                 'integer',
                 Rule::exists(ProductCategory::class, 'id'),
+            ],
+            'product_subcategory_id' => [
+                'nullable',
+                'integer',
+                Rule::exists(ProductSubcategory::class, 'id'),
             ],
             'description' => ['nullable', 'string', 'max:65000'],
             'notes' => ['nullable', 'string', 'max:65000'],
@@ -813,6 +863,30 @@ class ProductController extends Controller
 
     /**
      * @param  array<string, mixed>  $validated
+     */
+    private function categoryIdFor(array $validated, ?Product $product): ?int
+    {
+        $subcategoryId = array_key_exists('product_subcategory_id', $validated)
+            ? ($validated['product_subcategory_id'] ?: null)
+            : $product?->product_subcategory_id;
+
+        if ($subcategoryId) {
+            $parentId = ProductSubcategory::query()->whereKey($subcategoryId)->value('product_category_id');
+
+            if ($parentId) {
+                return (int) $parentId;
+            }
+        }
+
+        $categoryId = array_key_exists('product_category_id', $validated)
+            ? ($validated['product_category_id'] ?: null)
+            : $product?->product_category_id;
+
+        return $categoryId ? (int) $categoryId : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
      * @return array<string, mixed>
      */
     private function productAttributes(Request $request, array $validated, ?Product $product = null): array
@@ -836,9 +910,10 @@ class ProductController extends Controller
         $attributes = [
             'manufacturer_id' => $validated['manufacturer_id'],
             'product_type_id' => $validated['product_type_id'],
-            'product_category_id' => array_key_exists('product_category_id', $validated)
-                ? ($validated['product_category_id'] ?: null)
-                : $product?->product_category_id,
+            'product_category_id' => $this->categoryIdFor($validated, $product),
+            'product_subcategory_id' => array_key_exists('product_subcategory_id', $validated)
+                ? ($validated['product_subcategory_id'] ?: null)
+                : $product?->product_subcategory_id,
             'product_model_id' => $productModel?->id,
             'name' => $productModel?->name ?? ($validated['name'] ?? null),
             'abbreviation' => $this->nullableString($validated['abbreviation'] ?? null),
@@ -1331,13 +1406,15 @@ class ProductController extends Controller
         $search = (string) $request->query('search', '');
         $typeId = (int) $request->query('type', 0);
         $categoryId = (int) $request->query('category', 0);
+        $subcategoryId = (int) $request->query('subcategory', 0);
 
         return Product::query()
             ->with([
                 'manufacturer:id,name',
                 'productModel:id,name',
                 'productType:id,name,allows_parts',
-                'category:id,name,kind',
+                'category:id,name',
+                'subcategory:id,name,kind,product_category_id',
                 'parts:id,name',
                 'doors:id,name',
                 'constructions:id,name',
@@ -1380,6 +1457,9 @@ class ProductController extends Controller
                         ->orWhereHas('category', function ($query) use ($search): void {
                             $query->where('name', 'like', "%{$search}%");
                         })
+                        ->orWhereHas('subcategory', function ($query) use ($search): void {
+                            $query->where('name', 'like', "%{$search}%");
+                        })
                         ->orWhereHas('parts', function ($query) use ($search): void {
                             $query->where('name', 'like', "%{$search}%");
                         })
@@ -1411,6 +1491,7 @@ class ProductController extends Controller
             })
             ->when($typeId > 0, fn ($query) => $query->where('product_type_id', $typeId))
             ->when($categoryId > 0, fn ($query) => $query->where('product_category_id', $categoryId))
+            ->when($subcategoryId > 0, fn ($query) => $query->where('product_subcategory_id', $subcategoryId))
             ->tap(fn (Builder $query) => $this->applyDoorSpecFilters($query, $request));
     }
 
@@ -1503,7 +1584,15 @@ class ProductController extends Controller
                 ? [
                     'id' => $product->category->id,
                     'name' => $product->category->name,
-                    'kind' => $product->category->kind,
+                ]
+                : null,
+            'product_subcategory_id' => $product->product_subcategory_id,
+            'subcategory' => $product->relationLoaded('subcategory') && $product->subcategory
+                ? [
+                    'id' => $product->subcategory->id,
+                    'name' => $product->subcategory->name,
+                    'product_category_id' => $product->subcategory->product_category_id,
+                    'kind' => $product->subcategory->kind,
                 ]
                 : null,
             'type' => $product->productType
@@ -1743,11 +1832,29 @@ class ProductController extends Controller
             'categories' => ProductCategory::query()
                 ->orderBy('sort_order')
                 ->orderBy('name')
-                ->get(['id', 'name', 'kind'])
+                ->get(['id', 'name'])
                 ->map(fn (ProductCategory $category): array => [
                     'id' => $category->id,
                     'name' => $category->name,
-                    'kind' => $category->kind,
+                ])
+                ->all(),
+            'subcategories' => ProductSubcategory::query()
+                ->select([
+                    'product_subcategories.id',
+                    'product_subcategories.name',
+                    'product_subcategories.kind',
+                    'product_subcategories.product_category_id',
+                ])
+                ->join('product_categories', 'product_categories.id', '=', 'product_subcategories.product_category_id')
+                ->orderBy('product_categories.sort_order')
+                ->orderBy('product_subcategories.sort_order')
+                ->orderBy('product_subcategories.name')
+                ->get()
+                ->map(fn (ProductSubcategory $subcategory): array => [
+                    'id' => $subcategory->id,
+                    'name' => $subcategory->name,
+                    'product_category_id' => $subcategory->product_category_id,
+                    'kind' => $subcategory->kind,
                 ])
                 ->all(),
             'types' => ProductType::query()

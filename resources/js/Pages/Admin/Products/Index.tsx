@@ -41,6 +41,7 @@ type IndexProps = {
         search?: string;
         type?: number | string;
         category?: number | string;
+        subcategory?: number | string;
         specs?: Record<string, number | string>;
         highlight?: string | null;
     };
@@ -262,6 +263,9 @@ export default function Index({ filters, options, products }: IndexProps) {
     const [category, setCategory] = useState(
         filters.category ? String(filters.category) : '',
     );
+    const [subcategory, setSubcategory] = useState(
+        filters.subcategory ? String(filters.subcategory) : '',
+    );
     const [specs, setSpecs] = useState<Record<string, string>>(() =>
         Object.fromEntries(
             doorSpecFilters.map((filter) => [
@@ -276,6 +280,7 @@ export default function Index({ filters, options, products }: IndexProps) {
         search,
         type,
         category,
+        subcategory,
         ...selectedSpecs(specs),
     };
     const highlightedProductUuid = filters.highlight ?? null;
@@ -302,6 +307,7 @@ export default function Index({ filters, options, products }: IndexProps) {
     const clearSearch = () => {
         setSearch('');
         setCategory('');
+        setSubcategory('');
         setSpecs(
             Object.fromEntries(
                 doorSpecFilters.map((filter) => [filter.key, '']),
@@ -317,6 +323,7 @@ export default function Index({ filters, options, products }: IndexProps) {
         search: search || undefined,
         type: type || undefined,
         category: category || undefined,
+        subcategory: subcategory || undefined,
         ...selectedSpecs(specs),
     };
 
@@ -444,6 +451,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 {
                                                     type,
                                                     category,
+                                                    subcategory,
                                                     ...selectedSpecs(specs),
                                                 },
                                                 { preserveState: true, replace: true },
@@ -454,9 +462,10 @@ export default function Index({ filters, options, products }: IndexProps) {
                                     />
                                     <select
                                         value={category}
-                                        onChange={(event) =>
-                                            setCategory(event.target.value)
-                                        }
+                                        onChange={(event) => {
+                                            setCategory(event.target.value);
+                                            setSubcategory('');
+                                        }}
                                         aria-label="Category"
                                         className="h-11 w-full rounded-md border border-border bg-background px-4 text-sm text-foreground"
                                     >
@@ -469,6 +478,32 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 {item.name}
                                             </option>
                                         ))}
+                                    </select>
+                                    <select
+                                        value={subcategory}
+                                        onChange={(event) =>
+                                            setSubcategory(event.target.value)
+                                        }
+                                        aria-label="Subcategory"
+                                        className="h-11 w-full rounded-md border border-border bg-background px-4 text-sm text-foreground"
+                                    >
+                                        <option value="">All subcategories</option>
+                                        {(options.subcategories ?? [])
+                                            .filter(
+                                                (item) =>
+                                                    category === '' ||
+                                                    String(
+                                                        item.product_category_id,
+                                                    ) === category,
+                                            )
+                                            .map((item) => (
+                                                <option
+                                                    key={item.id}
+                                                    value={item.id}
+                                                >
+                                                    {item.name}
+                                                </option>
+                                            ))}
                                     </select>
                                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1">
                                         {doorSpecFilters.map((filter) => {
@@ -643,6 +678,11 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                     {product.category?.name ||
                                                         'No category'}
                                                 </p>
+                                                {product.subcategory?.name ? (
+                                                    <p className="text-sm wrap-break-word text-foreground">
+                                                        {product.subcategory.name}
+                                                    </p>
+                                                ) : null}
                                                 <p className="font-medium text-foreground wrap-break-word">
                                                     {product.name}
                                                 </p>

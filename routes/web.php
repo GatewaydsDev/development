@@ -991,6 +991,8 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('door-thresholds.store');
         Route::post('/door-handings', [ProductController::class, 'storeHanding'])
             ->name('door-handings.store');
+        Route::post('/product-subcategories', [ProductController::class, 'storeSubcategory'])
+            ->name('product-subcategories.store');
         Route::post('/window-glass-types', [ProductController::class, 'storeGlassType'])
             ->name('window-glass-types.store');
         Route::post('/window-glazing-types', [ProductController::class, 'storeGlazingType'])

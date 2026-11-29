@@ -185,6 +185,10 @@ export default function Show({ product, options }: ShowProps) {
                                     value={product.category?.name}
                                 />
                                 <DetailItem
+                                    label="Subcategory"
+                                    value={product.subcategory?.name}
+                                />
+                                <DetailItem
                                     label="Type"
                                     value={
                                         product.type?.name ||
