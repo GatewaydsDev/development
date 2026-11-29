@@ -12,6 +12,7 @@ use App\Models\DoorHanding;
 use App\Models\DoorPanel;
 use App\Models\Manufacturer;
 use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\ProductModel;
 use App\Models\ProductType;
 use App\Models\TaxState;
@@ -20,8 +21,6 @@ use App\Models\UserLevel;
 use App\Models\WindowGlassType;
 use App\Models\WindowGlazingType;
 use App\Models\WindowSeal;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function productAdmin(): User
@@ -43,6 +42,16 @@ test('the create product page includes reusable part options', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Admin/Products/Create')
+            ->has('options.categories', 6)
+            ->where('options.categories.0.name', 'Acoustical Hollow Metal Doors')
+            ->where('options.categories.0.kind', 'door')
+            ->where('options.categories.1.name', 'Acoustical Wood Veneer Doors')
+            ->where('options.categories.2.name', 'SCIF Compliant Hollow Metal Doors')
+            ->where('options.categories.3.name', 'SCIF Compliant Wood Veneer Doors')
+            ->where('options.categories.4.name', 'Door and Lock All in One Box')
+            ->where('options.categories.4.kind', 'door')
+            ->where('options.categories.5.name', 'Acoustical Windows')
+            ->where('options.categories.5.kind', 'window')
             ->has('options.types')
             ->where('options.types.0.name', 'Door')
             ->where('options.types.1.name', 'Window')
@@ -65,6 +74,68 @@ test('the create product page includes reusable part options', function () {
             ->has('options.taxStates')
             ->has('options.parts')
         );
+});
+
+test('the product list filters a door by handing and frame together', function () {
+    $admin = productAdmin();
+    $manufacturer = Manufacturer::create(['name' => 'Filter Co']);
+    $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
+    $left = DoorHanding::query()->where('name', 'Left Hand')->firstOrFail();
+    $right = DoorHanding::query()->where('name', 'Right Hand')->firstOrFail();
+    $slipIn = DoorFrame::query()->where('name', 'Slip-in with trim')->firstOrFail();
+
+    $match = Product::create([
+        'name' => 'Filter Match Door',
+        'kind' => Product::KIND_DOOR,
+        'product_type_id' => $doorType->id,
+        'manufacturer_id' => $manufacturer->id,
+    ]);
+    $match->handings()->sync([$left->id]);
+    $match->frames()->sync([$slipIn->id]);
+
+    $other = Product::create([
+        'name' => 'Filter Other Door',
+        'kind' => Product::KIND_DOOR,
+        'product_type_id' => $doorType->id,
+        'manufacturer_id' => $manufacturer->id,
+    ]);
+    $other->handings()->sync([$right->id]);
+    $other->frames()->sync([$slipIn->id]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.index', [
+            'handing' => $left->id,
+            'frame' => $slipIn->id,
+        ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Products/Index')
+            ->where('filters.specs.handing', $left->id)
+            ->where('filters.specs.frame', $slipIn->id)
+            ->has('products.data', 1)
+            ->where('products.data.0.name', 'Filter Match Door')
+        );
+});
+
+test('a product stores the selected category', function () {
+    $admin = productAdmin();
+    $manufacturer = Manufacturer::create(['name' => 'Gateway Door Systems']);
+    $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
+    $category = ProductCategory::query()->where('name', 'SCIF Compliant Hollow Metal Doors')->firstOrFail();
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $category->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'SCIF Door',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $product = Product::query()->where('name', 'SCIF Door')->firstOrFail();
+
+    expect($product->product_category_id)->toBe($category->id);
+    expect($product->category?->kind)->toBe('door');
 });
 
 test('a door can be created with reusable parts', function () {
@@ -415,9 +486,7 @@ test('door parts are reusable across products', function () {
     expect(Product::query()->whereRaw('LOWER(name) = ?', ['mortise lockset'])->count())->toBe(1);
 });
 
-test('a door can be created with construction ratings and a specification pdf', function () {
-    Storage::fake('public');
-
+test('a door can be created with construction ratings', function () {
     $admin = productAdmin();
     $manufacturer = Manufacturer::create(['name' => 'Overly']);
     $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
@@ -440,7 +509,6 @@ test('a door can be created with construction ratings and a specification pdf', 
     $threshold = DoorThreshold::query()->where('name', '¼″ aluminum threshold')->firstOrFail();
     $leftHand = DoorHanding::query()->where('name', 'Left Hand')->firstOrFail();
     $rightHand = DoorHanding::query()->where('name', 'Right Hand')->firstOrFail();
-    $pdf = UploadedFile::fake()->create('door-spec.pdf', 120, 'application/pdf');
 
     $this->actingAs($admin)
         ->post(route('admin.products.store'), [
@@ -490,7 +558,6 @@ test('a door can be created with construction ratings and a specification pdf', 
             'ada' => '1',
             'fire_label' => '90 min',
             'thickness' => '1 3/4"',
-            'spec_pdf' => $pdf,
             'constructions' => [
                 ['construction_id' => $metal->id],
                 ['construction_id' => $wood->id],
@@ -518,8 +585,6 @@ test('a door can be created with construction ratings and a specification pdf', 
     expect((bool) $door->ada)->toBeTrue();
     expect($door->fire_label)->toBe('90 min');
     expect($door->thickness)->toBe('1 3/4"');
-    expect($door->spec_pdf_path)->not->toBeNull();
-    expect(Storage::disk('public')->exists($door->spec_pdf_path))->toBeTrue();
     expect($door->constructions->pluck('name')->all())->toEqualCanonicalizing(['Metal', 'Wood']);
 });
 

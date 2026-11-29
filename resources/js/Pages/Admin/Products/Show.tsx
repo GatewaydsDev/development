@@ -19,7 +19,6 @@ import {
     CardTitle,
 } from '@/Components/ui/card';
 import FormSection from '@/Components/ContactDirectory/FormSection';
-import { doorSpecSections } from './doorSpecSections';
 import { notesToHtml } from '@/lib/notesHtml';
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
@@ -29,7 +28,6 @@ import {
     AudioLinesIcon,
     Columns3Icon,
     EditIcon,
-    FileTextIcon,
     FrameIcon,
     PackageIcon,
     PaintbrushIcon,
@@ -37,7 +35,6 @@ import {
     RectangleHorizontalIcon,
     TrashIcon,
     UnfoldHorizontalIcon,
-    type LucideIcon,
 } from 'lucide-react';
 import {
     applyMarkup,
@@ -76,17 +73,6 @@ function DetailItem({
         </div>
     );
 }
-
-const doorSectionIcons: Record<string, { icon: LucideIcon; tone: 'emerald' | 'sky' | 'amber' | 'violet' }> = {
-    configurations: { icon: Columns3Icon, tone: 'sky' },
-    frame: { icon: FrameIcon, tone: 'amber' },
-    door_panel: { icon: PanelTopIcon, tone: 'violet' },
-    custom_finishes: { icon: PaintbrushIcon, tone: 'emerald' },
-    standard_hinge: { icon: UnfoldHorizontalIcon, tone: 'sky' },
-    sound_seal: { icon: AudioLinesIcon, tone: 'amber' },
-    vision_lights: { icon: AppWindowIcon, tone: 'violet' },
-    thresholds: { icon: RectangleHorizontalIcon, tone: 'emerald' },
-};
 
 export default function Show({ product, options }: ShowProps) {
     const isDoor = product.kind === 'door' || product.type?.kind === 'door';
@@ -193,6 +179,10 @@ export default function Show({ product, options }: ShowProps) {
                                 <DetailItem
                                     label="Manufacturer"
                                     value={product.manufacturer?.name}
+                                />
+                                <DetailItem
+                                    label="Category"
+                                    value={product.category?.name}
                                 />
                                 <DetailItem
                                     label="Type"
@@ -554,22 +544,6 @@ export default function Show({ product, options }: ShowProps) {
                                         value={product.thickness}
                                     />
                                 </dl>
-                                {product.spec_pdf_url ? (
-                                    <a
-                                        href={product.spec_pdf_url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex items-center gap-2 text-sm font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
-                                    >
-                                        <FileTextIcon className="size-4" />
-                                        {product.spec_pdf_name ||
-                                            `${product.type?.name || kindLabel(product.kind)} information PDF`}
-                                    </a>
-                                ) : (
-                                    <p className="text-sm text-muted-foreground">
-                                        No specification PDF uploaded.
-                                    </p>
-                                )}
                             </CardContent>
                         </Card>
                     ) : null}
@@ -783,28 +757,6 @@ export default function Show({ product, options }: ShowProps) {
                                     </p>
                                 )}
                             </FormSection>
-                            {doorSpecSections(product.spec_sections).map((section) => {
-                                const presentation = doorSectionIcons[section.key] ?? {
-                                    icon: FileTextIcon,
-                                    tone: 'sky' as const,
-                                };
-
-                                return (
-                                    <FormSection
-                                        key={section.key}
-                                        icon={presentation.icon}
-                                        title={section.title}
-                                        tone={presentation.tone}
-                                    >
-                                        <div
-                                            className="prose prose-sm max-w-none text-foreground dark:prose-invert"
-                                            dangerouslySetInnerHTML={{
-                                                __html: notesToHtml(section.body),
-                                            }}
-                                        />
-                                    </FormSection>
-                                );
-                            })}
                         </>
                     ) : !isAssemblyProduct(product) ? (
                         <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">

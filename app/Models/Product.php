@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class Product extends Model
@@ -30,14 +29,13 @@ class Product extends Model
         'uuid',
         'manufacturer_id',
         'product_type_id',
+        'product_category_id',
         'product_model_id',
         'name',
         'abbreviation',
         'sku',
         'kind',
         'description',
-        'description_title',
-        'spec_sections',
         'notes',
         'rf_shielding',
         'stc_rating',
@@ -49,7 +47,6 @@ class Product extends Model
         'window_glass_type_id',
         'window_glazing_type_id',
         'window_seal_id',
-        'spec_pdf_path',
         'price',
         'markup_percent',
         'min_markup_percent',
@@ -60,7 +57,6 @@ class Product extends Model
     protected function casts(): array
     {
         return [
-            'spec_sections' => 'array',
             'price' => 'decimal:2',
             'markup_percent' => 'decimal:2',
             'min_markup_percent' => 'decimal:2',
@@ -82,9 +78,6 @@ class Product extends Model
             $product->syncProductModel();
         });
 
-        static::deleting(function (Product $product): void {
-            $product->deleteSpecPdf();
-        });
     }
 
     public function manufacturer(): BelongsTo
@@ -95,6 +88,11 @@ class Product extends Model
     public function productType(): BelongsTo
     {
         return $this->belongsTo(ProductType::class);
+    }
+
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(ProductCategory::class, 'product_category_id');
     }
 
     public function productModel(): BelongsTo
@@ -210,16 +208,6 @@ class Product extends Model
     public function seal(): BelongsTo
     {
         return $this->belongsTo(WindowSeal::class, 'window_seal_id');
-    }
-
-    public function deleteSpecPdf(): void
-    {
-        if (! $this->spec_pdf_path) {
-            return;
-        }
-
-        Storage::disk('public')->delete($this->spec_pdf_path);
-        $this->spec_pdf_path = null;
     }
 
     public function syncProductModel(): void

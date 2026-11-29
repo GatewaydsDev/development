@@ -16,6 +16,7 @@ use App\Models\DoorPanel;
 use App\Models\DoorHanding;
 use App\Models\Manufacturer;
 use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\ProductModel;
 use App\Models\ProductStatePrice;
 use App\Models\ProductType;
@@ -34,7 +35,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -48,13 +48,16 @@ class ProductController extends Controller
 
         $search = (string) $request->query('search', '');
         $typeId = (int) $request->query('type', 0);
+        $categoryId = (int) $request->query('category', 0);
         $highlight = (string) $request->query('highlight', '');
+        $specFilters = $this->doorSpecFilters($request);
 
         $products = $this->productListingQuery($request)
             ->when($highlight !== '', function ($query) use ($highlight): void {
-                $query->orderByRaw('CASE WHEN uuid = ? THEN 0 ELSE 1 END', [$highlight]);
+                $query->orderByRaw('CASE WHEN products.uuid = ? THEN 0 ELSE 1 END', [$highlight]);
             })
-            ->orderBy('id')
+            ->orderByRaw('COALESCE((SELECT sort_order FROM product_categories WHERE product_categories.id = products.product_category_id), 9999)')
+            ->orderBy('products.name')
             ->paginate(10)
             ->withQueryString();
         $doorOverview = ProductViews::forProducts(
@@ -65,6 +68,8 @@ class ProductController extends Controller
             'filters' => [
                 'search' => $search,
                 'type' => $typeId > 0 ? $typeId : '',
+                'category' => $categoryId > 0 ? $categoryId : '',
+                'specs' => $specFilters,
                 'highlight' => $highlight !== '' ? $highlight : null,
             ],
             'options' => $this->options($request->user()),
@@ -542,7 +547,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canView($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
 
         return Inertia::render('Admin/Products/Show', [
             'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
@@ -554,7 +559,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canUpdate($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
 
         return Inertia::render('Admin/Products/Edit', [
             'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
@@ -647,12 +652,12 @@ class ProductController extends Controller
                 'integer',
                 Rule::exists(ProductType::class, 'id'),
             ],
+            'product_category_id' => [
+                'nullable',
+                'integer',
+                Rule::exists(ProductCategory::class, 'id'),
+            ],
             'description' => ['nullable', 'string', 'max:65000'],
-            'description_title' => ['nullable', 'string', 'max:255'],
-            'spec_sections' => ['array'],
-            'spec_sections.*.key' => ['required', 'string', 'max:100'],
-            'spec_sections.*.title' => ['nullable', 'string', 'max:255'],
-            'spec_sections.*.body' => ['nullable', 'string', 'max:65000'],
             'notes' => ['nullable', 'string', 'max:65000'],
             'rf_shielding' => ['nullable', 'string', 'max:255'],
             'stc_rating' => [
@@ -683,8 +688,6 @@ class ProductController extends Controller
                 'integer',
                 Rule::exists(WindowSeal::class, 'id'),
             ],
-            'spec_pdf' => ['nullable', 'file', 'mimes:pdf', 'max:10240'],
-            'remove_spec_pdf' => ['boolean'],
             'price' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
             'markup_percent' => ['nullable', 'numeric', 'min:0', 'max:999.99'],
             'min_markup_percent' => [
@@ -833,6 +836,9 @@ class ProductController extends Controller
         $attributes = [
             'manufacturer_id' => $validated['manufacturer_id'],
             'product_type_id' => $validated['product_type_id'],
+            'product_category_id' => array_key_exists('product_category_id', $validated)
+                ? ($validated['product_category_id'] ?: null)
+                : $product?->product_category_id,
             'product_model_id' => $productModel?->id,
             'name' => $productModel?->name ?? ($validated['name'] ?? null),
             'abbreviation' => $this->nullableString($validated['abbreviation'] ?? null),
@@ -853,14 +859,6 @@ class ProductController extends Controller
             'window_seal_id' => $isWindow ? $this->nullableId($validated['window_seal_id'] ?? null) : null,
         ];
 
-        if (array_key_exists('description_title', $validated)) {
-            $attributes['description_title'] = $this->nullableString($validated['description_title'] ?? null);
-        }
-
-        if (array_key_exists('spec_sections', $validated)) {
-            $attributes['spec_sections'] = $isDoor ? array_values($validated['spec_sections']) : null;
-        }
-
         if (
             array_key_exists('price', $validated)
             || array_key_exists('markup_percent', $validated)
@@ -873,29 +871,6 @@ class ProductController extends Controller
             $attributes['min_markup_percent'] = $isAssembly ? null : ($validated['min_markup_percent'] ?? null);
             $attributes['tax_state_id'] = $taxStateId;
             $attributes['tax_rate'] = $taxStateId ? ($validated['tax_rate'] ?? null) : null;
-        }
-
-        if (! $isAssembly) {
-            if ($product?->spec_pdf_path) {
-                $product->deleteSpecPdf();
-            }
-
-            $attributes['spec_pdf_path'] = null;
-
-            return $attributes;
-        }
-
-        if ($request->boolean('remove_spec_pdf') && $product?->spec_pdf_path) {
-            $product->deleteSpecPdf();
-            $attributes['spec_pdf_path'] = null;
-        }
-
-        if ($request->hasFile('spec_pdf')) {
-            if ($product?->spec_pdf_path) {
-                Storage::disk('public')->delete($product->spec_pdf_path);
-            }
-
-            $attributes['spec_pdf_path'] = $request->file('spec_pdf')->store('product-specs', 'public');
         }
 
         return $attributes;
@@ -1355,12 +1330,14 @@ class ProductController extends Controller
     {
         $search = (string) $request->query('search', '');
         $typeId = (int) $request->query('type', 0);
+        $categoryId = (int) $request->query('category', 0);
 
         return Product::query()
             ->with([
                 'manufacturer:id,name',
                 'productModel:id,name',
                 'productType:id,name,allows_parts',
+                'category:id,name,kind',
                 'parts:id,name',
                 'doors:id,name',
                 'constructions:id,name',
@@ -1400,6 +1377,9 @@ class ProductController extends Controller
                         ->orWhereHas('productType', function ($query) use ($search): void {
                             $query->where('name', 'like', "%{$search}%");
                         })
+                        ->orWhereHas('category', function ($query) use ($search): void {
+                            $query->where('name', 'like', "%{$search}%");
+                        })
                         ->orWhereHas('parts', function ($query) use ($search): void {
                             $query->where('name', 'like', "%{$search}%");
                         })
@@ -1429,7 +1409,62 @@ class ProductController extends Controller
                         });
                 });
             })
-            ->when($typeId > 0, fn ($query) => $query->where('product_type_id', $typeId));
+            ->when($typeId > 0, fn ($query) => $query->where('product_type_id', $typeId))
+            ->when($categoryId > 0, fn ($query) => $query->where('product_category_id', $categoryId))
+            ->tap(fn (Builder $query) => $this->applyDoorSpecFilters($query, $request));
+    }
+
+    /**
+     * Exact door-catalog filters. Each selected value must be on the product.
+     *
+     * @return array<string, int|string>
+     */
+    private function doorSpecFilters(Request $request): array
+    {
+        $filters = [];
+
+        foreach (array_keys($this->doorSpecRelations()) as $param) {
+            $id = (int) $request->query($param, 0);
+            $filters[$param] = $id > 0 ? $id : '';
+        }
+
+        return $filters;
+    }
+
+    /**
+     * @param  Builder<Product>  $query
+     */
+    private function applyDoorSpecFilters(Builder $query, Request $request): void
+    {
+        foreach ($this->doorSpecRelations() as $param => $relation) {
+            $id = (int) $request->query($param, 0);
+
+            if ($id < 1) {
+                continue;
+            }
+
+            $query->whereHas($relation, function ($related) use ($id): void {
+                $related->whereKey($id);
+            });
+        }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function doorSpecRelations(): array
+    {
+        return [
+            'configuration' => 'configurations',
+            'handing' => 'handings',
+            'frame' => 'frames',
+            'panel' => 'panels',
+            'finish' => 'finishes',
+            'hinge' => 'hinges',
+            'sound_seal' => 'soundSeals',
+            'vision_light' => 'visionLights',
+            'threshold' => 'thresholds',
+        ];
     }
 
     private function catalogDocument(Request $request): ProductCatalogDocument
@@ -1463,6 +1498,14 @@ class ProductController extends Controller
                 ]
                 : null,
             'product_type_id' => $product->product_type_id,
+            'product_category_id' => $product->product_category_id,
+            'category' => $product->relationLoaded('category') && $product->category
+                ? [
+                    'id' => $product->category->id,
+                    'name' => $product->category->name,
+                    'kind' => $product->category->kind,
+                ]
+                : null,
             'type' => $product->productType
                 ? [
                     'id' => $product->productType->id,
@@ -1564,8 +1607,6 @@ class ProductController extends Controller
                 : [],
             'kind' => $product->kind,
             'description' => $summary ? null : $product->description,
-            'description_title' => $summary ? null : $product->description_title,
-            'spec_sections' => $summary ? null : ($product->spec_sections ?? []),
             'notes' => $summary ? null : $product->notes,
             'rf_shielding' => $summary ? null : $product->rf_shielding,
             'stc_rating' => $product->stc_rating,
@@ -1580,12 +1621,6 @@ class ProductController extends Controller
             'glass_type' => $this->namedCatalogOption($product->glassType),
             'glazing_type' => $this->namedCatalogOption($product->glazingType),
             'seal' => $this->namedCatalogOption($product->seal),
-            'spec_pdf_url' => $product->spec_pdf_path
-                ? asset('storage/'.$product->spec_pdf_path)
-                : null,
-            'spec_pdf_name' => $product->spec_pdf_path
-                ? basename($product->spec_pdf_path)
-                : null,
             'price' => $product->price,
             'markup_percent' => $summary ? null : $product->markup_percent,
             'min_markup_percent' => $summary ? null : $product->min_markup_percent,
@@ -1705,6 +1740,16 @@ class ProductController extends Controller
         ProductType::ensureCanonical();
 
         return [
+            'categories' => ProductCategory::query()
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(['id', 'name', 'kind'])
+                ->map(fn (ProductCategory $category): array => [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'kind' => $category->kind,
+                ])
+                ->all(),
             'types' => ProductType::query()
                 ->whereIn('name', ProductType::canonicalNames())
                 ->orderBy('sort_order')

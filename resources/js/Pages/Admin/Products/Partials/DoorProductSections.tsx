@@ -50,26 +50,11 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { FieldErrors, FieldPath, PathValue } from 'react-hook-form';
-import {
-    doorSpecSections,
-    type DoorSpecSection,
-} from '../doorSpecSections';
 import type {
     DoorConfigurationOption,
     ManufacturerOption,
     ProductFormData,
 } from '../types';
-
-const sectionIcons: Record<string, { icon: LucideIcon; tone: 'emerald' | 'sky' | 'amber' | 'violet' }> = {
-    configurations: { icon: Columns3Icon, tone: 'sky' },
-    frame: { icon: FrameIcon, tone: 'amber' },
-    door_panel: { icon: PanelTopIcon, tone: 'violet' },
-    custom_finishes: { icon: PaintbrushIcon, tone: 'emerald' },
-    standard_hinge: { icon: UnfoldHorizontalIcon, tone: 'sky' },
-    sound_seal: { icon: AudioLinesIcon, tone: 'amber' },
-    vision_lights: { icon: AppWindowIcon, tone: 'violet' },
-    thresholds: { icon: RectangleHorizontalIcon, tone: 'emerald' },
-};
 
 type DoorProductSectionsProps = {
     data: ProductFormData;
@@ -131,19 +116,6 @@ export default function DoorProductSections({
     clearNameError,
     onModelBlur,
 }: DoorProductSectionsProps) {
-    const sections = (
-        data.spec_sections?.length ? data.spec_sections : doorSpecSections()
-    ).filter(
-        (section) =>
-            section.key !== 'configurations' &&
-            section.key !== 'frame' &&
-            section.key !== 'door_panel' &&
-            section.key !== 'custom_finishes' &&
-            section.key !== 'standard_hinge' &&
-            section.key !== 'sound_seal' &&
-            section.key !== 'vision_lights' &&
-            section.key !== 'thresholds',
-    );
     const configurationRows = data.configurations ?? [];
     const handingRows = data.handings ?? [];
     const frameRows = data.frames ?? [];
@@ -519,33 +491,6 @@ export default function DoorProductSections({
                 ))}
             </div>
 
-            {sections.map((section, index) => {
-                const presentation = sectionIcons[section.key] ?? {
-                    icon: FileTextIcon,
-                    tone: 'sky' as const,
-                };
-
-                return (
-                    <FormSection
-                        key={section.key || index}
-                        icon={presentation.icon}
-                        title={section.title}
-                        tone={presentation.tone}
-                    >
-                        <RichTextEditor
-                            id={`product-spec-${section.key || index}`}
-                            compact
-                            showPlaceholders={false}
-                            allowSideToolbar={false}
-                            value={notesToHtml(section.body)}
-                            onChange={(html) =>
-                                updateSection(sections, index, html, setData)
-                            }
-                        />
-                    </FormSection>
-                );
-            })}
-
             <FormSection
                 icon={FileTextIcon}
                 title="Additional description/notes"
@@ -832,20 +777,6 @@ function CatalogCard({
                 ) : null}
             </div>
         </FormSection>
-    );
-}
-
-function updateSection(
-    sections: DoorSpecSection[],
-    index: number,
-    html: string,
-    setData: DoorProductSectionsProps['setData'],
-) {
-    setData(
-        'spec_sections',
-        sections.map((section, sectionIndex) =>
-            sectionIndex === index ? { ...section, body: html } : section,
-        ),
     );
 }
 

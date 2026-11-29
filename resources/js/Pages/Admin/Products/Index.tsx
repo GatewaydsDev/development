@@ -16,6 +16,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { applyMarkup, formatCurrency } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import {
+    ChevronDownIcon,
     EditIcon,
     EyeIcon,
     FileTextIcon,
@@ -39,17 +40,44 @@ type IndexProps = {
     filters: {
         search?: string;
         type?: number | string;
+        category?: number | string;
+        specs?: Record<string, number | string>;
         highlight?: string | null;
     };
     options: ProductOptions;
     products: ProductsPaginator;
 };
 
+const doorSpecFilters: Array<{
+    key: string;
+    label: string;
+    optionsKey: keyof ProductOptions;
+}> = [
+    { key: 'configuration', label: 'Configuration', optionsKey: 'configurations' },
+    { key: 'handing', label: 'Handing', optionsKey: 'handings' },
+    { key: 'frame', label: 'Frame', optionsKey: 'frames' },
+    { key: 'panel', label: 'Panel', optionsKey: 'panels' },
+    { key: 'finish', label: 'Finish', optionsKey: 'finishes' },
+    { key: 'hinge', label: 'Hinge', optionsKey: 'hinges' },
+    { key: 'sound_seal', label: 'Sound seal', optionsKey: 'soundSeals' },
+    { key: 'vision_light', label: 'Vision light', optionsKey: 'visionLights' },
+    { key: 'threshold', label: 'Threshold', optionsKey: 'thresholds' },
+];
+
+const specSelectClassName =
+    'h-11 w-full min-w-0 rounded-md border border-border bg-background px-3 text-sm text-foreground';
+
+function selectedSpecs(specs: Record<string, string>) {
+    return Object.fromEntries(
+        Object.entries(specs).filter(([, value]) => value !== ''),
+    );
+}
+
 const compactBadgeClassName =
     'h-4 max-w-full truncate rounded-full px-1.5 text-[10px] leading-none';
 
 const productRowGridClassName =
-    'xl:grid-cols-[minmax(14rem,1.4fr)_minmax(8rem,0.7fr)_5.25rem_minmax(22rem,2.6fr)_11rem]';
+    'lg:grid-cols-[minmax(4.25rem,0.45fr)_minmax(0,1.35fr)_minmax(0,0.9fr)_minmax(0,1.7fr)_minmax(6.5rem,0.65fr)]';
 
 const doorSpecGroups: Array<{
     label: string;
@@ -146,28 +174,28 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
     return (
         <div className="min-w-0 bg-transparent">
             {ratings.length > 0 ? (
-                <p className="py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-200">
+                <p className="py-1.5 text-xs font-medium wrap-break-word text-emerald-800 dark:text-emerald-200">
                     {ratings.join(' · ')}
                 </p>
             ) : null}
-            <table className="w-full border-collapse bg-transparent text-sm">
-                <thead>
+            <table className="w-full table-fixed border-collapse bg-transparent text-sm lg:table-auto">
+                <thead className="hidden sm:table-header-group">
                     <tr className="text-left text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        <th className="w-32 py-1.5 pr-3">Catalog</th>
+                        <th className="w-[34%] py-1.5 pr-3 sm:w-28">Catalog</th>
                         <th className="py-1.5">Selected</th>
                     </tr>
                 </thead>
                 <tbody>
                     {groups.length > 0 ? (
                         groups.map((group) => (
-                            <tr key={group.label}>
+                            <tr key={group.label} className="block border-b border-border/70 py-1 last:border-b-0 sm:table-row sm:border-0 sm:py-0">
                                 <th
                                     scope="row"
-                                    className="py-1.5 pr-3 text-left text-xs font-semibold text-foreground"
+                                    className="block py-1 pr-3 text-left text-xs font-semibold text-foreground sm:table-cell sm:w-28 sm:py-1.5"
                                 >
                                     {group.label}
                                 </th>
-                                <td className="py-1.5">
+                                <td className="block pb-2 sm:table-cell sm:py-1.5 sm:pb-0">
                                     <div className="flex flex-wrap gap-1">
                                         {group.items.map((item) => (
                                             <Badge
@@ -229,9 +257,27 @@ function CatalogBadges({
 
 export default function Index({ filters, options, products }: IndexProps) {
     const [search, setSearch] = useState(filters.search ?? '');
-    const [type, setType] = useState(
-        filters.type ? String(filters.type) : '',
+    const [searchOpen, setSearchOpen] = useState(false);
+    const type = filters.type ? String(filters.type) : '';
+    const [category, setCategory] = useState(
+        filters.category ? String(filters.category) : '',
     );
+    const [specs, setSpecs] = useState<Record<string, string>>(() =>
+        Object.fromEntries(
+            doorSpecFilters.map((filter) => [
+                filter.key,
+                filters.specs?.[filter.key]
+                    ? String(filters.specs[filter.key])
+                    : '',
+            ]),
+        ),
+    );
+    const listQuery = {
+        search,
+        type,
+        category,
+        ...selectedSpecs(specs),
+    };
     const highlightedProductUuid = filters.highlight ?? null;
 
     useEffect(() => {
@@ -247,19 +293,31 @@ export default function Index({ filters, options, products }: IndexProps) {
     const submit = (event: FormEvent) => {
         event.preventDefault();
 
-        router.get(
-            route('admin.products.index'),
-            { search, type },
-            {
-                preserveState: true,
-                replace: true,
-            },
+        router.get(route('admin.products.index'), listQuery, {
+            preserveState: true,
+            replace: true,
+        });
+    };
+
+    const clearSearch = () => {
+        setSearch('');
+        setCategory('');
+        setSpecs(
+            Object.fromEntries(
+                doorSpecFilters.map((filter) => [filter.key, '']),
+            ),
         );
+        router.get(route('admin.products.index'), {}, {
+            preserveState: true,
+            replace: true,
+        });
     };
 
     const exportQuery = {
         search: search || undefined,
         type: type || undefined,
+        category: category || undefined,
+        ...selectedSpecs(specs),
     };
 
     return (
@@ -290,40 +348,92 @@ export default function Index({ filters, options, products }: IndexProps) {
         >
             <Head title="Products" />
 
-            <div className="py-6 sm:py-8">
-                <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div className="grid gap-4 md:ml-auto md:w-full md:max-w-sm">
-                        <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
+            <div className="flex flex-col gap-4 py-4 sm:gap-6 sm:py-6 lg:py-8">
+                <div className="flex justify-end">
+                    <Card
+                        size="sm"
+                        className="w-fit border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30"
+                    >
+                        <CardContent className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                            <PackageIcon className="row-span-3 size-4 text-emerald-600 dark:text-emerald-300" />
+                            <p className="text-right text-sm font-medium">
+                                Total products
+                            </p>
+                            <p className="text-right text-xl font-semibold tabular-nums leading-none">
+                                {products.total}
+                            </p>
+                            <p className="text-right text-xs text-muted-foreground">
+                                Reusable doors, windows, parts, and services.
+                            </p>
+                        </CardContent>
+                    </Card>
+                </div>
+                <div
+                    className={cn(
+                        'flex w-full min-w-0 flex-col gap-4 sm:gap-6',
+                        searchOpen && 'xl:flex-row xl:items-start',
+                    )}
+                >
+                    <aside
+                        className={cn(
+                            'flex w-full min-w-0 shrink-0 flex-col gap-4',
+                            searchOpen &&
+                                'xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:w-72 xl:overflow-y-auto',
+                        )}
+                    >
+                        <Card className="border-sky-200 shadow-sm dark:border-sky-900">
                             <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <PackageIcon className="size-4 text-emerald-600 dark:text-emerald-300" />
-                                    Total products
-                                </CardTitle>
-                                <CardDescription>
-                                    Reusable doors, windows, parts, and
-                                    services.
-                                </CardDescription>
+                                <button
+                                    type="button"
+                                    aria-expanded={searchOpen}
+                                    aria-controls="product-search-panel"
+                                    onClick={() => setSearchOpen((open) => !open)}
+                                    className="flex w-full items-center justify-between gap-3 rounded-md text-left transition-colors duration-300 hover:text-sky-700 motion-safe:active:scale-[0.99] dark:hover:text-sky-200"
+                                >
+                                    <span className="min-w-0">
+                                        <CardTitle className="flex items-center gap-2">
+                                            <SearchIcon className="size-4 text-sky-600 dark:text-sky-300" />
+                                            Search
+                                        </CardTitle>
+                                        <CardDescription
+                                            className="transition-opacity duration-300 motion-reduce:transition-none"
+                                        >
+                                            {searchOpen
+                                                ? 'Search by name, or choose door specifications for an exact match.'
+                                                : 'Search is here. Open it to find a product by name or door specifications.'}
+                                        </CardDescription>
+                                    </span>
+                                    <ChevronDownIcon
+                                        className={cn(
+                                            'size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-out motion-reduce:transition-none',
+                                            searchOpen && 'rotate-180',
+                                        )}
+                                    />
+                                </button>
                             </CardHeader>
-                            <CardContent>
-                                <p className="text-3xl font-semibold">
-                                    {products.total}
-                                </p>
-                            </CardContent>
-                        </Card>
-                    </div>
-
-                    <Card className="border-sky-200 shadow-sm dark:border-sky-900">
-                        <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">
-                            <div>
-                                <CardTitle className="flex items-center gap-2"><PackageIcon className="size-4 text-sky-600 dark:text-sky-300" />Product directory</CardTitle>
-                                <CardDescription>
-                                    Search doors, windows, parts, and services.
-                                </CardDescription>
-                            </div>
-                            <div className="flex w-full flex-col gap-2 sm:w-auto">
+                            <div
+                                id="product-search-panel"
+                                inert={!searchOpen}
+                                aria-hidden={!searchOpen}
+                                className={cn(
+                                    'grid motion-safe:transition-[grid-template-rows,opacity,margin] motion-safe:duration-300 motion-safe:ease-out',
+                                    searchOpen
+                                        ? 'mt-0 grid-rows-[1fr] opacity-100'
+                                        : '-mt-4 grid-rows-[0fr] opacity-0',
+                                )}
+                            >
+                                <div className="overflow-hidden">
+                            <CardContent
+                                className={cn(
+                                    'motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out',
+                                    searchOpen
+                                        ? 'translate-y-0'
+                                        : '-translate-y-2',
+                                )}
+                            >
                                 <form
                                     onSubmit={submit}
-                                    className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
+                                    className="flex flex-col gap-3"
                                 >
                                     <ListSearchInput
                                         value={search}
@@ -331,21 +441,27 @@ export default function Index({ filters, options, products }: IndexProps) {
                                         onClear={() =>
                                             router.get(
                                                 route('admin.products.index'),
-                                                { type },
+                                                {
+                                                    type,
+                                                    category,
+                                                    ...selectedSpecs(specs),
+                                                },
                                                 { preserveState: true, replace: true },
                                             )
                                         }
                                         placeholder="Search products"
+                                        className="sm:!w-full"
                                     />
                                     <select
-                                        value={type}
+                                        value={category}
                                         onChange={(event) =>
-                                            setType(event.target.value)
+                                            setCategory(event.target.value)
                                         }
-                                        className="h-11 min-w-[8.5rem] rounded-md border border-border bg-background px-4 text-sm text-foreground"
+                                        aria-label="Category"
+                                        className="h-11 w-full rounded-md border border-border bg-background px-4 text-sm text-foreground"
                                     >
-                                        <option value="">All types</option>
-                                        {(options.types ?? []).map((item) => (
+                                        <option value="">All categories</option>
+                                        {(options.categories ?? []).map((item) => (
                                             <option
                                                 key={item.id}
                                                 value={item.id}
@@ -354,12 +470,95 @@ export default function Index({ filters, options, products }: IndexProps) {
                                             </option>
                                         ))}
                                     </select>
-                                    <Button type="submit" className={`${listSearchButtonClassName} bg-emerald-600 text-white hover:bg-emerald-700`}>
-                                        <SearchIcon data-icon="inline-start" />
-                                        Search
-                                    </Button>
+                                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1">
+                                        {doorSpecFilters.map((filter) => {
+                                            const choices =
+                                                (options[filter.optionsKey] as
+                                                    | Array<{
+                                                          id: number;
+                                                          name: string;
+                                                      }>
+                                                    | undefined) ?? [];
+
+                                            return (
+                                                <select
+                                                    key={filter.key}
+                                                    value={specs[filter.key] ?? ''}
+                                                    aria-label={filter.label}
+                                                    className={specSelectClassName}
+                                                    onChange={(event) => {
+                                                        const next = {
+                                                            ...specs,
+                                                            [filter.key]:
+                                                                event.target.value,
+                                                        };
+                                                        setSpecs(next);
+                                                        router.get(
+                                                            route(
+                                                                'admin.products.index',
+                                                            ),
+                                                            {
+                                                                search,
+                                                                type,
+                                                                category,
+                                                                ...selectedSpecs(
+                                                                    next,
+                                                                ),
+                                                            },
+                                                            {
+                                                                preserveState: true,
+                                                                replace: true,
+                                                            },
+                                                        );
+                                                    }}
+                                                >
+                                                    <option value="">
+                                                        Any {filter.label.toLowerCase()}
+                                                    </option>
+                                                    {choices.map((item) => (
+                                                        <option
+                                                            key={item.id}
+                                                            value={item.id}
+                                                        >
+                                                            {filter.label}: {item.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            );
+                                        })}
+                                    </div>
+                                    <div className="flex flex-col gap-2 sm:flex-row">
+                                        <Button type="submit" className={`${listSearchButtonClassName} bg-emerald-600 text-white hover:bg-emerald-700`}>
+                                            <SearchIcon data-icon="inline-start" />
+                                            Search
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            className={listSearchButtonClassName}
+                                            onClick={clearSearch}
+                                        >
+                                            Clear
+                                        </Button>
+                                    </div>
                                 </form>
-                                <div className="flex flex-wrap gap-2 sm:justify-end">
+                            </CardContent>
+                                </div>
+                            </div>
+                        </Card>
+                    </aside>
+
+                    <div className="min-w-0 flex-1">
+                    <Card className="border-sky-200 shadow-sm dark:border-sky-900">
+                        <CardHeader className="gap-4">
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div>
+                                <CardTitle className="flex items-center gap-2"><PackageIcon className="size-4 text-sky-600 dark:text-sky-300" />Product directory</CardTitle>
+                                <CardDescription>
+                                    Doors, windows, parts, and services.
+                                </CardDescription>
+                            </div>
+                            <div className="flex flex-wrap gap-2 sm:justify-end">
                                     <Button variant="outline" asChild>
                                         <a
                                             href={route(
@@ -400,11 +599,11 @@ export default function Index({ filters, options, products }: IndexProps) {
                         </CardHeader>
 
                         <CardContent>
-                            <div className="overflow-x-auto rounded-lg border border-border">
-                                <div className={cn('hidden items-center gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 xl:grid', productRowGridClassName)}>
-                                    <div>Model</div>
-                                    <div>Manufacturer</div>
+                            <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
+                                <div className={cn('hidden items-center gap-3 border-b border-emerald-200 bg-emerald-50 px-3 py-3 text-xs font-semibold uppercase tracking-wide text-emerald-800 sm:px-4 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 lg:grid', productRowGridClassName)}>
                                     <div>Type</div>
+                                    <div>Category</div>
+                                    <div>Manufacturer</div>
                                     <div>Specifications</div>
                                     <div className="text-right">Actions</div>
                                 </div>
@@ -415,17 +614,35 @@ export default function Index({ filters, options, products }: IndexProps) {
                                             id={`product-row-${product.uuid}`}
                                             key={product.id}
                                             className={cn(
-                                                'grid gap-3 border-b border-border px-4 py-4 last:border-b-0 xl:min-h-20 xl:items-start xl:gap-3',
+                                                'grid gap-3 border-b border-border px-3 py-4 last:border-b-0 sm:px-4 lg:min-h-20 lg:items-start lg:gap-3',
                                                 productRowGridClassName,
                                                 highlightedProductUuid ===
                                                     product.uuid &&
                                                     'bg-emerald-50 dark:bg-emerald-950/30',
                                             )}
                                         >
-                                            <div className="min-w-0">
-                                                <DirectoryFieldLabel hideFrom="xl">
-                                                    Model
+                                            <div>
+                                                <DirectoryFieldLabel hideFrom="lg">
+                                                    Type
                                                 </DirectoryFieldLabel>
+                                                <Badge
+                                                    variant="outline"
+                                                    className={
+                                                        compactBadgeClassName
+                                                    }
+                                                >
+                                                    {product.type?.name ||
+                                                        kindLabel(product.kind)}
+                                                </Badge>
+                                            </div>
+                                            <div className="min-w-0">
+                                                <DirectoryFieldLabel hideFrom="lg">
+                                                    Category
+                                                </DirectoryFieldLabel>
+                                                <p className="text-sm font-semibold wrap-break-word text-emerald-800 dark:text-emerald-200">
+                                                    {product.category?.name ||
+                                                        'No category'}
+                                                </p>
                                                 <p className="font-medium text-foreground wrap-break-word">
                                                     {product.name}
                                                 </p>
@@ -447,25 +664,11 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 ) : null}
                                             </div>
                                             <div className="min-w-0 text-sm text-muted-foreground">
-                                                <DirectoryFieldLabel hideFrom="xl">
+                                                <DirectoryFieldLabel hideFrom="lg">
                                                     Manufacturer
                                                 </DirectoryFieldLabel>
                                                 {product.manufacturer?.name ||
                                                     'Not added yet'}
-                                            </div>
-                                            <div>
-                                                <DirectoryFieldLabel hideFrom="xl">
-                                                    Type
-                                                </DirectoryFieldLabel>
-                                                <Badge
-                                                    variant="outline"
-                                                    className={
-                                                        compactBadgeClassName
-                                                    }
-                                                >
-                                                    {product.type?.name ||
-                                                        kindLabel(product.kind)}
-                                                </Badge>
                                             </div>
                                             {isDoorProduct(product) ? (
                                                 <div className="min-w-0">
@@ -474,7 +677,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                     />
                                                 </div>
                                             ) : (
-                                                <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                                                <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
                                             <div className="min-w-0">
                                                 <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                                     {isWindowProduct(product)
@@ -567,11 +770,11 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 </div>
                                                 </div>
                                             )}
-                                            <div className="flex min-w-0 flex-col gap-1 md:items-end">
-                                                <DirectoryFieldLabel hideFrom="xl">
+                                            <div className="flex min-w-0 flex-col gap-1 lg:items-end">
+                                                <DirectoryFieldLabel hideFrom="lg">
                                                     Actions
                                                 </DirectoryFieldLabel>
-                                                <div className="flex flex-wrap gap-1.5 md:justify-end">
+                                                <div className="flex flex-wrap gap-1.5 lg:justify-end">
                                                 <ActionHint hint="View product details">
                                                     <Button
                                                         variant="outline"
@@ -627,6 +830,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                             />
                         </CardContent>
                     </Card>
+                    </div>
                 </div>
             </div>
         </AuthenticatedLayout>

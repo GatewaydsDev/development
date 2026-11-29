@@ -20,6 +20,12 @@ export type ProductTypeOption = {
     kind?: ProductKind;
 };
 
+export type ProductCategoryOption = {
+    id: number;
+    name: string;
+    kind: 'door' | 'window';
+};
+
 export type DoorConstructionOption = {
     id: number;
     name: string;
@@ -72,6 +78,7 @@ export type ProductCapabilities = {
 };
 
 export type ProductOptions = {
+    categories?: ProductCategoryOption[];
     types?: ProductTypeOption[];
     manufacturers?: ManufacturerOption[];
     models?: ProductModelOption[];
@@ -99,6 +106,8 @@ export type ProductPayload = {
     manufacturer_id?: number | null;
     manufacturer?: ManufacturerOption | null;
     product_type_id?: number | null;
+    product_category_id?: number | null;
+    category?: ProductCategoryOption | null;
     type?: ProductTypeOption | null;
     product_model_id?: number | null;
     model?: ProductModelOption | null;
@@ -158,6 +167,7 @@ export type ProductPayload = {
 
 export type ProductFormData = {
     product_type_id: string;
+    product_category_id: string;
     manufacturer_id: string;
     name: string;
     abbreviation: string;
@@ -312,14 +322,6 @@ export const existingModel = (
     );
 };
 
-export const defaultDoorTypeId = (types?: ProductTypeOption[]) => {
-    const doorType =
-        types?.find((type) => type.kind === 'door') ??
-        types?.find((type) => type.allows_parts);
-
-    return doorType ? String(doorType.id) : '';
-};
-
 export const adaToFormValue = (ada?: boolean | null) => {
     if (ada === true) {
         return '1';
@@ -334,13 +336,17 @@ export const adaToFormValue = (ada?: boolean | null) => {
 
 export const productToFormData = (
     product?: ProductPayload,
-    types?: ProductTypeOption[],
 ): ProductFormData => ({
     product_type_id: product?.product_type_id
         ? String(product.product_type_id)
         : product?.type?.id
           ? String(product.type.id)
-          : defaultDoorTypeId(types),
+          : '',
+    product_category_id: product?.product_category_id
+        ? String(product.product_category_id)
+        : product?.category?.id
+          ? String(product.category.id)
+          : '',
     manufacturer_id: product?.manufacturer_id
         ? String(product.manufacturer_id)
         : product?.manufacturer?.id

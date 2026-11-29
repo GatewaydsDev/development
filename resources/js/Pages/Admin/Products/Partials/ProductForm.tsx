@@ -1,8 +1,9 @@
-import FormSection, { formRemoveButtonClassName, FormAddButton } from '@/Components/ContactDirectory/FormSection';
+import FormSection, { formRemoveButtonClassName } from '@/Components/ContactDirectory/FormSection';
 import RichTextEditor from '@/Components/RichTextEditor';
 import { notesToHtml } from '@/lib/notesHtml';
 import DoorProductSections from '@/Pages/Admin/Products/Partials/DoorProductSections';
 import CreatableSelect from '@/Components/CreatableSelect';
+import OptionDropdown from '@/Components/OptionDropdown';
 import FormActionFab from '@/Components/FormActionFab';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -20,15 +21,12 @@ import { cn } from '@/lib/utils';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from '@inertiajs/react';
 import {
-    AppWindowIcon,
-    DoorOpenIcon,
     FileTextIcon,
-    PackageIcon,
     PlusIcon,
     Trash2Icon,
     XIcon,
 } from 'lucide-react';
-import { FormEventHandler, useMemo, useRef, useState } from 'react';
+import { FormEventHandler, useMemo, useRef } from 'react';
 import {
     FieldErrors,
     FieldPath,
@@ -59,7 +57,8 @@ type ProductFormProps = {
 };
 
 const schema = z.object({
-    product_type_id: z.string().trim().min(1, 'Select a type.'),
+    product_type_id: z.string().trim().min(1, 'Select a category.'),
+    product_category_id: z.string().trim().min(1, 'Select a category.'),
     manufacturer_id: z.string(),
     name: z.string().trim().min(1, 'Enter a name.').max(255),
     abbreviation: z.string().trim().max(255),
@@ -186,8 +185,8 @@ export default function ProductForm({
     product,
 }: ProductFormProps) {
     const defaultValues = useMemo(
-        () => productToFormData(product, options.types),
-        [product, options.types],
+        () => productToFormData(product),
+        [product],
     );
     const specPdfInputRef = useRef<HTMLInputElement>(null);
 
@@ -244,48 +243,6 @@ export default function ProductForm({
     const isDoor = selectedKind === 'door';
     const isAssembly = isDoor || isWindow;
     const typeName = selectedType?.name ?? 'product';
-    const [showMoreTypes, setShowMoreTypes] = useState(false);
-    const [typeDraft, setTypeDraft] = useState('');
-    const [savingType, setSavingType] = useState(false);
-    const isPrimaryType = (type: ProductTypeOption) => {
-        const name = type.name.trim().toLowerCase();
-
-        return name === 'door' || name === 'window';
-    };
-    const primaryTypes = (options.types ?? []).filter(isPrimaryType);
-    const extraTypes = (options.types ?? []).filter(
-        (type) => !isPrimaryType(type),
-    );
-    const showExtraTypes =
-        showMoreTypes ||
-        extraTypes.some(
-            (type) => String(type.id) === String(data.product_type_id),
-        );
-    const visibleTypes = [
-        ...primaryTypes,
-        ...(showExtraTypes ? extraTypes : []),
-    ];
-    const saveType = () => {
-        const name = typeDraft.trim();
-
-        if (name === '') {
-            return;
-        }
-
-        setSavingType(true);
-        router.post(
-            route('admin.product-types.store'),
-            { name },
-            {
-                preserveScroll: true,
-                onFinish: () => setSavingType(false),
-                onSuccess: () => {
-                    setTypeDraft('');
-                    setShowMoreTypes(true);
-                },
-            },
-        );
-    };
     const previousTypeNameRef = useRef(selectedType?.name ?? '');
     const hasExistingPdf =
         Boolean(product?.spec_pdf_url) && !data.remove_spec_pdf && !data.spec_pdf;
@@ -335,6 +292,26 @@ export default function ProductForm({
         applyTypeDefaults(type);
     };
 
+    const selectCategory = (categoryId: string) => {
+        setData('product_category_id', categoryId);
+        const category = (options.categories ?? []).find(
+            (item) => String(item.id) === String(categoryId),
+        );
+
+        if (!category) {
+            return;
+        }
+
+        const typeName = category.kind === 'window' ? 'window' : 'door';
+        const type = (options.types ?? []).find(
+            (item) => item.name.trim().toLowerCase() === typeName,
+        );
+
+        if (type) {
+            selectType(type);
+        }
+    };
+
     const currentModelId = product?.product_model_id ?? product?.model?.id ?? null;
 
     const checkModelName = (typed: string) => {
@@ -375,6 +352,7 @@ export default function ProductForm({
 
             const payload = {
                 product_type_id: values.product_type_id,
+                product_category_id: values.product_category_id.trim() || null,
                 manufacturer_id: values.manufacturer_id,
                 name: values.name.trim(),
                 abbreviation: values.abbreviation.trim() || null,
@@ -492,109 +470,28 @@ export default function ProductForm({
         <form onSubmit={submit} className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6">
             <Card className="overflow-visible shadow-sm border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
                 <CardHeader>
-                    <CardTitle>Product type</CardTitle>
+                    <CardTitle>Category</CardTitle>
                     <CardDescription>
-                        {description} Choose a door or a window. Add another
-                        type when this product is neither.
+                        {description} Choose the category first. Door
+                        categories open the door form. Acoustical Windows
+                        opens the window form.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-5">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        {visibleTypes.map((type) => {
-                            const selected =
-                                String(type.id) ===
-                                String(data.product_type_id);
-                            const typeKind =
-                                type.kind ??
-                                (type.allows_parts ? 'door' : 'part');
-                            const assemblyType =
-                                typeKind === 'door' || typeKind === 'window';
-
-                            return (
-                                <button
-                                    key={type.id}
-                                    type="button"
-                                    onClick={() => selectType(type)}
-                                    className={cn(
-                                        'flex items-start gap-3 rounded-xl border p-4 text-left transition',
-                                        selected
-                                            ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/30 dark:border-emerald-400 dark:bg-emerald-950/40'
-                                            : 'border-border bg-background hover:border-emerald-300 hover:bg-emerald-50/50 dark:hover:border-emerald-800',
-                                    )}
-                                >
-                                    <span
-                                        className={cn(
-                                            'mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-lg',
-                                            selected
-                                                ? 'bg-emerald-600 text-white'
-                                                : 'bg-muted text-muted-foreground',
-                                        )}
-                                    >
-                                        {typeKind === 'window' ? (
-                                            <AppWindowIcon className="size-5" />
-                                        ) : typeKind === 'door' ||
-                                          type.allows_parts ? (
-                                            <DoorOpenIcon className="size-5" />
-                                        ) : (
-                                            <PackageIcon className="size-5" />
-                                        )}
-                                    </span>
-                                    <span>
-                                        <span className="block font-semibold text-foreground">
-                                            {type.name}
-                                        </span>
-                                        <span className="mt-1 block text-sm text-muted-foreground">
-                                            {typeKind === 'window'
-                                                ? 'Manufacturer and model.'
-                                                : assemblyType
-                                                    ? 'Model, construction, ratings, PDF, parts, and pricing.'
-                                                    : 'Model, pricing, and part details.'}
-                                        </span>
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                    {showExtraTypes ? (
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                            <div className="flex min-w-0 flex-1 flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="product-new-type"
-                                    value="New type"
-                                />
-                                <TextInput
-                                    id="product-new-type"
-                                    value={typeDraft}
-                                    className={inputClassName}
-                                    placeholder="Hardware, frame, or another type"
-                                    onChange={(event) =>
-                                        setTypeDraft(event.target.value)
-                                    }
-                                    onKeyDown={(event) => {
-                                        if (event.key === 'Enter') {
-                                            event.preventDefault();
-                                            saveType();
-                                        }
-                                    }}
-                                />
-                            </div>
-                            <FormAddButton
-                                disabled={savingType || typeDraft.trim() === ''}
-                                onClick={saveType}
-                            >
-                                Save type
-                            </FormAddButton>
-                        </div>
-                    ) : (
-                        <FormAddButton onClick={() => setShowMoreTypes(true)}>
-                            Add type
-                        </FormAddButton>
-                    )}
-                    <InputError
-                        message={errorMessage(
-                            validationErrors,
-                            'product_type_id',
-                        )}
+                <CardContent>
+                    <OptionDropdown
+                        id="product-category"
+                        label="Category"
+                        value={data.product_category_id ?? ''}
+                        options={options.categories ?? []}
+                        placeholder="Select a category"
+                        error={
+                            errorMessage(
+                                validationErrors,
+                                'product_category_id',
+                            ) ||
+                            errorMessage(validationErrors, 'product_type_id')
+                        }
+                        onChange={(categoryId) => selectCategory(categoryId)}
                     />
                 </CardContent>
             </Card>
