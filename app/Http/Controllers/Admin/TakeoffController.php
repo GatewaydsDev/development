@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\Project;
 use App\Models\Quotation;
 use App\Models\SupplierQuotation;
+use App\Models\SupplierQuotationOpeningLine;
 use App\Models\SupplierQuotationItem;
 use App\Models\Takeoff;
 use App\Models\TakeoffAssemblyTemplate;
@@ -38,6 +39,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -104,7 +107,7 @@ class TakeoffController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request): RedirectResponse|StreamedResponse
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canCreate($user), 403);
@@ -127,6 +130,49 @@ class TakeoffController extends Controller
             TakeoffPdfScope::assertPdf($file);
         }
 
+        if (! str_contains((string) $request->header('Accept'), 'text/event-stream')) {
+            return $this->createTakeoff($data, $file, $user);
+        }
+
+        return response()->stream(function () use ($data, $file, $user): void {
+            @ini_set('zlib.output_compression', '0');
+            @ini_set('implicit_flush', '1');
+
+            try {
+                $redirect = $this->createTakeoff($data, $file, $user, function (int $percent, string $label): void {
+                    $this->emitTakeoffProgress($percent, $label);
+                });
+                $error = session('error');
+                $failed = is_string($error) && $error !== '';
+                $this->emitTakeoffProgress(
+                    100,
+                    $failed ? $error : 'Opening the takeoff',
+                    true,
+                    $failed ? $error : (is_string(session('success')) ? session('success') : null),
+                    $failed ? null : $redirect->getTargetUrl(),
+                    $failed,
+                );
+            } catch (ValidationException $exception) {
+                $message = collect($exception->errors())->flatten()->first();
+                $message = is_string($message) && $message !== '' ? $message : 'The takeoff could not be saved.';
+                $this->emitTakeoffProgress(100, $message, true, $message, null, true, $exception->errors());
+            } catch (\Throwable $exception) {
+                report($exception);
+                $this->emitTakeoffProgress(100, 'The takeoff could not be saved.', true, 'The takeoff could not be saved.', null, true);
+            }
+        }, 200, [
+            'Content-Type' => 'text/event-stream',
+            'Cache-Control' => 'no-cache, no-store',
+            'X-Accel-Buffering' => 'no',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function createTakeoff(array $data, ?UploadedFile $file, User $user, ?callable $report = null): RedirectResponse
+    {
+        $report ??= static function (int $percent, string $label): void {};
         $createdProject = null;
         $projectInfo = [
             'name' => null,
@@ -136,9 +182,13 @@ class TakeoffController extends Controller
             'postal_code' => null,
             'notes' => null,
         ];
+        $preparedScope = null;
 
         if ($file) {
-            $projectInfo = TakeoffPdfScope::read($file->getPathname())['project'] ?? $projectInfo;
+            $preparedScope = TakeoffPdfScope::read($file->getPathname(), $report);
+            $projectInfo = $preparedScope['project'] ?? $projectInfo;
+        } else {
+            $report(8, 'Checking the project');
         }
 
         if (filled($data['project_id'] ?? null)) {
@@ -193,6 +243,7 @@ class TakeoffController extends Controller
 
         $providedTitle = trim((string) ($data['title'] ?? ''));
         $titleIsProjectName = $createdProject !== null && $providedTitle === '';
+        $report($file ? 98 : 70, 'Saving the takeoff');
         $takeoff = Takeoff::query()->create([
             'project_id' => $project->id,
             'title' => $titleIsProjectName
@@ -227,10 +278,12 @@ class TakeoffController extends Controller
                 'document_type' => 'drawing',
                 'uploaded_by' => $user->id,
             ]);
+            $report(99, 'Saving the drawing');
             $attached = TakeoffScopeImporter::attach(
                 $takeoff,
                 $document,
                 Storage::disk(config('takeoffs.disk'))->path($path),
+                $preparedScope,
             );
             $scope = $attached['scope'];
             $import = $attached['import'];
@@ -253,6 +306,34 @@ class TakeoffController extends Controller
         return redirect()
             ->route('admin.takeoffs.show', $takeoff)
             ->with('success', TakeoffScopeImporter::createdMessage($file !== null, $import, $scope));
+    }
+
+    /**
+     * @param  array<string, list<string>>  $errors
+     */
+    private function emitTakeoffProgress(int $percent, string $label, bool $done = false, ?string $message = null, ?string $redirect = null, bool $error = false, array $errors = []): void
+    {
+        $payload = [
+            'percent' => max(0, min(100, $percent)),
+            'label' => $label,
+            'done' => $done,
+            'message' => $message,
+            'redirect' => $redirect,
+            'error' => $error,
+        ];
+
+        if ($errors !== []) {
+            $payload['errors'] = $errors;
+        }
+
+        echo 'data: '.json_encode($payload, JSON_UNESCAPED_UNICODE)."\n";
+        echo ': '.str_repeat(' ', 2048)."\n\n";
+
+        if (ob_get_level() > 0) {
+            @ob_flush();
+        }
+
+        flush();
     }
 
     public function show(Request $request, Takeoff $takeoff): InertiaResponse
@@ -1003,9 +1084,12 @@ class TakeoffController extends Controller
             return SupplierQuotationOverview::forTakeoff((int) $takeoff->id);
         }
 
-        return $takeoff->supplierQuotations()
+        $quotations = $takeoff->supplierQuotations()
             ->with(['items.product:id,name', 'supplier.company:id,name', 'revisions', 'openings'])
-            ->get()
+            ->get();
+        $lines = SupplierQuotationOpeningLine::groupedFor($quotations->map(fn (SupplierQuotation $quotation): int => (int) $quotation->id)->all());
+
+        return $quotations
             ->map(fn (SupplierQuotation $quotation): array => [
                 'id' => $quotation->id,
                 'uuid' => $quotation->uuid,
@@ -1028,6 +1112,7 @@ class TakeoffController extends Controller
                 'accepted_at' => null,
                 'has_attachment' => filled($quotation->storage_path),
                 'original_filename' => $quotation->original_filename,
+                'opening_lines' => $lines[(int) $quotation->id] ?? [],
                 'products' => $quotation->items->map(fn (SupplierQuotationItem $item): array => [
                     'product_id' => $item->product_id,
                     'product_name' => $item->product?->name,

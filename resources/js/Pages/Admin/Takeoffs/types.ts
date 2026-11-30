@@ -230,6 +230,7 @@ export type SupplierQuote = {
     accepted_at: string | null;
     has_attachment: boolean;
     original_filename: string | null;
+    opening_lines?: { opening_id: number; product_id: number | null; service_id: number | null; product_name: string | null; service_name: string | null; unit_price: string | null; notes: string | null }[];
     products?: { product_id: number; product_name: string | null; unit_price: string | null; notes: string | null }[];
 };
 

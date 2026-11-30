@@ -51,6 +51,8 @@ return [
         'base_url' => env('AI_BASE_URL'),
         'key' => env('AI_API_KEY'),
         'model' => env('AI_MODEL'),
+        'vision_model' => env('AI_VISION_MODEL', env('AI_MODEL')),
+        'vision_timeout' => (int) env('AI_VISION_TIMEOUT', 90),
     ],
 
     'twilio' => [

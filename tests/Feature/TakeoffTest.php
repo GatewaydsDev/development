@@ -8,6 +8,7 @@ use App\Models\OpeningCategory;
 use App\Models\Product;
 use App\Models\Project;
 use App\Models\Quotation;
+use App\Models\Service;
 use App\Models\SupplierQuotation;
 use App\Models\Takeoff;
 use App\Models\TakeoffAssemblyTemplate;
@@ -721,6 +722,37 @@ test('an oversized drawing explains the server limit instead of a generic upload
 
     expect(session('errors')->get('file')[0])->toContain('larger than the server allows');
     @unlink($path);
+});
+
+test('creating a takeoff streams the drawing read into the saving progress', function () {
+    Storage::fake('local');
+    $admin = takeoffUser();
+    $project = takeoffProject($admin);
+    $file = UploadedFile::fake()->createWithContent('level-1.pdf', takeoffDrawingPdf());
+
+    $stream = $this->actingAs($admin)
+        ->withHeader('Accept', 'text/event-stream, application/json')
+        ->post(route('admin.takeoffs.store'), [
+            'project_id' => $project->id,
+            'file' => $file,
+        ]);
+    $payload = $stream->streamedContent();
+    preg_match_all('/data: (\{.*\})/', $payload, $events);
+    $last = json_decode((string) end($events[1]), true);
+    $pageAt = strpos($payload, 'Reading page 1 of 2');
+    $savedAt = strpos($payload, 'Saving the takeoff');
+    $takeoff = Takeoff::query()->where('project_id', $project->id)->first();
+
+    expect($takeoff)->not->toBeNull()
+        ->and($payload)->toContain('Opening the drawing')
+        ->and($payload)->toContain('Reading door and window schedules')
+        ->and($payload)->toContain('Saving the drawing')
+        ->and($pageAt)->not->toBeFalse()
+        ->and($savedAt)->not->toBeFalse()
+        ->and($pageAt)->toBeLessThan($savedAt)
+        ->and($last['percent'] ?? null)->toBe(100)
+        ->and($last['error'] ?? null)->toBeFalse()
+        ->and($last['redirect'] ?? null)->toContain('/takeoffs/'.$takeoff->uuid);
 });
 
 test('the system names a takeoff and reads doors from an uploaded drawing', function () {
@@ -2526,6 +2558,60 @@ test('a takeoff can hold supplier quotations from different suppliers', function
     expect(SupplierQuotation::query()->find($krieger->id))->toBeNull()
         ->and($kriegerContact->supplierQuotations()->count())->toBe(1)
         ->and($takeoff->supplierQuotations()->count())->toBe(1);
+});
+
+test('products and services are added to every selected opening at once', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $first = $takeoff->openings()->create([
+        'tag' => 'D1',
+        'opening_type' => 'door',
+        'quantity' => '1.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+    ]);
+    $second = $takeoff->openings()->create([
+        'tag' => 'D2',
+        'opening_type' => 'door',
+        'quantity' => '1.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+    ]);
+    $product = Product::create(['name' => 'RF door leaf', 'kind' => Product::KIND_DOOR]);
+    $service = Service::query()->create(['name' => 'Install hardware '.uniqid()]);
+    $supplier = ContactDirectoryContact::create([
+        'first_name' => 'Krieger',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $takeoff->id,
+        'quotes' => [[
+            'contact_id' => $supplier->id,
+            'quote_number' => 'K-300',
+            'opening_ids' => [$first->id, $second->id],
+            'opening_lines' => [
+                ['opening_id' => $first->id, 'product_id' => $product->id, 'unit_price' => '1,200.00'],
+                ['opening_id' => $first->id, 'service_id' => $service->id, 'unit_price' => '80.00'],
+                ['opening_id' => $second->id, 'product_id' => $product->id, 'unit_price' => '1,200.00'],
+                ['opening_id' => $second->id, 'service_id' => $service->id, 'unit_price' => '80.00'],
+            ],
+        ]],
+    ])->assertRedirect(route('admin.supplier-quotations.index'));
+
+    $quote = SupplierQuotation::query()->where('quote_number', 'K-300')->first();
+
+    expect($quote)->not->toBeNull()
+        ->and($quote->openingLines)->toHaveCount(4)
+        ->and($quote->openingLines->where('takeoff_opening_id', $first->id)->where('product_id', $product->id))->toHaveCount(1)
+        ->and($quote->openingLines->where('takeoff_opening_id', $second->id)->where('service_id', $service->id))->toHaveCount(1)
+        ->and($quote->openingLines->firstWhere('product_id', $product->id)->unit_price)->toBe('1200.00');
 });
 
 test('a supplier product can be created for that manufacturer', function () {

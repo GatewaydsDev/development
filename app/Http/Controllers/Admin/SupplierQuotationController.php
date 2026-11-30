@@ -7,7 +7,9 @@ use App\Models\ContactDirectory\ContactCompany;
 use App\Models\ContactDirectory\ContactDirectoryContact;
 use App\Models\Manufacturer;
 use App\Models\Product;
+use App\Models\Service;
 use App\Models\SupplierQuotation;
+use App\Models\SupplierQuotationOpeningLine;
 use App\Models\SupplierQuotationRevision;
 use App\Models\Takeoff;
 use App\Models\TakeoffOpening;
@@ -109,6 +111,7 @@ class SupplierQuotationController extends Controller
         return Inertia::render('Admin/SupplierQuotations/Form', [
             'quotation' => null,
             'products' => $this->products(),
+            'services' => $this->services(),
             'takeoffs' => $this->takeoffs(),
             'suppliers' => $this->suppliers(),
             'companies' => $this->companies(),
@@ -156,9 +159,12 @@ class SupplierQuotationController extends Controller
             $quotation = $this->detail($supplierQuotation);
         }
 
+        $quotation['opening_lines'] = SupplierQuotationOpeningLine::groupedFor([$supplierQuotation->id])[$supplierQuotation->id] ?? [];
+
         return Inertia::render('Admin/SupplierQuotations/Form', [
             'quotation' => $quotation,
             'products' => $this->products(),
+            'services' => $this->services(),
             'takeoffs' => $this->takeoffs(),
             'suppliers' => $this->suppliers($supplierQuotation->contact_id),
             'companies' => $this->companies(),
@@ -474,8 +480,12 @@ class SupplierQuotationController extends Controller
      */
     private function persistQuote(int $takeoffId, array $quote, string $prefix, ?SupplierQuotation $existing, int $userId, mixed $file): void
     {
-        if (isset($quote['products']) && is_array($quote['products'])) {
-            foreach ($quote['products'] as &$row) {
+        foreach (['products', 'opening_lines'] as $key) {
+            if (! isset($quote[$key]) || ! is_array($quote[$key])) {
+                continue;
+            }
+
+            foreach ($quote[$key] as &$row) {
                 if (is_array($row) && isset($row['unit_price']) && is_string($row['unit_price'])) {
                     $row['unit_price'] = str_replace([',', '$', ' '], '', $row['unit_price']);
                 }
@@ -506,6 +516,12 @@ class SupplierQuotationController extends Controller
             'revisions.*.revised_on' => ['nullable', 'date'],
             'opening_ids' => ['nullable', 'array'],
             'opening_ids.*' => ['integer', Rule::exists(TakeoffOpening::class, 'id')->where('takeoff_id', $takeoffId)],
+            'opening_lines' => ['nullable', 'array'],
+            'opening_lines.*.opening_id' => ['required', 'integer', Rule::exists(TakeoffOpening::class, 'id')->where('takeoff_id', $takeoffId)],
+            'opening_lines.*.product_id' => ['nullable', 'integer', 'exists:products,id'],
+            'opening_lines.*.service_id' => ['nullable', 'integer', 'exists:services,id'],
+            'opening_lines.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
+            'opening_lines.*.notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
         if ($validator->fails()) {
@@ -583,9 +599,84 @@ class SupplierQuotationController extends Controller
         $this->syncItems($saved, array_values($items));
         $this->syncRevisions($saved, array_values($revisions));
 
+        $openingIds = array_key_exists('opening_ids', $quote)
+            ? array_map('intval', $data['opening_ids'] ?? [])
+            : $saved->openings()->pluck('takeoff_openings.id')->map(fn ($id): int => (int) $id)->all();
+
         if (array_key_exists('opening_ids', $quote)) {
-            $this->syncOpenings($saved, array_map('intval', $data['opening_ids'] ?? []));
+            $this->syncOpenings($saved, $openingIds);
         }
+
+        if (array_key_exists('opening_lines', $quote)) {
+            $this->syncOpeningLines($saved, $data['opening_lines'] ?? [], $openingIds);
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lines
+     * @param  list<int>  $openingIds
+     */
+    private function syncOpeningLines(SupplierQuotation $quotation, array $lines, array $openingIds): void
+    {
+        $allowed = array_flip($openingIds);
+        $quotation->openingLines()->delete();
+        $seen = [];
+        $order = 0;
+
+        foreach ($lines as $line) {
+            if (! is_array($line)) {
+                continue;
+            }
+
+            $openingId = (int) ($line['opening_id'] ?? 0);
+
+            if (! isset($allowed[$openingId])) {
+                continue;
+            }
+
+            $productId = filled($line['product_id'] ?? null) ? (int) $line['product_id'] : null;
+            $serviceId = filled($line['service_id'] ?? null) ? (int) $line['service_id'] : null;
+
+            if ($productId && $serviceId) {
+                $serviceId = null;
+            }
+
+            if (! $productId && ! $serviceId) {
+                continue;
+            }
+
+            $key = $openingId.'-'.($productId ? 'p'.$productId : 's'.$serviceId);
+
+            if (isset($seen[$key])) {
+                continue;
+            }
+
+            $seen[$key] = true;
+            $order++;
+            $quotation->openingLines()->create([
+                'takeoff_opening_id' => $openingId,
+                'product_id' => $productId,
+                'service_id' => $serviceId,
+                'unit_price' => ($line['unit_price'] ?? null) === null || $line['unit_price'] === '' ? null : $line['unit_price'],
+                'notes' => filled($line['notes'] ?? null) ? trim((string) $line['notes']) : null,
+                'sort_order' => $order,
+            ]);
+        }
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    private function services(): array
+    {
+        return Service::query()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (Service $service): array => [
+                'id' => $service->id,
+                'name' => $service->name,
+            ])
+            ->all();
     }
 
     public function file(SupplierQuotation $supplierQuotation): BinaryFileResponse
@@ -617,6 +708,7 @@ class SupplierQuotationController extends Controller
                 'ada',
                 'fire_label',
                 'thickness',
+                'price',
             ])
             ->map(fn (Product $product): array => $this->productOption($product))
             ->all();
@@ -979,6 +1071,7 @@ class SupplierQuotationController extends Controller
             'ada' => $product->ada === null ? null : (bool) $product->ada,
             'fire_label' => $product->fire_label,
             'thickness' => $product->thickness,
+            'price' => $product->price !== null ? (string) $product->price : '',
         ];
     }
 

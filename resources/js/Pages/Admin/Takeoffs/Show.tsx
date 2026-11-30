@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import type { PageProps } from '@/types';
 import { cn } from '@/lib/utils';
-import { BadgeDollarSignIcon, BookmarkIcon, CheckIcon, ChevronDownIcon, CopyIcon, DoorOpenIcon, DownloadIcon, DraftingCompassIcon, EyeIcon, HistoryIcon, ListIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon, XIcon } from 'lucide-react';
+import { BadgeDollarSignIcon, BookmarkIcon, CheckIcon, ChevronDownIcon, CopyIcon, DoorOpenIcon, DownloadIcon, DraftingCompassIcon, EyeIcon, FileTextIcon, HistoryIcon, ListIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon, XIcon } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { countMark } from './pinLabels';
@@ -25,6 +25,9 @@ import OpeningInclusions, { priceWithStateTax, type CatalogProduct, type Inclusi
 import OpeningRowDialog from './Partials/OpeningRowDialog';
 import TakeoffSteps from './Partials/TakeoffSteps';
 import OpeningReview from './Partials/OpeningReview';
+import QuoteRequestDialog from './Partials/QuoteRequestDialog';
+import DocumentAnalysisDialog from './Partials/DocumentAnalysisDialog';
+import CrossReferenceDialog from './Partials/CrossReferenceDialog';
 import PdfWorkspace, { savedCountTool, type CountTool, type PdfPoint } from './Partials/PdfWorkspace';
 import {
     marginLabel,
@@ -434,7 +437,10 @@ function OpeningQuotes({ quotes, openingId, takeoffUuid, editable }: { quotes: S
             {linked.map((quote) => {
                 const decision = quote.opening_decisions?.[openingId] ?? 'pending';
                 const label = [quote.supplier_name, quote.quote_number].filter(Boolean).join(' · ') || 'Quote';
-                const items = quote.products ?? [];
+                const items = [
+                    ...(quote.products ?? []),
+                    ...(quote.opening_lines ?? []).filter((line) => line.opening_id === openingId),
+                ];
                 const total = items.reduce((sum, line) => sum + (Number(line.unit_price ?? 0) || 0), 0);
                 const tone = decision === 'approved'
                     ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
@@ -501,6 +507,8 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
     }, [alreadyExistsMessage]);
     const [section, setSection] = useState<(typeof sections)[number]['id']>('workspace');
     const [scanOpen, setScanOpen] = useState(false);
+    const [analysisOpen, setAnalysisOpen] = useState(false);
+    const [crossOpen, setCrossOpen] = useState(false);
     const [scanning, setScanning] = useState(false);
     const [scanPercent, setScanPercent] = useState(0);
     const [scanLabel, setScanLabel] = useState('Opening the drawing');
@@ -1985,6 +1993,20 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                             <DraftingCompassIcon className="size-4" />
                             Drawing
                         </button>
+                        <Link href={route('admin.takeoffs.analysis', takeoff.uuid)} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-medium text-[#0a2540] hover:bg-[#d6e6f8] dark:bg-[#2b2f36] dark:text-[#e6e8eb]">
+                            <EyeIcon className="size-4" />
+                            Analysis
+                        </Link>
+                        <Link href={route('admin.takeoffs.rfq', takeoff.uuid)} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-medium text-[#0a2540] hover:bg-[#d6e6f8] dark:bg-[#2b2f36] dark:text-[#e6e8eb]">
+                            <FileTextIcon className="size-4" />
+                            RFQ
+                        </Link>
+                        {editable && takeoff.documents.length > 0 ? (
+                            <button type="button" onClick={() => setCrossOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-medium text-[#0a2540] hover:bg-[#d6e6f8] dark:bg-[#2b2f36] dark:text-[#e6e8eb]">
+                                <EyeIcon className="size-4" />
+                                Cross-check
+                            </button>
+                        ) : null}
                         {editable && selectedDocumentId ? (
                             <button type="button" onClick={reloadDrawing} disabled={scanning} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60">
                                 <RefreshCwIcon className={`size-4 ${scanning ? 'animate-spin' : ''}`} />
@@ -2207,6 +2229,17 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                         )}
                     </DialogContent>
                 </Dialog>
+                <DocumentAnalysisDialog
+                    takeoffUuid={takeoff.uuid}
+                    documentId={selectedDocumentId}
+                    open={analysisOpen}
+                    onOpenChange={setAnalysisOpen}
+                />
+                <CrossReferenceDialog
+                    takeoffUuid={takeoff.uuid}
+                    open={crossOpen}
+                    onOpenChange={setCrossOpen}
+                />
                 <Dialog open={copyOpen} onOpenChange={(next) => {
                     if (!next) {
                         copyAbort.current?.abort();
@@ -2371,6 +2404,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                     onRemove={(markerId) => router.delete(route('admin.takeoffs.markers.destroy', [takeoff.uuid, markerId]), { preserveScroll: true })}
                                     onUpload={editable ? uploadPdf : undefined}
                                     onScan={editable && selectedDocumentId ? reloadDrawing : undefined}
+                                    onAnalyze={editable && selectedDocumentId ? () => setAnalysisOpen(true) : undefined}
                                     sections={takeoff.sections ?? []}
                                     focusedSection={(() => {
                                         const focused = (takeoff.sections ?? []).find((item) => item.id === selectedSectionId);
@@ -2564,12 +2598,15 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                 </div>
                             ) : null}
                             <div id="takeoff-openings" className="flex flex-col gap-3">
-                                <div>
-                                    <h3 className="flex items-center gap-2 text-base font-semibold text-indigo-800">
-                                        <ListIcon className="size-4" />
-                                        Openings
-                                    </h3>
-                                    <p className="text-sm text-muted-foreground">Every opening on this takeoff is one row. Quotes linked to that opening show beside it. Click a quote to approve it, or click an approved quote to disapprove it. The opening stays linked to that quote.</p>
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <h3 className="flex items-center gap-2 text-base font-semibold text-indigo-800">
+                                            <ListIcon className="size-4" />
+                                            Openings
+                                        </h3>
+                                        <p className="text-sm text-muted-foreground">Every opening on this takeoff is one row. Quotes linked to that opening show beside it. Click a quote to approve it, or click an approved quote to disapprove it. The opening stays linked to that quote.</p>
+                                    </div>
+                                    {editable && takeoff.openings.length > 0 ? <QuoteRequestDialog takeoffUuid={takeoff.uuid} /> : null}
                                 </div>
                                 <div className="grid gap-2 md:grid-cols-2">
                                     <TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Opening tag" />

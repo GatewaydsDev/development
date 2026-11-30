@@ -14,8 +14,9 @@ import {
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { Head, Link, router } from '@inertiajs/react';
+import { cn } from '@/lib/utils';
 import { PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
-import { FormEvent, Fragment, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import ActionHint from '@/Components/ActionHint';
 import { money } from '@/Pages/Admin/Takeoffs/types';
 
@@ -42,6 +43,38 @@ function formatDate(value: string | null): string {
     const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? '');
 
     return match ? `${match[2]}/${match[3]}/${match[1]}` : '—';
+}
+
+function openingGroups(openings: QuotationRow['openings']): { type: string; items: { label: string; decision: QuotationRow['openings'][number]['decision'] }[] }[] {
+    const groups = new Map<string, { label: string; decision: QuotationRow['openings'][number]['decision'] }[]>();
+
+    openings.forEach((opening) => {
+        const split = opening.label.lastIndexOf(' · ');
+        const type = split === -1 ? 'Opening' : opening.label.slice(split + 3);
+        const label = split === -1 ? opening.label : opening.label.slice(0, split);
+        const items = groups.get(type) ?? [];
+        items.push({ label, decision: opening.decision });
+        groups.set(type, items);
+    });
+
+    return [...groups.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([type, items]) => ({
+            type,
+            items: items.sort((left, right) => left.label.localeCompare(right.label, undefined, { numeric: true })),
+        }));
+}
+
+function decisionLabel(decision: QuotationRow['openings'][number]['decision']): string {
+    if (decision === 'approved') {
+        return 'Approved';
+    }
+
+    if (decision === 'disapproved') {
+        return 'Disapproved';
+    }
+
+    return 'Pending';
 }
 
 type TakeoffGroup = {
@@ -96,116 +129,117 @@ export default function Index({ filters, takeoffs }: { filters: { search: string
                         Search
                     </Button>
                 </form>
-                <div className="overflow-x-auto rounded-lg border border-emerald-200 bg-background shadow-sm dark:border-emerald-900">
-                    <table className="min-w-full bg-background text-sm">
-                        <thead className="sticky top-0 z-10 bg-emerald-50 text-left text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-                            <tr>
-                                <th className="bg-emerald-50 px-4 py-3 font-semibold dark:bg-emerald-950">Takeoff</th>
-                                <th className="bg-emerald-50 px-4 py-3 font-semibold dark:bg-emerald-950">Quotes</th>
-                                <th className="bg-emerald-50 px-4 py-3 text-right font-semibold dark:bg-emerald-950">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {takeoffs.data.map((group) => (
-                                <Fragment key={group.uuid}>
-                                    <tr className="bg-background">
-                                        <td className="bg-background px-4 pt-5 pb-2 font-medium">
-                                            <Link className="text-foreground underline-offset-4 hover:underline" href={route('admin.takeoffs.show', group.uuid)}>
-                                                {group.title}
-                                            </Link>
-                                        </td>
-                                        <td className="bg-background px-4 pt-5 pb-2 text-muted-foreground">{group.quotes.length}</td>
-                                        <td className="bg-background px-4 pt-5 pb-2">
-                                            <div className="flex justify-end">
-                                                <ActionHint hint="Add quote">
-                                                    <Button asChild variant="create" size="icon" className="size-8 rounded-lg">
-                                                        <Link href={route('admin.supplier-quotations.create', { takeoff: group.uuid })} aria-label={`Add quote for ${group.title}`}>
-                                                            <PlusIcon className="size-4" />
+                <div className="grid gap-4">
+                    {takeoffs.data.map((group) => (
+                        <section key={group.uuid} className="overflow-hidden rounded-lg border border-emerald-200 bg-background shadow-sm dark:border-emerald-900">
+                            <div className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950">
+                                <div className="min-w-0">
+                                    <Link className="font-medium text-emerald-950 underline-offset-4 hover:underline dark:text-emerald-100" href={route('admin.takeoffs.show', group.uuid)}>
+                                        {group.title}
+                                    </Link>
+                                    <p className="text-sm text-emerald-800/80 dark:text-emerald-200/80">{group.quotes.length} {group.quotes.length === 1 ? 'quote' : 'quotes'}</p>
+                                </div>
+                                <ActionHint hint="Add quote">
+                                    <Button asChild variant="create" size="icon" className="size-8 rounded-lg">
+                                        <Link href={route('admin.supplier-quotations.create', { takeoff: group.uuid })} aria-label={`Add quote for ${group.title}`}>
+                                            <PlusIcon className="size-4" />
+                                        </Link>
+                                    </Button>
+                                </ActionHint>
+                            </div>
+                            <div className="divide-y">
+                                {group.quotes.map((quotation) => (
+                                    <article key={quotation.uuid} className="px-4 py-4">
+                                        <div className="flex items-start justify-between gap-3">
+                                            <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 xl:grid-cols-7">
+                                                <div className="col-span-2 sm:col-span-1">
+                                                    <dt className="text-xs text-muted-foreground">Supplier</dt>
+                                                    <dd className="truncate font-medium">{quotation.supplier_name}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-xs text-muted-foreground">Quote number</dt>
+                                                    <dd className="truncate">{quotation.quote_number || '—'}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-xs text-muted-foreground">Revision</dt>
+                                                    <dd className="truncate">{quotation.revision_label || '—'}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-xs text-muted-foreground">Quote date</dt>
+                                                    <dd className="whitespace-nowrap">{formatDate(quotation.quote_date)}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-xs text-muted-foreground">Expires</dt>
+                                                    <dd className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
+                                                        {formatDate(quotation.expires_at)}
+                                                        {quotation.expired ? <Badge variant="outline">Expired</Badge> : null}
+                                                    </dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-xs text-muted-foreground">Items</dt>
+                                                    <dd className="tabular-nums">{quotation.item_count}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-xs text-muted-foreground">Total</dt>
+                                                    <dd className="whitespace-nowrap tabular-nums">{quotation.total === null ? '—' : money(quotation.total)}</dd>
+                                                </div>
+                                            </dl>
+                                            <div className="flex shrink-0 gap-1">
+                                                <ActionHint hint="Edit quote">
+                                                    <Button asChild variant="outline" size="icon" className="size-8 rounded-lg">
+                                                        <Link href={route('admin.supplier-quotations.edit', quotation.uuid)} aria-label={`Edit ${quotation.supplier_name}`}>
+                                                            <PencilIcon className="size-4" />
                                                         </Link>
                                                     </Button>
                                                 </ActionHint>
+                                                <ActionHint hint="Remove quote">
+                                                    <Button type="button" variant="ghost" size="icon" className="size-8 rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40" aria-label={`Remove ${quotation.supplier_name}`} onClick={() => setPending(quotation)}>
+                                                        <Trash2Icon className="size-4" />
+                                                    </Button>
+                                                </ActionHint>
                                             </div>
-                                        </td>
-                                    </tr>
-                                    <tr className="bg-background">
-                                        <td colSpan={3} className="bg-background px-6 pt-1 pb-5">
-                                            <table className="w-full bg-background text-sm">
-                                                <colgroup>
-                                                    <col className="w-52" />
-                                                    <col className="w-40" />
-                                                    <col />
-                                                    <col />
-                                                    <col />
-                                                    <col />
-                                                    <col />
-                                                    <col />
-                                                    <col />
-                                                    <col className="w-24" />
-                                                </colgroup>
-                                                <thead>
-                                                    <tr className="bg-background text-left text-muted-foreground">
-                                                        <th className="bg-background px-3 py-2 font-normal">Supplier</th>
-                                                        <th className="bg-background px-3 py-2 font-normal">Quote number</th>
-                                                        {['Revision', 'Quote date', 'Expires', 'Items', 'Total', 'Openings', 'Products'].map((heading) => (
-                                                            <th key={heading} className="bg-background px-3 py-2 font-normal">{heading}</th>
-                                                        ))}
-                                                        <th className="bg-background px-3 py-2 text-right font-normal">Actions</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {group.quotes.map((quotation) => (
-                                                        <tr key={quotation.uuid} className="bg-background">
-                                                            <td className="min-w-52 bg-background px-3 py-2.5 font-medium">{quotation.supplier_name}</td>
-                                                            <td className="min-w-40 bg-background px-3 py-2.5">{quotation.quote_number || '—'}</td>
-                                                            <td className="bg-background px-3 py-2.5">{quotation.revision_label || '—'}</td>
-                                                            <td className="bg-background px-3 py-2.5 whitespace-nowrap">{formatDate(quotation.quote_date)}</td>
-                                                            <td className="bg-background px-3 py-2.5 whitespace-nowrap">
-                                                                {formatDate(quotation.expires_at)}
-                                                                {quotation.expired ? <Badge variant="outline" className="ml-2">Expired</Badge> : null}
-                                                            </td>
-                                                            <td className="bg-background px-3 py-2.5 tabular-nums">{quotation.item_count}</td>
-                                                            <td className="bg-background px-3 py-2.5 whitespace-nowrap tabular-nums">{quotation.total === null ? '—' : money(quotation.total)}</td>
-                                                            <td className="bg-background px-3 py-2.5">
-                                                                {quotation.openings.length > 0 ? (
-                                                                    <div className="flex flex-wrap gap-1">
-                                                                        {quotation.openings.map((opening, index) => (
-                                                                            <Badge key={`${opening.label}-${index}`} variant="outline" className={opening.decision === 'approved' ? 'border-emerald-600 bg-emerald-50 text-emerald-950' : undefined}>
-                                                                                {opening.label}{opening.decision === 'approved' ? ' · Approved' : ''}
-                                                                            </Badge>
-                                                                        ))}
+                                        </div>
+                                        <div className="mt-4">
+                                            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Openings · {quotation.openings.length}</p>
+                                            {quotation.openings.length > 0 ? (
+                                                <div className="mt-2 grid gap-3">
+                                                    {openingGroups(quotation.openings).map((group) => (
+                                                        <div key={group.type}>
+                                                            <p className="mb-1.5 text-xs text-muted-foreground">{group.type}</p>
+                                                            <div className="flex flex-wrap gap-1.5">
+                                                                {group.items.map((opening, index) => (
+                                                                    <div
+                                                                        key={`${opening.label}-${index}`}
+                                                                        className={cn(
+                                                                            'flex h-12 w-36 shrink-0 flex-col justify-center rounded-md border px-2',
+                                                                            opening.decision === 'approved' && 'border-emerald-600 bg-emerald-50 text-emerald-950',
+                                                                            opening.decision === 'disapproved' && 'border-red-200 bg-destructive/10 text-red-800 dark:border-red-900 dark:text-red-200',
+                                                                            opening.decision === 'pending' && 'border-input bg-background',
+                                                                        )}
+                                                                    >
+                                                                        <span className="truncate text-sm font-medium">{opening.label}</span>
+                                                                        <span className={cn('truncate text-[11px]', opening.decision === 'pending' ? 'text-muted-foreground' : undefined)}>{decisionLabel(opening.decision)}</span>
                                                                     </div>
-                                                                ) : '—'}
-                                                            </td>
-                                                            <td className="bg-background px-3 py-2.5">{quotation.product_names.join(', ') || '—'}</td>
-                                                            <td className="bg-background px-3 py-2.5">
-                                                                <div className="flex justify-end gap-1">
-                                                                    <ActionHint hint="Edit quote">
-                                                                        <Button asChild variant="outline" size="icon" className="size-8 rounded-lg">
-                                                                            <Link href={route('admin.supplier-quotations.edit', quotation.uuid)} aria-label={`Edit ${quotation.supplier_name}`}>
-                                                                                <PencilIcon className="size-4" />
-                                                                            </Link>
-                                                                        </Button>
-                                                                    </ActionHint>
-                                                                    <ActionHint hint="Remove quote">
-                                                                        <Button type="button" variant="ghost" size="icon" className="size-8 rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40" aria-label={`Remove ${quotation.supplier_name}`} onClick={() => setPending(quotation)}>
-                                                                            <Trash2Icon className="size-4" />
-                                                                        </Button>
-                                                                    </ActionHint>
-                                                                </div>
-                                                            </td>
-                                                        </tr>
+                                                                ))}
+                                                            </div>
+                                                        </div>
                                                     ))}
-                                                </tbody>
-                                            </table>
-                                        </td>
-                                    </tr>
-                                </Fragment>
-                            ))}
-                            {takeoffs.data.length === 0 ? (
-                                <tr><td className="bg-background px-4 py-8 text-center text-muted-foreground" colSpan={3}>No supplier quotations yet.</td></tr>
-                            ) : null}
-                        </tbody>
-                    </table>
+                                                </div>
+                                            ) : (
+                                                <p className="mt-1 text-sm text-muted-foreground">No openings on this quote.</p>
+                                            )}
+                                        </div>
+                                        {quotation.product_names.length > 0 ? (
+                                            <p className="mt-3 text-sm text-muted-foreground">Products: {quotation.product_names.join(', ')}</p>
+                                        ) : null}
+                                    </article>
+                                ))}
+                            </div>
+                        </section>
+                    ))}
+                    {takeoffs.data.length === 0 ? (
+                        <div className="rounded-lg border bg-background px-4 py-8 text-center text-sm text-muted-foreground">No supplier quotations yet.</div>
+                    ) : null}
                 </div>
                 <div className="mt-4">
                     <PaginationNav paginator={takeoffs} itemLabel="takeoffs" />

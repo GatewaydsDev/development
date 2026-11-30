@@ -7,6 +7,8 @@ type NoticeKind = 'saving' | 'dashboard' | 'sending-mail' | 'reading';
 const counts: Record<NoticeKind, number> = { saving: 0, dashboard: 0, 'sending-mail': 0, reading: 0 };
 let pending = 0;
 let noticeKind: NoticeKind = 'saving';
+let progressPercent: number | null = null;
+let progressLabel = '';
 const listeners = new Set<() => void>();
 const savingVisits = new WeakMap<object, NoticeKind>();
 
@@ -30,11 +32,28 @@ const publish = (kind: NoticeKind, delta: number) => {
 };
 
 export function beginSaving(kind: NoticeKind = 'saving') {
+    if (pending === 0) {
+        progressPercent = null;
+        progressLabel = '';
+    }
+
     publish(kind, 1);
+}
+
+export function reportSaving(percent: number, label: string) {
+    const next = Math.max(progressPercent ?? 0, Math.min(100, Math.round(percent)));
+    progressPercent = next;
+    progressLabel = label;
+    notify();
 }
 
 export function endSaving(kind: NoticeKind = 'saving') {
     publish(kind, -1);
+
+    if (pending === 0) {
+        progressPercent = null;
+        progressLabel = '';
+    }
 }
 
 const visitPath = (url: string | URL) => {
@@ -81,6 +100,8 @@ const noticeForVisit = (visit: { method: string; url: string | URL; prefetch?: b
 export default function SavingNotice() {
     const [pendingSaves, setPendingSaves] = useState(pending);
     const [kind, setKind] = useState<NoticeKind>(noticeKind);
+    const [percent, setPercent] = useState<number | null>(progressPercent);
+    const [label, setLabel] = useState(progressLabel);
     const [visible, setVisible] = useState(false);
     const saving = pendingSaves > 0;
 
@@ -88,6 +109,8 @@ export default function SavingNotice() {
         const sync = () => {
             setPendingSaves(pending);
             setKind(noticeKind);
+            setPercent(progressPercent);
+            setLabel(progressLabel);
         };
         listeners.add(sync);
         const stopStart = router.on('start', (event) => {
@@ -146,7 +169,7 @@ export default function SavingNotice() {
             aria-labelledby="saving-notice-title"
             aria-describedby="saving-notice-description"
         >
-            <div className="w-full max-w-sm rounded-xl border border-border bg-background px-6 py-6 text-center shadow-2xl">
+            <div className={`w-full rounded-xl border border-border bg-background px-6 py-6 text-center shadow-2xl ${percent === null ? 'max-w-sm' : 'max-w-lg'}`}>
                 <LoaderCircleIcon className="mx-auto size-8 animate-spin text-emerald-700 dark:text-emerald-300" />
                 <p id="saving-notice-title" className="mt-3 text-base font-semibold text-foreground">
                     {kind === 'dashboard'
@@ -157,13 +180,30 @@ export default function SavingNotice() {
                             ? 'Reading updates'
                             : 'Saving data'}
                 </p>
-                <p id="saving-notice-description" className="mt-1 text-sm text-muted-foreground">
-                    {kind === 'sending-mail'
-                        ? 'Please wait. Your message, recipients, and attachments are being saved, and then the email is sent.'
-                        : kind === 'reading'
-                          ? 'Please wait. Expense changes from another signed-in device are loading.'
-                          : 'Please wait.'}
-                </p>
+                {percent === null ? (
+                    <p id="saving-notice-description" className="mt-1 text-sm text-muted-foreground">
+                        {kind === 'sending-mail'
+                            ? 'Please wait. Your message, recipients, and attachments are being saved, and then the email is sent.'
+                            : kind === 'reading'
+                              ? 'Please wait. Expense changes from another signed-in device are loading.'
+                              : 'Please wait.'}
+                    </p>
+                ) : (
+                    <div id="saving-notice-description" className="mt-4">
+                        <p className="text-5xl font-semibold tabular-nums text-foreground">{percent}%</p>
+                        <div
+                            className="mt-4 h-4 overflow-hidden rounded-full bg-muted"
+                            role="progressbar"
+                            aria-valuenow={percent}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-label="Saving progress"
+                        >
+                            <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-300 ease-out" style={{ width: `${percent}%` }} />
+                        </div>
+                        <p className="mt-3 text-sm text-muted-foreground">{label || 'Saving the takeoff'}</p>
+                    </div>
+                )}
             </div>
         </div>
     );

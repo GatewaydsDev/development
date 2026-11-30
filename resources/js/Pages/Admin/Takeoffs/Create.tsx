@@ -5,6 +5,7 @@ import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import QuickProjectDialog from '@/Components/QuickProjectDialog';
 import RichTextEditor from '@/Components/RichTextEditor';
+import { beginSaving, endSaving, reportSaving } from '@/Components/SavingNotice';
 import { notesToHtml } from '@/lib/notesHtml';
 import { Button } from '@/Components/ui/button';
 import {
@@ -15,7 +16,7 @@ import {
     CardTitle,
 } from '@/Components/ui/card';
 import { PageProps } from '@/types';
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { FileTextIcon, PlusIcon, StickyNoteIcon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
@@ -57,6 +58,7 @@ export default function Create({ projects, projectId }: { projects: ProjectOptio
             typeof message === 'string' && /takeoff/i.test(message) && message.includes('already exists'),
     ) ?? null;
     const [projectOpen, setProjectOpen] = useState(false);
+    const [creating, setCreating] = useState(false);
     const form = useForm<{ project_id: string; title: string; notes: string; file: File | null }>({
         project_id: projectId ? String(projectId) : '',
         title: '',
@@ -72,7 +74,137 @@ export default function Create({ projects, projectId }: { projects: ProjectOptio
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        form.post(route('admin.takeoffs.store'), { forceFormData: form.data.file !== null });
+
+        if (creating) {
+            return;
+        }
+
+        setCreating(true);
+        form.clearErrors();
+        beginSaving('saving');
+        reportSaving(form.data.file ? 0 : 1, form.data.file ? 'Uploading the drawing' : 'Saving the takeoff');
+
+        const body = new FormData();
+        body.append('project_id', form.data.project_id);
+        body.append('title', form.data.title);
+        body.append('notes', form.data.notes);
+
+        if (form.data.file) {
+            body.append('file', form.data.file);
+        }
+
+        const xhr = new XMLHttpRequest();
+        const token = decodeURIComponent(document.cookie.split('; ').find((row) => row.startsWith('XSRF-TOKEN='))?.split('=')[1] ?? '');
+        let buffer = '';
+        let cursor = 0;
+        let finished = false;
+        const fields = ['project_id', 'title', 'notes', 'file'] as const;
+
+        const assignErrors = (errors: Record<string, string[] | string> | undefined, fallback: string) => {
+            let assigned = false;
+
+            fields.forEach((field) => {
+                const value = errors?.[field];
+                const message = Array.isArray(value) ? value[0] : value;
+
+                if (message) {
+                    form.setError(field, message);
+                    assigned = true;
+                }
+            });
+
+            if (!assigned) {
+                form.setError('file', fallback);
+            }
+        };
+
+        const applyEvent = (payload: { percent?: number; label?: string; done?: boolean; message?: string; redirect?: string | null; error?: boolean; errors?: Record<string, string[]> }) => {
+            if (typeof payload.percent === 'number') {
+                reportSaving(payload.percent, payload.label || 'Saving the takeoff');
+            }
+
+            if (!payload.done || finished) {
+                return;
+            }
+
+            finished = true;
+
+            if (payload.error || !payload.redirect) {
+                assignErrors(payload.errors, payload.message || 'The takeoff could not be saved.');
+                endSaving();
+                setCreating(false);
+
+                return;
+            }
+
+            const stop = router.on('finish', () => {
+                stop();
+                endSaving();
+                setCreating(false);
+            });
+            router.visit(payload.redirect);
+        };
+
+        const readStream = () => {
+            buffer += xhr.responseText.slice(cursor);
+            cursor = xhr.responseText.length;
+            const parts = buffer.split('\n\n');
+            buffer = parts.pop() ?? '';
+            parts.forEach((part) => {
+                const line = part.split('\n').find((item) => item.startsWith('data: '));
+
+                if (!line) {
+                    return;
+                }
+
+                try {
+                    applyEvent(JSON.parse(line.slice(6)) as { percent?: number; label?: string; done?: boolean; message?: string; redirect?: string | null; error?: boolean; errors?: Record<string, string[]> });
+                } catch {
+                    // A split chunk is completed by the next read.
+                }
+            });
+        };
+
+        xhr.open('POST', route('admin.takeoffs.store'));
+        xhr.setRequestHeader('Accept', 'text/event-stream, application/json');
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.setRequestHeader('X-XSRF-TOKEN', token);
+        xhr.upload.onprogress = (progress) => {
+            if (!form.data.file || !progress.lengthComputable || progress.total <= 0) {
+                return;
+            }
+
+            reportSaving(Math.min(4, Math.round((progress.loaded / progress.total) * 4)), 'Uploading the drawing');
+        };
+        xhr.onprogress = () => readStream();
+        xhr.onload = () => {
+            if (xhr.status === 422) {
+                try {
+                    const payload = JSON.parse(xhr.responseText) as { message?: string; errors?: Record<string, string[]> };
+                    assignErrors(payload.errors, payload.message || 'The takeoff could not be saved.');
+                } catch {
+                    form.setError('file', 'The takeoff could not be saved.');
+                }
+                endSaving();
+                setCreating(false);
+
+                return;
+            }
+
+            readStream();
+
+            if (!finished) {
+                form.setError('file', 'The takeoff could not be saved.');
+                endSaving();
+                setCreating(false);
+            }
+        };
+        xhr.onerror = () => {
+            form.setError('file', 'The takeoff could not be saved.');
+            endSaving();
+            setCreating(false);
+        };
+        xhr.send(body);
     };
 
     return (
@@ -120,8 +252,8 @@ export default function Create({ projects, projectId }: { projects: ProjectOptio
                             <form onSubmit={submit} className="flex w-full min-w-0 flex-col gap-6 pb-28">
                                 <FormActionFab
                                     cancelHref={route('admin.takeoffs.index')}
-                                    saveLabel={form.processing ? 'Creating…' : 'Create takeoff'}
-                                    disabled={form.processing}
+                                    saveLabel={creating ? 'Creating…' : 'Create takeoff'}
+                                    disabled={creating}
                                 />
                                 <AiDraftButton
                                     surface="takeoff"

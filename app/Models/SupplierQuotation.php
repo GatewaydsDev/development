@@ -63,6 +63,11 @@ class SupplierQuotation extends Model
         return $this->hasMany(SupplierQuotationItem::class)->orderBy('sort_order')->orderBy('id');
     }
 
+    public function openingLines(): HasMany
+    {
+        return $this->hasMany(SupplierQuotationOpeningLine::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     public function revisions(): HasMany
     {
         return $this->hasMany(SupplierQuotationRevision::class)->orderBy('sort_order')->orderBy('id');

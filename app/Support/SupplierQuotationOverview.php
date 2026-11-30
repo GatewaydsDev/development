@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\SupplierQuotationForm;
+use App\Models\SupplierQuotationOpeningLine;
 use App\Models\SupplierQuotationTakeoffOption;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -102,6 +103,7 @@ class SupplierQuotationOverview
                 ->map(fn (mixed $id): int => (int) $id)
                 ->values()
                 ->all(),
+            'opening_lines' => SupplierQuotationOpeningLine::groupedFor([(int) $row->id])[(int) $row->id] ?? [],
             'products' => collect($row->items ?? [])
                 ->map(fn (mixed $item): array => [
                     'product_id' => (int) ($item['product_id'] ?? 0),
@@ -119,11 +121,14 @@ class SupplierQuotationOverview
      */
     public static function forTakeoff(int $takeoffId): array
     {
-        return SupplierQuotationForm::query()
+        $rows = SupplierQuotationForm::query()
             ->where('takeoff_id', $takeoffId)
             ->get()
-            ->sortBy(fn (SupplierQuotationForm $quote): array => [$quote->quote_number === null || $quote->quote_number === '', (string) $quote->quote_number, $quote->id])
-            ->map(function (SupplierQuotationForm $quote): array {
+            ->sortBy(fn (SupplierQuotationForm $quote): array => [$quote->quote_number === null || $quote->quote_number === '', (string) $quote->quote_number, $quote->id]);
+        $lines = SupplierQuotationOpeningLine::groupedFor($rows->map(fn (SupplierQuotationForm $quote): int => (int) $quote->id)->all());
+
+        return $rows
+            ->map(function (SupplierQuotationForm $quote) use ($lines): array {
                 $openings = collect($quote->openings ?? []);
 
                 return [
@@ -148,6 +153,7 @@ class SupplierQuotationOverview
                     'accepted_at' => null,
                     'has_attachment' => filled($quote->storage_path),
                     'original_filename' => $quote->original_filename,
+                    'opening_lines' => $lines[(int) $quote->id] ?? [],
                     'products' => collect($quote->items ?? [])
                         ->map(fn (mixed $item): array => [
                             'product_id' => (int) ($item['product_id'] ?? 0),

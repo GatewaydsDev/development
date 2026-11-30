@@ -13,9 +13,9 @@ class TakeoffScopeImporter
     /**
      * @return array{scope: array<string, mixed>, import: array{created: list<array<string, mixed>>, skipped: int, markers_added: int}}
      */
-    public static function attach(Takeoff $takeoff, TakeoffDocument $document, string $path): array
+    public static function attach(Takeoff $takeoff, TakeoffDocument $document, string $path, ?array $scope = null): array
     {
-        $scope = TakeoffPdfScope::read($path);
+        $scope ??= TakeoffPdfScope::read($path);
         self::remember($document, $scope['openings'] ?? []);
         $document->fill([
             'page_count' => $scope['page_count'] ?? $document->page_count,

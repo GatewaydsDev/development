@@ -130,6 +130,11 @@ class Takeoff extends Model
         return $this->hasMany(TakeoffQuotationLine::class);
     }
 
+    public function rfqPackages(): HasMany
+    {
+        return $this->hasMany(TakeoffRfqPackage::class)->orderBy('id');
+    }
+
     public function rootId(): int
     {
         return (int) ($this->root_takeoff_id ?: $this->id);

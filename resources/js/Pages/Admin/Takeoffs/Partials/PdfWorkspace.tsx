@@ -248,6 +248,7 @@ type Props = {
     onDelete: (openingId: number) => void;
     onUpload?: (file: File) => void;
     onScan?: () => void;
+    onAnalyze?: () => void;
     uploading?: boolean;
     uploadError?: string | null;
     tool: CountTool;
@@ -288,6 +289,7 @@ export default function PdfWorkspace({
     onDelete,
     onUpload,
     onScan,
+    onAnalyze,
     uploading = false,
     uploadError = null,
     tool,
@@ -367,7 +369,7 @@ export default function PdfWorkspace({
     const [contrast, setContrast] = useState(1);
     const [dim, setDim] = useState(0);
     const [split, setSplit] = useState(false);
-    const [minimap, setMinimap] = useState(true);
+    const [minimap, setMinimap] = useState(false);
     const [pointer, setPointer] = useState<{ x: number; y: number; localX: number; localY: number } | null>(null);
     const [markDraft, setMarkDraft] = useState<MarkDraft | null>(null);
     const [ink, setInk] = useState('#F97316');
@@ -2264,6 +2266,7 @@ export default function PdfWorkspace({
                     onDocument={onSelectDocument}
                     onUpload={canEdit && onUpload ? choosePdf : undefined}
                     onScan={canEdit && onScan ? onScan : undefined}
+                    onAnalyze={canEdit && onAnalyze ? onAnalyze : undefined}
                     uploading={uploading}
                     onUndo={onUndo}
                     canUndo={canUndo}

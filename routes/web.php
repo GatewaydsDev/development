@@ -38,7 +38,12 @@ use App\Http\Controllers\Admin\SignatureController;
 use App\Http\Controllers\Admin\SkillController;
 use App\Http\Controllers\Admin\SupplierQuotationController;
 use App\Http\Controllers\Admin\SystemUpdateController;
+use App\Http\Controllers\Admin\AnalysisDashboardController;
+use App\Http\Controllers\Admin\ManufacturerRfqController;
+use App\Http\Controllers\Admin\ConstructionAnalysisController;
+use App\Http\Controllers\Admin\DrawingCrossReferenceController;
 use App\Http\Controllers\Admin\TakeoffController;
+use App\Http\Controllers\Admin\TakeoffQuoteRequestController;
 use App\Http\Controllers\Admin\TakeoffWorkspaceController;
 use App\Http\Controllers\Admin\UserActivityController;
 use App\Http\Controllers\Admin\UserController;
@@ -797,6 +802,45 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/takeoffs/{takeoff}', [TakeoffController::class, 'show'])
             ->middleware('can:view-takeoffs')
             ->name('takeoffs.show');
+        Route::get('/takeoffs/{takeoff}/analysis', [AnalysisDashboardController::class, 'show'])
+            ->middleware('can:view-takeoffs')
+            ->name('takeoffs.analysis');
+        Route::post('/takeoffs/{takeoff}/analysis/openings', [ConstructionAnalysisController::class, 'addOpenings'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.analysis.openings.store');
+        Route::get('/takeoffs/{takeoff}/analysis/export.csv', [AnalysisDashboardController::class, 'csv'])
+            ->middleware('can:view-takeoffs')
+            ->name('takeoffs.analysis.csv');
+        Route::get('/takeoffs/{takeoff}/analysis/export.xls', [AnalysisDashboardController::class, 'excel'])
+            ->middleware('can:view-takeoffs')
+            ->name('takeoffs.analysis.excel');
+        Route::get('/takeoffs/{takeoff}/analysis/report', [AnalysisDashboardController::class, 'report'])
+            ->middleware('can:view-takeoffs')
+            ->name('takeoffs.analysis.report');
+        Route::get('/takeoffs/{takeoff}/rfq', [ManufacturerRfqController::class, 'show'])
+            ->middleware('can:view-takeoffs')
+            ->name('takeoffs.rfq');
+        Route::post('/takeoffs/{takeoff}/rfq', [ManufacturerRfqController::class, 'store'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.rfq.store');
+        Route::patch('/takeoffs/{takeoff}/rfq-packages/{package}', [ManufacturerRfqController::class, 'updatePackage'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.rfq-packages.update');
+        Route::patch('/takeoffs/{takeoff}/rfq-lines/{line}', [ManufacturerRfqController::class, 'updateLine'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.rfq-lines.update');
+        Route::get('/takeoffs/{takeoff}/rfq-packages/{package}/pdf', [ManufacturerRfqController::class, 'pdf'])
+            ->middleware('can:view-takeoffs')
+            ->name('takeoffs.rfq.pdf');
+        Route::post('/takeoffs/{takeoff}/rfq-packages/{package}/quotation', [ManufacturerRfqController::class, 'quotation'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.rfq.quotation');
+        Route::get('/takeoffs/{takeoff}/quote-request', [TakeoffQuoteRequestController::class, 'show'])
+            ->middleware(['can:update-takeoffs', 'can:view-contacts-directory'])
+            ->name('takeoffs.quote-request.show');
+        Route::post('/takeoffs/{takeoff}/quote-request', [TakeoffQuoteRequestController::class, 'store'])
+            ->middleware(['can:update-takeoffs', 'can:view-contacts-directory'])
+            ->name('takeoffs.quote-request.store');
         Route::patch('/takeoffs/{takeoff}', [TakeoffController::class, 'update'])
             ->middleware('can:update-takeoffs')
             ->name('takeoffs.update');
@@ -821,6 +865,33 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/takeoffs/{takeoff}/documents', [TakeoffWorkspaceController::class, 'storeDocument'])
             ->middleware('can:update-takeoffs')
             ->name('takeoffs.documents.store');
+        Route::post('/takeoffs/{takeoff}/documents/{document}/analysis', [ConstructionAnalysisController::class, 'store'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.documents.analysis.store');
+        Route::get('/takeoffs/{takeoff}/documents/{document}/analysis', [ConstructionAnalysisController::class, 'show'])
+            ->middleware('can:view-takeoffs')
+            ->name('takeoffs.documents.analysis.show');
+        Route::patch('/takeoffs/{takeoff}/extracted-items', [ConstructionAnalysisController::class, 'verifyMany'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.extracted-items.verify-many');
+        Route::patch('/takeoffs/{takeoff}/extracted-items/{item}', [ConstructionAnalysisController::class, 'verify'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.extracted-items.verify');
+        Route::put('/takeoffs/{takeoff}/extracted-items/{item}', [ConstructionAnalysisController::class, 'update'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.extracted-items.update');
+        Route::post('/takeoffs/{takeoff}/documents/{document}/inventory', [ConstructionAnalysisController::class, 'save'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.documents.inventory.save');
+        Route::get('/takeoffs/{takeoff}/cross-reference', [DrawingCrossReferenceController::class, 'show'])
+            ->middleware('can:view-takeoffs')
+            ->name('takeoffs.cross-reference.show');
+        Route::post('/takeoffs/{takeoff}/cross-reference', [DrawingCrossReferenceController::class, 'store'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.cross-reference.store');
+        Route::patch('/takeoffs/{takeoff}/cross-discrepancies/{discrepancy}', [DrawingCrossReferenceController::class, 'update'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.cross-discrepancies.update');
         Route::post('/takeoffs/{takeoff}/documents/{document}/scan', [TakeoffWorkspaceController::class, 'scanDocument'])
             ->middleware('can:update-takeoffs')
             ->name('takeoffs.documents.scan');

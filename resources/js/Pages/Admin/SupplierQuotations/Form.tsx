@@ -12,12 +12,13 @@ import { cn } from '@/lib/utils';
 import PhoneInput, { formatPhoneNumber } from '@/Components/PhoneInput';
 import RichTextEditor from '@/Components/RichTextEditor';
 import { notesToHtml } from '@/lib/notesHtml';
-import ProductPicker, { productSummaryLine } from '@/Pages/Admin/Takeoffs/Partials/ProductPicker';
+import OpeningLinePicker, { type OpeningLine } from '@/Pages/Admin/SupplierQuotations/OpeningLinePicker';
+import { productSummaryLine } from '@/Pages/Admin/Takeoffs/Partials/ProductPicker';
 import { money } from '@/Pages/Admin/Takeoffs/types';
 import type { CatalogProduct } from '@/Pages/Admin/Takeoffs/Partials/OpeningInclusions';
 import type { PageProps } from '@/types';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { BadgeDollarSignIcon, FileTextIcon, HistoryIcon, PackageIcon, PlusIcon, ScrollTextIcon, Trash2Icon, type LucideIcon } from 'lucide-react';
+import { BadgeDollarSignIcon, FileTextIcon, HistoryIcon, PlusIcon, ScrollTextIcon, Trash2Icon, type LucideIcon } from 'lucide-react';
 import { FormEvent, useState, type ReactNode } from 'react';
 
 type QuoteProduct = {
@@ -50,6 +51,7 @@ type QuoteDraft = {
     exclusions: string;
     pricing_notes: string;
     products: QuoteProduct[];
+    opening_lines: OpeningLine[];
     file: File | null;
 };
 
@@ -81,6 +83,7 @@ type Quotation = {
     original_filename: string | null;
     file_url: string | null;
     products: { product_id: number; product_name: string | null; unit_price: string; notes: string | null }[];
+    opening_lines?: { opening_id: number; product_id: number | null; service_id: number | null; unit_price: string; notes: string | null }[];
 };
 
 const fieldClass = 'mt-1 h-11 w-full text-sm';
@@ -162,7 +165,10 @@ function quoteTabLabel(quote: QuoteDraft, index: number): string {
 }
 
 function quoteItemTotal(quote: QuoteDraft): { count: number; total: number } {
-    const lines = quote.products.filter((line) => line.product_id);
+    const lines = [
+        ...quote.products.filter((line) => line.product_id),
+        ...quote.opening_lines.filter((line) => quote.opening_ids.includes(line.opening_id) && (line.product_id || line.service_id)),
+    ];
 
     return {
         count: lines.length,
@@ -293,6 +299,7 @@ function blankQuote(quoteNumber = ''): QuoteDraft {
         exclusions: '',
         pricing_notes: '',
         products: [],
+        opening_lines: [],
         file: null,
     };
 }
@@ -318,6 +325,13 @@ function quoteFrom(quotation: Quotation | null, quoteNumber = '', revisedBy = ''
             unit_price: item.unit_price ?? '',
             notes: item.notes ?? '',
         })),
+        opening_lines: (quotation.opening_lines ?? []).map((item) => ({
+            opening_id: String(item.opening_id),
+            product_id: item.product_id ? String(item.product_id) : '',
+            service_id: item.service_id ? String(item.service_id) : '',
+            unit_price: item.unit_price ?? '',
+            notes: item.notes ?? '',
+        })),
         file: null,
     };
 }
@@ -331,6 +345,7 @@ function csrf(): string {
 export default function Form({
     quotation,
     products,
+    services,
     takeoffs,
     suppliers: supplierOptions,
     companies,
@@ -340,6 +355,7 @@ export default function Form({
 }: {
     quotation: Quotation | null;
     products: CatalogProduct[];
+    services: { id: number; name: string }[];
     takeoffs: TakeoffOption[];
     suppliers: SupplierOption[];
     companies: CompanyOption[];
@@ -431,16 +447,6 @@ export default function Form({
         if (activeQuote === key) {
             setActiveQuote(quotes[0]?.clientKey ?? '');
         }
-    };
-
-    const addProduct = (index: number, id: string) => {
-        const quote = form.data.quotes[index];
-
-        if (!quote || !id || quote.products.some((item) => item.product_id === id)) {
-            return;
-        }
-
-        patchQuote(index, { products: [...quote.products, { product_id: id, unit_price: '', notes: '' }] });
     };
 
     const readQuotePdf = async (index: number, file: File | null) => {
@@ -654,7 +660,6 @@ export default function Form({
 
             const product = body.product as CatalogItem;
             setCatalog((current) => current.some((item) => item.id === product.id) ? current : [...current, product].sort((a, b) => a.name.localeCompare(b.name)));
-            addProduct(productQuoteIndex, String(product.id));
             setProductName('');
             setProductOpen(false);
         } finally {
@@ -711,6 +716,7 @@ export default function Form({
                                                 quotes: current.quotes.map((quote) => ({
                                                     ...quote,
                                                     opening_ids: [],
+                                                    opening_lines: [],
                                                     contact_id: used.has(quote.contact_id) ? '' : quote.contact_id,
                                                 })),
                                             }));
@@ -781,6 +787,7 @@ export default function Form({
                                                                     patchQuote(quoteIndex, {
                                                                         contact_id: contactId,
                                                                         products: quote.products.filter((line) => allowed.has(line.product_id)),
+                                                                        opening_lines: quote.opening_lines.filter((line) => line.service_id !== '' || allowed.has(line.product_id)),
                                                                     });
                                                                 }}
                                                             >
@@ -838,8 +845,26 @@ export default function Form({
                                                     <InputError message={errors[`quotes.${quoteIndex}.contact_id`] || (form.data.quotes.length === 1 ? errors.contact_id : undefined)} />
                                                 </div>
                                                 <div className="sm:col-span-2">
-                                                    <InputLabel className={sectionTones.emerald.title} value="Openings" />
-                                                    <p className="mt-1 text-sm text-muted-foreground">Choose the doors and windows this quote prices. The takeoff shows the quote and supplier on a product only after that opening selects this quote as the winner.</p>
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <InputLabel className={sectionTones.emerald.title} value="Openings" />
+                                                        {(() => {
+                                                            const takeoffOpenings = takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.openings ?? [];
+                                                            const allSelected = takeoffOpenings.length > 0 && takeoffOpenings.every((opening) => quote.opening_ids.includes(String(opening.id)));
+
+                                                            if (takeoffOpenings.length === 0) {
+                                                                return null;
+                                                            }
+
+                                                            return (
+                                                                <Button type="button" variant="outline" size="sm" className="rounded-lg" onClick={() => patchQuote(quoteIndex, {
+                                                                    opening_ids: allSelected ? [] : takeoffOpenings.map((opening) => String(opening.id)),
+                                                                })}>
+                                                                    {allSelected ? 'Clear openings' : 'All openings'}
+                                                                </Button>
+                                                            );
+                                                        })()}
+                                                    </div>
+                                                    <p className="mt-1 text-sm text-muted-foreground">Choose the openings on this quote. Product and Service on a selected opening add that item to just that opening.</p>
                                                     {(() => {
                                                         const takeoffOpenings = takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.openings ?? [];
 
@@ -852,30 +877,72 @@ export default function Form({
                                                         }
 
                                                         return (
-                                                            <div className="mt-2 flex flex-wrap gap-2">
-                                                                {takeoffOpenings.map((opening) => {
-                                                                    const checked = quote.opening_ids.includes(String(opening.id));
-
-                                                                    return (
-                                                                        <label key={opening.id} className={cn('inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm', checked ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-100' : 'border-input bg-background')}>
-                                                                            <input
-                                                                                type="checkbox"
-                                                                                className="size-4 rounded border-input"
-                                                                                checked={checked}
-                                                                                onChange={() => patchQuote(quoteIndex, {
-                                                                                    opening_ids: checked
-                                                                                        ? quote.opening_ids.filter((id) => id !== String(opening.id))
-                                                                                        : [...quote.opening_ids, String(opening.id)],
-                                                                                })}
-                                                                            />
-                                                                            {opening.label}
-                                                                        </label>
-                                                                    );
-                                                                })}
-                                                            </div>
+                                                            <OpeningLinePicker
+                                                                openings={takeoffOpenings}
+                                                                selectedIds={quote.opening_ids}
+                                                                onSelectedIds={(ids) => patchQuote(quoteIndex, { opening_ids: ids })}
+                                                                products={productsFor(quote.contact_id)}
+                                                                services={services}
+                                                                lines={quote.opening_lines}
+                                                                productsReady={Boolean(manufacturerIdFor(quote.contact_id))}
+                                                                onChange={(openingLines) => patchQuote(quoteIndex, { opening_lines: openingLines })}
+                                                                onNewProduct={() => { setProductError(''); setProductName(''); setProductQuoteIndex(quoteIndex); setProductOpen(true); }}
+                                                            />
                                                         );
                                                     })()}
                                                     <InputError message={errors[`quotes.${quoteIndex}.opening_ids`] || (form.data.quotes.length === 1 ? errors.opening_ids : undefined)} />
+                                                    <InputError message={errors[`quotes.${quoteIndex}.opening_lines`] || (form.data.quotes.length === 1 ? errors.opening_lines : undefined)} />
+                                                    {quote.products.length > 0 ? (
+                                                        <div className="mt-3 grid gap-2">
+                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                <p className="text-sm text-muted-foreground">These products are still on the whole quote.</p>
+                                                                <Button type="button" variant="outline" size="sm" className="rounded-lg" disabled={quote.opening_ids.length === 0} onClick={() => {
+                                                                    const next = [...quote.opening_lines];
+
+                                                                    quote.opening_ids.forEach((openingId) => {
+                                                                        quote.products.forEach((product) => {
+                                                                            if (!product.product_id || next.some((line) => line.opening_id === openingId && line.product_id === product.product_id)) {
+                                                                                return;
+                                                                            }
+
+                                                                            next.push({
+                                                                                opening_id: openingId,
+                                                                                product_id: product.product_id,
+                                                                                service_id: '',
+                                                                                unit_price: product.unit_price,
+                                                                                notes: product.notes,
+                                                                            });
+                                                                        });
+                                                                    });
+
+                                                                    patchQuote(quoteIndex, { opening_lines: next, products: [] });
+                                                                }}>
+                                                                    Put on selected openings
+                                                                </Button>
+                                                            </div>
+                                                            {quote.products.map((line) => {
+                                                                const product = catalog.find((item) => String(item.id) === line.product_id);
+
+                                                                return (
+                                                                    <div key={line.product_id} className="grid gap-2 rounded-md border bg-background p-3 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:items-center">
+                                                                        <p className="min-w-0 truncate text-sm">{product ? productSummaryLine(product) : 'Product'}</p>
+                                                                        <MaskedDecimalInput
+                                                                            className="h-9 w-full text-sm"
+                                                                            prefix="$"
+                                                                            value={line.unit_price}
+                                                                            onChange={(value) => patchQuote(quoteIndex, { products: quote.products.map((item) => item.product_id === line.product_id ? { ...item, unit_price: value } : item) })}
+                                                                            placeholder="0.00"
+                                                                        />
+                                                                        <Button type="button" variant="outline" size="sm" className="rounded-lg" onClick={() => patchQuote(quoteIndex, { products: quote.products.filter((item) => item.product_id !== line.product_id) })}>
+                                                                            <Trash2Icon className="size-4" />
+                                                                            Remove
+                                                                        </Button>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                            <InputError message={errors[`quotes.${quoteIndex}.products`] || (form.data.quotes.length === 1 ? errors.products : undefined)} />
+                                                        </div>
+                                                    ) : null}
                                                 </div>
                                                 <div className="sm:col-span-2 sm:max-w-sm">
                                                     <InputLabel className={sectionTones.emerald.title} value="Quote number" />
@@ -900,52 +967,6 @@ export default function Form({
                                                         ) : null}
                                                     </div>
                                                 </div>
-                                            </div>
-                                        </Section>
-                                        <Section title="Products" icon={PackageIcon} tone="violet">
-                                            <div className="grid gap-2">
-                                                <div className="flex items-end gap-2">
-                                                    <div className="min-w-0 flex-1">
-                                                        <ProductPicker layout="line" products={productsFor(quote.contact_id)} value="" onChange={(id) => addProduct(quoteIndex, id)} placeholder={manufacturerIdFor(quote.contact_id) ? 'Choose a product' : 'Link a manufacturer to choose products'} />
-                                                    </div>
-                                                    <Button
-                                                        type="button"
-                                                        variant="create"
-                                                        size="sm"
-                                                        className="rounded-lg"
-                                                        disabled={!manufacturerIdFor(quote.contact_id)}
-                                                        onClick={() => { setProductError(''); setProductName(''); setProductQuoteIndex(quoteIndex); setProductOpen(true); }}
-                                                    >
-                                                        <PlusIcon data-icon="inline-start" />
-                                                        Add product
-                                                    </Button>
-                                                </div>
-                                                {quote.products.length === 0 ? <p className="text-sm text-muted-foreground">No products on this quotation yet.</p> : null}
-                                                {quote.products.map((line) => {
-                                                    const product = catalog.find((item) => String(item.id) === line.product_id);
-
-                                                    return (
-                                                        <div key={line.product_id} className="grid gap-2 rounded-md border border-violet-200 bg-background p-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end dark:border-violet-900">
-                                                            <p className="min-w-0 truncate text-sm font-medium">{product ? productSummaryLine(product) : 'Product'}</p>
-                                                            <div>
-                                                                <InputLabel className={sectionTones.violet.title} value="Price" />
-                                                                <MaskedDecimalInput
-                                                                    id={`quotation-price-${quoteIndex}-${line.product_id}`}
-                                                                    className="mt-1 h-11 w-full text-sm"
-                                                                    prefix="$"
-                                                                    value={line.unit_price}
-                                                                    onChange={(value) => patchQuote(quoteIndex, { products: quote.products.map((item) => item.product_id === line.product_id ? { ...item, unit_price: value } : item) })}
-                                                                    placeholder="0.00"
-                                                                />
-                                                            </div>
-                                                            <Button type="button" variant="outline" onClick={() => patchQuote(quoteIndex, { products: quote.products.filter((item) => item.product_id !== line.product_id) })}>
-                                                                <Trash2Icon className="size-4" />
-                                                                Remove
-                                                            </Button>
-                                                        </div>
-                                                    );
-                                                })}
-                                                <InputError message={errors[`quotes.${quoteIndex}.products`] || (form.data.quotes.length === 1 ? errors.products : undefined)} />
                                             </div>
                                         </Section>
                                         <Section title="Revisions" icon={HistoryIcon} tone="rose">
