@@ -17,6 +17,7 @@ type MaskedDecimalInputProps = {
     maxDecimals?: number;
     withThousands?: boolean;
     disabled?: boolean;
+    onBlur?: () => void;
 };
 
 export default function MaskedDecimalInput({
@@ -30,6 +31,7 @@ export default function MaskedDecimalInput({
     maxDecimals = 2,
     withThousands = true,
     disabled = false,
+    onBlur,
 }: MaskedDecimalInputProps) {
     const displayValue = withThousands
         ? formatMoneyMask(value)
@@ -67,6 +69,7 @@ export default function MaskedDecimalInput({
                 onChange={(event: ChangeEvent<HTMLInputElement>) => {
                     onChange(sanitizeDecimal(event.target.value, maxDecimals));
                 }}
+                onBlur={onBlur}
             />
             {suffix ? (
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">

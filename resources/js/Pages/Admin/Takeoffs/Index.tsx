@@ -116,7 +116,7 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                                             </span>
                                         ) : '—'}
                                     </td>
-                                    <td className="px-3 py-2">{takeoff.updated_at ? new Date(takeoff.updated_at).toLocaleString() : '—'}</td>
+                                    <td className="px-3 py-2">{takeoff.updated_at || '—'}</td>
                                 </tr>
                             ))}
                             {takeoffs.data.length === 0 ? (

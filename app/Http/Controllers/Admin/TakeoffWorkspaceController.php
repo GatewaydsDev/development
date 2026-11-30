@@ -17,12 +17,15 @@ use App\Models\TakeoffOpeningInclusion;
 use App\Models\TakeoffReference;
 use App\Models\TakeoffOpeningType;
 use App\Models\TakeoffSection;
+use App\Models\SupplierQuotation;
 use App\Models\TakeoffSupplierQuote;
+use App\Models\TakeoffSupplierQuoteItem;
 use App\Models\User;
 use App\Support\ProjectControlTakeoff;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffGrouping;
 use App\Support\TakeoffMoney;
+use App\Support\TakeoffPricing;
 use App\Support\TakeoffNamer;
 use App\Support\TakeoffPdfScope;
 use App\Support\TakeoffSpecFields;
@@ -1097,6 +1100,9 @@ class TakeoffWorkspaceController extends Controller
         $data = $this->validatedOpening($request, $takeoff);
         $inclusions = $this->pendingInclusions($request, $takeoff, $opening);
         $attributes = $this->openingAttributes($data, $user, $opening);
+        $opening->load(['costs', 'inclusions', 'supplierQuotations']);
+        $costBefore = TakeoffPricing::opening($takeoff, $opening)['cost'];
+        $sellingBefore = filled($opening->price_override) ? (string) $opening->price_override : null;
 
         if (($attributes['tag'] ?? null) !== $opening->tag) {
             $attributes['counted_tag'] = false;
@@ -1104,48 +1110,112 @@ class TakeoffWorkspaceController extends Controller
 
         $opening->update($attributes);
 
+        $canPrice = TakeoffAccess::canViewPricing($user);
+
         foreach ($inclusions as $inclusion) {
             $existing = $opening->inclusions()->where('product_id', $inclusion['product_id'])->first();
+            $fields = $inclusion;
+            $status = $fields['inclusion'] ?? null;
+            unset($fields['inclusion']);
 
             if ($existing) {
                 $existing->update([
-                    'door_configuration_id' => $inclusion['door_configuration_id'],
-                    'handing' => $inclusion['handing'],
-                    'frame_type' => $inclusion['frame_type'],
-                    'door_panel' => $inclusion['door_panel'],
-                    'finish' => $inclusion['finish'],
-                    'door_hinge' => $inclusion['door_hinge'],
-                    'sound_seal' => $inclusion['sound_seal'],
-                    'vision_light' => $inclusion['vision_light'],
-                    'door_threshold' => $inclusion['door_threshold'],
-                    'tax_state_id' => $inclusion['tax_state_id'],
-                    'supplier_quote_id' => $inclusion['supplier_quote_id'],
-                    'supplier_name' => $inclusion['supplier_name'],
-                    'unit_price' => $inclusion['unit_price'],
-                    'notes' => $inclusion['notes'],
+                    ...$fields,
+                    ...$this->confirmedInclusion($canPrice ? $status : null, $existing, $user),
                 ]);
                 $takeoff->record($user, 'inclusion.updated', 'Updated a product on '.$opening->label().'.');
             } else {
                 $opening->inclusions()->create([
-                    ...$inclusion,
+                    ...$fields,
                     'takeoff_id' => $takeoff->id,
-                    'inclusion' => TakeoffOpeningInclusion::PENDING,
                     'sort_order' => (int) $opening->inclusions()->max('sort_order') + 1,
+                    ...$this->confirmedInclusion(
+                        $canPrice ? ($status ?? TakeoffOpeningInclusion::PENDING) : TakeoffOpeningInclusion::PENDING,
+                        null,
+                        $user,
+                    ),
                 ]);
                 $takeoff->record($user, 'inclusion.created', 'Linked a product to '.$opening->label().'.');
             }
         }
 
+        $this->holdProfitWhenCostChanges($takeoff, $opening, $costBefore, $sellingBefore);
+
         if ($opening->group_id) {
             $this->refreshMismatch($opening->group);
         }
 
+        $this->reflectQuoteDecisions($opening);
         $this->clearApproval($takeoff, $user);
         app(ProjectControlTakeoff::class)->reflectOpening($opening->fresh() ?? $opening);
         TakeoffSpecFields::sync($takeoff);
         $takeoff->record($user, 'opening.updated', 'Updated opening '.$opening->label().'.');
 
         return back()->with('success', 'Opening saved.');
+    }
+
+    private function holdProfitWhenCostChanges(Takeoff $takeoff, TakeoffOpening $opening, string $oldCost, ?string $selling): void
+    {
+        if ($selling === null) {
+            return;
+        }
+
+        $opening->unsetRelation('costs');
+        $opening->unsetRelation('inclusions');
+        $opening->unsetRelation('supplierQuotations');
+        $newCost = TakeoffPricing::opening($takeoff, $opening)['cost'];
+        $next = TakeoffPricing::sellingKeptAtProfit($oldCost, $selling, $newCost);
+
+        if ($next === null || $next === TakeoffMoney::money($selling)) {
+            return;
+        }
+
+        $opening->update(['price_override' => $next]);
+    }
+
+    public function decideQuotation(Request $request, Takeoff $takeoff, TakeoffOpening $opening): RedirectResponse
+    {
+        $user = $this->ensureEditable($request, $takeoff);
+        $this->ownedOpening($takeoff, $opening);
+        $data = $request->validate([
+            'supplier_quotation_id' => ['required', 'integer', Rule::exists('supplier_quotations', 'id')->where('takeoff_id', $takeoff->id)],
+        ]);
+        $quotation = SupplierQuotation::query()->with(['items', 'supplier.company:id,name'])->findOrFail($data['supplier_quotation_id']);
+        $link = $quotation->openings()->where('takeoff_openings.id', $opening->id)->first();
+
+        if ($link === null) {
+            throw ValidationException::withMessages([
+                'supplier_quotation_id' => 'Link this opening on the quote before approving it.',
+            ]);
+        }
+
+        $decision = ($link->pivot->decision ?? 'pending') === 'approved' ? 'disapproved' : 'approved';
+
+        DB::transaction(function () use ($takeoff, $opening, $quotation, $user, $decision): void {
+            if ($decision === 'approved') {
+                $opening->supplierQuotations()
+                    ->where('supplier_quotations.id', '!=', $quotation->id)
+                    ->wherePivot('decision', 'approved')
+                    ->get()
+                    ->each(function (SupplierQuotation $other) use ($opening, $user): void {
+                        $opening->supplierQuotations()->updateExistingPivot($other->id, ['decision' => 'disapproved']);
+                        $this->markQuoteInclusions($opening, $other, TakeoffOpeningInclusion::EXCLUDED, $user);
+                    });
+                $opening->supplierQuotations()->updateExistingPivot($quotation->id, ['decision' => 'approved']);
+                $this->applyQuoteToOpening($takeoff, $opening, $quotation, $user);
+            } else {
+                $opening->supplierQuotations()->updateExistingPivot($quotation->id, ['decision' => 'disapproved']);
+                $this->markQuoteInclusions($opening, $quotation, TakeoffOpeningInclusion::EXCLUDED, $user);
+            }
+        });
+
+        $takeoff->record(
+            $user,
+            $decision === 'approved' ? 'quotation.approved' : 'quotation.disapproved',
+            ($decision === 'approved' ? 'Approved ' : 'Disapproved ').($quotation->quote_number ?: $quotation->supplier_name).' on '.$opening->label().'.',
+        );
+
+        return back()->with('success', $decision === 'approved' ? 'Quote approved for this opening.' : 'Quote disapproved for this opening.');
     }
 
     public function destroyOpening(Request $request, Takeoff $takeoff, TakeoffOpening $opening): RedirectResponse
@@ -1433,10 +1503,40 @@ class TakeoffWorkspaceController extends Controller
     public function storeQuote(Request $request, Takeoff $takeoff): RedirectResponse
     {
         $user = $this->ensurePriced($request, $takeoff);
-        $takeoff->supplierQuotes()->create($this->quoteAttributes($request, $takeoff, $user));
+        $quote = $takeoff->supplierQuotes()->create($this->quoteAttributes($request, $takeoff, $user));
+        $this->syncQuoteItems($quote, $this->quoteProducts($request) ?? []);
         $takeoff->record($user, 'supplier_quote.created', 'Added a supplier quotation.');
 
-        return back()->with('success', 'Supplier quote saved.');
+        return back()->with('success', 'Supplier quote saved.')->with('supplier_quote_id', $quote->id);
+    }
+
+    public function updateQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): RedirectResponse
+    {
+        $user = $this->ensurePriced($request, $takeoff);
+        $this->ownedQuote($takeoff, $quote);
+        $attributes = $this->quoteAttributes($request, $takeoff, $user, $quote);
+        unset($attributes['created_by']);
+        $quote->update($attributes);
+        $products = $this->quoteProducts($request);
+
+        if ($products !== null) {
+            $this->syncQuoteItems($quote, $products);
+        }
+
+        $takeoff->record($user, 'supplier_quote.updated', 'Updated supplier quote '.($quote->quote_number ?: $quote->supplier_name).'.');
+
+        return back()->with('success', 'Supplier quote updated.')->with('supplier_quote_id', $quote->id);
+    }
+
+    public function destroyQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): RedirectResponse
+    {
+        $user = $this->ensurePriced($request, $takeoff);
+        $this->ownedQuote($takeoff, $quote);
+        $label = $quote->quote_number ?: $quote->supplier_name;
+        $quote->delete();
+        $takeoff->record($user, 'supplier_quote.removed', 'Removed supplier quote '.$label.'.');
+
+        return back()->with('success', 'Supplier quote removed.');
     }
 
     public function reviseQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): RedirectResponse
@@ -1446,10 +1546,16 @@ class TakeoffWorkspaceController extends Controller
         $attributes = $this->quoteAttributes($request, $takeoff, $user);
         $attributes['supersedes_id'] = $quote->id;
         $attributes['accepted_at'] = null;
-        $takeoff->supplierQuotes()->create($attributes);
+        $replica = $takeoff->supplierQuotes()->create($attributes);
+        $products = $this->quoteProducts($request) ?? $quote->items()->get()->map(fn (TakeoffSupplierQuoteItem $item): array => [
+            'product_id' => $item->product_id,
+            'unit_price' => $item->unit_price,
+            'notes' => $item->notes,
+        ])->all();
+        $this->syncQuoteItems($replica, $products);
         $takeoff->record($user, 'supplier_quote.revised', 'Added a new supplier quote revision. The previous accepted pricing was kept.');
 
-        return back()->with('success', 'New supplier quote revision saved. The previous revision was not overwritten.');
+        return back()->with('success', 'New supplier quote revision saved. The previous revision was not overwritten.')->with('supplier_quote_id', $replica->id);
     }
 
     public function acceptQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): RedirectResponse
@@ -1948,7 +2054,7 @@ class TakeoffWorkspaceController extends Controller
     }
 
     /**
-     * @return list<array{product_id: int, door_configuration_id: ?int, handing: ?string, frame_type: ?string, door_panel: ?string, finish: ?string, door_hinge: ?string, sound_seal: ?string, vision_light: ?string, door_threshold: ?string, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string}>
+     * @return list<array{product_id: int, door_configuration_id: ?int, handing: ?string, frame_type: ?string, door_panel: ?string, finish: ?string, door_hinge: ?string, sound_seal: ?string, vision_light: ?string, door_threshold: ?string, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string, inclusion: ?string}>
      */
     private function pendingInclusions(Request $request, Takeoff $takeoff, TakeoffOpening $opening): array
     {
@@ -1986,7 +2092,7 @@ class TakeoffWorkspaceController extends Controller
 
     /**
      * @param  array<string, mixed>  $input
-     * @return array{product_id: int, door_configuration_id: ?int, handing: ?string, frame_type: ?string, door_panel: ?string, finish: ?string, door_hinge: ?string, sound_seal: ?string, vision_light: ?string, door_threshold: ?string, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string}
+     * @return array{product_id: int, door_configuration_id: ?int, handing: ?string, frame_type: ?string, door_panel: ?string, finish: ?string, door_hinge: ?string, sound_seal: ?string, vision_light: ?string, door_threshold: ?string, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string, inclusion: ?string}
      */
     private function inclusionFrom(array $input, Takeoff $takeoff, TakeoffOpening $opening, string $errorPrefix = ''): array
     {
@@ -2007,9 +2113,15 @@ class TakeoffWorkspaceController extends Controller
             'door_threshold' => ['nullable', 'string', 'max:255'],
             'tax_state_id' => ['nullable', 'integer', 'exists:tax_states,id'],
             'supplier_quote_id' => ['nullable', 'integer'],
+            'supplier_quotation_id' => ['nullable', 'integer', 'exists:supplier_quotations,id'],
             'supplier_name' => ['nullable', 'string', 'max:255'],
             'unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'inclusion' => ['sometimes', 'nullable', Rule::in([
+                TakeoffOpeningInclusion::PENDING,
+                TakeoffOpeningInclusion::INCLUDED,
+                TakeoffOpeningInclusion::EXCLUDED,
+            ])],
         ]);
 
         if ($validator->fails()) {
@@ -2024,7 +2136,9 @@ class TakeoffWorkspaceController extends Controller
 
         $data = $validator->validated();
         $quoteId = filled($data['supplier_quote_id'] ?? null) ? (int) $data['supplier_quote_id'] : null;
+        $quotationId = filled($data['supplier_quotation_id'] ?? null) ? (int) $data['supplier_quotation_id'] : null;
         $quote = null;
+        $quotation = null;
 
         if ($quoteId) {
             $quote = TakeoffSupplierQuote::query()->where('takeoff_id', $takeoff->id)->find($quoteId);
@@ -2036,10 +2150,33 @@ class TakeoffWorkspaceController extends Controller
             }
         }
 
+        if ($quotationId) {
+            $quotation = SupplierQuotation::query()->where('takeoff_id', $takeoff->id)->find($quotationId);
+
+            if (! $quotation) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'supplier_quotation_id' => 'Choose a supplier quotation saved on this takeoff.',
+                ]);
+            }
+        }
+
         $supplier = trim((string) ($data['supplier_name'] ?? ''));
+
+        if ($supplier === '' && $quotation) {
+            $supplier = $quotation->supplier_name;
+        }
 
         if ($supplier === '' && $quote) {
             $supplier = $quote->supplier_name;
+        }
+
+        $status = filled($data['inclusion'] ?? null) ? $data['inclusion'] : null;
+        $price = ($data['unit_price'] ?? null) === null || $data['unit_price'] === '' ? null : $data['unit_price'];
+
+        if ($status === TakeoffOpeningInclusion::INCLUDED && $price === null && ! $quote && ! $quotationId) {
+            throw ValidationException::withMessages([
+                $errorPrefix.'unit_price' => 'An included product needs a supplier price or a supplier quote.',
+            ]);
         }
 
         return [
@@ -2055,9 +2192,121 @@ class TakeoffWorkspaceController extends Controller
             'door_threshold' => $this->blank($data['door_threshold'] ?? null),
             'tax_state_id' => filled($data['tax_state_id'] ?? null) ? (int) $data['tax_state_id'] : null,
             'supplier_quote_id' => $quote?->id,
+            'supplier_quotation_id' => $quotationId,
             'supplier_name' => $supplier !== '' ? $supplier : null,
-            'unit_price' => ($data['unit_price'] ?? null) === null || $data['unit_price'] === '' ? null : $data['unit_price'],
+            'unit_price' => $price,
             'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
+            'inclusion' => $status,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function applyQuoteToOpening(Takeoff $takeoff, TakeoffOpening $opening, SupplierQuotation $quotation, User $user): void
+    {
+        $canPrice = TakeoffAccess::canViewPricing($user);
+        $supplierName = $quotation->supplier?->supplierLabel() ?: $quotation->supplier_name;
+
+        foreach ($quotation->items as $item) {
+            if (! $item->product_id) {
+                continue;
+            }
+
+            $existing = $opening->inclusions()->where('product_id', $item->product_id)->first();
+            $fields = [
+                'supplier_quotation_id' => $quotation->id,
+                'supplier_name' => $supplierName,
+            ];
+
+            if ($item->unit_price !== null) {
+                $fields['unit_price'] = $item->unit_price;
+            }
+
+            if ($item->notes !== null) {
+                $fields['notes'] = $item->notes;
+            }
+
+            if ($existing) {
+                $existing->update([
+                    ...$fields,
+                    ...$this->confirmedInclusion($canPrice ? TakeoffOpeningInclusion::INCLUDED : null, $existing, $user),
+                ]);
+
+                continue;
+            }
+
+            $opening->inclusions()->create([
+                ...$fields,
+                'product_id' => $item->product_id,
+                'takeoff_id' => $takeoff->id,
+                'sort_order' => (int) $opening->inclusions()->max('sort_order') + 1,
+                ...$this->confirmedInclusion(
+                    $canPrice ? TakeoffOpeningInclusion::INCLUDED : TakeoffOpeningInclusion::PENDING,
+                    null,
+                    $user,
+                ),
+            ]);
+        }
+    }
+
+    private function markQuoteInclusions(TakeoffOpening $opening, SupplierQuotation $quotation, string $status, User $user): void
+    {
+        if (! TakeoffAccess::canViewPricing($user)) {
+            return;
+        }
+
+        $opening->inclusions()
+            ->where('supplier_quotation_id', $quotation->id)
+            ->get()
+            ->each(function (TakeoffOpeningInclusion $inclusion) use ($status, $user): void {
+                $inclusion->update($this->confirmedInclusion($status, $inclusion, $user));
+            });
+    }
+
+    private function reflectQuoteDecisions(TakeoffOpening $opening): void
+    {
+        $opening->load('inclusions');
+
+        foreach ($opening->supplierQuotations()->get() as $quote) {
+            $rows = $opening->inclusions->where('supplier_quotation_id', $quote->id);
+
+            if ($rows->isEmpty()) {
+                continue;
+            }
+
+            $decision = $rows->contains(fn (TakeoffOpeningInclusion $row): bool => $row->inclusion === TakeoffOpeningInclusion::INCLUDED)
+                ? 'approved'
+                : ($rows->every(fn (TakeoffOpeningInclusion $row): bool => $row->inclusion === TakeoffOpeningInclusion::EXCLUDED) ? 'disapproved' : ($quote->pivot->decision ?? 'pending'));
+
+            if ($decision !== ($quote->pivot->decision ?? 'pending')) {
+                $opening->supplierQuotations()->updateExistingPivot($quote->id, ['decision' => $decision]);
+            }
+        }
+    }
+
+    private function confirmedInclusion(?string $status, ?TakeoffOpeningInclusion $existing, User $user): array
+    {
+        if ($status === null) {
+            return [];
+        }
+
+        if ($existing && $existing->inclusion === $status) {
+            return ['inclusion' => $status];
+        }
+
+        if ($status === TakeoffOpeningInclusion::PENDING) {
+            return [
+                'inclusion' => $status,
+                'confirmed_at' => null,
+                'confirmed_by' => null,
+            ];
+        }
+
+        return [
+            'inclusion' => $status,
+            'confirmed_at' => now(),
+            'confirmed_by' => $user->id,
         ];
     }
 
@@ -2127,7 +2376,7 @@ class TakeoffWorkspaceController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function quoteAttributes(Request $request, Takeoff $takeoff, User $user): array
+    private function quoteAttributes(Request $request, Takeoff $takeoff, User $user, ?TakeoffSupplierQuote $existing = null): array
     {
         $data = $request->validate([
             'supplier_name' => ['required', 'string', 'max:255'],
@@ -2159,7 +2408,7 @@ class TakeoffWorkspaceController extends Controller
             $filename = $request->file('file')->getClientOriginalName();
         }
 
-        return [
+        $attributes = [
             'supplier_name' => $data['supplier_name'],
             'quote_number' => $this->blank($data['quote_number'] ?? null),
             'revision_label' => $this->blank($data['revision_label'] ?? null),
@@ -2170,10 +2419,87 @@ class TakeoffWorkspaceController extends Controller
             'included_scope' => $this->blank($data['included_scope'] ?? null),
             'exclusions' => $this->blank($data['exclusions'] ?? null),
             'pricing_notes' => $this->blank($data['pricing_notes'] ?? null),
-            'storage_path' => $path,
-            'original_filename' => $filename,
             'created_by' => $user->id,
         ];
+
+        if ($path) {
+            if ($existing?->storage_path) {
+                Storage::disk(config('takeoffs.disk'))->delete($existing->storage_path);
+            }
+
+            $attributes['storage_path'] = $path;
+            $attributes['original_filename'] = $filename;
+        } elseif (! $existing) {
+            $attributes['storage_path'] = null;
+            $attributes['original_filename'] = null;
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * @return list<array{product_id: int, unit_price: mixed, notes: ?string}>|null
+     */
+    private function quoteProducts(Request $request): ?array
+    {
+        if (! $request->exists('products')) {
+            return null;
+        }
+
+        $rows = $request->input('products');
+
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        $parsed = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            if (isset($row['unit_price']) && is_string($row['unit_price'])) {
+                $row['unit_price'] = str_replace([',', '$', ' '], '', $row['unit_price']);
+            }
+
+            $validator = Validator::make($row, [
+                'product_id' => ['required', 'integer', 'exists:products,id'],
+                'unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
+                'notes' => ['nullable', 'string', 'max:2000'],
+            ]);
+
+            if ($validator->fails()) {
+                $messages = [];
+
+                foreach ($validator->errors()->messages() as $field => $errors) {
+                    $messages['products.'.$index.'.'.$field] = $errors[0] ?? 'Check this field.';
+                }
+
+                throw ValidationException::withMessages($messages);
+            }
+
+            $data = $validator->validated();
+            $parsed[(int) $data['product_id']] = [
+                'product_id' => (int) $data['product_id'],
+                'unit_price' => ($data['unit_price'] ?? null) === null || $data['unit_price'] === '' ? null : $data['unit_price'],
+                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
+            ];
+        }
+
+        return array_values($parsed);
+    }
+
+    /**
+     * @param  list<array{product_id: int, unit_price: mixed, notes: ?string}>  $products
+     */
+    private function syncQuoteItems(TakeoffSupplierQuote $quote, array $products): void
+    {
+        $quote->items()->delete();
+
+        foreach ($products as $index => $product) {
+            $quote->items()->create($product + ['sort_order' => $index + 1]);
+        }
     }
 
     /**

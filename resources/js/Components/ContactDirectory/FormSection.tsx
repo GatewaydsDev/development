@@ -15,20 +15,26 @@ export const formSectionColors = {
     violet: 'border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30',
 };
 
-export default function FormSection({ title, description, icon: Icon, tone = 'emerald', addScope = false, children }: {
+export default function FormSection({ title, description, icon: Icon, tone = 'emerald', addScope = false, action, children }: {
     title: string;
     description?: string;
     icon: LucideIcon;
     tone?: keyof typeof formSectionColors;
     addScope?: boolean;
+    action?: ReactNode;
     children: ReactNode;
 }) {
     return (
         <section aria-label={title} data-add-scope={addScope ? '' : undefined} className={`min-w-0 rounded-lg border p-4 sm:p-6 ${formSectionColors[tone]}`}>
-            <h3 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                <Icon className="size-5 shrink-0" aria-hidden="true" />{title}
-            </h3>
-            {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+            <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <h3 className="flex items-center gap-2 text-lg font-semibold text-foreground">
+                        <Icon className="size-5 shrink-0" aria-hidden="true" />{title}
+                    </h3>
+                    {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+                </div>
+                {action ? <div className="shrink-0">{action}</div> : null}
+            </div>
             <div className="mt-4 min-w-0">{children}</div>
         </section>
     );

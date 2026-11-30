@@ -18,6 +18,7 @@ class TakeoffForm extends Model
         return [
             'transaction_fee_applicable' => 'boolean',
             'updated_at' => 'datetime',
+            'revisions' => 'array',
             'openings' => 'array',
             'groups' => 'array',
         ];

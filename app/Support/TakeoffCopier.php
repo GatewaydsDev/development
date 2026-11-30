@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\SupplierQuotation;
 use App\Models\Takeoff;
 use App\Models\TakeoffCost;
 use App\Models\TakeoffDocument;
@@ -121,6 +122,12 @@ class TakeoffCopier
                 $quoteIds[$quote->id] = $replica->id;
             }
 
+            $quotationIds = [];
+
+            foreach (SupplierQuotation::query()->where('takeoff_id', $source->id)->with(['items', 'revisions', 'openings'])->orderBy('id')->get() as $quotation) {
+                $quotationIds[$quotation->id] = self::copyQuotation($quotation, $copy, $user, $openingIds)->id;
+            }
+
             foreach ($source->openings as $opening) {
                 $replicaOpeningId = $openingIds[$opening->id] ?? null;
 
@@ -144,6 +151,7 @@ class TakeoffCopier
                         'door_threshold' => $inclusion->door_threshold,
                         'tax_state_id' => $inclusion->tax_state_id,
                         'supplier_quote_id' => $inclusion->supplier_quote_id ? ($quoteIds[$inclusion->supplier_quote_id] ?? null) : null,
+                        'supplier_quotation_id' => $inclusion->supplier_quotation_id ? ($quotationIds[$inclusion->supplier_quotation_id] ?? null) : null,
                         'supplier_name' => $inclusion->supplier_name,
                         'unit_price' => $inclusion->unit_price,
                         'inclusion' => $inclusion->inclusion,
@@ -235,6 +243,72 @@ class TakeoffCopier
             'opening_id' => $opening?->id,
             'group_id' => $group?->id,
         ])->save();
+
+        $quote->loadMissing('items');
+
+        foreach ($quote->items as $item) {
+            $replica->items()->create([
+                'product_id' => $item->product_id,
+                'unit_price' => $item->unit_price,
+                'notes' => $item->notes,
+                'sort_order' => $item->sort_order,
+            ]);
+        }
+
+        return $replica;
+    }
+
+    private static function copyQuotation(SupplierQuotation $quotation, Takeoff $copy, User $user, array $openingIds): SupplierQuotation
+    {
+        $path = null;
+
+        if ($quotation->storage_path && Storage::disk(config('takeoffs.disk'))->exists($quotation->storage_path)) {
+            $path = 'supplier-quotations/'.Str::uuid().'.pdf';
+            Storage::disk(config('takeoffs.disk'))->copy($quotation->storage_path, $path);
+        }
+
+        $replica = $quotation->replicate(['uuid']);
+        $replica->forceFill([
+            'uuid' => (string) Str::uuid(),
+            'takeoff_id' => $copy->id,
+            'storage_path' => $path,
+            'created_by' => $user->id,
+        ])->save();
+
+        foreach ($quotation->items as $item) {
+            $replica->items()->create([
+                'product_id' => $item->product_id,
+                'unit_price' => $item->unit_price,
+                'notes' => $item->notes,
+                'sort_order' => $item->sort_order,
+            ]);
+        }
+
+        $quotation->loadMissing('revisions');
+
+        foreach ($quotation->revisions as $revision) {
+            $replica->revisions()->create([
+                'label' => $revision->label,
+                'notes' => $revision->notes,
+                'revised_by' => $revision->revised_by,
+                'revised_on' => $revision->revised_on,
+                'sort_order' => $revision->sort_order,
+            ]);
+        }
+
+        $linked = [];
+
+        foreach ($quotation->openings as $opening) {
+            if (isset($openingIds[$opening->id])) {
+                $linked[$openingIds[$opening->id]] = [
+                    'decision' => $opening->pivot->decision ?? 'pending',
+                ];
+            }
+        }
+
+        if ($linked !== []) {
+            $replica->openings()->sync($linked);
+        }
 
         return $replica;
     }

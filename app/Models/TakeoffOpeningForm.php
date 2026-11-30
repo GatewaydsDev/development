@@ -27,6 +27,8 @@ class TakeoffOpeningForm extends Model
             'costs' => 'array',
             'markers' => 'array',
             'references' => 'array',
+            'inclusions' => 'array',
+            'supplier_quotations' => 'array',
         ];
     }
 }

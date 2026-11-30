@@ -34,6 +34,44 @@ it('serves the existing-style add and edit form pages', function () {
         ->assertInertia(fn ($page) => $page->component('ContactDirectory/Contacts/Form')->where('contact.id', $contact->id)->has('contact.phone_numbers')->has('contact.email_addresses'));
 });
 
+it('saves a supplier name only for a supplier', function () {
+    actingAs($this->admin)->post(route('contact-directory.contacts.store'), [
+        ...$this->payload,
+        'supplier_name' => 'Krieger',
+        'website' => 'https://krieger.example.com',
+        'offerings' => [
+            ['kind' => 'product', 'name' => 'RF door leaf'],
+            ['kind' => 'service', 'name' => 'Installation'],
+            ['kind' => 'other', 'name' => 'Freight'],
+        ],
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $supplier = ContactDirectoryContact::sole();
+
+    expect($supplier->supplier_name)->toBe('Krieger')
+        ->and($supplier->website)->toBe('https://krieger.example.com')
+        ->and($supplier->offerings)->toHaveCount(3)
+        ->and($supplier->offerings[0]->kind)->toBe('product')
+        ->and($supplier->offerings[0]->name)->toBe('RF door leaf')
+        ->and($supplier->offerings[1]->kind)->toBe('service')
+        ->and($supplier->offerings[1]->name)->toBe('Installation')
+        ->and($supplier->offerings[2]->kind)->toBe('other')
+        ->and($supplier->offerings[2]->name)->toBe('Freight');
+
+    actingAs($this->admin)->post(route('contact-directory.contacts.store'), [
+        ...$this->payload,
+        'first_name' => 'Buyer',
+        'contact_type' => 'customer',
+        'supplier_name' => 'Should not stick',
+        'website' => 'https://buyer.example.com',
+    ])->assertSessionHasNoErrors();
+
+    $buyer = ContactDirectoryContact::query()->where('first_name', 'Buyer')->first();
+
+    expect($buyer?->supplier_name)->toBeNull()
+        ->and($buyer?->website)->toBeNull();
+});
+
 it('saves countries multiple child rows and exactly the selected second primary', function () {
     actingAs($this->admin)->post(route('contact-directory.contacts.store'), $this->payload)->assertSessionHasNoErrors()->assertRedirect();
     $contact = ContactDirectoryContact::sole();
@@ -56,7 +94,7 @@ it('updates children in place and persists changing the primary entry', function
     $phones[0]['extension'] = '24';
     actingAs($this->admin)->patch(route('contact-directory.contacts.update', $contact), [
         ...$this->payload, 'phone_numbers' => $phones, 'email_addresses' => $emails,
-    ])->assertSessionHasNoErrors()->assertRedirect(route('contact-directory.contacts.show', $contact));
+    ])->assertSessionHasNoErrors()->assertRedirect(route('contact-directory.contacts.index'));
     expect($contact->fresh()->phoneNumbers->pluck('id')->all())->toBe(array_column($phones, 'id'))
         ->and($contact->fresh()->emailAddresses->pluck('id')->all())->toBe(array_column($emails, 'id'))
         ->and($contact->fresh()->primaryPhone->id)->toBe($phones[0]['id'])

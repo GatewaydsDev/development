@@ -28,6 +28,7 @@ class TakeoffOpeningInclusion extends Model
         'door_threshold',
         'tax_state_id',
         'supplier_quote_id',
+        'supplier_quotation_id',
         'supplier_name',
         'unit_price',
         'inclusion',
@@ -73,6 +74,11 @@ class TakeoffOpeningInclusion extends Model
     public function supplierQuote(): BelongsTo
     {
         return $this->belongsTo(TakeoffSupplierQuote::class, 'supplier_quote_id');
+    }
+
+    public function supplierQuotation(): BelongsTo
+    {
+        return $this->belongsTo(SupplierQuotation::class);
     }
 
     public function confirmer(): BelongsTo

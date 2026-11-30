@@ -1,3 +1,4 @@
+import ActionHint from '@/Components/ActionHint';
 import AiDraftButton from '@/Components/AiDraftButton';
 import CreatableSelect from '@/Components/CreatableSelect';
 import RichTextEditor from '@/Components/RichTextEditor';
@@ -5,6 +6,8 @@ import { notesToHtml } from '@/lib/notesHtml';
 import { requestValidationScroll } from '@/lib/scrollToValidationError';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormActionFab from '@/Components/FormActionFab';
+import DateMaskInput from '@/Components/DateMaskInput';
+import MaskedDecimalInput from '@/Components/MaskedDecimalInput';
 import TextInput from '@/Components/TextInput';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -13,12 +16,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import type { PageProps } from '@/types';
 import { cn } from '@/lib/utils';
-import { BookmarkIcon, CheckIcon, ChevronDownIcon, CopyIcon, DoorOpenIcon, DownloadIcon, DraftingCompassIcon, EyeIcon, ListIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon, XIcon } from 'lucide-react';
+import { BadgeDollarSignIcon, BookmarkIcon, CheckIcon, ChevronDownIcon, CopyIcon, DoorOpenIcon, DownloadIcon, DraftingCompassIcon, EyeIcon, HistoryIcon, ListIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon, XIcon } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { countMark } from './pinLabels';
 import OpeningEditor, { openingForm, openingPayload, type OpeningForm } from './Partials/OpeningEditor';
-import OpeningInclusions, { type InclusionDraft } from './Partials/OpeningInclusions';
+import OpeningInclusions, { priceWithStateTax, type CatalogProduct, type InclusionDraft } from './Partials/OpeningInclusions';
 import OpeningRowDialog from './Partials/OpeningRowDialog';
 import TakeoffSteps from './Partials/TakeoffSteps';
 import OpeningReview from './Partials/OpeningReview';
@@ -28,11 +31,13 @@ import {
     money,
     statusLabel,
     type OpeningInclusion,
+    type SupplierQuote,
     type OpeningProposal,
     type AssemblyTemplate,
     type ConversionLine,
     type TakeoffAbilities,
     type TakeoffDetail,
+    type TakeoffRevisionDraft,
     type TakeoffSheetSection,
 } from './types';
 
@@ -46,6 +51,7 @@ type Props = {
     priceStates?: { id: number; name: string; abbreviation: string | null }[];
     priceStateId?: number | null;
     alreadyExistsMessage?: string | null;
+    supplierQuotations?: SupplierQuote[];
 };
 
 function copiedLines(body: string): string[] {
@@ -173,7 +179,134 @@ function productDetail(item: OpeningInclusion, opening: TakeoffDetail['openings'
     return String(item.product_id ?? '') === String(opening.product_id ?? '') ? openingDetail : '';
 }
 
-function OpeningProducts({ inclusions, opening }: { inclusions: OpeningInclusion[]; opening: TakeoffDetail['openings'][number] }) {
+function todayInputValue(): string {
+    const date = new Date();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+
+    return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function amountOf(value: string | null | undefined): number {
+    const number = Number(String(value ?? '').replace(/[$,%\s]/g, ''));
+
+    return Number.isFinite(number) ? number : 0;
+}
+
+function figuresFromProfit(cost: number, profitPercent: number): { selling: string; profit: string; margin: string } {
+    const selling = cost * (1 + profitPercent / 100);
+    const margin = selling > 0 ? ((selling - cost) / selling) * 100 : 0;
+
+    return { selling: selling.toFixed(2), profit: profitPercent.toFixed(2), margin: margin.toFixed(2) };
+}
+
+function figuresFromMargin(cost: number, marginPercent: number): { selling: string; profit: string; margin: string } {
+    const selling = marginPercent >= 100 ? cost : cost / (1 - marginPercent / 100);
+    const profit = cost > 0 ? ((selling - cost) / cost) * 100 : 0;
+
+    return { selling: selling.toFixed(2), profit: profit.toFixed(2), margin: marginPercent.toFixed(2) };
+}
+
+function OpeningProductTotals({ opening, takeoffUuid, editable }: { opening: TakeoffDetail['openings'][number]; takeoffUuid: string; editable: boolean }) {
+    const estimate = opening.estimate;
+    const cost = amountOf(estimate?.cost);
+    const startingSelling = opening.price_override || estimate?.selling || '';
+    const startingAmount = amountOf(startingSelling);
+    const [selling, setSelling] = useState(startingSelling);
+    const [profit, setProfit] = useState(cost > 0 ? (((startingAmount - cost) / cost) * 100).toFixed(2) : '0.00');
+    const [margin, setMargin] = useState(startingAmount > 0 ? (((startingAmount - cost) / startingAmount) * 100).toFixed(2) : '0.00');
+    const [reason, setReason] = useState(opening.price_override_reason ?? '');
+
+    useEffect(() => {
+        if (!estimate) {
+            return;
+        }
+
+        const nextSelling = opening.price_override || estimate.selling || '';
+        const nextAmount = amountOf(nextSelling);
+        setSelling(nextSelling);
+        setProfit(cost > 0 ? (((nextAmount - cost) / cost) * 100).toFixed(2) : '0.00');
+        setMargin(nextAmount > 0 ? (((nextAmount - cost) / nextAmount) * 100).toFixed(2) : '0.00');
+        setReason(opening.price_override_reason ?? '');
+    }, [cost, estimate, opening.price_override, opening.price_override_reason]);
+
+    if (!estimate) {
+        return null;
+    }
+
+    const save = (nextSelling: string, nextReason: string) => {
+        if (!editable) {
+            return;
+        }
+
+        const sellingValue = amountOf(nextSelling).toFixed(2);
+        const current = opening.price_override ? amountOf(opening.price_override).toFixed(2) : '';
+        const calculated = amountOf(estimate.selling).toFixed(2);
+
+        if (!opening.price_override && sellingValue === calculated && nextReason.trim() === '') {
+            return;
+        }
+
+        if (opening.price_override && sellingValue === current && nextReason.trim() === (opening.price_override_reason ?? '').trim()) {
+            return;
+        }
+
+        router.patch(route('admin.takeoffs.openings.update', [takeoffUuid, opening.id]), openingPayload({
+            ...openingForm(opening, false),
+            price_override: sellingValue,
+            price_override_reason: nextReason.trim() || 'Adjusted in the products table',
+        }, opening.updated_at, null), { preserveScroll: true });
+    };
+
+    const inputClass = 'h-7 w-full px-2 text-right text-xs';
+
+    return (
+        <tr className="bg-emerald-50/70 dark:bg-emerald-950/20">
+            <td colSpan={2} className="px-2 py-1.5" onClick={(event) => event.stopPropagation()}>
+                <div className="flex items-end justify-between gap-3">
+                    <div>
+                        <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Cost</p>
+                        <p className="text-sm font-semibold tabular-nums text-foreground">{money(estimate.cost)}</p>
+                        <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Selling price</p>
+                        <p className="text-sm font-semibold tabular-nums text-foreground">{money(amountOf(selling).toFixed(2))}</p>
+                    </div>
+                    <div className="grid w-40 shrink-0 gap-1">
+                        <label className="grid gap-0.5">
+                            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Profit</span>
+                            <MaskedDecimalInput id={`opening-${opening.id}-profit`} className={inputClass} suffix="%" value={profit} disabled={!editable} onChange={(value) => {
+                                const next = figuresFromProfit(cost, amountOf(value));
+                                setProfit(value);
+                                setSelling(next.selling);
+                                setMargin(next.margin);
+                            }} onBlur={() => save(figuresFromProfit(cost, amountOf(profit)).selling, reason)} />
+                        </label>
+                        <label className="grid gap-0.5">
+                            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Margin</span>
+                            <MaskedDecimalInput id={`opening-${opening.id}-margin`} className={inputClass} suffix="%" value={margin} disabled={!editable} onChange={(value) => {
+                                const next = figuresFromMargin(cost, amountOf(value));
+                                setMargin(value);
+                                setSelling(next.selling);
+                                setProfit(next.profit);
+                            }} onBlur={() => save(figuresFromMargin(cost, amountOf(margin)).selling, reason)} />
+                        </label>
+                    </div>
+                </div>
+            </td>
+        </tr>
+    );
+}
+
+function OpeningProducts({ inclusions, opening, quotes, takeoffUuid, editable, showPricing }: { inclusions: OpeningInclusion[]; opening: TakeoffDetail['openings'][number]; quotes: SupplierQuote[]; takeoffUuid: string; editable: boolean; showPricing: boolean }) {
+    const page = usePage<PageProps<{
+        costProducts?: CatalogProduct[];
+        priceStates?: { id: number; name: string; abbreviation: string | null; rate?: string | null }[];
+    }>>();
+    const catalog = page.props.costProducts ?? [];
+    const priceStates = page.props.priceStates ?? [];
+    const approved = quotes.find((quote) => (
+        ((quote.opening_ids ?? []).includes(opening.id) || quote.opening_id === opening.id)
+        && quote.opening_decisions?.[opening.id] === 'approved'
+    ));
     const doorInfo = [
         opening.door_type ? `Configuration ${opening.door_type}` : null,
         opening.handing ? `Handing ${opening.handing}` : null,
@@ -185,37 +318,152 @@ function OpeningProducts({ inclusions, opening }: { inclusions: OpeningInclusion
         opening.vision_light ? `Vision ${opening.vision_light}` : null,
         opening.door_threshold ? `Threshold ${opening.door_threshold}` : null,
     ].filter(Boolean).join(' · ');
+    const selected = approved
+        ? inclusions.filter((item) => item.inclusion === 'included' && item.supplier_quotation_id === approved.id)
+        : [];
 
-    if (inclusions.length === 0) {
-        return (
-            <div className="grid min-w-0 gap-1">
-                {opening.product_name ? <p className="wrap-break-word text-sm font-medium text-foreground">{opening.product_name}</p> : null}
-                {doorInfo ? <p className="wrap-break-word text-xs text-foreground">{doorInfo}</p> : null}
-                {!opening.product_name && !doorInfo ? <span className="text-xs text-muted-foreground">No product yet</span> : null}
-            </div>
-        );
+    if (!approved) {
+        return <span className="text-xs text-muted-foreground">Select a quote</span>;
+    }
+
+    if (selected.length === 0) {
+        return <span className="text-xs text-muted-foreground">No products on this quote</span>;
+    }
+
+    const total = selected.reduce((sum, item) => {
+        const amount = Number(String(item.unit_price ?? '').replace(/[$,\s]/g, ''));
+
+        return sum + (Number.isFinite(amount) ? amount : 0);
+    }, 0);
+    const saveTax = (item: OpeningInclusion, taxStateId: string) => {
+        if (!editable || item.product_id === null) {
+            return;
+        }
+
+        const product = catalog.find((row) => row.id === item.product_id);
+        const nextPrice = priceWithStateTax(product, item.unit_price ?? '', item.tax_state_id ? String(item.tax_state_id) : '', taxStateId, priceStates);
+
+        router.patch(route('admin.takeoffs.openings.update', [takeoffUuid, opening.id]), {
+            ...openingPayload(openingForm(opening, false), opening.updated_at, null),
+            inclusions: [{
+                product_id: item.product_id,
+                door_configuration_id: item.door_configuration_id,
+                handing: item.handing ?? '',
+                frame_type: item.frame_type ?? '',
+                door_panel: item.door_panel ?? '',
+                finish: item.finish ?? '',
+                door_hinge: item.door_hinge ?? '',
+                sound_seal: item.sound_seal ?? '',
+                vision_light: item.vision_light ?? '',
+                door_threshold: item.door_threshold ?? '',
+                tax_state_id: taxStateId ? Number(taxStateId) : null,
+                supplier_quote_id: item.supplier_quote_id,
+                supplier_quotation_id: item.supplier_quotation_id,
+                supplier_name: item.supplier_name,
+                unit_price: nextPrice,
+                notes: item.notes ?? '',
+                inclusion: item.inclusion,
+            }],
+        }, { preserveScroll: true });
+    };
+
+    return (
+        <div className="rounded-md border border-border bg-background">
+            <table className="w-full bg-background text-sm">
+                <tbody>
+                    {selected.map((item) => {
+                        const status = inclusionStatus(item.inclusion);
+                        const winner = item.inclusion === 'included' && item.supplier_quotation_id
+                            ? [item.supplier_name, item.quote_number].filter(Boolean).join(' · ')
+                            : '';
+
+                        return (
+                            <tr key={item.id} className="border-b border-border bg-background">
+                                <td className="px-2.5 py-1.5 align-top">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <p className="min-w-0 wrap-break-word font-medium text-foreground">{item.product_name || opening.product_name || 'Product removed'}</p>
+                                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${status.className}`}>{status.label}</span>
+                                    </div>
+                                    {productDetail(item, opening, doorInfo) ? <p className="mt-0.5 wrap-break-word text-xs text-foreground">{productDetail(item, opening, doorInfo)}</p> : null}
+                                    {winner ? <p className="mt-0.5 wrap-break-word text-xs text-foreground">{winner}</p> : null}
+                                    {item.state_name ? <p className="mt-0.5 wrap-break-word text-xs text-muted-foreground">{item.state_name}</p> : null}
+                                    {item.notes ? <p className="mt-0.5 wrap-break-word text-xs text-muted-foreground">{item.notes}</p> : null}
+                                    <select
+                                        className="mt-1 h-8 w-full min-w-[16rem] rounded-md border border-border bg-background px-2 text-xs leading-5"
+                                        value={item.tax_state_id ? String(item.tax_state_id) : ''}
+                                        disabled={!editable}
+                                        onClick={(event) => event.stopPropagation()}
+                                        onChange={(event) => saveTax(item, event.target.value)}
+                                    >
+                                        <option value="">Sales tax</option>
+                                        {priceStates.map((state) => {
+                                            const row = (catalog.find((product) => product.id === item.product_id)?.state_prices ?? []).find((price) => price.tax_state_id === state.id);
+                                            const rate = row?.tax_rate || state.rate;
+                                            const name = state.abbreviation ? `${state.abbreviation} — ${state.name}` : state.name;
+
+                                            return <option key={state.id} value={state.id}>{rate ? `${name} · ${rate}%` : name}</option>;
+                                        })}
+                                    </select>
+                                </td>
+                                <td className="w-28 px-2 py-1.5 text-right align-top text-xs font-semibold tabular-nums text-foreground">{item.unit_price ? money(item.unit_price) : '—'}</td>
+                            </tr>
+                        );
+                    })}
+                    <tr className="border-t border-border bg-background">
+                        <td className="px-2 py-1 text-right text-[10px] font-medium tracking-wide text-muted-foreground uppercase">Products</td>
+                        <td className="w-28 px-2 py-1 text-right text-xs font-semibold tabular-nums text-foreground">{money(total.toFixed(2))}</td>
+                    </tr>
+                    {showPricing ? <OpeningProductTotals opening={opening} takeoffUuid={takeoffUuid} editable={editable} /> : null}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+function OpeningQuotes({ quotes, openingId, takeoffUuid, editable }: { quotes: SupplierQuote[]; openingId: number; takeoffUuid: string; editable: boolean }) {
+    const linked = quotes
+        .filter((quote) => (quote.opening_ids ?? []).includes(openingId) || quote.opening_id === openingId)
+        .sort((left, right) => (left.quote_number ?? '').localeCompare(right.quote_number ?? '', undefined, { numeric: true }));
+
+    if (linked.length === 0) {
+        return <span className="text-xs text-muted-foreground">No quote yet</span>;
     }
 
     return (
-        <ul className="grid min-w-0 gap-1.5">
-            {inclusions.map((item) => {
-                const status = inclusionStatus(item.inclusion);
-                const detail = [item.supplier_name, item.state_name, item.quote_number].filter(Boolean).join(' · ');
+        <div className="flex min-w-44 flex-col gap-1" onClick={(event) => event.stopPropagation()}>
+            {linked.map((quote) => {
+                const decision = quote.opening_decisions?.[openingId] ?? 'pending';
+                const label = [quote.supplier_name, quote.quote_number].filter(Boolean).join(' · ') || 'Quote';
+                const items = quote.products ?? [];
+                const total = items.reduce((sum, line) => sum + (Number(line.unit_price ?? 0) || 0), 0);
+                const tone = decision === 'approved'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                    : decision === 'disapproved'
+                        ? 'border-red-300 bg-red-50 text-red-900'
+                        : 'border-border bg-background text-foreground';
 
                 return (
-                    <li key={item.id} className="rounded-md border border-border bg-background px-2 py-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                            <p className="min-w-0 wrap-break-word text-sm font-medium text-foreground">{item.product_name || opening.product_name || 'Product removed'}</p>
-                            <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${status.className}`}>{status.label}</span>
-                        </div>
-                        {productDetail(item, opening, doorInfo) ? <p className="mt-0.5 wrap-break-word text-xs text-foreground">{productDetail(item, opening, doorInfo)}</p> : null}
-                        <p className="mt-0.5 wrap-break-word text-xs text-muted-foreground">{detail || 'No supplier'}</p>
-                        {item.unit_price ? <p className="mt-0.5 text-xs font-semibold tabular-nums text-foreground">{money(item.unit_price)}</p> : null}
-                        {item.notes ? <p className="mt-0.5 wrap-break-word text-xs text-muted-foreground">{item.notes}</p> : null}
-                    </li>
+                    <button
+                        key={quote.id}
+                        type="button"
+                        disabled={!editable}
+                        className={`rounded-md border px-2 py-1.5 text-left text-xs ${tone} disabled:cursor-default`}
+                        onClick={() => router.post(route('admin.takeoffs.openings.quotation', [takeoffUuid, openingId]), {
+                            supplier_quotation_id: quote.id,
+                        }, { preserveScroll: true })}
+                    >
+                        <span className="flex items-center justify-between gap-2">
+                            <span className="font-medium">{label}</span>
+                            {decision === 'approved' ? <span className="shrink-0 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">Approved</span> : null}
+                            {decision === 'disapproved' ? <span className="shrink-0 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">Disapproved</span> : null}
+                        </span>
+                        <span className="mt-0.5 block tabular-nums text-foreground">
+                            {items.length} {items.length === 1 ? 'item' : 'items'} · {items.length === 0 ? '—' : money(total.toFixed(2))}
+                        </span>
+                    </button>
                 );
             })}
-        </ul>
+        </div>
     );
 }
 
@@ -236,7 +484,7 @@ function openingSpecs(opening: TakeoffDetail['openings'][number]): string {
     ].filter(Boolean).join(' · ') || '—';
 }
 
-export default function Show({ takeoff, templates, quotations, can, openingTypes = [], costProducts = [], alreadyExistsMessage = null }: Props) {
+export default function Show({ takeoff, templates, quotations, can, openingTypes = [], costProducts = [], alreadyExistsMessage = null, supplierQuotations = [] }: Props) {
     const [existsNotice, setExistsNotice] = useState(alreadyExistsMessage);
     const countedOpeningId = usePage<PageProps>().props.flash?.counted_opening_id;
 
@@ -380,10 +628,23 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
     const [importFile, setImportFile] = useState<File | null>(null);
     const [duplicateMode, setDuplicateMode] = useState<'reject' | 'flag'>('reject');
     const [importPreview, setImportPreview] = useState<{ errors: { row: number; messages: string[] }[]; duplicates: string[]; rows: unknown[] } | null>(null);
+    const currentUserName = catalogPage.props.auth.user.name;
+    const startingRevisions: TakeoffRevisionDraft[] = (takeoff.revisions ?? []).length > 0
+        ? takeoff.revisions
+        : [{
+            id: null,
+            number: String(takeoff.revision_number ?? 1),
+            status: takeoff.status,
+            revised_by: currentUserName,
+            notes: '',
+            revised_on: todayInputValue(),
+        }];
+    const [revisionFocus, setRevisionFocus] = useState<number | null>(null);
     const details = useForm({
         title: takeoff.title,
         revision_number: String(takeoff.revision_number ?? 1),
         revision_label: takeoff.revision_label ?? '',
+        revisions: startingRevisions,
         notes: takeoff.notes ?? '',
         status: takeoff.status,
         pricing_method: takeoff.pricing_method,
@@ -1293,6 +1554,17 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
         setImportPreview(await response.json());
     };
 
+    const applyRevisions = (revisions: TakeoffRevisionDraft[]) => {
+        const latest = revisions.at(-1);
+
+        details.setData({
+            ...details.data,
+            revisions,
+            status: latest?.status ?? details.data.status,
+            revision_number: latest?.number || details.data.revision_number,
+        });
+    };
+
     const saveDetails = (event: FormEvent) => {
         event.preventDefault();
         const activeKey = creating ? 'new' : selectedOpeningId ? String(selectedOpeningId) : '';
@@ -1467,9 +1739,11 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                     door_threshold: item.door_threshold ?? '',
                     tax_state_id: item.tax_state_id ? Number(item.tax_state_id) : null,
                     supplier_quote_id: item.supplier_quote_id ? Number(item.supplier_quote_id) : null,
+                    supplier_quotation_id: item.supplier_quotation_id ? Number(item.supplier_quotation_id) : null,
                     supplier_name: item.supplier_name,
                     unit_price: item.unit_price,
                     notes: item.notes,
+                    ...(can.pricing ? { inclusion: item.inclusion ?? 'pending' } : {}),
                 })),
             } : {}),
         }, {
@@ -1653,43 +1927,6 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                             onChange={(event) => details.setData('title', event.target.value)}
                         />
                     </label>
-                    <label className="text-sm">Revision number
-                        <TextInput className="mt-1 w-full" inputMode="numeric" value={details.data.revision_number} onChange={(event) => details.setData('revision_number', event.target.value.replace(/\D/g, '').slice(0, 4))} />
-                    </label>
-                    <label className="text-sm">Revision
-                        <TextInput className="mt-1 w-full" value={details.data.revision_label} placeholder="A" maxLength={40} onChange={(event) => details.setData('revision_label', event.target.value)} />
-                    </label>
-                    <label className="text-sm">Status
-                        <select className="mt-1 h-12 w-full rounded-md border-gray-300 py-2 text-sm leading-6 shadow-sm" value={details.data.status} onChange={(event) => details.setData('status', event.target.value)}>
-                            {Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value} disabled={value === 'approved' && !can.approve}>{label}</option>)}
-                        </select>
-                    </label>
-                    {can.pricing ? (
-                        <>
-                            <label id="takeoff-pricing" className="text-sm">Pricing method
-                                <select className="mt-1 h-12 w-full rounded-md border-gray-300 py-2 text-sm leading-6 shadow-sm" value={details.data.pricing_method} onChange={(event) => details.setData('pricing_method', event.target.value as 'markup' | 'margin')}>
-                                    <option value="markup">Markup</option>
-                                    <option value="margin">Target gross margin</option>
-                                </select>
-                            </label>
-                            {details.data.pricing_method === 'markup'
-                                ? <label className="text-sm">Supply markup percent<TextInput className="mt-1 w-full" value={details.data.markup_percent} onChange={(event) => details.setData('markup_percent', event.target.value)} /></label>
-                                : <label className="text-sm">Supply target margin percent<TextInput className="mt-1 w-full" value={details.data.margin_percent} onChange={(event) => details.setData('margin_percent', event.target.value)} /></label>}
-                            <label className="text-sm">Install pricing
-                                <select className="mt-1 h-12 w-full rounded-md border-gray-300 py-2 text-sm leading-6 shadow-sm" value={details.data.install_pricing_method} onChange={(event) => details.setData('install_pricing_method', event.target.value as 'markup' | 'margin')}>
-                                    <option value="markup">Markup</option>
-                                    <option value="margin">Target gross margin</option>
-                                </select>
-                            </label>
-                            {details.data.install_pricing_method === 'markup'
-                                ? <label className="text-sm">Install markup percent<TextInput className="mt-1 w-full" value={details.data.install_markup_percent} placeholder="Same as supply" onChange={(event) => details.setData('install_markup_percent', event.target.value)} /></label>
-                                : <label className="text-sm">Install target margin percent<TextInput className="mt-1 w-full" value={details.data.install_margin_percent} placeholder="Same as supply" onChange={(event) => details.setData('install_margin_percent', event.target.value)} /></label>}
-                            <label className="flex items-center gap-2 text-sm md:col-span-2">
-                                <input type="checkbox" checked={details.data.transaction_fee_applicable} onChange={(event) => details.setData('transaction_fee_applicable', event.target.checked)} />
-                                A transaction fee applies to this estimate
-                            </label>
-                        </>
-                    ) : null}
                     <div className="text-sm md:col-span-4">
                         Notes
                         <div className="mt-1">
@@ -1705,9 +1942,6 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                         </div>
                     </div>
                     <div className="md:col-span-4 flex gap-2">
-                        {details.errors.pricing_method ? <p className="text-sm text-destructive">{details.errors.pricing_method}</p> : null}
-                        {details.errors.install_pricing_method ? <p className="text-sm text-destructive">{details.errors.install_pricing_method}</p> : null}
-                        {details.errors.margin_percent ? <p className="text-sm text-destructive">{details.errors.margin_percent}</p> : null}
                         {details.errors.status ? <p className="text-sm text-destructive">{details.errors.status}</p> : null}
                     </div>
                 </form>
@@ -2291,13 +2525,51 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                     </div>
                                 )}
                             </div>
+                            {can.pricing ? (
+                                <div id="takeoff-pricing" className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
+                                    <div>
+                                        <h3 className="flex items-center gap-2 text-base font-semibold text-emerald-800 dark:text-emerald-200">
+                                            <BadgeDollarSignIcon className="size-4" />
+                                            Pricing method
+                                        </h3>
+                                        <p className="text-sm text-muted-foreground">Markup adds a percent on top of cost. Target gross margin sets the profit as a percent of the selling price. Supply rates price the products. Install rates price the labor. Fees stay in the cost.</p>
+                                    </div>
+                                    <div className="grid gap-3 md:grid-cols-4">
+                                        <label className="text-sm">Pricing method
+                                            <select className="mt-1 h-12 w-full rounded-md border-gray-300 py-2 text-sm leading-6 shadow-sm" value={details.data.pricing_method} disabled={!editable} onChange={(event) => details.setData('pricing_method', event.target.value as 'markup' | 'margin')}>
+                                                <option value="markup">Markup</option>
+                                                <option value="margin">Target gross margin</option>
+                                            </select>
+                                        </label>
+                                        {details.data.pricing_method === 'markup'
+                                            ? <label className="text-sm">Supply markup percent<TextInput className="mt-1 w-full" value={details.data.markup_percent} disabled={!editable} onChange={(event) => details.setData('markup_percent', event.target.value)} /></label>
+                                            : <label className="text-sm">Supply target margin percent<TextInput className="mt-1 w-full" value={details.data.margin_percent} disabled={!editable} onChange={(event) => details.setData('margin_percent', event.target.value)} /></label>}
+                                        <label className="text-sm">Install pricing
+                                            <select className="mt-1 h-12 w-full rounded-md border-gray-300 py-2 text-sm leading-6 shadow-sm" value={details.data.install_pricing_method} disabled={!editable} onChange={(event) => details.setData('install_pricing_method', event.target.value as 'markup' | 'margin')}>
+                                                <option value="markup">Markup</option>
+                                                <option value="margin">Target gross margin</option>
+                                            </select>
+                                        </label>
+                                        {details.data.install_pricing_method === 'markup'
+                                            ? <label className="text-sm">Install markup percent<TextInput className="mt-1 w-full" value={details.data.install_markup_percent} placeholder="Same as supply" disabled={!editable} onChange={(event) => details.setData('install_markup_percent', event.target.value)} /></label>
+                                            : <label className="text-sm">Install target margin percent<TextInput className="mt-1 w-full" value={details.data.install_margin_percent} placeholder="Same as supply" disabled={!editable} onChange={(event) => details.setData('install_margin_percent', event.target.value)} /></label>}
+                                        <label className="flex items-center gap-2 text-sm md:col-span-2">
+                                            <input type="checkbox" checked={details.data.transaction_fee_applicable} disabled={!editable} onChange={(event) => details.setData('transaction_fee_applicable', event.target.checked)} />
+                                            A transaction fee applies to this estimate
+                                        </label>
+                                    </div>
+                                    {details.errors.pricing_method ? <p className="text-sm text-destructive">{details.errors.pricing_method}</p> : null}
+                                    {details.errors.install_pricing_method ? <p className="text-sm text-destructive">{details.errors.install_pricing_method}</p> : null}
+                                    {details.errors.margin_percent ? <p className="text-sm text-destructive">{details.errors.margin_percent}</p> : null}
+                                </div>
+                            ) : null}
                             <div id="takeoff-openings" className="flex flex-col gap-3">
                                 <div>
                                     <h3 className="flex items-center gap-2 text-base font-semibold text-indigo-800">
                                         <ListIcon className="size-4" />
                                         Openings
                                     </h3>
-                                    <p className="text-sm text-muted-foreground">Every opening on this takeoff is one row. Click a row to edit it. Products lists the verified product, supplier, state, and price for that opening.</p>
+                                    <p className="text-sm text-muted-foreground">Every opening on this takeoff is one row. Quotes linked to that opening show beside it. Click a quote to approve it, or click an approved quote to disapprove it. The opening stays linked to that quote.</p>
                                 </div>
                                 <div className="grid gap-2 md:grid-cols-2">
                                     <TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Opening tag" />
@@ -2334,40 +2606,55 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                         </Button>
                                     ) : null}
                                 </div>
-                                <div className="max-h-[32rem] overflow-auto rounded-md border">
-                                    <table className="min-w-full text-sm">
-                                        <thead className="sticky top-0 text-left text-white">
+                                <div className="max-h-[32rem] overflow-x-auto overflow-y-auto rounded-lg border border-indigo-200 bg-background shadow-sm dark:border-indigo-900">
+                                    <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
+                                        <colgroup>
+                                            <col className="w-12" />
+                                            <col className="w-44" />
+                                            <col className="w-32" />
+                                            <col className="w-36" />
+                                            <col className="w-16" />
+                                            <col className="w-40" />
+                                            <col className="w-40" />
+                                            <col className="w-56" />
+                                            <col className="w-[42rem]" />
+                                            <col className="w-16" />
+                                            {editable ? <col className="w-24" /> : null}
+                                        </colgroup>
+                                        <thead className="sticky top-0 z-10 text-left text-indigo-950 dark:text-indigo-100">
                                             <tr>
-                                                <th className="bg-[#16324F] px-2 py-2 text-right">#</th>
-                                                <th className="bg-[#16324F] px-2 py-2">No.</th>
-                                                <th className="bg-[#16324F] px-2 py-2">Type</th>
-                                                <th className="bg-[#16324F] px-2 py-2">Category</th>
-                                                <th className="bg-[#16324F] px-2 py-2">Qty</th>
-                                                <th className="bg-[#16324F] px-2 py-2">Size</th>
-                                                <th className="bg-[#16324F] px-2 py-2">Location</th>
-                                                <th className="w-[46%] min-w-[28rem] bg-[#16324F] px-2 py-2">Products</th>
-                                                <th className="bg-[#16324F] px-2 py-2">Flags</th>
-                                                {editable ? <th className="bg-[#16324F] px-2 py-2"> </th> : null}
+                                                <th className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-right text-xs font-semibold tracking-wide whitespace-nowrap uppercase dark:border-indigo-900 dark:bg-indigo-950">#</th>
+                                                <th className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase dark:border-indigo-900 dark:bg-indigo-950">No.</th>
+                                                {['Type', 'Category', 'Qty', 'Size', 'Location', 'Quotes', 'Products', 'Flags'].map((heading) => (
+                                                    <th key={heading} className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase dark:border-indigo-900 dark:bg-indigo-950">{heading}</th>
+                                                ))}
+                                                {editable ? <th className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-right text-xs font-semibold tracking-wide uppercase dark:border-indigo-900 dark:bg-indigo-950">Actions</th> : null}
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {filtered.length === 0 ? (
                                                 <tr>
-                                                    <td className="px-2 py-4 text-muted-foreground" colSpan={editable ? 10 : 9}>No openings yet. Choose Count door or Count window, then click a door on the sheet.</td>
+                                                    <td className="px-3 py-8 text-center text-muted-foreground" colSpan={editable ? 11 : 10}>No openings yet. Choose Count door or Count window, then click a door on the sheet.</td>
                                                 </tr>
                                             ) : null}
                                             {drafts.new ? (
-                                                <tr className="cursor-pointer border-t border-l-4 border-l-red-600 bg-red-100 text-red-950" onClick={() => { setCreating(true); setSelectedOpeningId(null); }}>
-                                                    <td className="px-2 py-2 text-right font-semibold"> </td>
-                                                    <td className="px-2 py-2 font-semibold">
-                                                        {drafts.new.tag || 'New opening'}
-                                                        <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">Not saved</span>
+                                                <tr className="cursor-pointer bg-red-50 text-red-950" onClick={() => { setCreating(true); setSelectedOpeningId(null); }}>
+                                                    <td className="border-b border-red-100 px-3 py-2.5 text-right font-semibold"> </td>
+                                                    <td className="border-b border-red-100 px-3 py-2.5 whitespace-nowrap">
+                                                        <span className="inline-flex items-center gap-2 font-semibold">
+                                                            <span>{drafts.new.tag || 'New opening'}</span>
+                                                            <span className="rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">Not saved</span>
+                                                        </span>
                                                     </td>
-                                                    <td className="px-2 py-2">{drafts.new.opening_type === 'window' ? 'Window' : drafts.new.opening_type === 'door' ? 'Door' : drafts.new.opening_type}</td>
-                                                    <td className="px-2 py-2">{drafts.new.product_category || '—'}</td>
-                                                    <td className="px-2 py-2">{drafts.new.quantity}</td>
-                                                    <td className="px-2 py-2">{[drafts.new.width, drafts.new.height, drafts.new.depth].filter(Boolean).join(' x ')} {drafts.new.dimension_unit}</td>
-                                                    <td className="px-2 py-2">{drafts.new.location || '—'}</td>
+                                                    <td className="border-b border-red-100 px-3 py-2.5 whitespace-nowrap">{drafts.new.opening_type === 'window' ? 'Window' : drafts.new.opening_type === 'door' ? 'Door' : drafts.new.opening_type}</td>
+                                                    <td className="border-b border-red-100 px-3 py-2.5">{drafts.new.product_category || '—'}</td>
+                                                    <td className="border-b border-red-100 px-3 py-2.5 tabular-nums">{drafts.new.quantity}</td>
+                                                    <td className="border-b border-red-100 px-3 py-2.5 whitespace-nowrap">{[drafts.new.width, drafts.new.height, drafts.new.depth].filter(Boolean).join(' × ')} {drafts.new.dimension_unit}</td>
+                                                    <td className="border-b border-red-100 px-3 py-2.5">{drafts.new.location || '—'}</td>
+                                                    <td className="border-b border-red-100 px-3 py-2.5 text-muted-foreground">—</td>
+                                                    <td className="min-w-[42rem] border-b border-red-100 px-3 py-2.5 text-muted-foreground">—</td>
+                                                    <td className="border-b border-red-100 px-3 py-2.5 text-muted-foreground">—</td>
+                                                    {editable ? <td className="border-b border-red-100 px-3 py-2.5" /> : null}
                                                 </tr>
                                             ) : null}
                                             {filtered.map((opening) => {
@@ -2382,39 +2669,60 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                                 const unit = draft?.dimension_unit ?? opening.dimension_unit;
                                                 const kind = draft?.opening_type ?? opening.opening_type;
 
+                                                const rowTone = unsaved
+                                                    ? 'bg-red-50 text-red-950'
+                                                    : selectedOpeningIds.includes(opening.id)
+                                                        ? 'bg-sky-50'
+                                                        : selectedOpeningId === opening.id
+                                                            ? 'bg-emerald-50'
+                                                            : 'bg-background hover:bg-indigo-50/70';
+                                                const cell = unsaved ? 'border-b border-red-100 px-3 py-2.5 align-top' : 'border-b border-border px-3 py-2.5 align-top';
+                                                const typeLabel = kind === 'door' ? (opening.door_type || 'Door') : kind === 'window' ? 'Window' : kind;
+
                                                 return (
-                                                <tr key={opening.id} className={`cursor-pointer border-t align-top ${unsaved ? 'border-l-4 border-l-red-600 bg-red-100 text-red-950' : selectedOpeningIds.includes(opening.id) ? 'bg-sky-100' : selectedOpeningId === opening.id ? 'bg-[#3FCF8E]/20' : ''}`} onClick={() => editable ? editOpening(opening.id) : openOpening(opening.id)}>
-                                                    <td className="px-2 py-2 text-right font-semibold tabular-nums">{countMark(opening.callout, lineByOpening.get(opening.id) ?? 1)}</td>
-                                                    <td className="px-2 py-2">
-                                                        {opening.is_bulk ? `Bulk ${tag ?? ''}`.trim() : tag}
-                                                        {unsaved ? <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">Not saved</span> : null}
+                                                <tr key={opening.id} className={`cursor-pointer ${rowTone}`} onClick={() => editable ? editOpening(opening.id) : openOpening(opening.id)}>
+                                                    <td className={`${cell} text-right font-semibold tabular-nums text-muted-foreground`}>{countMark(opening.callout, lineByOpening.get(opening.id) ?? 1)}</td>
+                                                    <td className={`${cell} whitespace-nowrap`}>
+                                                        <span className="inline-flex items-center gap-2 font-medium">
+                                                            <span>{opening.is_bulk ? `Bulk ${tag ?? ''}`.trim() : tag}</span>
+                                                            {unsaved ? <span className="rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">Not saved</span> : null}
+                                                        </span>
                                                     </td>
-                                                    <td className="px-2 py-2">{kind === 'door' ? (opening.door_type || 'Door') : kind === 'window' ? 'Window' : kind}</td>
-                                                    <td className="px-2 py-2">{draft?.product_category || opening.product_category || '—'}</td>
-                                                    <td className="px-2 py-2">{quantity}</td>
-                                                    <td className="px-2 py-2">{[width, height, depth].filter(Boolean).join(' x ')} {unit}</td>
-                                                    <td className={`px-2 py-2 ${selectedOpeningId === opening.id ? 'font-medium' : ''}`}>{locationText || '—'}</td>
-                                                    <td className="w-[46%] min-w-[28rem] px-2 py-2"><OpeningProducts inclusions={opening.inclusions ?? []} opening={opening} /></td>
-                                                    <td className="px-2 py-2">{opening.flags.length || '—'}</td>
+                                                    <td className={`${cell} whitespace-nowrap`}>
+                                                        <span className="inline-flex rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100">{typeLabel}</span>
+                                                    </td>
+                                                    <td className={cell}>{draft?.product_category || opening.product_category || '—'}</td>
+                                                    <td className={`${cell} tabular-nums`}>{quantity}</td>
+                                                    <td className={`${cell} whitespace-nowrap`}>{[width, height, depth].filter(Boolean).join(' × ')} {unit}</td>
+                                                    <td className={`${cell} ${selectedOpeningId === opening.id ? 'font-medium' : ''}`}>{locationText || '—'}</td>
+                                                    <td className={cell}><OpeningQuotes quotes={supplierQuotations} openingId={opening.id} takeoffUuid={takeoff.uuid} editable={editable} /></td>
+                                                    <td className={`${cell} min-w-[42rem]`}><OpeningProducts inclusions={opening.inclusions ?? []} opening={opening} quotes={supplierQuotations} takeoffUuid={takeoff.uuid} editable={editable && can.pricing} showPricing={can.pricing} /></td>
+                                                    <td className={`${cell} tabular-nums`}>{opening.flags.length || '—'}</td>
                                                     {editable ? (
-                                                        <td className="px-2 py-2">
-                                                            <div className="flex gap-1">
+                                                        <td className={cell}>
+                                                            <div className="flex justify-end gap-1">
+                                                            <ActionHint hint="Edit opening">
                                                             <Button
                                                                 type="button"
-                                                                size="xs"
+                                                                size="icon"
                                                                 variant="outline"
+                                                                className="size-8 rounded-lg"
+                                                                aria-label={`Edit ${tag || 'opening'}`}
                                                                 onClick={(event) => {
                                                                     event.stopPropagation();
                                                                     editOpening(opening.id);
                                                                 }}
                                                             >
-                                                                <PencilIcon className="size-3.5" />
-                                                                Edit
+                                                                <PencilIcon className="size-4" />
                                                             </Button>
+                                                            </ActionHint>
+                                                            <ActionHint hint="Remove opening">
                                                             <Button
                                                                 type="button"
-                                                                size="xs"
-                                                                variant="outline"
+                                                                size="icon"
+                                                                variant="ghost"
+                                                                className="size-8 rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700"
+                                                                aria-label={`Remove ${tag || 'opening'}`}
                                                                 onClick={(event) => {
                                                                     event.stopPropagation();
 
@@ -2438,8 +2746,9 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                                                     }
                                                                 }}
                                                             >
-                                                                Remove
+                                                                <Trash2Icon className="size-4" />
                                                             </Button>
+                                                            </ActionHint>
                                                             </div>
                                                         </td>
                                                     ) : null}
@@ -2543,7 +2852,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                     takeoffUuid={takeoff.uuid}
                                     openingId={editingOpening.id}
                                     inclusions={editingOpening.inclusions ?? []}
-                                    quotes={takeoff.supplier_quotes}
+                                    quotes={supplierQuotations}
                                     canConfigure={editable && can.pricing}
                                 />
                             ) : null}
@@ -2726,64 +3035,6 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                 </form>
                             ) : null}
                         </section>
-
-                        {can.pricing ? (
-                            <section className="rounded-xl border p-4">
-                                <h3 className="font-medium">Supplier quotes</h3>
-                                <p className="text-sm text-muted-foreground">Save a supplier price for one opening, or for the whole takeoff, then accept the quote you want to use.</p>
-                                <form className="mt-3" onSubmit={(event) => {
-                                    event.preventDefault();
-                                    const data = new FormData(event.currentTarget);
-                                    if (data.get('file') instanceof File && (data.get('file') as File).size === 0) {
-                                        data.delete('file');
-                                    }
-                                    router.post(route('admin.takeoffs.quotes.store', takeoff.uuid), data, { forceFormData: true, preserveScroll: true });
-                                }}>
-                                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                                        <TextInput name="supplier_name" placeholder="Supplier" required className="h-8 text-sm" />
-                                        <TextInput name="quote_number" placeholder="Quote number" className="h-8 text-sm" />
-                                        <TextInput name="revision_label" placeholder="Revision" className="h-8 text-sm" />
-                                        <TextInput name="quote_date" type="date" className="h-8 text-sm" />
-                                        <TextInput name="expires_at" type="date" className="h-8 text-sm" />
-                                        <select name="opening_id" className="h-12 rounded-md border-gray-300 py-2 text-sm leading-6" defaultValue={selected?.id ?? ''}>
-                                            <option value="">Whole takeoff</option>
-                                            {takeoff.openings.map((opening) => <option key={opening.id} value={opening.id}>{opening.label}</option>)}
-                                        </select>
-                                        <textarea name="included_scope" className="rounded-md border-gray-300 text-sm" placeholder="Included scope" rows={2} />
-                                        <textarea name="exclusions" className="rounded-md border-gray-300 text-sm" placeholder="Exclusions" rows={2} />
-                                        <textarea name="pricing_notes" className="rounded-md border-gray-300 text-sm" placeholder="Pricing notes" rows={2} />
-                                        <input name="file" type="file" accept="application/pdf" className="text-xs sm:col-span-2 lg:col-span-3" />
-                                    </div>
-                                    <div className="mt-2 flex justify-end">
-                                        <Button type="submit" variant="create" size="xs">Save supplier quote</Button>
-                                    </div>
-                                </form>
-                                {takeoff.supplier_quotes.length === 0 ? (
-                                    <p className="mt-3 text-sm text-muted-foreground">No supplier quotes yet.</p>
-                                ) : (
-                                    <ul className="mt-3 space-y-2 text-sm">
-                                        {takeoff.supplier_quotes.map((quote) => (
-                                            <li key={quote.id} className="flex items-start justify-between gap-3 rounded-lg border bg-background p-3">
-                                                <div className="min-w-0">
-                                                    <p className="font-medium">{quote.supplier_name} {quote.quote_number}</p>
-                                                    <p className="text-xs text-muted-foreground">{quote.opening_label ? `Opening ${quote.opening_label}` : 'Whole takeoff'} · {quote.revision_label || 'No revision'}</p>
-                                                    <div className="mt-1 flex flex-wrap gap-1">
-                                                        {quote.expired ? <Badge variant="outline">Expired</Badge> : null}
-                                                        {quote.accepted_at ? <Badge variant="outline">Accepted</Badge> : null}
-                                                    </div>
-                                                </div>
-                                                {editable ? (
-                                                    <div className="flex shrink-0 items-center gap-1.5">
-                                                        {!quote.accepted_at ? <Button type="button" size="xs" variant="outline" onClick={() => router.post(route('admin.takeoffs.quotes.accept', [takeoff.uuid, quote.id]), {}, { preserveScroll: true })}>Accept</Button> : null}
-                                                        <Button type="button" size="xs" variant="outline" onClick={() => router.post(route('admin.takeoffs.quotes.revise', [takeoff.uuid, quote.id]), { supplier_name: quote.supplier_name, quote_number: quote.quote_number, revision_label: 'Next' }, { preserveScroll: true })}>New revision</Button>
-                                                    </div>
-                                                ) : null}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </section>
-                        ) : null}
                     </div>
                 ) : null}
 
@@ -2851,11 +3102,100 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                         {takeoff.audits.map((audit) => (
                             <li key={audit.id} className="rounded-md border p-3">
                                 <span className="font-medium">{audit.summary}</span>
-                                <span className="text-muted-foreground"> · {audit.user ?? 'System'} · {audit.created_at ? new Date(audit.created_at).toLocaleString() : ''}</span>
+                                <span className="text-muted-foreground"> · {audit.user ?? 'System'} · {audit.created_at ?? ''}</span>
                             </li>
                         ))}
                     </ul>
                 ) : null}
+
+                <div id="takeoff-revisions" className="flex flex-col gap-3 rounded-lg border border-rose-200 bg-rose-50/70 p-3 dark:border-rose-900 dark:bg-rose-950/30">
+                    <div className="flex items-center justify-between gap-3">
+                        <div>
+                            <h3 className="flex items-center gap-2 text-base font-semibold text-rose-800 dark:text-rose-200">
+                                <HistoryIcon className="size-4" />
+                                Revisions
+                            </h3>
+                            <p className="text-sm text-muted-foreground">Each revision keeps its number, status, date, and notes. The latest one is the takeoff status.</p>
+                        </div>
+                        {editable ? (
+                            <Button type="button" variant="create" size="sm" className="shrink-0 rounded-lg" onClick={() => {
+                                const latest = details.data.revisions.at(-1);
+                                const nextNumber = String((Number(latest?.number) || takeoff.revision_number || 0) + 1);
+                                setRevisionFocus(details.data.revisions.length);
+                                applyRevisions([...details.data.revisions, {
+                                    id: null,
+                                    number: nextNumber,
+                                    status: latest?.status ?? details.data.status,
+                                    revised_by: currentUserName,
+                                    notes: '',
+                                    revised_on: todayInputValue(),
+                                }]);
+                            }}>
+                                <PlusIcon data-icon="inline-start" />
+                                Add revision
+                            </Button>
+                        ) : null}
+                    </div>
+                    {details.data.revisions.length === 0 ? <p className="text-sm text-muted-foreground">No revisions yet.</p> : null}
+                    <div className="grid gap-2">
+                        {details.data.revisions.map((revision, index) => (
+                            <div key={revision.id ?? `new-${index}`} className="flex flex-wrap items-end gap-2">
+                                <label className="w-24 shrink-0 text-sm">Number
+                                    <TextInput
+                                        className="mt-1 h-12 w-full text-sm"
+                                        inputMode="numeric"
+                                        value={revision.number}
+                                        disabled={!editable}
+                                        isFocused={revisionFocus === index}
+                                        onChange={(event) => applyRevisions(details.data.revisions.map((item, itemIndex) => itemIndex === index ? { ...item, number: event.target.value.replace(/\D/g, '').slice(0, 4) } : item))}
+                                    />
+                                </label>
+                                <label className="w-40 shrink-0 text-sm">Status
+                                    <select
+                                        className="mt-1 h-12 w-full rounded-md border-gray-300 py-2 text-sm leading-6 shadow-sm disabled:cursor-not-allowed disabled:bg-muted"
+                                        value={revision.status}
+                                        disabled={!editable}
+                                        onChange={(event) => applyRevisions(details.data.revisions.map((item, itemIndex) => itemIndex === index ? { ...item, status: event.target.value } : item))}
+                                    >
+                                        {Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value} disabled={value === 'approved' && !can.approve}>{label}</option>)}
+                                    </select>
+                                </label>
+                                <label className="w-40 shrink-0 text-sm">Date
+                                    <DateMaskInput
+                                        className="mt-1 h-12 w-full text-sm"
+                                        value={revision.revised_on}
+                                        disabled={!editable}
+                                        onValueChange={(value) => applyRevisions(details.data.revisions.map((item, itemIndex) => itemIndex === index ? { ...item, revised_on: value } : item))}
+                                    />
+                                </label>
+                                <label className="w-44 shrink-0 text-sm">User
+                                    <TextInput className="mt-1 h-12 w-full text-sm disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground" value={revision.revised_by} disabled />
+                                </label>
+                                <label className="min-w-48 flex-1 text-sm">Notes
+                                    <TextInput
+                                        className="mt-1 h-12 w-full text-sm"
+                                        value={revision.notes}
+                                        disabled={!editable}
+                                        onChange={(event) => applyRevisions(details.data.revisions.map((item, itemIndex) => itemIndex === index ? { ...item, notes: event.target.value } : item))}
+                                    />
+                                </label>
+                                {editable ? (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-12 shrink-0 rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700"
+                                        aria-label={`Remove revision ${revision.number || index + 1}`}
+                                        onClick={() => applyRevisions(details.data.revisions.filter((_, itemIndex) => itemIndex !== index))}
+                                    >
+                                        <Trash2Icon className="size-4" />
+                                    </Button>
+                                ) : null}
+                            </div>
+                        ))}
+                    </div>
+                    {details.errors.status ? <p className="text-sm text-destructive">{details.errors.status}</p> : null}
+                </div>
             </div>
         </AuthenticatedLayout>
     );

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\HasUuidRouteKey;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
@@ -165,6 +166,13 @@ class TakeoffOpening extends Model
     public function inclusions(): HasMany
     {
         return $this->hasMany(TakeoffOpeningInclusion::class, 'opening_id')->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function supplierQuotations(): BelongsToMany
+    {
+        return $this->belongsToMany(SupplierQuotation::class, 'supplier_quotation_openings')
+            ->withPivot('decision')
+            ->withTimestamps();
     }
 
     public function label(): string

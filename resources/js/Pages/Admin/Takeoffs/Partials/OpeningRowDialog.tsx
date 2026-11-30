@@ -1,11 +1,12 @@
 import InputError from '@/Components/InputError';
 import MaskedDecimalInput from '@/Components/MaskedDecimalInput';
+import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import { cn } from '@/lib/utils';
 import {
     AppWindowIcon,
     AudioLinesIcon,
-    ChevronDownIcon,
+    BadgeDollarSignIcon,
     DoorOpenIcon,
     FlameIcon,
     HashIcon,
@@ -16,11 +17,12 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 import type { PageProps } from '@/types';
-import { router, usePage } from '@inertiajs/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { OpeningForm } from './OpeningEditor';
 import { type CatalogProduct, type InclusionDraft } from './OpeningInclusions';
+import ProductPicker, { controlClass } from './ProductPicker';
 import { type OpeningInclusion, type SupplierQuote } from '../types';
 
 function text(value: unknown): string {
@@ -31,17 +33,7 @@ function namesOf(rows: { name: string }[] | undefined): string[] {
     return (rows ?? []).map((row) => row.name).filter((name) => name.trim() !== '');
 }
 
-function percent(value: string | null | undefined): string {
-    if (value === null || value === undefined || value.trim() === '') {
-        return '';
-    }
-
-    const number = Number(value);
-
-    return Number.isFinite(number) ? `${number}%` : '';
-}
-
-const controlClass = 'h-10 w-full rounded-md border-input bg-background px-3 text-sm text-foreground shadow-sm';
+const shownErrors = new Set(['door_configuration_id']);
 
 function SingleCheck({ name, value, options, onChange, invalid = false }: { name: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void; invalid?: boolean }) {
     return (
@@ -190,137 +182,6 @@ function Section({
     );
 }
 
-function productChoice(product: CatalogProduct) {
-    const ada = product.ada === true ? 'ADA yes' : product.ada === false ? 'ADA no' : '';
-
-    return {
-        group: [text(product.category_name), text(product.subcategory_name)].filter(Boolean).join(' - '),
-        identity: [text(product.supplier_name), text(product.name)].filter(Boolean).join(' - '),
-        specs: [
-            text(product.stc_rating) ? `STC ${text(product.stc_rating)}` : '',
-            ada,
-            text(product.fire_label) ? `Fire ${text(product.fire_label)}` : '',
-            text(product.thickness),
-        ].filter(Boolean),
-    };
-}
-
-function ProductPicker({
-    products,
-    value,
-    onChange,
-}: {
-    products: CatalogProduct[];
-    value: string;
-    onChange: (id: string) => void;
-}) {
-    const [open, setOpen] = useState(false);
-    const [query, setQuery] = useState('');
-    const selected = products.find((product) => String(product.id) === value) ?? null;
-    const selectedChoice = selected ? productChoice(selected) : null;
-    const needle = query.trim().toLowerCase();
-    const matches = products.filter((product) => {
-        if (needle === '') {
-            return true;
-        }
-
-        const choice = productChoice(product);
-
-        return [choice.group, choice.identity, ...choice.specs, product.name]
-            .join(' ')
-            .toLowerCase()
-            .includes(needle);
-    });
-
-    return (
-        <div className="grid min-w-0 gap-2">
-            <button
-                type="button"
-                className={cn(controlClass, 'flex h-auto min-h-10 min-w-0 items-center justify-between gap-2 py-1.5 text-left')}
-                aria-expanded={open}
-                onClick={() => setOpen((current) => !current)}
-            >
-                <span className="min-w-0">
-                    <span className="block wrap-break-word">
-                        {selectedChoice?.identity || 'Select a product'}
-                    </span>
-                    {selectedChoice && (selectedChoice.group || selectedChoice.specs.length > 0) ? (
-                        <span className="block wrap-break-word text-xs text-muted-foreground">
-                            {[selectedChoice.group, selectedChoice.specs.join(' · ')].filter(Boolean).join(' · ')}
-                        </span>
-                    ) : null}
-                </span>
-                <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
-            </button>
-            {open ? (
-                <div className="overflow-hidden rounded-md border border-border bg-background shadow-sm">
-                    <div className="border-b border-border p-2">
-                        <input
-                            value={query}
-                            onChange={(event) => setQuery(event.target.value)}
-                            placeholder="Search category, manufacturer, model, STC..."
-                            aria-label="Search products"
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                            autoFocus
-                        />
-                    </div>
-                    <div className="max-h-56 space-y-0.5 overflow-y-auto p-1.5">
-                        <button
-                            type="button"
-                            className="block w-full rounded-md px-2.5 py-2 text-left text-sm text-muted-foreground hover:bg-muted"
-                            onClick={() => {
-                                onChange('');
-                                setQuery('');
-                                setOpen(false);
-                            }}
-                        >
-                            No product
-                        </button>
-                        {matches.map((product) => {
-                            const choice = productChoice(product);
-                            const active = String(product.id) === value;
-
-                            return (
-                                <button
-                                    key={product.id}
-                                    type="button"
-                                    className={cn(
-                                        'block w-full min-w-0 rounded-md px-2.5 py-2 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/30',
-                                        active && 'bg-emerald-50 dark:bg-emerald-950/40',
-                                    )}
-                                    onClick={() => {
-                                        onChange(String(product.id));
-                                        setQuery('');
-                                        setOpen(false);
-                                    }}
-                                >
-                                    {choice.group ? (
-                                        <span className="block wrap-break-word text-xs font-semibold text-emerald-800 dark:text-emerald-200">
-                                            {choice.group}
-                                        </span>
-                                    ) : null}
-                                    <span className="block wrap-break-word text-sm font-medium text-foreground">
-                                        {choice.identity || product.name}
-                                    </span>
-                                    {choice.specs.length > 0 ? (
-                                        <span className="mt-0.5 block wrap-break-word text-xs text-muted-foreground">
-                                            {choice.specs.join(' · ')}
-                                        </span>
-                                    ) : null}
-                                </button>
-                            );
-                        })}
-                        {matches.length === 0 ? (
-                            <p className="px-2.5 py-3 text-sm text-muted-foreground">
-                                No products match.
-                            </p>
-                        ) : null}
-                    </div>
-                </div>
-            ) : null}
-        </div>
-    );
-}
 
 type ProductSpecs = {
     door_configuration_id: string;
@@ -427,9 +288,11 @@ function seedProducts(inclusions: OpeningInclusion[], form: OpeningForm, catalog
             product_id: String(item.product_id),
             tax_state_id: item.tax_state_id ? String(item.tax_state_id) : '',
             supplier_quote_id: item.supplier_quote_id ? String(item.supplier_quote_id) : '',
+            supplier_quotation_id: item.supplier_quotation_id ? String(item.supplier_quotation_id) : '',
             supplier_name: item.supplier_name ?? '',
             unit_price: savedPrice(item.unit_price),
             notes: item.notes ?? '',
+            inclusion: item.inclusion ?? 'pending',
             label: productTitle(product, item.product_name || 'Product'),
             ...specsFromInclusion(item, form),
         }];
@@ -444,6 +307,7 @@ function seedProducts(inclusions: OpeningInclusion[], form: OpeningForm, catalog
             supplier_name: product?.supplier_name ?? form.manufacturer ?? '',
             unit_price: '',
             notes: '',
+            inclusion: 'pending',
             label: productTitle(product, form.product_model || 'Product'),
             ...specsFromForm(form),
         });
@@ -452,7 +316,70 @@ function seedProducts(inclusions: OpeningInclusion[], form: OpeningForm, catalog
     return rows;
 }
 
-const shownErrors = new Set(['door_configuration_id']);
+function quoteLabel(quote: SupplierQuote): string {
+    return [quote.supplier_name, quote.quote_number, quote.revision_label].filter(Boolean).join(' · ');
+}
+
+function quotesForOpening(quotes: SupplierQuote[], openingId: number | null): SupplierQuote[] {
+    if (openingId === null) {
+        return [];
+    }
+
+    return quotes
+        .filter((quote) => (quote.opening_ids ?? []).includes(openingId) || quote.opening_id === openingId)
+        .sort((left, right) => {
+            const leftNumber = left.quote_number?.trim() ?? '';
+            const rightNumber = right.quote_number?.trim() ?? '';
+
+            if (!leftNumber && rightNumber) {
+                return 1;
+            }
+
+            if (leftNumber && !rightNumber) {
+                return -1;
+            }
+
+            return leftNumber.localeCompare(rightNumber, undefined, { numeric: true });
+        });
+}
+
+function mergeQuoteProducts(current: QueuedProduct[], quote: SupplierQuote, catalog: CatalogProduct[]): QueuedProduct[] {
+    const next = [...current];
+
+    (quote.products ?? []).forEach((line) => {
+        const id = String(line.product_id);
+        const index = next.findIndex((item) => item.product_id === id);
+        const product = catalog.find((row) => String(row.id) === id);
+
+        if (index === -1) {
+            next.push({
+                product_id: id,
+                tax_state_id: '',
+                supplier_quote_id: '',
+                supplier_quotation_id: String(quote.id),
+                supplier_name: quote.supplier_name,
+                unit_price: savedPrice(line.unit_price),
+                notes: line.notes ?? '',
+                inclusion: 'pending',
+                label: productTitle(product, line.product_name || 'Product'),
+                ...emptySpecs(),
+            });
+
+            return;
+        }
+
+        const item = next[index];
+        next[index] = {
+            ...item,
+            supplier_quote_id: item.supplier_quote_id,
+            supplier_quotation_id: item.supplier_quotation_id || String(quote.id),
+            supplier_name: item.supplier_name || quote.supplier_name,
+            unit_price: item.unit_price || savedPrice(line.unit_price),
+        };
+    });
+
+    return next;
+}
 
 export default function OpeningRowDialog({
     open,
@@ -486,15 +413,17 @@ export default function OpeningRowDialog({
     const page = usePage<PageProps<{
         doorTypes?: { id: number; name: string }[];
         costProducts?: CatalogProduct[];
-        priceStates?: { id: number; name: string; abbreviation: string | null; rate?: string | null }[];
         priceStateId?: number | null;
     }>>();
     const catalogProducts = page.props.costProducts ?? [];
-    const priceStates = page.props.priceStates ?? [];
     const doorTypes = page.props.doorTypes ?? [];
     const [choiceError, setChoiceError] = useState('');
     const [invalidChoice, setInvalidChoice] = useState<{ productId: string; field: string } | null>(null);
     const [queued, setQueued] = useState<QueuedProduct[]>(() => seedProducts(inclusions, form, catalogProducts));
+    const [quoteId, setQuoteId] = useState('');
+    const opened = useRef(false);
+    const openingQuotes = quotesForOpening(quotes, openingId);
+    const selectedQuote = openingQuotes.find((quote) => String(quote.id) === quoteId) ?? null;
     const extraErrors = Object.entries(errors).filter(([name, message]) => message && !shownErrors.has(name));
     const size = [form.width, form.height, form.depth].filter(Boolean).join(' × ');
     const summary = [
@@ -503,6 +432,33 @@ export default function OpeningRowDialog({
         size ? `${size} ${form.dimension_unit}` : null,
         form.location || null,
     ].filter(Boolean).join(' · ');
+
+    const applyQuote = (quote: SupplierQuote | null) => {
+        if (!quote) {
+            setQuoteId('');
+
+            return;
+        }
+
+        setQuoteId(String(quote.id));
+        setQueued((current) => mergeQuoteProducts(current, quote, catalogProducts));
+    };
+
+    useEffect(() => {
+        if (!open) {
+            opened.current = false;
+
+            return;
+        }
+
+        if (opened.current) {
+            return;
+        }
+
+        opened.current = true;
+        const linked = [...new Set(inclusions.map((item) => item.supplier_quotation_id).filter((id): id is number => Boolean(id)))];
+        setQuoteId(linked.length === 1 ? String(linked[0]) : '');
+    }, [open]);
 
     const addProduct = (id: string) => {
         if (!id || queued.some((item) => item.product_id === id)) {
@@ -520,9 +476,11 @@ export default function OpeningRowDialog({
             product_id: String(product.id),
             tax_state_id: '',
             supplier_quote_id: '',
-            supplier_name: product.supplier_name ?? '',
+            supplier_quotation_id: quoteId,
+            supplier_name: selectedQuote?.supplier_name || product.supplier_name || '',
             unit_price: '',
             notes: '',
+            inclusion: 'pending',
             label: productTitle(product, product.name),
             ...emptySpecs(),
         }]);
@@ -566,6 +524,10 @@ export default function OpeningRowDialog({
 
         if (missing) {
             return { field: missing.field, message: `Select the ${missing.title.toLowerCase()} for ${item.label}.` };
+        }
+
+        if (item.inclusion === 'included' && item.unit_price.trim() === '' && item.supplier_quote_id.trim() === '' && (item.supplier_quotation_id ?? '').trim() === '') {
+            return { field: 'unit_price', message: `Add a price or a supplier quote before ${item.label} is included.` };
         }
 
         return null;
@@ -662,7 +624,45 @@ export default function OpeningRowDialog({
                     </div>
                 </div>
                 <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); saveOpening(); }}>
-                    <div className="shrink-0 border-b px-6 py-3">
+                    <div className="shrink-0 space-y-3 border-b px-6 py-3">
+                        {canConfigure ? (
+                            <Section title="Supplier quotation" icon={BadgeDollarSignIcon} tone="emerald">
+                                <div className="grid min-w-0 gap-2 text-sm">
+                                    <label className="grid gap-1 font-medium text-foreground">
+                                        Supplier quotation
+                                        <select
+                                            className={controlClass}
+                                            value={quoteId}
+                                            onChange={(event) => {
+                                                const quote = openingQuotes.find((item) => String(item.id) === event.target.value) ?? null;
+                                                applyQuote(quote);
+                                            }}
+                                        >
+                                            <option value="">No supplier quotation</option>
+                                            {openingQuotes.map((quote) => (
+                                                <option key={quote.id} value={quote.id}>{quoteLabel(quote)}</option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                    <p className="text-sm text-muted-foreground">These are the quotes linked to this opening. Choose the winner here. The products row stays without that quote until you save this choice.</p>
+                                    {selectedQuote?.uuid ? (
+                                        <Link
+                                            href={route('admin.supplier-quotations.edit', selectedQuote.uuid)}
+                                            className="text-sm font-medium text-emerald-800 underline-offset-2 hover:underline dark:text-emerald-300"
+                                        >
+                                            Edit this quote
+                                        </Link>
+                                    ) : (
+                                        <Link
+                                            href={takeoffUuid ? route('admin.supplier-quotations.create', { takeoff: takeoffUuid }) : route('admin.supplier-quotations.index')}
+                                            className="text-sm font-medium text-emerald-800 underline-offset-2 hover:underline dark:text-emerald-300"
+                                        >
+                                            Supplier quotations
+                                        </Link>
+                                    )}
+                                </div>
+                            </Section>
+                        ) : null}
                         <Section title="Product" icon={PackageIcon} tone="emerald">
                             <div className="grid min-w-0 gap-2 text-sm">
                                 <span className="font-medium text-foreground">Verified product</span>
@@ -710,25 +710,18 @@ export default function OpeningRowDialog({
                             }
 
                             const groups = choiceGroups(product);
-                            const stateChoices = priceStates.map((state) => {
-                                const row = (product.state_prices ?? []).find((price) => price.tax_state_id === state.id);
-                                const rate = percent(row?.tax_rate) || percent(state.rate);
-                                const name = state.abbreviation ? `${state.abbreviation} — ${state.name}` : state.name;
-
-                                return {
-                                    value: String(state.id),
-                                    label: rate ? `${name} · ${rate}` : name,
-                                };
-                            });
-
                             const productIndex = queued.indexOf(item);
                             const missing = (field: string) => (
                                 (invalidChoice?.productId === item.product_id && invalidChoice.field === field)
                                 || Boolean(errors[`inclusions.${productIndex}.${field}`])
                                 || (productIndex === 0 && Boolean(errors[field]))
                             );
-                            const priceInvalid = Boolean(errors['inclusion.unit_price'] || errors.unit_price || errors[`inclusions.${productIndex}.unit_price`]);
-
+                            const priceInvalid = missing('unit_price') || Boolean(errors['inclusion.unit_price'] || errors.unit_price || errors[`inclusions.${productIndex}.unit_price`]);
+                            const status = item.inclusion === 'included'
+                                ? { label: 'Included', className: 'bg-emerald-100 text-emerald-800' }
+                                : item.inclusion === 'excluded'
+                                    ? { label: 'Left out', className: 'bg-slate-200 text-slate-700' }
+                                    : { label: 'Not confirmed', className: 'bg-amber-100 text-amber-900' };
                             return (
                                 <SelectedProductCard key={item.product_id} product={product} onRemove={() => removeQueued(item.product_id)}>
                                     <div className="mt-3 grid min-w-0 gap-3">
@@ -770,34 +763,67 @@ export default function OpeningRowDialog({
                                             </div>
                                         ))}
                                         {canConfigure ? (
-                                            <div className="grid min-w-0 gap-1">
-                                                <div className="flex min-w-0 flex-wrap items-end gap-2">
-                                                    <label className="grid w-36 min-w-0 gap-1 text-xs font-medium text-foreground">
-                                                        State tax
-                                                        <select
-                                                            className="h-8 w-full rounded-md border-input bg-background px-2 text-xs text-foreground shadow-sm"
-                                                            value={item.tax_state_id}
-                                                            onChange={(event) => updateProduct(item.product_id, { tax_state_id: event.target.value })}
+                                            <div id={`choice-${item.product_id}-unit_price`} className="grid min-w-0 gap-3 border-t border-border/70 pt-3">
+                                                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${status.className}`}>{status.label}</span>
+                                                    {(['pending', 'included', 'excluded'] as const).map((value) => (
+                                                        <Button
+                                                            key={value}
+                                                            type="button"
+                                                            size="xs"
+                                                            variant={item.inclusion === value ? 'default' : 'outline'}
+                                                            onClick={() => updateProduct(item.product_id, { inclusion: value })}
                                                         >
-                                                            <option value="">Select a state</option>
-                                                            {stateChoices.map((choice) => (
-                                                                <option key={choice.value} value={choice.value}>{choice.label}</option>
-                                                            ))}
-                                                        </select>
-                                                    </label>
-                                                    <label className={cn('grid min-w-0 flex-1 gap-1 text-xs font-medium', priceInvalid ? 'text-red-600' : 'text-foreground')}>
-                                                        Price
-                                                        <MaskedDecimalInput
-                                                            id={`opening-product-price-${item.product_id}`}
-                                                            className={cn('h-8', priceInvalid && 'ring-1 ring-red-500')}
-                                                            prefix="$"
-                                                            value={item.unit_price}
-                                                            onChange={(value) => updateProduct(item.product_id, { unit_price: value })}
-                                                            placeholder="0.00"
-                                                        />
-                                                    </label>
+                                                            {value === 'pending' ? 'Not confirmed' : value === 'included' ? 'Included' : 'Left out'}
+                                                        </Button>
+                                                    ))}
                                                 </div>
+                                                <p className="text-xs text-muted-foreground">Included needs a price or a supplier quotation. Left out stays on the opening and is kept off the bid.</p>
+                                                <label className={cn('grid w-36 gap-1 text-xs font-medium', priceInvalid ? 'text-red-600' : 'text-foreground')}>
+                                                    Price
+                                                    <MaskedDecimalInput
+                                                        id={`opening-product-price-${item.product_id}`}
+                                                        className={cn('h-10 w-full text-sm', priceInvalid && 'ring-1 ring-red-500')}
+                                                        prefix="$"
+                                                        value={item.unit_price}
+                                                        onChange={(value) => updateProduct(item.product_id, { unit_price: value })}
+                                                        placeholder="0.00"
+                                                    />
+                                                </label>
                                                 <InputError message={errors['inclusion.unit_price'] || errors.unit_price || errors[`inclusions.${productIndex}.unit_price`]} />
+                                                <label className="grid min-w-0 gap-1 text-xs font-medium text-foreground">
+                                                    Supplier quotation
+                                                    <select
+                                                        className={controlClass}
+                                                        value={item.supplier_quotation_id ?? ''}
+                                                        onChange={(event) => {
+                                                            const id = event.target.value;
+                                                            const quote = openingQuotes.find((row) => String(row.id) === id);
+                                                            updateProduct(item.product_id, {
+                                                                supplier_quotation_id: id,
+                                                                supplier_quote_id: '',
+                                                                ...(quote ? { supplier_name: quote.supplier_name } : {}),
+                                                            });
+                                                        }}
+                                                    >
+                                                        <option value="">No supplier quotation</option>
+                                                        {openingQuotes.map((quote) => (
+                                                            <option key={quote.id} value={quote.id}>
+                                                                {quote.supplier_name}{quote.quote_number ? ` ${quote.quote_number}` : ''}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </label>
+                                                <InputError message={errors[`inclusions.${productIndex}.supplier_quotation_id`]} />
+                                                <label className="grid min-w-0 gap-1 text-xs font-medium text-foreground">
+                                                    Notes
+                                                    <TextInput
+                                                        className="h-10 w-full text-sm"
+                                                        value={item.notes}
+                                                        onChange={(event) => updateProduct(item.product_id, { notes: event.target.value })}
+                                                        placeholder="What this price covers"
+                                                    />
+                                                </label>
                                             </div>
                                         ) : null}
                                     </div>

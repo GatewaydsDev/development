@@ -35,6 +35,7 @@ use App\Http\Controllers\Admin\RecordCorrectionController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\SignatureController;
 use App\Http\Controllers\Admin\SkillController;
+use App\Http\Controllers\Admin\SupplierQuotationController;
 use App\Http\Controllers\Admin\SystemUpdateController;
 use App\Http\Controllers\Admin\TakeoffController;
 use App\Http\Controllers\Admin\TakeoffWorkspaceController;
@@ -878,6 +879,9 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::patch('/takeoffs/{takeoff}/openings/{opening}', [TakeoffWorkspaceController::class, 'updateOpening'])
             ->middleware('can:update-takeoffs')
             ->name('takeoffs.openings.update');
+        Route::post('/takeoffs/{takeoff}/openings/{opening}/quotation', [TakeoffWorkspaceController::class, 'decideQuotation'])
+            ->middleware('can:update-takeoffs')
+            ->name('takeoffs.openings.quotation');
         Route::patch('/takeoffs/{takeoff}/spec-fields', [TakeoffWorkspaceController::class, 'updateSpecFields'])
             ->middleware('can:update-takeoffs')
             ->name('takeoffs.spec-fields.update');
@@ -932,6 +936,12 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/takeoffs/{takeoff}/supplier-quotes', [TakeoffWorkspaceController::class, 'storeQuote'])
             ->middleware('can:view-takeoff-pricing')
             ->name('takeoffs.quotes.store');
+        Route::post('/takeoffs/{takeoff}/supplier-quotes/{quote}/update', [TakeoffWorkspaceController::class, 'updateQuote'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('takeoffs.quotes.update');
+        Route::delete('/takeoffs/{takeoff}/supplier-quotes/{quote}', [TakeoffWorkspaceController::class, 'destroyQuote'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('takeoffs.quotes.destroy');
         Route::post('/takeoffs/{takeoff}/supplier-quotes/{quote}/revise', [TakeoffWorkspaceController::class, 'reviseQuote'])
             ->middleware('can:view-takeoff-pricing')
             ->name('takeoffs.quotes.revise');
@@ -947,6 +957,43 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/takeoffs/{takeoff}/openings/{opening}/template', [TakeoffWorkspaceController::class, 'applyTemplate'])
             ->middleware('can:update-takeoffs')
             ->name('takeoffs.templates.apply');
+
+        Route::get('/supplier-quotations', [SupplierQuotationController::class, 'index'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.index');
+        Route::get('/supplier-quotations/create', [SupplierQuotationController::class, 'create'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.create');
+        Route::post('/supplier-quotations', [SupplierQuotationController::class, 'store'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.store');
+        Route::post('/supplier-quotations/suppliers', [SupplierQuotationController::class, 'storeSupplier'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.suppliers.store');
+        Route::post('/supplier-quotations/suppliers/{contact}/manufacturer', [SupplierQuotationController::class, 'linkManufacturer'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.suppliers.manufacturer');
+        Route::post('/supplier-quotations/manufacturers', [SupplierQuotationController::class, 'storeManufacturer'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.manufacturers.store');
+        Route::post('/supplier-quotations/products', [SupplierQuotationController::class, 'storeProduct'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.products.store');
+        Route::post('/supplier-quotations/read-pdf', [SupplierQuotationController::class, 'readPdf'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.read-pdf');
+        Route::get('/supplier-quotations/{supplierQuotation}/edit', [SupplierQuotationController::class, 'edit'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.edit');
+        Route::post('/supplier-quotations/{supplierQuotation}/update', [SupplierQuotationController::class, 'update'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.update');
+        Route::delete('/supplier-quotations/{supplierQuotation}', [SupplierQuotationController::class, 'destroy'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.destroy');
+        Route::get('/supplier-quotations/{supplierQuotation}/file', [SupplierQuotationController::class, 'file'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.file');
 
         Route::get('/products', [ProductController::class, 'index'])
             ->middleware('can:view-products')

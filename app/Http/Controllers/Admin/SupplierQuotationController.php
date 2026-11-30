@@ -1,0 +1,1072 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\ContactDirectory\ContactCompany;
+use App\Models\ContactDirectory\ContactDirectoryContact;
+use App\Models\Manufacturer;
+use App\Models\Product;
+use App\Models\SupplierQuotation;
+use App\Models\SupplierQuotationRevision;
+use App\Models\Takeoff;
+use App\Models\TakeoffOpening;
+use App\Models\SupplierQuotationItem;
+use App\Models\User;
+use App\Support\SupplierQuotationOverview;
+use App\Support\SupplierQuotationPdfReader;
+use App\Support\TakeoffPdfScope;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+class SupplierQuotationController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $search = trim((string) $request->input('search', ''));
+
+        if (SupplierQuotationOverview::available()) {
+            return Inertia::render('Admin/SupplierQuotations/Index', [
+                'filters' => ['search' => $search],
+                'takeoffs' => SupplierQuotationOverview::paginateTakeoffs($search),
+            ]);
+        }
+
+        $takeoffs = Takeoff::query()
+            ->with([
+                'project:id,name,project_number',
+                'supplierQuotations' => function ($query): void {
+                    $query->with([
+                        'items.product:id,name',
+                        'supplier.company:id,name',
+                        'revisions',
+                        'openings',
+                    ])->reorder()
+                        ->orderByRaw("case when quote_number is null or quote_number = '' then 1 else 0 end")
+                        ->orderBy('quote_number')
+                        ->orderBy('id');
+                },
+            ])
+            ->whereHas('supplierQuotations', function ($query) use ($search): void {
+                if ($search === '') {
+                    return;
+                }
+
+                $query->where(function ($inner) use ($search): void {
+                    $inner->where('supplier_name', 'like', '%'.$search.'%')
+                        ->orWhere('quote_number', 'like', '%'.$search.'%')
+                        ->orWhereHas('takeoff', function ($takeoff) use ($search): void {
+                            $takeoff->where('title', 'like', '%'.$search.'%')
+                                ->orWhereHas('project', function ($project) use ($search): void {
+                                    $project->where('name', 'like', '%'.$search.'%')
+                                        ->orWhere('project_number', 'like', '%'.$search.'%');
+                                });
+                        })
+                        ->orWhereHas('supplier', function ($supplier) use ($search): void {
+                            $supplier->where('first_name', 'like', '%'.$search.'%')
+                                ->orWhere('last_name', 'like', '%'.$search.'%')
+                                ->orWhereHas('company', fn ($company) => $company->where('name', 'like', '%'.$search.'%'));
+                        });
+                });
+            })
+            ->orderByDesc('updated_at')
+            ->paginate(20)
+            ->withQueryString()
+            ->through(function (Takeoff $takeoff): array {
+                $project = $takeoff->project;
+                $projectLabel = trim(($project?->project_number ? $project->project_number.' — ' : '').($project?->name ?? ''));
+
+                return [
+                    'id' => $takeoff->id,
+                    'uuid' => $takeoff->uuid,
+                    'title' => trim(($projectLabel !== '' ? $projectLabel.' · ' : '').($takeoff->title ?? '')) ?: 'Takeoff',
+                    'quotes' => $takeoff->supplierQuotations
+                        ->map(fn (SupplierQuotation $quotation): array => $this->summary($quotation))
+                        ->values()
+                        ->all(),
+                ];
+            });
+
+        return Inertia::render('Admin/SupplierQuotations/Index', [
+            'filters' => ['search' => $search],
+            'takeoffs' => $takeoffs,
+        ]);
+    }
+
+    public function create(Request $request): Response
+    {
+        $takeoffUuid = trim((string) $request->query('takeoff', ''));
+
+        return Inertia::render('Admin/SupplierQuotations/Form', [
+            'quotation' => null,
+            'products' => $this->products(),
+            'takeoffs' => $this->takeoffs(),
+            'suppliers' => $this->suppliers(),
+            'companies' => $this->companies(),
+            'manufacturers' => $this->manufacturers(),
+            'selectedTakeoffId' => $takeoffUuid === ''
+                ? null
+                : Takeoff::query()->where('uuid', $takeoffUuid)->value('id'),
+            'nextQuoteNumber' => SupplierQuotation::nextNumber(),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        if ($request->exists('quotes')) {
+            DB::transaction(function () use ($request): void {
+                $this->storeQuotes($request);
+            });
+
+            return redirect()
+                ->route('admin.supplier-quotations.index')
+                ->with('success', 'Supplier quotations saved.');
+        }
+
+        $quotation = SupplierQuotation::query()->create($this->attributes($request, $request->user()->id));
+        $this->syncItems($quotation, $this->items($request) ?? []);
+        $this->syncRevisions($quotation, $this->revisions($request) ?? []);
+
+        if ($request->exists('opening_ids')) {
+            $this->syncOpenings($quotation, $this->openingIds($request, (int) $quotation->takeoff_id));
+        }
+
+        return redirect()
+            ->route('admin.supplier-quotations.index')
+            ->with('success', 'Supplier quotation saved.');
+    }
+
+    public function edit(SupplierQuotation $supplierQuotation): Response
+    {
+        $quotation = SupplierQuotationOverview::available()
+            ? SupplierQuotationOverview::detail($supplierQuotation->uuid)
+            : null;
+
+        if ($quotation === null) {
+            $supplierQuotation->load(['items.product:id,name', 'takeoff.project:id,name,project_number', 'supplier.company:id,name', 'revisions', 'openings']);
+            $quotation = $this->detail($supplierQuotation);
+        }
+
+        return Inertia::render('Admin/SupplierQuotations/Form', [
+            'quotation' => $quotation,
+            'products' => $this->products(),
+            'takeoffs' => $this->takeoffs(),
+            'suppliers' => $this->suppliers($supplierQuotation->contact_id),
+            'companies' => $this->companies(),
+            'manufacturers' => $this->manufacturers(),
+            'selectedTakeoffId' => $supplierQuotation->takeoff_id,
+            'nextQuoteNumber' => SupplierQuotation::nextNumber(),
+        ]);
+    }
+
+    public function update(Request $request, SupplierQuotation $supplierQuotation): RedirectResponse
+    {
+        if ($request->exists('quotes')) {
+            DB::transaction(function () use ($request, $supplierQuotation): void {
+                $this->updateQuotes($request, $supplierQuotation);
+            });
+
+            return redirect()
+                ->route('admin.supplier-quotations.index')
+                ->with('success', 'Supplier quotations saved.');
+        }
+
+        $attributes = $this->attributes($request, $request->user()->id, $supplierQuotation);
+        unset($attributes['created_by']);
+        $supplierQuotation->update($attributes);
+        $items = $this->items($request);
+
+        if ($items !== null) {
+            $this->syncItems($supplierQuotation, $items);
+        }
+
+        $revisions = $this->revisions($request);
+
+        if ($revisions !== null) {
+            $this->syncRevisions($supplierQuotation, $revisions);
+        }
+
+        if ($request->exists('opening_ids')) {
+            $this->syncOpenings($supplierQuotation, $this->openingIds($request, (int) $supplierQuotation->takeoff_id));
+        }
+
+        return redirect()
+            ->route('admin.supplier-quotations.index')
+            ->with('success', 'Supplier quotation updated.');
+    }
+
+    public function destroy(SupplierQuotation $supplierQuotation): RedirectResponse
+    {
+        $supplierQuotation->delete();
+
+        return back()->with('success', 'Supplier quotation removed.');
+    }
+
+    public function storeSupplier(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'first_name' => ['required', 'string', 'max:255'],
+            'last_name' => ['nullable', 'string', 'max:255'],
+            'job_title' => ['nullable', 'string', 'max:255'],
+            'company_id' => ['nullable', 'integer', Rule::exists(ContactCompany::class, 'id')->whereNull('deleted_at')],
+            'manufacturer_id' => ['required', 'integer', 'exists:manufacturers,id'],
+            'phone_number' => ['nullable', 'string', 'max:40', 'regex:/^[+0-9()\s\-\.]{5,40}$/'],
+            'country' => ['nullable', 'string', 'size:2'],
+            'email_address' => ['nullable', 'email:filter', 'max:255'],
+            'notes' => ['nullable', 'string'],
+        ]);
+
+        $contact = ContactDirectoryContact::query()->create([
+            'first_name' => trim($data['first_name']),
+            'last_name' => $this->blank($data['last_name'] ?? null),
+            'job_title' => $this->blank($data['job_title'] ?? null),
+            'company_id' => $data['company_id'] ?? null,
+            'manufacturer_id' => (int) $data['manufacturer_id'],
+            'contact_type' => 'supplier',
+            'owner_id' => $request->user()->id,
+            'notes' => $this->blank($data['notes'] ?? null),
+            'is_active' => true,
+        ]);
+
+        if (filled($data['phone_number'] ?? null)) {
+            $contact->phoneNumbers()->create([
+                'phone_number' => trim($data['phone_number']),
+                'country' => $this->blank($data['country'] ?? null) ? strtoupper((string) $data['country']) : null,
+                'label' => 'office',
+                'is_primary' => true,
+            ]);
+        }
+
+        if (filled($data['email_address'] ?? null)) {
+            $contact->emailAddresses()->create([
+                'email_address' => strtolower(trim($data['email_address'])),
+                'label' => 'main',
+                'is_primary' => true,
+            ]);
+        }
+
+        $contact->load('company:id,name', 'manufacturer:id,name');
+
+        return response()->json(['supplier' => $this->supplierOption($contact)]);
+    }
+
+    public function linkManufacturer(Request $request, ContactDirectoryContact $contact): JsonResponse
+    {
+        abort_unless($contact->contact_type === 'supplier', 422);
+
+        $data = $request->validate([
+            'manufacturer_id' => ['required', 'integer', 'exists:manufacturers,id'],
+        ]);
+        $contact->update(['manufacturer_id' => (int) $data['manufacturer_id']]);
+        $contact->load('company:id,name', 'manufacturer:id,name');
+
+        return response()->json(['supplier' => $this->supplierOption($contact)]);
+    }
+
+    public function storeManufacturer(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+        $name = trim($data['name']);
+        $manufacturer = Manufacturer::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if (! $manufacturer) {
+            $manufacturer = Manufacturer::query()->create(['name' => $name]);
+        }
+
+        return response()->json([
+            'manufacturer' => ['id' => $manufacturer->id, 'name' => $manufacturer->name],
+        ]);
+    }
+
+    public function storeProduct(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'manufacturer_id' => ['required', 'integer', 'exists:manufacturers,id'],
+        ]);
+        $name = trim($data['name']);
+        $manufacturerId = (int) $data['manufacturer_id'];
+        $product = Product::query()
+            ->where('manufacturer_id', $manufacturerId)
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if (! $product) {
+            $product = Product::query()->create([
+                'name' => $name,
+                'manufacturer_id' => $manufacturerId,
+                'kind' => preg_match('/\bwindows?\b/i', $name) === 1 ? Product::KIND_WINDOW : Product::KIND_DOOR,
+            ]);
+        }
+
+        $product->load(['manufacturer:id,name', 'category:id,name', 'subcategory:id,name']);
+
+        return response()->json(['product' => $this->productOption($product)]);
+    }
+
+    public function readPdf(Request $request): JsonResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+        ]);
+        TakeoffPdfScope::assertPdf($request->file('file'));
+
+        return response()->json(SupplierQuotationPdfReader::read(
+            $request->file('file'),
+            Product::query()->orderBy('name')->get(['id', 'name'])->map(fn (Product $product): array => [
+                'id' => $product->id,
+                'name' => $product->name,
+            ])->all(),
+            $this->suppliers(),
+        ));
+    }
+
+    /**
+     * @param  list<mixed>  $quotes
+     * @return list<array<string, mixed>>
+     */
+    private function prepareQuotes(array $quotes, int $takeoffId, ?SupplierQuotation $existing = null): array
+    {
+        $quotes = array_values(array_filter($quotes, 'is_array'));
+
+        if ($quotes === []) {
+            throw ValidationException::withMessages(['quotes' => 'Add a quotation.']);
+        }
+
+        $claimed = [];
+        $suppliers = [];
+        $prepared = [];
+
+        foreach ($quotes as $index => $quote) {
+            $contactId = (int) ($quote['contact_id'] ?? 0);
+
+            if ($contactId > 0 && isset($suppliers[$contactId])) {
+                throw ValidationException::withMessages([
+                    'quotes.'.$index.'.contact_id' => 'This supplier already has a quote on this takeoff.',
+                ]);
+            }
+
+            if ($contactId > 0) {
+                $suppliers[$contactId] = true;
+            }
+
+            $kept = $existing && $index === 0 ? $existing : null;
+            $requested = $this->blank($quote['quote_number'] ?? null);
+
+            if ($kept && $requested === null) {
+                $requested = $kept->quote_number;
+            }
+
+            $quote['quote_number'] = $this->resolveQuoteNumber($requested, $claimed, $kept);
+            $claimed[] = $quote['quote_number'];
+            $prepared[] = $quote;
+        }
+
+        return $prepared;
+    }
+
+    /**
+     * @param  list<string>  $claimed
+     */
+    private function resolveQuoteNumber(?string $requested, array $claimed, ?SupplierQuotation $existing): string
+    {
+        if ($requested !== null && $this->numberIsFree($requested, $claimed, $existing?->id)) {
+            return $requested;
+        }
+
+        return $this->nextFreeNumber($claimed);
+    }
+
+    /**
+     * @param  list<string>  $claimed
+     */
+    private function numberIsFree(string $number, array $claimed, ?int $ignoreId = null): bool
+    {
+        if (in_array($number, $claimed, true)) {
+            return false;
+        }
+
+        return ! SupplierQuotation::query()
+            ->where('quote_number', $number)
+            ->when($ignoreId, fn ($query) => $query->whereKeyNot($ignoreId))
+            ->exists();
+    }
+
+    /**
+     * @param  list<string>  $claimed
+     */
+    private function nextFreeNumber(array $claimed): string
+    {
+        $candidate = SupplierQuotation::nextNumber();
+
+        foreach ($claimed as $number) {
+            if (SupplierQuotation::isSeriesNumber($number) && strcmp($number, $candidate) >= 0) {
+                $candidate = SupplierQuotation::incrementNumber($number);
+            }
+        }
+
+        while (! $this->numberIsFree($candidate, $claimed)) {
+            $candidate = SupplierQuotation::incrementNumber($candidate);
+        }
+
+        return $candidate;
+    }
+
+    private function supplierAlreadyQuoted(int $takeoffId, int $contactId, ?int $ignoreId = null): bool
+    {
+        if ($contactId === 0) {
+            return false;
+        }
+
+        return SupplierQuotation::query()
+            ->where('takeoff_id', $takeoffId)
+            ->where('contact_id', $contactId)
+            ->when($ignoreId, fn ($query) => $query->whereKeyNot($ignoreId))
+            ->exists();
+    }
+
+    private function storeQuotes(Request $request): void
+    {
+        $takeoffId = (int) $request->validate([
+            'takeoff_id' => ['required', 'integer', 'exists:takeoffs,id'],
+        ])['takeoff_id'];
+        $quotes = $this->prepareQuotes(is_array($request->input('quotes')) ? $request->input('quotes') : [], $takeoffId);
+
+        foreach ($quotes as $index => $quote) {
+            $this->persistQuote($takeoffId, $quote, 'quotes.'.$index.'.', null, $request->user()->id, $request->file('quotes.'.$index.'.file'));
+        }
+    }
+
+    private function updateQuotes(Request $request, SupplierQuotation $quotation): void
+    {
+        $takeoffId = (int) $request->validate([
+            'takeoff_id' => ['required', 'integer', 'exists:takeoffs,id'],
+        ])['takeoff_id'];
+        $quotes = $this->prepareQuotes(is_array($request->input('quotes')) ? $request->input('quotes') : [], $takeoffId, $quotation);
+
+        $this->persistQuote($takeoffId, $quotes[0], 'quotes.0.', $quotation, $request->user()->id, $request->file('quotes.0.file'));
+
+        foreach (array_slice($quotes, 1) as $offset => $quote) {
+            if (! is_array($quote)) {
+                continue;
+            }
+
+            $index = $offset + 1;
+            $this->persistQuote($takeoffId, $quote, 'quotes.'.$index.'.', null, $request->user()->id, $request->file('quotes.'.$index.'.file'));
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $quote
+     */
+    private function persistQuote(int $takeoffId, array $quote, string $prefix, ?SupplierQuotation $existing, int $userId, mixed $file): void
+    {
+        if (isset($quote['products']) && is_array($quote['products'])) {
+            foreach ($quote['products'] as &$row) {
+                if (is_array($row) && isset($row['unit_price']) && is_string($row['unit_price'])) {
+                    $row['unit_price'] = str_replace([',', '$', ' '], '', $row['unit_price']);
+                }
+            }
+            unset($row);
+        }
+
+        $validator = validator($quote, [
+            'contact_id' => ['required', 'integer', Rule::exists(ContactDirectoryContact::class, 'id')->where('contact_type', 'supplier')->whereNull('deleted_at'), function (string $attribute, mixed $value, \Closure $fail) use ($takeoffId, $existing): void {
+                if ($this->supplierAlreadyQuoted($takeoffId, (int) $value, $existing?->id)) {
+                    $fail('This supplier already has a quote on this takeoff.');
+                }
+            }],
+            'quote_number' => ['nullable', 'string', 'max:100'],
+            'quote_date' => ['nullable', 'date'],
+            'expires_at' => ['nullable', 'date'],
+            'included_scope' => ['nullable', 'string', 'max:20000'],
+            'exclusions' => ['nullable', 'string', 'max:20000'],
+            'pricing_notes' => ['nullable', 'string', 'max:20000'],
+            'products' => ['nullable', 'array'],
+            'products.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'products.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
+            'products.*.notes' => ['nullable', 'string', 'max:2000'],
+            'revisions' => ['nullable', 'array'],
+            'revisions.*.label' => ['nullable', 'string', 'max:100'],
+            'revisions.*.notes' => ['nullable', 'string', 'max:5000'],
+            'revisions.*.revised_by' => ['nullable', 'string', 'max:255'],
+            'revisions.*.revised_on' => ['nullable', 'date'],
+            'opening_ids' => ['nullable', 'array'],
+            'opening_ids.*' => ['integer', Rule::exists(TakeoffOpening::class, 'id')->where('takeoff_id', $takeoffId)],
+        ]);
+
+        if ($validator->fails()) {
+            $messages = [];
+
+            foreach ($validator->errors()->messages() as $field => $errors) {
+                $messages[$prefix.$field] = $errors[0] ?? 'Check this field.';
+            }
+
+            throw ValidationException::withMessages($messages);
+        }
+
+        if ($file instanceof UploadedFile) {
+            TakeoffPdfScope::assertPdf($file);
+            $path = $file->store('supplier-quotations', config('takeoffs.disk'));
+
+            if (! is_string($path)) {
+                throw ValidationException::withMessages([$prefix.'file' => 'The file could not be stored.']);
+            }
+        }
+
+        $data = $validator->validated();
+        $contact = ContactDirectoryContact::query()->with('company:id,name')->findOrFail($data['contact_id']);
+        $attributes = [
+            'takeoff_id' => $takeoffId,
+            'contact_id' => $contact->id,
+            'supplier_name' => $contact->supplierLabel(),
+            'quote_number' => $this->blank($data['quote_number'] ?? null),
+            'quote_date' => $data['quote_date'] ?? null,
+            'expires_at' => $data['expires_at'] ?? null,
+            'included_scope' => $this->blank($data['included_scope'] ?? null),
+            'exclusions' => $this->blank($data['exclusions'] ?? null),
+            'pricing_notes' => $this->blank($data['pricing_notes'] ?? null),
+            'created_by' => $userId,
+        ];
+
+        if ($file instanceof UploadedFile && isset($path)) {
+            if ($existing?->storage_path) {
+                Storage::disk(config('takeoffs.disk'))->delete($existing->storage_path);
+            }
+
+            $attributes['storage_path'] = $path;
+            $attributes['original_filename'] = $file->getClientOriginalName();
+        }
+
+        if ($existing) {
+            unset($attributes['created_by']);
+            $existing->update($attributes);
+            $saved = $existing;
+        } else {
+            $saved = SupplierQuotation::query()->create($attributes);
+        }
+
+        $items = [];
+
+        foreach ($data['products'] ?? [] as $product) {
+            $items[(int) $product['product_id']] = [
+                'product_id' => (int) $product['product_id'],
+                'unit_price' => ($product['unit_price'] ?? null) === null || $product['unit_price'] === '' ? null : $product['unit_price'],
+                'notes' => filled($product['notes'] ?? null) ? trim((string) $product['notes']) : null,
+            ];
+        }
+
+        $revisions = [];
+        $revisedBy = (string) (User::query()->whereKey($userId)->value('name') ?? '');
+
+        foreach ($data['revisions'] ?? [] as $revision) {
+            $payload = $this->revisionPayload($revision, $revisedBy);
+
+            if ($payload !== null) {
+                $revisions[$payload['label']] = $payload;
+            }
+        }
+
+        $this->syncItems($saved, array_values($items));
+        $this->syncRevisions($saved, array_values($revisions));
+
+        if (array_key_exists('opening_ids', $quote)) {
+            $this->syncOpenings($saved, array_map('intval', $data['opening_ids'] ?? []));
+        }
+    }
+
+    public function file(SupplierQuotation $supplierQuotation): BinaryFileResponse
+    {
+        abort_unless($supplierQuotation->storage_path, 404);
+        $filename = str_replace(['"', '\\', "\r", "\n"], '', (string) $supplierQuotation->original_filename);
+
+        return response()->file(Storage::disk(config('takeoffs.disk'))->path($supplierQuotation->storage_path), [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$filename.'"',
+        ]);
+    }
+
+    /**
+     * @return list<array{id: int, name: string, supplier_name: ?string, kind: ?string}>
+     */
+    private function products(): array
+    {
+        return Product::query()
+            ->with(['manufacturer:id,name', 'category:id,name', 'subcategory:id,name'])
+            ->orderBy('name')
+            ->get([
+                'id',
+                'name',
+                'kind',
+                'manufacturer_id',
+                'product_category_id',
+                'product_subcategory_id',
+                'ada',
+                'fire_label',
+                'thickness',
+            ])
+            ->map(fn (Product $product): array => $this->productOption($product))
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function attributes(Request $request, ?int $userId, ?SupplierQuotation $existing = null): array
+    {
+        $data = $request->validate([
+            'takeoff_id' => ['required', 'integer', 'exists:takeoffs,id'],
+            'contact_id' => ['required', 'integer', Rule::exists(ContactDirectoryContact::class, 'id')->where('contact_type', 'supplier')->whereNull('deleted_at'), function (string $attribute, mixed $value, \Closure $fail) use ($request, $existing): void {
+                if ($this->supplierAlreadyQuoted((int) $request->input('takeoff_id'), (int) $value, $existing?->id)) {
+                    $fail('This supplier already has a quote on this takeoff.');
+                }
+            }],
+            'quote_number' => ['nullable', 'string', 'max:100'],
+            'quote_date' => ['nullable', 'date'],
+            'expires_at' => ['nullable', 'date'],
+            'included_scope' => ['nullable', 'string', 'max:20000'],
+            'exclusions' => ['nullable', 'string', 'max:20000'],
+            'pricing_notes' => ['nullable', 'string', 'max:20000'],
+            'file' => ['nullable', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+        ]);
+
+        $contact = ContactDirectoryContact::query()->with('company:id,name')->findOrFail($data['contact_id']);
+        $requestedNumber = $this->blank($data['quote_number'] ?? null);
+
+        if ($existing && $requestedNumber === null) {
+            $requestedNumber = $existing->quote_number;
+        }
+
+        $attributes = [
+            'takeoff_id' => (int) $data['takeoff_id'],
+            'contact_id' => $contact->id,
+            'supplier_name' => $contact->supplierLabel(),
+            'quote_number' => $this->resolveQuoteNumber($requestedNumber, [], $existing),
+            'quote_date' => $data['quote_date'] ?? null,
+            'expires_at' => $data['expires_at'] ?? null,
+            'included_scope' => $this->blank($data['included_scope'] ?? null),
+            'exclusions' => $this->blank($data['exclusions'] ?? null),
+            'pricing_notes' => $this->blank($data['pricing_notes'] ?? null),
+            'created_by' => $userId,
+        ];
+
+        if ($request->file('file') instanceof UploadedFile) {
+            TakeoffPdfScope::assertPdf($request->file('file'));
+            $path = $request->file('file')->store('supplier-quotations', config('takeoffs.disk'));
+
+            if (! is_string($path)) {
+                throw ValidationException::withMessages(['file' => 'The file could not be stored.']);
+            }
+
+            if ($existing?->storage_path) {
+                Storage::disk(config('takeoffs.disk'))->delete($existing->storage_path);
+            }
+
+            $attributes['storage_path'] = $path;
+            $attributes['original_filename'] = $request->file('file')->getClientOriginalName();
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * @return list<array{product_id: int, unit_price: mixed, notes: ?string}>|null
+     */
+    private function items(Request $request): ?array
+    {
+        if (! $request->exists('products')) {
+            return null;
+        }
+
+        $rows = $request->input('products');
+
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        $parsed = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            if (isset($row['unit_price']) && is_string($row['unit_price'])) {
+                $row['unit_price'] = str_replace([',', '$', ' '], '', $row['unit_price']);
+            }
+
+            $validator = validator($row, [
+                'product_id' => ['required', 'integer', 'exists:products,id'],
+                'unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
+                'notes' => ['nullable', 'string', 'max:2000'],
+            ]);
+
+            if ($validator->fails()) {
+                $messages = [];
+
+                foreach ($validator->errors()->messages() as $field => $errors) {
+                    $messages['products.'.$index.'.'.$field] = $errors[0] ?? 'Check this field.';
+                }
+
+                throw ValidationException::withMessages($messages);
+            }
+
+            $data = $validator->validated();
+            $parsed[(int) $data['product_id']] = [
+                'product_id' => (int) $data['product_id'],
+                'unit_price' => ($data['unit_price'] ?? null) === null || $data['unit_price'] === '' ? null : $data['unit_price'],
+                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
+            ];
+        }
+
+        return array_values($parsed);
+    }
+
+    /**
+     * @param  list<array{product_id: int, unit_price: mixed, notes: ?string}>  $items
+     */
+    private function syncItems(SupplierQuotation $quotation, array $items): void
+    {
+        $quotation->items()->delete();
+
+        foreach ($items as $index => $item) {
+            $quotation->items()->create($item + ['sort_order' => $index + 1]);
+        }
+    }
+
+    /**
+     * @return list<array{label: string}>|null
+     */
+    private function revisions(Request $request): ?array
+    {
+        if (! $request->exists('revisions')) {
+            return null;
+        }
+
+        $rows = $request->input('revisions');
+
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        $parsed = [];
+        $revisedBy = (string) ($request->user()?->name ?? '');
+
+        foreach (array_values($rows) as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $payload = $this->revisionPayload($row, $revisedBy);
+
+            if ($payload === null) {
+                continue;
+            }
+
+            if (strlen($payload['label']) > 100) {
+                throw ValidationException::withMessages([
+                    'revisions.'.$index.'.label' => 'A revision must be 100 characters or less.',
+                ]);
+            }
+
+            if ($payload['notes'] !== null && strlen($payload['notes']) > 5000) {
+                throw ValidationException::withMessages([
+                    'revisions.'.$index.'.notes' => 'Revision notes must be 5000 characters or less.',
+                ]);
+            }
+
+            if (strlen($payload['revised_by']) > 255) {
+                throw ValidationException::withMessages([
+                    'revisions.'.$index.'.revised_by' => 'Revised by must be 255 characters or less.',
+                ]);
+            }
+
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $payload['revised_on']) || strtotime($payload['revised_on']) === false) {
+                throw ValidationException::withMessages([
+                    'revisions.'.$index.'.revised_on' => 'Enter a valid revision date.',
+                ]);
+            }
+
+            $parsed[$payload['label']] = $payload;
+        }
+
+        return array_values($parsed);
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array{label: string, notes: ?string, revised_by: string, revised_on: string}|null
+     */
+    private function revisionPayload(array $row, string $revisedBy): ?array
+    {
+        $label = trim((string) ($row['label'] ?? ''));
+
+        if ($label === '') {
+            return null;
+        }
+
+        $notes = trim((string) ($row['notes'] ?? ''));
+        $name = trim((string) ($row['revised_by'] ?? ''));
+        $revisedOn = trim((string) ($row['revised_on'] ?? ''));
+
+        return [
+            'label' => $label,
+            'notes' => $notes === '' ? null : $notes,
+            'revised_by' => $name !== '' ? $name : $revisedBy,
+            'revised_on' => $revisedOn !== '' ? $revisedOn : now()->toDateString(),
+        ];
+    }
+
+    /**
+     * @param  list<array{label: string}>  $revisions
+     */
+    private function syncRevisions(SupplierQuotation $quotation, array $revisions): void
+    {
+        $quotation->revisions()->delete();
+
+        foreach ($revisions as $index => $revision) {
+            $quotation->revisions()->create($revision + ['sort_order' => $index + 1]);
+        }
+
+        $quotation->update([
+            'revision_label' => $revisions === [] ? null : $revisions[array_key_last($revisions)]['label'],
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function summary(SupplierQuotation $quotation): array
+    {
+        $project = $quotation->takeoff?->project;
+        $projectLabel = trim(($project?->project_number ? $project->project_number.' — ' : '').($project?->name ?? ''));
+
+        return [
+            'id' => $quotation->id,
+            'uuid' => $quotation->uuid,
+            'takeoff_id' => $quotation->takeoff_id,
+            'takeoff_uuid' => $quotation->takeoff?->uuid,
+            'takeoff_title' => $quotation->takeoff?->title,
+            'project_label' => $projectLabel !== '' ? $projectLabel : null,
+            'contact_id' => $quotation->contact_id,
+            'supplier_name' => $quotation->supplier?->supplierLabel() ?: $quotation->supplier_name,
+            'quote_number' => $quotation->quote_number,
+            'revision_label' => $quotation->revisions->pluck('label')->filter()->implode(', ') ?: $quotation->revision_label,
+            'quote_date' => $quotation->quote_date?->toDateString(),
+            'expires_at' => $quotation->expires_at?->toDateString(),
+            'expired' => $quotation->expired(),
+            'openings' => $quotation->openings
+                ->map(fn (TakeoffOpening $opening): array => [
+                    'label' => trim($opening->label().' · '.ucfirst((string) $opening->opening_type)),
+                    'decision' => $opening->pivot->decision ?? 'pending',
+                ])
+                ->filter(fn (array $opening): bool => $opening['label'] !== '')
+                ->values()
+                ->all(),
+            'item_count' => $quotation->items->count(),
+            'total' => $quotation->items->isEmpty()
+                ? null
+                : number_format((float) $quotation->items->sum(fn (SupplierQuotationItem $item): float => (float) ($item->unit_price ?? 0)), 2, '.', ''),
+            'product_names' => $quotation->items->map(fn (SupplierQuotationItem $item): ?string => $item->product?->name)->filter()->values()->all(),
+            'updated_at' => $quotation->updated_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function detail(SupplierQuotation $quotation): array
+    {
+        return [
+            ...$this->summary($quotation),
+            'included_scope' => $quotation->included_scope,
+            'exclusions' => $quotation->exclusions,
+            'pricing_notes' => $quotation->pricing_notes,
+            'revisions' => $quotation->revisions->map(fn (SupplierQuotationRevision $revision): array => [
+                'label' => $revision->label,
+                'notes' => $revision->notes,
+                'revised_by' => $revision->revised_by,
+                'revised_on' => $revision->revised_on?->toDateString(),
+            ])->values()->all(),
+            'original_filename' => $quotation->original_filename,
+            'file_url' => $quotation->storage_path ? route('admin.supplier-quotations.file', $quotation) : null,
+            'opening_ids' => $quotation->openings->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
+            'products' => $quotation->items->map(fn (SupplierQuotationItem $item): array => [
+                'product_id' => $item->product_id,
+                'product_name' => $item->product?->name,
+                'unit_price' => $item->unit_price !== null ? (string) $item->unit_price : '',
+                'notes' => $item->notes,
+            ])->values()->all(),
+        ];
+    }
+
+    /**
+     * @return list<array{id: int, label: string}>
+     */
+    private function suppliers(?int $includeId = null): array
+    {
+        return ContactDirectoryContact::query()
+            ->with('company:id,name', 'manufacturer:id,name')
+            ->where('contact_type', 'supplier')
+            ->where(function ($query) use ($includeId): void {
+                $query->where('is_active', true);
+
+                if ($includeId) {
+                    $query->orWhere('id', $includeId);
+                }
+            })
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get()
+            ->map(fn (ContactDirectoryContact $contact): array => $this->supplierOption($contact))
+            ->all();
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    private function companies(): array
+    {
+        return ContactCompany::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (ContactCompany $company): array => [
+                'id' => $company->id,
+                'name' => $company->name,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array{id: int, label: string}
+     */
+    private function supplierOption(ContactDirectoryContact $contact): array
+    {
+        return [
+            'id' => $contact->id,
+            'label' => $contact->supplierLabel(),
+            'manufacturer_id' => $contact->manufacturer_id,
+        ];
+    }
+
+    /**
+     * @return array{id: int, name: string, kind: ?string, manufacturer_id: ?int, supplier_name: ?string, category_name: ?string, subcategory_name: ?string, ada: ?bool, fire_label: ?string, thickness: ?string}
+     */
+    private function productOption(Product $product): array
+    {
+        return [
+            'id' => $product->id,
+            'name' => $product->name,
+            'kind' => $product->kind,
+            'manufacturer_id' => $product->manufacturer_id,
+            'supplier_name' => $product->manufacturer?->name,
+            'category_name' => $product->category?->name,
+            'subcategory_name' => $product->subcategory?->name,
+            'ada' => $product->ada === null ? null : (bool) $product->ada,
+            'fire_label' => $product->fire_label,
+            'thickness' => $product->thickness,
+        ];
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    private function manufacturers(): array
+    {
+        return Manufacturer::query()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (Manufacturer $manufacturer): array => [
+                'id' => $manufacturer->id,
+                'name' => $manufacturer->name,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return list<array{id: int, label: string}>
+     */
+    private function takeoffs(): array
+    {
+        if (SupplierQuotationOverview::available()) {
+            return SupplierQuotationOverview::takeoffOptions();
+        }
+
+        return Takeoff::query()
+            ->with([
+                'project:id,name,project_number',
+                'openings:id,takeoff_id,tag,opening_type',
+                'supplierQuotations' => fn ($query) => $query->reorder()->select('id', 'takeoff_id', 'contact_id'),
+            ])
+            ->orderByDesc('updated_at')
+            ->get(['id', 'uuid', 'project_id', 'title', 'revision_number'])
+            ->map(function (Takeoff $takeoff): array {
+                $project = $takeoff->project;
+                $projectLabel = trim(($project?->project_number ? $project->project_number.' — ' : '').($project?->name ?? ''));
+                $revision = $takeoff->revision_number ? ' · Rev '.$takeoff->revision_number : '';
+
+                return [
+                    'id' => $takeoff->id,
+                    'label' => trim(($projectLabel !== '' ? $projectLabel.' · ' : '').$takeoff->title.$revision),
+                    'openings' => $takeoff->openings
+                        ->sortBy(fn (TakeoffOpening $opening): string => $opening->label())
+                        ->map(fn (TakeoffOpening $opening): array => [
+                            'id' => $opening->id,
+                            'label' => $opening->label().' · '.ucfirst((string) $opening->opening_type),
+                        ])
+                        ->values()
+                        ->all(),
+                    'used_supplier_ids' => $takeoff->supplierQuotations
+                        ->pluck('contact_id')
+                        ->filter()
+                        ->map(fn (mixed $id): int => (int) $id)
+                        ->unique()
+                        ->values()
+                        ->all(),
+                ];
+            })
+            ->all();
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function openingIds(Request $request, int $takeoffId): array
+    {
+        $data = validator($request->all(), [
+            'opening_ids' => ['nullable', 'array'],
+            'opening_ids.*' => ['integer', Rule::exists(TakeoffOpening::class, 'id')->where('takeoff_id', $takeoffId)],
+        ])->validate();
+
+        return array_values(array_unique(array_map('intval', $data['opening_ids'] ?? [])));
+    }
+
+    /**
+     * @param  list<int>  $openingIds
+     */
+    private function syncOpenings(SupplierQuotation $quotation, array $openingIds): void
+    {
+        $quotation->openings()->sync($openingIds);
+    }
+
+    private function blank(mixed $value): ?string
+    {
+        $text = trim((string) $value);
+
+        return $text === '' ? null : $text;
+    }
+}

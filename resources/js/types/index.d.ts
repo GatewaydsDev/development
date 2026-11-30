@@ -160,6 +160,7 @@ export type PageProps<
         success?: string | null;
         error?: string | null;
         counted_opening_id?: number | null;
+        supplier_quote_id?: number | null;
         importedScopeText?: string | null;
         importedScopeTextTemplateId?: number | null;
         importedShippingText?: string | null;

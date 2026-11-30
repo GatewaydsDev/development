@@ -305,6 +305,16 @@ export default function DashboardSidebar({
                           },
                       ]
                     : []),
+                ...(Boolean(can.viewTakeoffPricing)
+                    ? [
+                          {
+                              title: 'Supplier quotations',
+                              href: route('admin.supplier-quotations.index'),
+                              icon: ReceiptIcon,
+                              active: isRouteActive('admin.supplier-quotations.*'),
+                          },
+                      ]
+                    : []),
             ],
         },
         {

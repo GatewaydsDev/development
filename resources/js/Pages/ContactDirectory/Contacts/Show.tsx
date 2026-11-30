@@ -2,7 +2,7 @@ import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormActionFab from '@/Components/FormActionFab';
 import RecordActionLink from '@/Components/ContactDirectory/RecordActionLink';
-import { MailIcon, MessageSquareIcon, PhoneIcon, PlusIcon, UserRoundIcon } from 'lucide-react';
+import { MailIcon, MessageSquareIcon, PackageIcon, PhoneIcon, PlusIcon, UserRoundIcon } from 'lucide-react';
 import { formSectionColors } from '@/Components/ContactDirectory/FormSection';
 import { formatPhoneDisplay } from '@/lib/phoneFormatting';
 import CreateFollowUpButton from '@/Components/ContactDirectory/CreateFollowUpButton';
@@ -32,6 +32,9 @@ type Contact = {
     last_name: string | null;
     job_title: string | null;
     contact_type: string;
+    supplier_name?: string | null;
+    website?: string | null;
+    offerings?: { id: number; kind: 'product' | 'service' | 'other'; name: string }[];
     is_active: boolean;
     notes: string | null;
     company?: { id: number; name: string } | null;
@@ -227,8 +230,15 @@ export default function ContactsShow({
                                 {contact.first_name} {contact.last_name ?? ''}
                             </CardTitle>
                             <CardDescription>
+                                {contact.contact_type === 'supplier' && contact.supplier_name ? `${contact.supplier_name} · ` : ''}
                                 {contact.job_title ?? 'No job title'} ·{' '}
                                 {contact.company?.name ?? 'No company'}
+                                {contact.contact_type === 'supplier' && contact.website ? (
+                                    <>
+                                        {' · '}
+                                        <a href={contact.website} className="underline-offset-2 hover:underline" target="_blank" rel="noreferrer">{contact.website}</a>
+                                    </>
+                                ) : null}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
@@ -243,6 +253,18 @@ export default function ContactsShow({
                                     Owner: {contact.owner?.name ?? '—'}
                                 </Badge>
                             </div>
+
+                            {contact.contact_type === 'supplier' && (contact.offerings?.length ?? 0) > 0 ? (
+                                <div className="space-y-2">
+                                    <h3 className="flex items-center gap-2 text-sm font-semibold"><PackageIcon className="size-4" aria-hidden="true" />Products and services</h3>
+                                    {contact.offerings?.map((offering) => (
+                                        <div key={offering.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2">
+                                            <span className="text-sm">{offering.name}</span>
+                                            <span className="text-xs text-muted-foreground">{offering.kind === 'service' ? 'Service' : offering.kind === 'other' ? 'Other' : 'Product'}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : null}
 
                             {contact.phone_numbers.length > 0 && (
                                 <div className="space-y-2">

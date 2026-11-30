@@ -3,6 +3,8 @@
 namespace App\Models\ContactDirectory;
 
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Models\Manufacturer;
+use App\Models\SupplierQuotation;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -27,10 +29,13 @@ class ContactDirectoryContact extends Model
     protected $fillable = [
         'uuid',
         'company_id',
+        'manufacturer_id',
         'first_name',
         'last_name',
         'job_title',
         'contact_type',
+        'supplier_name',
+        'website',
         'owner_id',
         'notes',
         'is_active',
@@ -46,6 +51,11 @@ class ContactDirectoryContact extends Model
     public function company(): BelongsTo
     {
         return $this->belongsTo(ContactCompany::class, 'company_id');
+    }
+
+    public function manufacturer(): BelongsTo
+    {
+        return $this->belongsTo(Manufacturer::class);
     }
 
     public function owner(): BelongsTo
@@ -88,9 +98,37 @@ class ContactDirectoryContact extends Model
         return $this->hasMany(ContactFollowUp::class, 'contact_id');
     }
 
+    public function supplierQuotations(): HasMany
+    {
+        return $this->hasMany(SupplierQuotation::class, 'contact_id');
+    }
+
+    public function offerings(): HasMany
+    {
+        return $this->hasMany(ContactSupplierOffering::class, 'contact_id')->orderBy('sort_order')->orderBy('id');
+    }
+
     public function fullName(): string
     {
         return trim("{$this->first_name} {$this->last_name}");
+    }
+
+    public function supplierLabel(): string
+    {
+        $supplier = trim((string) $this->supplier_name);
+
+        if ($supplier !== '') {
+            return $supplier;
+        }
+
+        $name = $this->fullName();
+        $company = trim((string) $this->company?->name);
+
+        if ($company === '') {
+            return $name;
+        }
+
+        return $name === '' ? $company : $company.' · '.$name;
     }
 
     public function scopeWithPrimaryDetails(Builder $query): Builder

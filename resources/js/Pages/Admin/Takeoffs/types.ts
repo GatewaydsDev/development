@@ -199,6 +199,7 @@ export type OpeningInclusion = {
     vision_light?: string | null;
     door_threshold?: string | null;
     supplier_quote_id: number | null;
+    supplier_quotation_id?: number | null;
     tax_state_id?: number | null;
     state_name?: string | null;
     supplier_name: string | null;
@@ -211,6 +212,7 @@ export type OpeningInclusion = {
 
 export type SupplierQuote = {
     id: number;
+    uuid?: string;
     supplier_name: string;
     quote_number: string | null;
     revision_label: string | null;
@@ -218,6 +220,8 @@ export type SupplierQuote = {
     expires_at: string | null;
     expired: boolean;
     opening_id: number | null;
+    opening_ids?: number[];
+    opening_decisions?: Record<number, 'pending' | 'approved' | 'disapproved'>;
     opening_label: string | null;
     group_id: number | null;
     included_scope: string | null;
@@ -226,6 +230,7 @@ export type SupplierQuote = {
     accepted_at: string | null;
     has_attachment: boolean;
     original_filename: string | null;
+    products?: { product_id: number; product_name: string | null; unit_price: string | null; notes: string | null }[];
 };
 
 export type OpeningProposal = {
@@ -263,6 +268,15 @@ export type TakeoffSheetSection = {
     y2: number;
 };
 
+export type TakeoffRevisionDraft = {
+    id: number | null;
+    number: string;
+    status: string;
+    revised_by: string;
+    notes: string;
+    revised_on: string;
+};
+
 export type TakeoffDetail = {
     id: number;
     uuid: string;
@@ -270,6 +284,7 @@ export type TakeoffDetail = {
     status: string;
     revision_number: number;
     revision_label: string | null;
+    revisions: TakeoffRevisionDraft[];
     notes: string | null;
     spec_fields: string[];
     pricing_method: 'markup' | 'margin';

@@ -28,6 +28,7 @@ class TakeoffOverview extends Model
             'markups' => 'array',
             'sections' => 'array',
             'audits' => 'array',
+            'revisions' => 'array',
             'source' => 'array',
         ];
     }

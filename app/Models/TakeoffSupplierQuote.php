@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\HasUuidRouteKey;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -67,5 +68,10 @@ class TakeoffSupplierQuote extends Model
     public function group(): BelongsTo
     {
         return $this->belongsTo(TakeoffGroup::class, 'group_id');
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(TakeoffSupplierQuoteItem::class)->orderBy('sort_order')->orderBy('id');
     }
 }

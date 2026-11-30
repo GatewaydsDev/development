@@ -37,13 +37,55 @@ export type CatalogProduct = {
     state_prices?: { tax_state_id: number; unit_price: string | null; tax_rate?: string | null }[];
 };
 
+export function priceWithStateTax(
+    product: CatalogProduct | undefined,
+    amount: string,
+    previousStateId: string,
+    nextStateId: string,
+    states: { id: number; rate?: string | null }[],
+): string {
+    const rateFor = (stateId: string) => {
+        if (!stateId || !product) {
+            return 0;
+        }
+
+        const row = product.state_prices?.find((price) => String(price.tax_state_id) === stateId);
+        const state = states.find((item) => String(item.id) === stateId);
+        const number = Number(row?.tax_rate || state?.rate || '');
+
+        return Number.isFinite(number) ? number : 0;
+    };
+    const parse = (value: string) => {
+        const number = Number(value.replace(/[$,\s]/g, ''));
+
+        return Number.isFinite(number) ? number : 0;
+    };
+    const previousRate = rateFor(previousStateId);
+    const current = parse(amount);
+    const catalog = product?.state_prices?.find((price) => String(price.tax_state_id) === nextStateId)?.unit_price ?? '';
+    const base = current > 0
+        ? (previousRate > 0 ? current / (1 + previousRate / 100) : current)
+        : parse(catalog);
+
+    if (base <= 0) {
+        return amount;
+    }
+
+    const nextRate = rateFor(nextStateId);
+    const total = nextStateId ? base * (1 + nextRate / 100) : base;
+
+    return total.toFixed(2);
+}
+
 export type InclusionDraft = {
     product_id: string;
     tax_state_id: string;
     supplier_quote_id: string;
+    supplier_quotation_id?: string;
     supplier_name: string;
     unit_price: string;
     notes: string;
+    inclusion?: 'pending' | 'included' | 'excluded';
     door_configuration_id?: string;
     handing?: string;
     frame_type?: string;
@@ -123,10 +165,6 @@ export default function OpeningInclusions({
             .map((state) => ({ ...state, unit_price: priced.get(String(state.id)) ?? '' }));
     };
 
-    const priceFor = (nextProductId: string, nextStateId: string) => (
-        pricedStates(nextProductId).find((state) => String(state.id) === nextStateId)?.unit_price ?? ''
-    );
-
     const chooseState = (nextProductId: string, currentStateId: string) => {
         const available = pricedStates(nextProductId);
         const preferred = page.props.priceStateId ? String(page.props.priceStateId) : '';
@@ -151,7 +189,7 @@ export default function OpeningInclusions({
         setProductId(presetProductId);
         setStateId(nextStateId);
         setSupplierName(productById(presetProductId)?.supplier_name ?? '');
-        setUnitPrice(priceFor(presetProductId, nextStateId));
+        setUnitPrice(priceWithStateTax(productById(presetProductId), '', stateId, nextStateId, states));
     }, [presetProductId]);
 
     const add = () => {
@@ -254,7 +292,7 @@ export default function OpeningInclusions({
                                 setProductId(id);
                                 setStateId(nextStateId);
                                 setSupplierName(productById(id)?.supplier_name ?? '');
-                                setUnitPrice(priceFor(id, nextStateId));
+                                setUnitPrice(priceWithStateTax(productById(id), '', stateId, nextStateId, states));
                             }}>
                                 <option value="">Select a product</option>
                                 {products.map((product) => (
@@ -268,7 +306,7 @@ export default function OpeningInclusions({
                         <select className={selectClass} value={stateId} onChange={(event) => {
                             const id = event.target.value;
                             setStateId(id);
-                            setUnitPrice(priceFor(productId, id));
+                            setUnitPrice(priceWithStateTax(productById(productId), unitPrice, stateId, id, states));
                         }}>
                             <option value="">{productId ? 'Select a state' : 'Select a product first'}</option>
                             {pricedStates(productId).map((state) => (

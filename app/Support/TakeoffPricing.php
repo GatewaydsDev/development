@@ -6,6 +6,7 @@ use App\Models\Takeoff;
 use App\Models\TakeoffCost;
 use App\Models\TakeoffGroup;
 use App\Models\TakeoffOpening;
+use App\Models\TakeoffOpeningInclusion;
 
 class TakeoffPricing
 {
@@ -21,7 +22,7 @@ class TakeoffPricing
      */
     public static function summarize(Takeoff $takeoff): array
     {
-        $takeoff->loadMissing(['openings.costs', 'groups.costs', 'groups.openings']);
+        $takeoff->loadMissing(['openings.costs', 'openings.inclusions', 'openings.supplierQuotations', 'groups.costs', 'groups.openings.inclusions', 'groups.openings.supplierQuotations']);
 
         $openings = [];
         $groups = [];
@@ -67,7 +68,8 @@ class TakeoffPricing
      */
     public static function opening(Takeoff $takeoff, TakeoffOpening $opening): array
     {
-        $estimate = self::fromCosts($takeoff, $opening->costs, (string) $opening->quantity);
+        $opening->loadMissing(['costs', 'inclusions', 'supplierQuotations']);
+        $estimate = self::withProductTotal($takeoff, $opening, self::fromCosts($takeoff, $opening->costs, (string) $opening->quantity));
 
         if ($opening->price_override === null || $opening->price_override === '') {
             return $estimate;
@@ -101,6 +103,15 @@ class TakeoffPricing
 
         if ($group->costs->isNotEmpty()) {
             $estimate = self::fromCosts($takeoff, $group->costs, $quantity);
+
+            foreach ($group->openings as $opening) {
+                if ($opening->disposition !== 'active') {
+                    continue;
+                }
+
+                $opening->loadMissing(['inclusions', 'supplierQuotations']);
+                $estimate = self::withProductTotal($takeoff, $opening, $estimate);
+            }
         } else {
             $cost = '0.00';
             $selling = '0.00';
@@ -168,6 +179,80 @@ class TakeoffPricing
             'profit' => $profit,
             'margin' => TakeoffMoney::marginRatio($profit, $sellingTotal),
         ];
+    }
+
+    /**
+     * @param  array{cost: string, selling: string, profit: string, margin: ?string}  $estimate
+     * @return array{cost: string, selling: string, profit: string, margin: ?string}
+     */
+    private static function withProductTotal(Takeoff $takeoff, TakeoffOpening $opening, array $estimate): array
+    {
+        $extended = TakeoffMoney::mul(self::productTotal($opening), (string) $opening->quantity);
+
+        if (TakeoffMoney::comp($extended, '0') === 0) {
+            return $estimate;
+        }
+
+        $cost = TakeoffMoney::add($estimate['cost'], $extended);
+        $selling = TakeoffMoney::add(
+            $estimate['selling'],
+            TakeoffMoney::selling(
+                $extended,
+                (string) ($takeoff->pricing_method ?: 'markup'),
+                $takeoff->markup_rate !== null ? (string) $takeoff->markup_rate : null,
+                $takeoff->margin_rate !== null ? (string) $takeoff->margin_rate : null,
+            ),
+        );
+        $profit = TakeoffMoney::sub($selling, $cost);
+
+        return [
+            'cost' => $cost,
+            'selling' => $selling,
+            'profit' => $profit,
+            'margin' => TakeoffMoney::marginRatio($profit, $selling),
+        ];
+    }
+
+    private static function productTotal(TakeoffOpening $opening): string
+    {
+        $approved = $opening->supplierQuotations->first(
+            fn ($quote): bool => ($quote->pivot->decision ?? null) === 'approved',
+        );
+
+        if ($approved === null) {
+            return '0.00';
+        }
+
+        $total = '0.00';
+
+        foreach ($opening->inclusions as $item) {
+            if ($item->inclusion !== TakeoffOpeningInclusion::INCLUDED || (int) $item->supplier_quotation_id !== (int) $approved->id) {
+                continue;
+            }
+
+            if ($item->unit_price === null || $item->unit_price === '') {
+                continue;
+            }
+
+            $total = TakeoffMoney::add($total, $item->unit_price);
+        }
+
+        return $total;
+    }
+
+    /**
+     * Keep the same profit percent when the cost changes.
+     * A $100 cost sold at $103 stays a 3% profit when the cost becomes $110: $113.30.
+     */
+    public static function sellingKeptAtProfit(string $oldCost, string $oldSelling, string $newCost): ?string
+    {
+        if (TakeoffMoney::comp($oldCost, '0') <= 0 || TakeoffMoney::comp($newCost, $oldCost) === 0) {
+            return null;
+        }
+
+        $ratio = bcdiv(TakeoffMoney::raw($oldSelling), TakeoffMoney::raw($oldCost), 8);
+
+        return TakeoffMoney::money(bcmul(TakeoffMoney::raw($newCost), $ratio, 8));
     }
 
     public static function rowAmount(TakeoffCost $cost): string

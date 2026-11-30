@@ -9,6 +9,7 @@ use App\Models\TakeoffDocument;
 use App\Models\TakeoffGroup;
 use App\Models\TakeoffMarkup;
 use App\Models\TakeoffOpening;
+use App\Models\TakeoffRevisionEntry;
 use App\Models\TakeoffSection;
 use App\Models\TakeoffSupplierQuote;
 use App\Models\User;
@@ -40,7 +41,7 @@ class TakeoffPresenter
                 'margin' => $pricing['margin'],
             ] : null,
             'guide' => TakeoffGuide::for($takeoff),
-            'updated_at' => $takeoff->updated_at?->toIso8601String(),
+            'updated_at' => $takeoff->updated_at?->format('m/d/Y'),
         ];
     }
 
@@ -58,6 +59,7 @@ class TakeoffPresenter
                 'openings.inclusions.product:id,name,sku',
                 'openings.inclusions.doorConfiguration:id,name',
                 'openings.inclusions.supplierQuote:id,supplier_name,quote_number',
+                'openings.inclusions.supplierQuotation:id,supplier_name,quote_number',
                 'openings.inclusions.taxState:id,name',
                 'openings.product:id,name',
                 'openings.doorConfiguration:id,name',
@@ -65,8 +67,9 @@ class TakeoffPresenter
                 'openings.group',
                 'groups.openings',
                 'groups.costs.product:id,name,sku',
-                'supplierQuotes',
+                'supplierQuotes.items.product:id,name',
                 'audits.user:id,name',
+                'revisionEntries',
                 'source.documents',
             ]);
         }
@@ -75,8 +78,11 @@ class TakeoffPresenter
             'openings.inclusions.product:id,name,sku',
             'openings.inclusions.doorConfiguration:id,name',
             'openings.inclusions.supplierQuote:id,supplier_name,quote_number',
+            'openings.inclusions.supplierQuotation:id,supplier_name,quote_number',
             'openings.inclusions.taxState:id,name',
+            'supplierQuotes.items.product:id,name',
             'supplierQuotes.opening:id,tag,is_bulk,opening_type',
+            'revisionEntries',
         ]);
         $showPricing = TakeoffAccess::canViewPricing($user);
         $pricing = $showPricing ? TakeoffPricing::summarize($takeoff) : null;
@@ -107,6 +113,14 @@ class TakeoffPresenter
             'status' => $takeoff->status,
             'revision_number' => $takeoff->revision_number,
             'revision_label' => $takeoff->revision_label,
+            'revisions' => $takeoff->revisionEntries->map(fn (TakeoffRevisionEntry $entry): array => [
+                'id' => $entry->id,
+                'number' => (string) $entry->number,
+                'status' => $entry->status,
+                'revised_by' => $entry->revised_by ?? '',
+                'notes' => $entry->notes ?? '',
+                'revised_on' => $entry->revised_on?->toDateString() ?? '',
+            ])->values()->all(),
             'notes' => $takeoff->notes,
             'spec_fields' => TakeoffSpecFields::visible($takeoff),
             'pricing_method' => $takeoff->pricing_method,
@@ -168,7 +182,7 @@ class TakeoffPresenter
                 'action' => $audit->action,
                 'summary' => $audit->summary,
                 'user' => $audit->user?->name,
-                'created_at' => $audit->created_at?->toIso8601String(),
+                'created_at' => $audit->created_at?->format('m/d/Y g:i A'),
             ])->values()->all(),
             'show_pricing' => $showPricing,
         ];
@@ -329,8 +343,9 @@ class TakeoffPresenter
             'vision_light' => $inclusion->vision_light,
             'door_threshold' => $inclusion->door_threshold,
             'supplier_quote_id' => $inclusion->supplier_quote_id,
-            'supplier_name' => $inclusion->supplier_name ?: $inclusion->supplierQuote?->supplier_name,
-            'quote_number' => $inclusion->supplierQuote?->quote_number,
+            'supplier_quotation_id' => $inclusion->supplier_quotation_id,
+            'supplier_name' => $inclusion->supplier_name ?: $inclusion->supplierQuotation?->supplier_name ?: $inclusion->supplierQuote?->supplier_name,
+            'quote_number' => $inclusion->supplierQuotation?->quote_number ?: $inclusion->supplierQuote?->quote_number,
             'tax_state_id' => $inclusion->tax_state_id,
             'state_name' => $inclusion->taxState?->abbreviation() ?: $inclusion->taxState?->name,
             'unit_price' => $showPricing && $inclusion->unit_price !== null ? (string) $inclusion->unit_price : null,
@@ -368,8 +383,8 @@ class TakeoffPresenter
             'supplier_name' => $quote->supplier_name,
             'quote_number' => $quote->quote_number,
             'revision_label' => $quote->revision_label,
-            'quote_date' => $quote->quote_date?->toDateString(),
-            'expires_at' => $quote->expires_at?->toDateString(),
+            'quote_date' => $quote->quote_date?->format('m/d/Y'),
+            'expires_at' => $quote->expires_at?->format('m/d/Y'),
             'expired' => $expired,
             'opening_id' => $quote->opening_id,
             'opening_label' => $quote->opening?->label(),
@@ -381,6 +396,12 @@ class TakeoffPresenter
             'accepted_at' => $quote->accepted_at?->toIso8601String(),
             'has_attachment' => $showPricing && filled($quote->storage_path),
             'original_filename' => $showPricing ? $quote->original_filename : null,
+            'products' => $quote->items->map(fn ($item): array => [
+                'product_id' => $item->product_id,
+                'product_name' => $item->product?->name,
+                'unit_price' => $showPricing && $item->unit_price !== null ? (string) $item->unit_price : null,
+                'notes' => $item->notes,
+            ])->values()->all(),
         ];
     }
 

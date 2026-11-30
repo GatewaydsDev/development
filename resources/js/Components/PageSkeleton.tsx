@@ -227,6 +227,8 @@ export default function PageSkeleton() {
     const [visible, setVisible] = useState(false);
 
     useEffect(() => {
+        pending = 0;
+        setPendingLoads(0);
         const sync = () => setPendingLoads(pending);
         listeners.add(sync);
         const stopStart = router.on('start', (event) => {
@@ -242,10 +244,21 @@ export default function PageSkeleton() {
         });
         const stopFinish = router.on('finish', (event) => {
             if (!trackedVisits.has(event.detail.visit)) {
+                pending = 0;
+                notify();
+
                 return;
             }
 
             pending = Math.max(0, pending - 1);
+            notify();
+        });
+        const stopCancel = router.on('cancel', () => {
+            pending = 0;
+            notify();
+        });
+        const stopNavigate = router.on('navigate', () => {
+            pending = 0;
             notify();
         });
 
@@ -253,6 +266,8 @@ export default function PageSkeleton() {
             listeners.delete(sync);
             stopStart();
             stopFinish();
+            stopCancel();
+            stopNavigate();
             clearPageSkeleton();
         };
     }, []);

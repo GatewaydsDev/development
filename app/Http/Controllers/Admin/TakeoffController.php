@@ -9,15 +9,20 @@ use App\Models\OpeningCategory;
 use App\Models\Product;
 use App\Models\Project;
 use App\Models\Quotation;
+use App\Models\SupplierQuotation;
+use App\Models\SupplierQuotationItem;
 use App\Models\Takeoff;
 use App\Models\TakeoffAssemblyTemplate;
+use App\Models\TakeoffForm;
 use App\Models\TakeoffOverview;
 use App\Models\TakeoffOpening;
 use App\Models\TakeoffOpeningType;
+use App\Models\TakeoffRevisionEntry;
 use App\Models\TaxState;
 use App\Models\User;
 use App\Support\ProjectAccess;
 use App\Support\ProjectControlTakeoff;
+use App\Support\SupplierQuotationOverview;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffConversion;
 use App\Support\TakeoffCsv;
@@ -53,22 +58,25 @@ class TakeoffController extends Controller
             'project_id' => ['nullable', 'integer'],
         ]);
 
-        $takeoffs = Takeoff::query()
-            ->with(['project:id,name,project_number', 'openings.costs', 'groups.costs', 'groups.openings'])
-            ->when($filters['search'] ?? null, function ($query, string $search): void {
-                $query->where(function ($query) use ($search): void {
-                    $query->where('title', 'like', '%'.$search.'%')
-                        ->orWhereHas('project', function ($query) use ($search): void {
-                            $query->where('name', 'like', '%'.$search.'%')
-                                ->orWhere('project_number', 'like', '%'.$search.'%');
-                        });
-                });
-            })
-            ->when($filters['status'] ?? null, fn ($query, string $status) => $query->where('status', $status))
-            ->when($filters['project_id'] ?? null, fn ($query, int $projectId) => $query->where('project_id', $projectId))
-            ->latest('updated_at')
-            ->paginate(20)
-            ->withQueryString();
+        $takeoffs = TakeoffViews::ready()
+            ? $this->takeoffsFromView($filters, $user)
+            : Takeoff::query()
+                ->with(['project:id,name,project_number', 'openings.costs', 'groups.costs', 'groups.openings'])
+                ->when($filters['search'] ?? null, function ($query, string $search): void {
+                    $query->where(function ($query) use ($search): void {
+                        $query->where('title', 'like', '%'.$search.'%')
+                            ->orWhereHas('project', function ($query) use ($search): void {
+                                $query->where('name', 'like', '%'.$search.'%')
+                                    ->orWhere('project_number', 'like', '%'.$search.'%');
+                            });
+                    });
+                })
+                ->when($filters['status'] ?? null, fn ($query, string $status) => $query->where('status', $status))
+                ->when($filters['project_id'] ?? null, fn ($query, int $projectId) => $query->where('project_id', $projectId))
+                ->latest('updated_at')
+                ->paginate(20)
+                ->withQueryString()
+                ->through(fn (Takeoff $takeoff): array => TakeoffPresenter::summary($takeoff, $user));
 
         return Inertia::render('Admin/Takeoffs/Index', [
             'filters' => [
@@ -76,8 +84,10 @@ class TakeoffController extends Controller
                 'status' => $filters['status'] ?? '',
                 'project_id' => $filters['project_id'] ?? '',
             ],
-            'takeoffs' => $takeoffs->through(fn (Takeoff $takeoff): array => TakeoffPresenter::summary($takeoff, $user)),
-            'projects' => Project::query()->orderBy('name')->get(['id', 'name', 'project_number']),
+            'takeoffs' => $takeoffs,
+            'projects' => TakeoffViews::ready()
+                ? TakeoffViews::projects()
+                : Project::query()->orderBy('name')->get(['id', 'name', 'project_number']),
             'can' => $this->abilities($user),
         ]);
     }
@@ -256,6 +266,12 @@ class TakeoffController extends Controller
             if ($overview) {
                 app(TakeoffOverviewHydrator::class)->apply($takeoff, $overview);
             }
+
+            $form = TakeoffForm::query()->find($takeoff->id);
+
+            if ($form) {
+                app(TakeoffOverviewHydrator::class)->applyForm($takeoff, $form);
+            }
         }
 
         $quotations = TakeoffAccess::canConvert($user)
@@ -277,6 +293,7 @@ class TakeoffController extends Controller
 
         return Inertia::render('Admin/Takeoffs/Show', [
             'takeoff' => TakeoffPresenter::detail($takeoff, $user),
+            'supplierQuotations' => TakeoffAccess::canViewPricing($user) ? $this->supplierQuotations($takeoff) : [],
             'alreadyExistsMessage' => $request->boolean('already')
                 ? 'A takeoff for “'.($takeoff->project?->name ?: 'this project').'” already exists.'
                 : null,
@@ -330,6 +347,12 @@ class TakeoffController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'revision_number' => ['sometimes', 'integer', 'min:1', 'max:9999'],
             'revision_label' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'revisions' => ['sometimes', 'array'],
+            'revisions.*.id' => ['nullable', 'integer'],
+            'revisions.*.number' => ['required', 'integer', 'min:1', 'max:9999'],
+            'revisions.*.status' => ['required', Rule::in(config('takeoffs.statuses'))],
+            'revisions.*.notes' => ['nullable', 'string', 'max:5000'],
+            'revisions.*.revised_on' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:60000'],
             'status' => ['required', Rule::in(config('takeoffs.statuses'))],
             'pricing_method' => ['nullable', Rule::in(config('takeoffs.pricing_methods'))],
@@ -340,6 +363,17 @@ class TakeoffController extends Controller
             'install_margin_percent' => ['nullable', 'numeric', 'min:0', 'max:99.99'],
             'transaction_fee_applicable' => ['nullable', 'boolean'],
         ]);
+
+        $revisionRows = $request->input('revisions');
+
+        if (is_array($revisionRows) && $revisionRows !== []) {
+            $latest = $revisionRows[array_key_last($revisionRows)];
+
+            if (is_array($latest)) {
+                $data['status'] = $latest['status'];
+                $data['revision_number'] = (int) $latest['number'];
+            }
+        }
 
         if ($takeoff->status === 'archived' && $data['status'] !== 'draft') {
             abort(403, 'Reopen an archived takeoff as a draft before editing it.');
@@ -428,8 +462,13 @@ class TakeoffController extends Controller
 
         $savedOpenings = 0;
 
-        DB::transaction(function () use ($takeoff, $changes, $openingDrafts, &$savedOpenings): void {
+        DB::transaction(function () use ($takeoff, $changes, $openingDrafts, $user, $request, &$savedOpenings): void {
             $takeoff->fill($changes)->save();
+
+            if ($request->exists('revisions')) {
+                $this->syncRevisionEntries($takeoff, $user, $request->input('revisions', []));
+            }
+
             $savedOpenings = app(TakeoffWorkspaceController::class)->storeOpeningDrafts($takeoff, $openingDrafts);
 
             if ($takeoff->status === 'approved') {
@@ -449,6 +488,102 @@ class TakeoffController extends Controller
         return redirect()
             ->route('admin.takeoffs.index')
             ->with('success', $summary);
+    }
+
+    /**
+     * @param  array{search?: string, status?: string, project_id?: int}  $filters
+     */
+    private function takeoffsFromView(array $filters, User $user): \Illuminate\Contracts\Pagination\LengthAwarePaginator
+    {
+        $page = TakeoffOverview::query()
+            ->when($filters['search'] ?? null, function ($query, string $search): void {
+                $like = '%'.$search.'%';
+                $query->where(function ($query) use ($like): void {
+                    $query->where('title', 'like', $like)
+                        ->orWhere('project_name', 'like', $like)
+                        ->orWhere('project_number', 'like', $like);
+                });
+            })
+            ->when($filters['status'] ?? null, fn ($query, string $status) => $query->where('status', $status))
+            ->when($filters['project_id'] ?? null, fn ($query, int $projectId) => $query->where('project_id', $projectId))
+            ->orderByDesc('updated_at')
+            ->paginate(20)
+            ->withQueryString();
+
+        return $page->setCollection($page->getCollection()->map(function (TakeoffOverview $overview) use ($user): array {
+            $takeoff = new Takeoff;
+            $takeoff->forceFill([
+                'id' => $overview->id,
+                'uuid' => $overview->uuid,
+                'project_id' => $overview->project_id,
+                'root_takeoff_id' => $overview->root_takeoff_id,
+                'source_takeoff_id' => $overview->source_takeoff_id,
+                'revision_number' => $overview->revision_number,
+                'revision_label' => $overview->revision_label,
+                'title' => $overview->title,
+                'status' => $overview->status,
+                'pricing_method' => $overview->pricing_method,
+                'markup_rate' => $overview->markup_rate,
+                'margin_rate' => $overview->margin_rate,
+                'install_pricing_method' => $overview->install_pricing_method,
+                'install_markup_rate' => $overview->install_markup_rate,
+                'install_margin_rate' => $overview->install_margin_rate,
+                'transaction_fee_applicable' => $overview->transaction_fee_applicable,
+                'notes' => $overview->notes,
+                'created_by' => $overview->created_by,
+                'updated_by' => $overview->updated_by,
+                'approved_by' => $overview->approved_by,
+                'approved_at' => $overview->approved_at,
+                'created_at' => $overview->created_at,
+                'updated_at' => $overview->updated_at,
+            ]);
+            $takeoff->exists = true;
+            $takeoff->syncOriginal();
+            app(TakeoffOverviewHydrator::class)->apply($takeoff, $overview);
+
+            return TakeoffPresenter::summary($takeoff, $user);
+        }));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function syncRevisionEntries(Takeoff $takeoff, User $user, array $rows): void
+    {
+        $keep = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $attributes = [
+                'number' => (int) $row['number'],
+                'status' => (string) $row['status'],
+                'notes' => filled($row['notes'] ?? null) ? (string) $row['notes'] : null,
+                'revised_on' => filled($row['revised_on'] ?? null) ? $row['revised_on'] : null,
+                'sort_order' => $index + 1,
+            ];
+            $existing = filled($row['id'] ?? null)
+                ? $takeoff->revisionEntries()->whereKey($row['id'])->first()
+                : null;
+
+            if ($existing instanceof TakeoffRevisionEntry) {
+                $existing->update($attributes);
+                $keep[] = $existing->id;
+
+                continue;
+            }
+
+            $created = $takeoff->revisionEntries()->create([
+                ...$attributes,
+                'revised_by' => $user->name,
+                'user_id' => $user->id,
+            ]);
+            $keep[] = $created->id;
+        }
+
+        $takeoff->revisionEntries()->when($keep !== [], fn ($query) => $query->whereNotIn('id', $keep))->delete();
     }
 
     public function destroy(Request $request, Takeoff $takeoff): RedirectResponse
@@ -857,5 +992,49 @@ class TakeoffController extends Controller
         }
 
         return $messages;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function supplierQuotations(Takeoff $takeoff): array
+    {
+        if (SupplierQuotationOverview::available()) {
+            return SupplierQuotationOverview::forTakeoff((int) $takeoff->id);
+        }
+
+        return $takeoff->supplierQuotations()
+            ->with(['items.product:id,name', 'supplier.company:id,name', 'revisions', 'openings'])
+            ->get()
+            ->map(fn (SupplierQuotation $quotation): array => [
+                'id' => $quotation->id,
+                'uuid' => $quotation->uuid,
+                'supplier_name' => $quotation->supplier?->supplierLabel() ?: $quotation->supplier_name,
+                'quote_number' => $quotation->quote_number,
+                'revision_label' => $quotation->revisions->pluck('label')->filter()->implode(', ') ?: $quotation->revision_label,
+                'quote_date' => $quotation->quote_date?->toDateString(),
+                'expires_at' => $quotation->expires_at?->toDateString(),
+                'expired' => $quotation->expired(),
+                'opening_id' => null,
+                'opening_ids' => $quotation->openings->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
+                'opening_decisions' => $quotation->openings->mapWithKeys(fn (TakeoffOpening $opening): array => [
+                    (int) $opening->id => $opening->pivot->decision ?? 'pending',
+                ])->all(),
+                'opening_label' => null,
+                'group_id' => null,
+                'included_scope' => $quotation->included_scope,
+                'exclusions' => $quotation->exclusions,
+                'pricing_notes' => $quotation->pricing_notes,
+                'accepted_at' => null,
+                'has_attachment' => filled($quotation->storage_path),
+                'original_filename' => $quotation->original_filename,
+                'products' => $quotation->items->map(fn (SupplierQuotationItem $item): array => [
+                    'product_id' => $item->product_id,
+                    'product_name' => $item->product?->name,
+                    'unit_price' => $item->unit_price !== null ? (string) $item->unit_price : null,
+                    'notes' => $item->notes,
+                ])->values()->all(),
+            ])
+            ->all();
     }
 }

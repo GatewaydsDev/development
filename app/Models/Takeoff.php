@@ -107,6 +107,19 @@ class Takeoff extends Model
         return $this->hasMany(TakeoffSupplierQuote::class)->orderBy('id');
     }
 
+    public function supplierQuotations(): HasMany
+    {
+        return $this->hasMany(SupplierQuotation::class)
+            ->orderByRaw("case when quote_number is null or quote_number = '' then 1 else 0 end")
+            ->orderBy('quote_number')
+            ->orderBy('id');
+    }
+
+    public function revisionEntries(): HasMany
+    {
+        return $this->hasMany(TakeoffRevisionEntry::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     public function audits(): HasMany
     {
         return $this->hasMany(TakeoffAudit::class)->latest('id');

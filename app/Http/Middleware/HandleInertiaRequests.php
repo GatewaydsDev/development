@@ -76,6 +76,7 @@ class HandleInertiaRequests extends Middleware
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
                 'counted_opening_id' => $request->session()->get('counted_opening_id'),
+                'supplier_quote_id' => $request->session()->get('supplier_quote_id'),
                 'created_openings' => $request->session()->get('created_openings'),
                 'created_markup_id' => $request->session()->get('created_markup_id'),
                 'created_section_id' => $request->session()->get('created_section_id'),

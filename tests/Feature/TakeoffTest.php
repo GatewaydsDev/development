@@ -1,11 +1,14 @@
 <?php
 
+use App\Models\ContactDirectory\ContactDirectoryContact;
 use App\Models\Contractor;
 use App\Models\DoorConfiguration;
+use App\Models\Manufacturer;
 use App\Models\OpeningCategory;
 use App\Models\Product;
 use App\Models\Project;
 use App\Models\Quotation;
+use App\Models\SupplierQuotation;
 use App\Models\Takeoff;
 use App\Models\TakeoffAssemblyTemplate;
 use App\Models\TakeoffOpening;
@@ -414,6 +417,30 @@ test('a takeoff revision is saved on the same record', function () {
         ->and($takeoff->fresh()->revision_number)->toBe(2)
         ->and($takeoff->fresh()->revision_label)->toBe('B')
         ->and($takeoff->fresh()->openings)->toHaveCount(1);
+});
+
+test('takeoff revisions stay on the takeoff and the latest one sets the status', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+
+    $this->actingAs($admin)->patch(route('admin.takeoffs.update', $takeoff), [
+        'title' => $takeoff->title,
+        'status' => 'draft',
+        'notes' => 'Revised the door width on the drawing.',
+        'revisions' => [
+            ['number' => 1, 'status' => 'draft', 'notes' => 'First pass', 'revised_on' => '2026-11-01'],
+            ['number' => 2, 'status' => 'in_review', 'notes' => 'Checked the schedule', 'revised_on' => '2026-11-29'],
+        ],
+    ])->assertRedirect(route('admin.takeoffs.index'));
+
+    $entries = $takeoff->revisionEntries()->get();
+
+    expect($takeoff->fresh()->revision_number)->toBe(2)
+        ->and($takeoff->fresh()->status)->toBe('in_review')
+        ->and($entries)->toHaveCount(2)
+        ->and($entries->last()->revised_by)->toBe($admin->name)
+        ->and($entries->last()->notes)->toBe('Checked the schedule')
+        ->and($entries->last()->revised_on->toDateString())->toBe('2026-11-29');
 });
 
 test('quotation conversion is transactional and does not copy internal costs', function () {
@@ -1895,6 +1922,127 @@ test('supply and install use separate markups and a fee is not marked up', funct
         ->and($overridden['profit'])->toBe('275.00');
 });
 
+test('a sales tax change keeps the opening profit percent on the new cost', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $opening = $takeoff->openings()->create([
+        'tag' => 'D1',
+        'opening_type' => 'door',
+        'quantity' => '1.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+        'price_override' => '10300.00',
+        'price_override_reason' => '3 percent profit',
+    ]);
+    $product = Product::create(['name' => 'RF door leaf', 'kind' => Product::KIND_DOOR]);
+    $supplier = ContactDirectoryContact::create([
+        'first_name' => 'Krieger',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $quote = SupplierQuotation::query()->create([
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $supplier->id,
+        'supplier_name' => 'Krieger',
+        'quote_number' => 'GDS-SQ-2026-0001',
+        'created_by' => $admin->id,
+    ]);
+    $quote->openings()->sync([$opening->id => ['decision' => 'approved']]);
+    $opening->inclusions()->create([
+        'takeoff_id' => $takeoff->id,
+        'product_id' => $product->id,
+        'supplier_quotation_id' => $quote->id,
+        'unit_price' => '10000.00',
+        'inclusion' => 'included',
+    ]);
+
+    $this->actingAs($admin)->patch(route('admin.takeoffs.openings.update', [$takeoff, $opening]), [
+        'tag' => 'D1',
+        'is_bulk' => false,
+        'opening_type' => 'door',
+        'quantity' => '1',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+        'price_override' => '10300.00',
+        'price_override_reason' => '3 percent profit',
+        'inclusions' => [[
+            'product_id' => $product->id,
+            'supplier_quotation_id' => $quote->id,
+            'supplier_name' => 'Krieger',
+            'unit_price' => '10662.00',
+            'inclusion' => 'included',
+        ]],
+    ])->assertRedirect()->assertSessionHas('success');
+
+    expect((string) $opening->fresh()->price_override)->toBe('10981.86')
+        ->and((string) $opening->inclusions()->first()->unit_price)->toBe('10662.00');
+});
+
+test('an approved opening product total fills the estimate', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $takeoff->update(['markup_rate' => '0.100000']);
+    $opening = $takeoff->openings()->create([
+        'tag' => 'D1',
+        'opening_type' => 'door',
+        'quantity' => '2.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+    ]);
+    $product = Product::create(['name' => 'RF door leaf', 'kind' => Product::KIND_DOOR]);
+    $frame = Product::create(['name' => 'Frame', 'kind' => Product::KIND_DOOR]);
+    $supplier = ContactDirectoryContact::create([
+        'first_name' => 'Krieger',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $quote = SupplierQuotation::query()->create([
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $supplier->id,
+        'supplier_name' => 'Krieger',
+        'quote_number' => 'GDS-SQ-2026-0001',
+        'created_by' => $admin->id,
+    ]);
+    $quote->openings()->sync([$opening->id => ['decision' => 'approved']]);
+    $opening->inclusions()->create([
+        'takeoff_id' => $takeoff->id,
+        'product_id' => $product->id,
+        'supplier_quotation_id' => $quote->id,
+        'unit_price' => '1500.00',
+        'inclusion' => 'included',
+    ]);
+    $opening->inclusions()->create([
+        'takeoff_id' => $takeoff->id,
+        'product_id' => $frame->id,
+        'supplier_quotation_id' => $quote->id,
+        'unit_price' => '400.00',
+        'inclusion' => 'included',
+    ]);
+    $opening->inclusions()->create([
+        'takeoff_id' => $takeoff->id,
+        'product_id' => $product->id,
+        'supplier_quotation_id' => $quote->id,
+        'unit_price' => '900.00',
+        'inclusion' => 'excluded',
+    ]);
+
+    $estimate = TakeoffPricing::summarize($takeoff->fresh());
+
+    expect($estimate['cost'])->toBe('3800.00')
+        ->and($estimate['selling'])->toBe('4180.00')
+        ->and($estimate['profit'])->toBe('380.00')
+        ->and($estimate['margin'])->toBe('0.0909')
+        ->and($estimate['openings'][$opening->id]['cost'])->toBe('3800.00');
+});
+
 test('a sell price override needs a reason and an incomplete opening cannot be released', function () {
     $admin = takeoffUser();
     $takeoff = takeoffRecord($admin);
@@ -2081,6 +2229,541 @@ test('saving an opening keeps the verified product selected on it', function () 
         ->and($inclusion->supplier_name)->toBe('Krieger')
         ->and((string) $inclusion->unit_price)->toBe('1500.00')
         ->and($inclusion->inclusion)->toBe('pending');
+});
+
+test('saving an opening can confirm whether each product is included in the bid', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $opening = $takeoff->openings()->create([
+        'tag' => 'D1',
+        'opening_type' => 'door',
+        'quantity' => '1.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+    ]);
+    $product = Product::create(['name' => 'RF door leaf', 'kind' => Product::KIND_DOOR]);
+    $payload = [
+        'tag' => 'D1',
+        'is_bulk' => false,
+        'opening_type' => 'door',
+        'quantity' => '1',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+    ];
+
+    $this->actingAs($admin)->patch(route('admin.takeoffs.openings.update', [$takeoff, $opening]), $payload + [
+        'inclusions' => [[
+            'product_id' => $product->id,
+            'inclusion' => 'included',
+        ]],
+    ])->assertSessionHasErrors('inclusions.0.unit_price');
+
+    expect($opening->inclusions()->count())->toBe(0);
+
+    $this->actingAs($admin)->patch(route('admin.takeoffs.openings.update', [$takeoff, $opening]), $payload + [
+        'inclusions' => [[
+            'product_id' => $product->id,
+            'supplier_name' => 'Krieger',
+            'unit_price' => '1500.00',
+            'notes' => 'Leaf only',
+            'inclusion' => 'included',
+        ]],
+    ])->assertRedirect()->assertSessionHas('success');
+
+    $inclusion = $opening->inclusions()->first();
+
+    expect($inclusion)->not->toBeNull()
+        ->and($inclusion->inclusion)->toBe('included')
+        ->and($inclusion->notes)->toBe('Leaf only')
+        ->and($inclusion->confirmed_at)->not->toBeNull()
+        ->and($inclusion->confirmed_by)->toBe($admin->id)
+        ->and(collect(TakeoffReview::flags($takeoff->fresh()))->pluck('code'))->not->toContain('inclusion_unconfirmed');
+
+    $this->actingAs($admin)->patch(route('admin.takeoffs.openings.update', [$takeoff, $opening]), $payload + [
+        'inclusions' => [[
+            'product_id' => $product->id,
+            'supplier_name' => 'Krieger',
+            'unit_price' => '1600.00',
+            'inclusion' => 'excluded',
+        ]],
+    ])->assertRedirect()->assertSessionHas('success');
+
+    expect($inclusion->fresh()->inclusion)->toBe('excluded')
+        ->and((string) $inclusion->fresh()->unit_price)->toBe('1600.00')
+        ->and(collect(TakeoffReview::flags($takeoff->fresh()))->pluck('code'))->not->toContain('inclusion_unconfirmed');
+});
+
+test('a supplier quote can be saved, updated, and removed with its products', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $opening = $takeoff->openings()->create([
+        'tag' => 'D1',
+        'opening_type' => 'door',
+        'quantity' => '1.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+    ]);
+    $leaf = Product::create(['name' => 'RF door leaf', 'kind' => Product::KIND_DOOR]);
+    $frame = Product::create(['name' => 'RF frame', 'kind' => Product::KIND_DOOR]);
+
+    $this->actingAs($admin)->post(route('admin.takeoffs.quotes.store', $takeoff), [
+        'supplier_name' => 'Krieger',
+        'quote_number' => 'K-100',
+        'opening_id' => $opening->id,
+        'products' => [
+            ['product_id' => $leaf->id, 'unit_price' => '1,500.00', 'notes' => 'Leaf only'],
+            ['product_id' => $frame->id, 'unit_price' => '400.00'],
+        ],
+    ])->assertRedirect()->assertSessionHas('success')->assertSessionHas('supplier_quote_id');
+
+    $quote = $takeoff->supplierQuotes()->first();
+
+    expect($quote)->not->toBeNull()
+        ->and($quote->supplier_name)->toBe('Krieger')
+        ->and($quote->opening_id)->toBe($opening->id)
+        ->and($quote->items)->toHaveCount(2)
+        ->and($quote->items->firstWhere('product_id', $leaf->id)->notes)->toBe('Leaf only')
+        ->and((string) $quote->items->firstWhere('product_id', $leaf->id)->unit_price)->toBe('1500.00');
+
+    $this->actingAs($admin)->post(route('admin.takeoffs.quotes.update', [$takeoff, $quote]), [
+        'supplier_name' => 'Krieger Specialty',
+        'quote_number' => 'K-100',
+        'opening_id' => $opening->id,
+        'products' => [
+            ['product_id' => $leaf->id, 'unit_price' => '1600.00'],
+        ],
+    ])->assertRedirect()->assertSessionHas('success');
+
+    expect($quote->fresh()->supplier_name)->toBe('Krieger Specialty')
+        ->and($quote->fresh()->items)->toHaveCount(1);
+
+    $this->actingAs($admin)->delete(route('admin.takeoffs.quotes.destroy', [$takeoff, $quote]))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect($takeoff->supplierQuotes()->count())->toBe(0)
+        ->and($quote->items()->count())->toBe(0);
+});
+
+test('a takeoff can hold supplier quotations from different suppliers', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $other = takeoffRecord($admin);
+    $opening = $takeoff->openings()->create([
+        'tag' => 'D1',
+        'opening_type' => 'door',
+        'quantity' => '1.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+    ]);
+    $product = Product::create(['name' => 'RF door leaf', 'kind' => Product::KIND_DOOR]);
+    $kriegerContact = ContactDirectoryContact::create([
+        'first_name' => 'Krieger',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $otherContact = ContactDirectoryContact::create([
+        'first_name' => 'Other',
+        'last_name' => 'Mill',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $foreignContact = ContactDirectoryContact::create([
+        'first_name' => 'Foreign',
+        'last_name' => 'Mill',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $customer = ContactDirectoryContact::create([
+        'first_name' => 'Buyer',
+        'contact_type' => 'customer',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $payload = [
+        'tag' => 'D1',
+        'is_bulk' => false,
+        'opening_type' => 'door',
+        'quantity' => '1',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+    ];
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $customer->id,
+        'quote_number' => 'NOPE',
+    ])->assertSessionHasErrors('contact_id');
+
+    $adaManufacturer = Manufacturer::query()->create(['name' => 'Ada Mill']);
+
+    $this->actingAs($admin)->postJson(route('admin.supplier-quotations.suppliers.store'), [
+        'first_name' => 'Ada',
+        'last_name' => 'Estimator',
+        'email_address' => 'ada@mill.test',
+        'phone_number' => '555-0100',
+        'manufacturer_id' => $adaManufacturer->id,
+    ])->assertOk()->assertJsonPath('supplier.label', 'Ada Estimator');
+
+    $ada = ContactDirectoryContact::query()->where('first_name', 'Ada')->first();
+
+    expect($ada)->not->toBeNull()
+        ->and($ada->contact_type)->toBe('supplier')
+        ->and($ada->manufacturer_id)->toBe($adaManufacturer->id)
+        ->and($ada->emailAddresses)->toHaveCount(1)
+        ->and($ada->phoneNumbers)->toHaveCount(1);
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $kriegerContact->id,
+        'quote_number' => 'K-100',
+        'revisions' => [
+            ['label' => 'A', 'notes' => 'First pass', 'revised_on' => '2026-11-01'],
+            ['label' => 'B'],
+        ],
+        'opening_ids' => [$opening->id],
+        'products' => [
+            ['product_id' => $product->id, 'unit_price' => '1,500.00', 'notes' => 'Leaf only'],
+        ],
+    ])->assertRedirect(route('admin.supplier-quotations.index'));
+
+    $krieger = SupplierQuotation::query()->where('supplier_name', 'Krieger')->first();
+
+    expect($krieger)->not->toBeNull()
+        ->and($krieger->takeoff_id)->toBe($takeoff->id)
+        ->and($krieger->contact_id)->toBe($kriegerContact->id)
+        ->and($krieger->revisions)->toHaveCount(2)
+        ->and($krieger->revisions->firstWhere('label', 'A')->notes)->toBe('First pass')
+        ->and($krieger->revisions->firstWhere('label', 'A')->revised_by)->toBe($admin->name)
+        ->and($krieger->revisions->firstWhere('label', 'A')->revised_on->toDateString())->toBe('2026-11-01')
+        ->and($krieger->revisions->firstWhere('label', 'B')->revised_by)->toBe($admin->name)
+        ->and($krieger->openings)->toHaveCount(1)
+        ->and($krieger->openings->first()->id)->toBe($opening->id)
+        ->and($krieger->revision_label)->toBe('B')
+        ->and($krieger->items)->toHaveCount(1)
+        ->and($krieger->items->first()->notes)->toBe('Leaf only');
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $otherContact->id,
+        'quote_number' => 'OM-2',
+    ])->assertRedirect(route('admin.supplier-quotations.index'));
+
+    expect($takeoff->supplierQuotations()->count())->toBe(2);
+
+    $this->actingAs($admin)->patch(route('admin.takeoffs.openings.update', [$takeoff, $opening]), $payload + [
+        'inclusions' => [[
+            'product_id' => $product->id,
+            'supplier_quotation_id' => $krieger->id,
+            'inclusion' => 'included',
+        ]],
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect($opening->inclusions()->first()->supplier_quotation_id)->toBe($krieger->id)
+        ->and($opening->inclusions()->first()->supplier_name)->toBe('Krieger');
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $other->id,
+        'contact_id' => $foreignContact->id,
+        'quote_number' => 'FM-1',
+    ])->assertRedirect();
+
+    $foreign = SupplierQuotation::query()->where('contact_id', $foreignContact->id)->first();
+
+    $this->actingAs($admin)->patch(route('admin.takeoffs.openings.update', [$takeoff, $opening]), $payload + [
+        'inclusions' => [[
+            'product_id' => $product->id,
+            'supplier_quotation_id' => $foreign->id,
+            'inclusion' => 'included',
+        ]],
+    ])->assertSessionHasErrors('inclusions.0.supplier_quotation_id');
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $kriegerContact->id,
+        'quote_number' => 'K-200',
+    ])->assertSessionHasErrors('contact_id');
+
+    expect($kriegerContact->supplierQuotations()->count())->toBe(1);
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $other->id,
+        'contact_id' => $kriegerContact->id,
+        'quote_number' => 'K-200',
+    ])->assertRedirect();
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.update', $krieger), [
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $kriegerContact->id,
+        'quote_number' => 'K-101',
+        'products' => [
+            ['product_id' => $product->id, 'unit_price' => '1600.00'],
+        ],
+    ])->assertRedirect(route('admin.supplier-quotations.index'));
+
+    expect($krieger->fresh()->supplier_name)->toBe('Krieger')
+        ->and($krieger->fresh()->contact_id)->toBe($kriegerContact->id)
+        ->and($krieger->fresh()->takeoff_id)->toBe($takeoff->id)
+        ->and($krieger->fresh()->items)->toHaveCount(1);
+
+    $this->actingAs($admin)->delete(route('admin.supplier-quotations.destroy', $krieger))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect(SupplierQuotation::query()->find($krieger->id))->toBeNull()
+        ->and($kriegerContact->supplierQuotations()->count())->toBe(1)
+        ->and($takeoff->supplierQuotations()->count())->toBe(1);
+});
+
+test('a supplier product can be created for that manufacturer', function () {
+    $admin = takeoffUser();
+    $manufacturer = Manufacturer::query()->create(['name' => 'Krieger']);
+
+    $this->actingAs($admin)->postJson(route('admin.supplier-quotations.products.store'), [
+        'name' => 'RF door leaf',
+        'manufacturer_id' => $manufacturer->id,
+    ])->assertOk()->assertJsonPath('product.manufacturer_id', $manufacturer->id);
+
+    $product = Product::query()->where('name', 'RF door leaf')->first();
+
+    expect($product)->not->toBeNull()
+        ->and($product->kind)->toBe(Product::KIND_DOOR);
+
+    $this->actingAs($admin)->postJson(route('admin.supplier-quotations.products.store'), [
+        'name' => 'RF door leaf',
+        'manufacturer_id' => $manufacturer->id,
+    ])->assertOk()->assertJsonPath('product.id', $product->id);
+
+    expect(Product::query()->where('name', 'RF door leaf')->count())->toBe(1);
+
+    $this->actingAs($admin)->postJson(route('admin.supplier-quotations.products.store'), [
+        'name' => 'View window',
+        'manufacturer_id' => $manufacturer->id,
+    ])->assertOk()->assertJsonPath('product.kind', Product::KIND_WINDOW);
+});
+
+test('supplier quotations are numbered for the year', function () {
+    $year = now()->year;
+
+    expect(SupplierQuotation::nextNumber())->toBe("GDS-SQ-{$year}-0001");
+
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    SupplierQuotation::query()->create([
+        'takeoff_id' => $takeoff->id,
+        'supplier_name' => 'Krieger',
+        'quote_number' => "GDS-SQ-{$year}-0004",
+        'created_by' => $admin->id,
+    ]);
+
+    expect(SupplierQuotation::nextNumber())->toBe("GDS-SQ-{$year}-0005");
+});
+
+test('a supplier quotation pdf fills the quote fields it can read', function () {
+    $text = <<<'TEXT'
+Supplier: Krieger
+Quote number: K-100
+Quote date: 2026-03-01
+Expires: 2026-06-01
+Revision: B
+Included scope
+Hollow metal doors and frames.
+Exclusions
+Installation is excluded.
+Pricing notes
+Prices are firm for 90 days.
+RF door leaf $1,500.00
+TEXT;
+
+    $read = \App\Support\SupplierQuotationPdfReader::fromText($text, [
+        ['id' => 4, 'name' => 'RF door leaf'],
+    ], [
+        ['id' => 9, 'label' => 'Krieger'],
+    ]);
+
+    expect($read['readable'])->toBeTrue()
+        ->and($read['contact_id'])->toBe(9)
+        ->and($read['quote_number'])->toBe('K-100')
+        ->and($read['quote_date'])->toBe('2026-03-01')
+        ->and($read['expires_at'])->toBe('2026-06-01')
+        ->and($read['revisions'])->toBe([['label' => 'B']])
+        ->and($read['included_scope'])->toContain('Hollow metal')
+        ->and($read['exclusions'])->toContain('Installation')
+        ->and($read['pricing_notes'])->toContain('firm for 90 days')
+        ->and($read['products'][0]['product_id'])->toBe(4)
+        ->and($read['products'][0]['unit_price'])->toBe('1500.00');
+});
+
+test('one takeoff can save several supplier quotations together', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $first = ContactDirectoryContact::create([
+        'first_name' => 'Krieger',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $second = ContactDirectoryContact::create([
+        'first_name' => 'Other',
+        'last_name' => 'Mill',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+
+    $year = now()->year;
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $takeoff->id,
+        'quotes' => [
+            ['contact_id' => $first->id, 'quote_number' => ''],
+            ['contact_id' => $second->id, 'quote_number' => ''],
+        ],
+    ])->assertRedirect(route('admin.supplier-quotations.index'));
+
+    expect($takeoff->supplierQuotations()->orderBy('quote_number')->pluck('quote_number')->all())
+        ->toBe(["GDS-SQ-{$year}-0001", "GDS-SQ-{$year}-0002"]);
+});
+
+test('another quote on the same takeoff continues the quote number and cannot repeat a supplier', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $year = now()->year;
+    $first = ContactDirectoryContact::create([
+        'first_name' => 'Krieger',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $second = ContactDirectoryContact::create([
+        'first_name' => 'Other',
+        'last_name' => 'Mill',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    SupplierQuotation::query()->create([
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $first->id,
+        'supplier_name' => 'Krieger',
+        'quote_number' => "GDS-SQ-{$year}-0004",
+        'created_by' => $admin->id,
+    ]);
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $takeoff->id,
+        'quotes' => [
+            ['contact_id' => $second->id, 'quote_number' => "GDS-SQ-{$year}-0004"],
+            ['contact_id' => $second->id, 'quote_number' => ''],
+        ],
+    ])->assertSessionHasErrors('quotes.1.contact_id');
+
+    expect($takeoff->supplierQuotations()->count())->toBe(1);
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $takeoff->id,
+        'quotes' => [
+            ['contact_id' => $second->id, 'quote_number' => "GDS-SQ-{$year}-0004"],
+        ],
+    ])->assertRedirect(route('admin.supplier-quotations.index'));
+
+    expect($takeoff->supplierQuotations()->orderBy('quote_number')->pluck('quote_number')->all())
+        ->toBe(["GDS-SQ-{$year}-0004", "GDS-SQ-{$year}-0005"]);
+});
+
+test('an opening approves the quote it is linked to', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $opening = $takeoff->openings()->create([
+        'tag' => 'D1',
+        'opening_type' => 'door',
+        'quantity' => '1.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+        'disposition' => 'active',
+        'verification_status' => 'recorded',
+    ]);
+    $product = Product::create(['name' => 'RF door leaf', 'kind' => Product::KIND_DOOR]);
+    $first = ContactDirectoryContact::create([
+        'first_name' => 'Krieger',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $second = ContactDirectoryContact::create([
+        'first_name' => 'Other',
+        'last_name' => 'Mill',
+        'contact_type' => 'supplier',
+        'owner_id' => $admin->id,
+        'is_active' => true,
+    ]);
+    $approved = SupplierQuotation::query()->create([
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $first->id,
+        'supplier_name' => 'Krieger',
+        'quote_number' => 'GDS-SQ-2026-0001',
+        'created_by' => $admin->id,
+    ]);
+    $approved->items()->create([
+        'product_id' => $product->id,
+        'unit_price' => '1500.00',
+        'sort_order' => 1,
+    ]);
+    $approved->openings()->sync([$opening->id]);
+    $other = SupplierQuotation::query()->create([
+        'takeoff_id' => $takeoff->id,
+        'contact_id' => $second->id,
+        'supplier_name' => 'Other Mill',
+        'quote_number' => 'GDS-SQ-2026-0002',
+        'created_by' => $admin->id,
+    ]);
+    $other->items()->create([
+        'product_id' => $product->id,
+        'unit_price' => '1700.00',
+        'sort_order' => 1,
+    ]);
+    $other->openings()->sync([$opening->id]);
+
+    $this->actingAs($admin)->post(route('admin.takeoffs.openings.quotation', [$takeoff, $opening]), [
+        'supplier_quotation_id' => $approved->id,
+    ])->assertRedirect()->assertSessionHas('success');
+
+    $inclusion = $opening->inclusions()->first();
+
+    expect($approved->openings()->first()->pivot->decision)->toBe('approved')
+        ->and($inclusion->supplier_quotation_id)->toBe($approved->id)
+        ->and($inclusion->inclusion)->toBe('included')
+        ->and((string) $inclusion->unit_price)->toBe('1500.00');
+
+    $this->actingAs($admin)->post(route('admin.takeoffs.openings.quotation', [$takeoff, $opening]), [
+        'supplier_quotation_id' => $other->id,
+    ])->assertRedirect();
+
+    expect($approved->openings()->first()->pivot->decision)->toBe('disapproved')
+        ->and($other->openings()->first()->pivot->decision)->toBe('approved')
+        ->and($opening->inclusions()->first()->supplier_quotation_id)->toBe($other->id)
+        ->and($opening->inclusions()->first()->inclusion)->toBe('included');
+
+    $this->actingAs($admin)->post(route('admin.takeoffs.openings.quotation', [$takeoff, $opening]), [
+        'supplier_quotation_id' => $other->id,
+    ])->assertRedirect();
+
+    expect($other->openings()->first()->pivot->decision)->toBe('disapproved')
+        ->and($opening->inclusions()->first()->supplier_quotation_id)->toBe($other->id)
+        ->and($opening->inclusions()->first()->inclusion)->toBe('excluded');
 });
 
 test('a schedule line keeps the door number, sizes, fire rating, glazing, and building', function () {
