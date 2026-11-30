@@ -75,6 +75,8 @@ type CreatableSelectProps = {
     ariaLabel?: string;
     keepTypedValue?: boolean;
     popup?: boolean;
+    confirmOnLeave?: boolean;
+    savedUnder?: string;
 };
 
 const nameSchema = z
@@ -132,6 +134,8 @@ export default function CreatableSelect({
     ariaLabel,
     keepTypedValue = false,
     popup = false,
+    confirmOnLeave = false,
+    savedUnder,
 }: CreatableSelectProps) {
     const listboxId = useId();
     const selectedLabelRef = useRef('');
@@ -406,6 +410,33 @@ export default function CreatableSelect({
 
     commitQueryRef.current = () => commitQuery();
 
+    const leavePopup = () => {
+        if (exactMatch && !exactMatchAlreadyAdded) {
+            if (String(exactMatch.id) !== value) {
+                choose(exactMatch);
+            } else {
+                setHasTyped(false);
+                setIsOpen(false);
+            }
+
+            return;
+        }
+
+        if (confirmOnLeave && canCreate) {
+            askToCreate(normalizedQuery);
+            return;
+        }
+
+        setHasTyped(false);
+        setQuery(selectedLabelRef.current);
+        setIsOpen(false);
+    };
+
+    const leavePopupRef = useRef(leavePopup);
+    leavePopupRef.current = leavePopup;
+    const popupOpenRef = useRef(isOpen);
+    popupOpenRef.current = isOpen;
+
     useEffect(() => {
         const handlePointerDown = (event: PointerEvent) => {
             const target = event.target as Node | null;
@@ -418,20 +449,17 @@ export default function CreatableSelect({
                 return;
             }
 
-            setIsOpen((open) => {
-                if (!open) {
-                    return false;
-                }
+            if (!popupOpenRef.current) {
+                return;
+            }
 
-                if (popup) {
-                    setHasTyped(false);
-                    setQuery(selectedLabelRef.current);
-                } else {
-                    commitQueryRef.current();
-                }
+            if (popup) {
+                leavePopupRef.current();
+                return;
+            }
 
-                return false;
-            });
+            commitQueryRef.current();
+            setIsOpen(false);
         };
 
         document.addEventListener('pointerdown', handlePointerDown, true);
@@ -582,9 +610,6 @@ export default function CreatableSelect({
                     {labelAction}
                 </div>
             ) : null}
-            {hint ? (
-                <p className="text-sm text-muted-foreground">{hint}</p>
-            ) : null}
             <div className={cn('relative min-w-0 w-full', stateInitials && 'w-fit')}>
                 {popup ? (
                     <button
@@ -608,9 +633,7 @@ export default function CreatableSelect({
                             }
 
                             if (isOpen) {
-                                setIsOpen(false);
-                                setQuery(selectedName);
-                                setHasTyped(false);
+                                leavePopup();
                                 return;
                             }
 
@@ -743,9 +766,6 @@ export default function CreatableSelect({
                             className="fixed inset-0 z-[70] cursor-default"
                             onPointerDown={(event) => {
                                 event.preventDefault();
-                                setIsOpen(false);
-                                setHasTyped(false);
-                                setQuery(selectedName);
                             }}
                         />
                     ) : null}
@@ -811,9 +831,7 @@ export default function CreatableSelect({
 
                                         if (event.key === 'Escape') {
                                             event.preventDefault();
-                                            setIsOpen(false);
-                                            setQuery(selectedName);
-                                            setHasTyped(false);
+                                            leavePopup();
                                         }
                                     }}
                                 />
@@ -993,6 +1011,9 @@ export default function CreatableSelect({
                     </>,
                     document.body,
                 )}
+            {hint ? (
+                <p className="text-sm text-muted-foreground">{hint}</p>
+            ) : null}
             <InputError
                 message={
                     error ||
@@ -1040,11 +1061,14 @@ export default function CreatableSelect({
                             <CircleFadingPlusIcon />
                         </AlertDialogMedia>
                         <AlertDialogTitle>
-                            Create this {entityLabel}?
+                            {savedUnder
+                                ? `Add this ${entityLabel}?`
+                                : `Create this ${entityLabel}?`}
                         </AlertDialogTitle>
                         <AlertDialogDescription>
-                            “{pendingName}” is not in the list yet. Create it so
-                            it can be reused later?
+                            {savedUnder
+                                ? `“${pendingName}” will be added under ${savedUnder}.`
+                                : `“${pendingName}” is not in the list yet. Create it so it can be reused later?`}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     {withDescription ? (
@@ -1116,7 +1140,9 @@ export default function CreatableSelect({
                         >
                             {isSaving
                                 ? 'Saving...'
-                                : `Yes, create ${entityLabel}`}
+                                : savedUnder
+                                  ? `Yes, add ${entityLabel}`
+                                  : `Yes, create ${entityLabel}`}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

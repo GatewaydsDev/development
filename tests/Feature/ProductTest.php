@@ -205,6 +205,29 @@ test('a product records who created it, who updated it, and the operation', func
         ->and($product->operations()->orderBy('id')->pluck('operation')->all())->toBe(['created', 'updated']);
 });
 
+test('a category can be added from the product form', function () {
+    $admin = productAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('admin.product-categories.store'), [
+            'name' => 'Radiation Shielding',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.product-categories.store'), [
+            'name' => 'radiation shielding',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $created = ProductCategory::query()
+        ->whereRaw('LOWER(name) = ?', ['radiation shielding'])
+        ->get();
+
+    expect($created)->toHaveCount(1);
+    expect($created->first()?->sort_order)->toBe(6);
+});
+
 test('a subcategory can be added under the selected category', function () {
     $admin = productAdmin();
     $bullet = ProductCategory::query()->where('name', 'Bullet & Forced Entry')->firstOrFail();

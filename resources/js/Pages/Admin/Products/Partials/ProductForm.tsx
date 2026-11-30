@@ -3,7 +3,6 @@ import RichTextEditor from '@/Components/RichTextEditor';
 import { notesToHtml } from '@/lib/notesHtml';
 import DoorProductSections from '@/Pages/Admin/Products/Partials/DoorProductSections';
 import CreatableSelect from '@/Components/CreatableSelect';
-import OptionDropdown from '@/Components/OptionDropdown';
 import FormActionFab from '@/Components/FormActionFab';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -513,13 +512,20 @@ export default function ProductForm({
                         A window subcategory opens the window form.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="grid gap-4 sm:grid-cols-2">
-                    <OptionDropdown
+                <CardContent className="grid items-start gap-4 sm:grid-cols-2">
+                    <CreatableSelect
                         id="product-category"
                         label="Category"
                         value={data.product_category_id ?? ''}
                         options={options.categories ?? []}
-                        placeholder="Select a category"
+                        popup
+                        allowCreate
+                        showCreateFooter
+                        createRoute={route('admin.product-categories.store')}
+                        catalogKey="categories"
+                        entityLabel="category"
+                        placeholder="Select or add a category"
+                        hint="Select an existing category, or add a new one."
                         error={errorMessage(
                             validationErrors,
                             'product_category_id',
@@ -542,6 +548,8 @@ export default function ProductForm({
                         }}
                         catalogKey="subcategories"
                         entityLabel="subcategory"
+                        confirmOnLeave
+                        savedUnder={selectedCategoryName}
                         placeholder={
                             data.product_category_id
                                 ? 'Select or add a subcategory'
@@ -549,7 +557,7 @@ export default function ProductForm({
                         }
                         hint={
                             selectedCategoryName
-                                ? `Select an existing subcategory, or add a new subcategory under ${selectedCategoryName}.`
+                                ? `Type a new subcategory, then leave this field. It will be saved under ${selectedCategoryName}.`
                                 : undefined
                         }
                         error={

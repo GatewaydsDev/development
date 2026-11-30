@@ -503,6 +503,36 @@ class ProductController extends Controller
         return back()->with('success', 'Handing added successfully.');
     }
 
+    public function storeCategory(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+
+        $name = trim($validated['name']);
+        $existing = ProductCategory::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        if ($existing) {
+            return back()->with('success', 'Category already exists.');
+        }
+
+        $sortOrder = (int) ProductCategory::query()->max('sort_order');
+
+        ProductCategory::create([
+            'name' => $name,
+            'sort_order' => $sortOrder + 1,
+        ]);
+
+        return back()->with('success', 'Category added successfully.');
+    }
+
     public function storeSubcategory(Request $request): RedirectResponse
     {
         abort_unless(
