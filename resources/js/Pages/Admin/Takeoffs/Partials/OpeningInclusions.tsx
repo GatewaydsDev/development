@@ -26,7 +26,15 @@ export type CatalogProduct = {
     seal?: string | null;
     configurations?: { id: number; name: string }[];
     handings?: { id: number; name: string }[];
-    state_prices?: { tax_state_id: number; unit_price: string | null }[];
+    frames?: { id: number; name: string }[];
+    panels?: { id: number; name: string }[];
+    finishes?: { id: number; name: string }[];
+    hinges?: { id: number; name: string }[];
+    sound_seals?: { id: number; name: string }[];
+    vision_lights?: { id: number; name: string }[];
+    thresholds?: { id: number; name: string }[];
+    constructions?: { id: number; name: string }[];
+    state_prices?: { tax_state_id: number; unit_price: string | null; tax_rate?: string | null }[];
 };
 
 export type InclusionDraft = {
@@ -36,6 +44,15 @@ export type InclusionDraft = {
     supplier_name: string;
     unit_price: string;
     notes: string;
+    door_configuration_id?: string;
+    handing?: string;
+    frame_type?: string;
+    door_panel?: string;
+    finish?: string;
+    door_hinge?: string;
+    sound_seal?: string;
+    vision_light?: string;
+    door_threshold?: string;
 };
 
 export default function OpeningInclusions({

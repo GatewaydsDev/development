@@ -153,20 +153,51 @@ function inclusionStatus(status: OpeningInclusion['inclusion']): { label: string
     return { label: 'Not confirmed', className: 'bg-amber-100 text-amber-900' };
 }
 
-function OpeningProducts({ inclusions, configuration, handing }: { inclusions: OpeningInclusion[]; configuration?: string | null; handing?: string | null }) {
-    const doorInfo = [configuration ? `Configuration ${configuration}` : null, handing ? `Handing ${handing}` : null].filter(Boolean).join(' · ');
+function productDetail(item: OpeningInclusion, opening: TakeoffDetail['openings'][number], openingDetail: string): string {
+    const own = [
+        item.configuration_name ? `Configuration ${item.configuration_name}` : null,
+        item.handing ? `Handing ${item.handing}` : null,
+        item.frame_type ? `Frame ${item.frame_type}` : null,
+        item.door_panel ? `Panel ${item.door_panel}` : null,
+        item.finish ? `Finish ${item.finish}` : null,
+        item.door_hinge ? `Hinge ${item.door_hinge}` : null,
+        item.sound_seal ? `Seal ${item.sound_seal}` : null,
+        item.vision_light ? `Vision ${item.vision_light}` : null,
+        item.door_threshold ? `Threshold ${item.door_threshold}` : null,
+    ].filter(Boolean).join(' · ');
+
+    if (own) {
+        return own;
+    }
+
+    return String(item.product_id ?? '') === String(opening.product_id ?? '') ? openingDetail : '';
+}
+
+function OpeningProducts({ inclusions, opening }: { inclusions: OpeningInclusion[]; opening: TakeoffDetail['openings'][number] }) {
+    const doorInfo = [
+        opening.door_type ? `Configuration ${opening.door_type}` : null,
+        opening.handing ? `Handing ${opening.handing}` : null,
+        opening.frame_type ? `Frame ${opening.frame_type}` : null,
+        opening.door_panel ? `Panel ${opening.door_panel}` : null,
+        opening.finish ? `Finish ${opening.finish}` : null,
+        opening.door_hinge ? `Hinge ${opening.door_hinge}` : null,
+        opening.sound_seal ? `Seal ${opening.sound_seal}` : null,
+        opening.vision_light ? `Vision ${opening.vision_light}` : null,
+        opening.door_threshold ? `Threshold ${opening.door_threshold}` : null,
+    ].filter(Boolean).join(' · ');
 
     if (inclusions.length === 0) {
         return (
-            <div className="grid min-w-56 gap-1">
-                {doorInfo ? <p className="text-xs text-foreground">{doorInfo}</p> : null}
-                <span className="text-xs text-muted-foreground">No product yet</span>
+            <div className="grid min-w-0 gap-1">
+                {opening.product_name ? <p className="wrap-break-word text-sm font-medium text-foreground">{opening.product_name}</p> : null}
+                {doorInfo ? <p className="wrap-break-word text-xs text-foreground">{doorInfo}</p> : null}
+                {!opening.product_name && !doorInfo ? <span className="text-xs text-muted-foreground">No product yet</span> : null}
             </div>
         );
     }
 
     return (
-        <ul className="grid min-w-56 gap-1.5">
+        <ul className="grid min-w-0 gap-1.5">
             {inclusions.map((item) => {
                 const status = inclusionStatus(item.inclusion);
                 const detail = [item.supplier_name, item.state_name, item.quote_number].filter(Boolean).join(' · ');
@@ -174,13 +205,13 @@ function OpeningProducts({ inclusions, configuration, handing }: { inclusions: O
                 return (
                     <li key={item.id} className="rounded-md border border-border bg-background px-2 py-1.5">
                         <div className="flex items-start justify-between gap-2">
-                            <p className="min-w-0 truncate text-sm font-medium text-foreground">{item.product_name || 'Product removed'}</p>
+                            <p className="min-w-0 wrap-break-word text-sm font-medium text-foreground">{item.product_name || opening.product_name || 'Product removed'}</p>
                             <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${status.className}`}>{status.label}</span>
                         </div>
-                        {doorInfo ? <p className="mt-0.5 text-xs text-foreground">{doorInfo}</p> : null}
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">{detail || 'No supplier'}</p>
+                        {productDetail(item, opening, doorInfo) ? <p className="mt-0.5 wrap-break-word text-xs text-foreground">{productDetail(item, opening, doorInfo)}</p> : null}
+                        <p className="mt-0.5 wrap-break-word text-xs text-muted-foreground">{detail || 'No supplier'}</p>
                         {item.unit_price ? <p className="mt-0.5 text-xs font-semibold tabular-nums text-foreground">{money(item.unit_price)}</p> : null}
-                        {item.notes ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.notes}</p> : null}
+                        {item.notes ? <p className="mt-0.5 wrap-break-word text-xs text-muted-foreground">{item.notes}</p> : null}
                     </li>
                 );
             })}
@@ -1395,7 +1426,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
         setRowErrors({});
     };
 
-    const saveOpeningRow = (inclusion?: InclusionDraft | null) => {
+    const saveOpeningRow = (inclusions?: InclusionDraft[] | null, formPatch?: Partial<OpeningForm> | null) => {
         if (editingOpeningId === null || rowForm === null) {
             return;
         }
@@ -1406,7 +1437,9 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
             return;
         }
 
-        if (!rowForm.is_bulk && rowForm.tag.trim() === '') {
+        const form = formPatch ? { ...rowForm, ...formPatch } : rowForm;
+
+        if (!form.is_bulk && form.tag.trim() === '') {
             setRowErrors({
                 tag: 'A tagged opening needs an opening tag. Use a bulk record for quantity-only items.',
             });
@@ -1415,18 +1448,29 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
             return;
         }
 
+        const products = (inclusions ?? []).filter((item) => item.product_id);
+
         setRowSaving(true);
         router.patch(route('admin.takeoffs.openings.update', [takeoff.uuid, opening.id]), {
-            ...openingPayload(rowForm, opening.updated_at, null),
-            ...(inclusion?.product_id ? {
-                inclusion: {
-                    product_id: Number(inclusion.product_id),
-                    tax_state_id: inclusion.tax_state_id ? Number(inclusion.tax_state_id) : null,
-                    supplier_quote_id: inclusion.supplier_quote_id ? Number(inclusion.supplier_quote_id) : null,
-                    supplier_name: inclusion.supplier_name,
-                    unit_price: inclusion.unit_price,
-                    notes: inclusion.notes,
-                },
+            ...openingPayload(form, opening.updated_at, null),
+            ...(products.length > 0 ? {
+                inclusions: products.map((item) => ({
+                    product_id: Number(item.product_id),
+                    door_configuration_id: item.door_configuration_id ? Number(item.door_configuration_id) : null,
+                    handing: item.handing ?? '',
+                    frame_type: item.frame_type ?? '',
+                    door_panel: item.door_panel ?? '',
+                    finish: item.finish ?? '',
+                    door_hinge: item.door_hinge ?? '',
+                    sound_seal: item.sound_seal ?? '',
+                    vision_light: item.vision_light ?? '',
+                    door_threshold: item.door_threshold ?? '',
+                    tax_state_id: item.tax_state_id ? Number(item.tax_state_id) : null,
+                    supplier_quote_id: item.supplier_quote_id ? Number(item.supplier_quote_id) : null,
+                    supplier_name: item.supplier_name,
+                    unit_price: item.unit_price,
+                    notes: item.notes,
+                })),
             } : {}),
         }, {
             preserveScroll: true,
@@ -2301,8 +2345,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                                 <th className="bg-[#16324F] px-2 py-2">Qty</th>
                                                 <th className="bg-[#16324F] px-2 py-2">Size</th>
                                                 <th className="bg-[#16324F] px-2 py-2">Location</th>
-                                                <th className="bg-[#16324F] px-2 py-2">Specs</th>
-                                                <th className="bg-[#16324F] px-2 py-2">Products</th>
+                                                <th className="w-[46%] min-w-[28rem] bg-[#16324F] px-2 py-2">Products</th>
                                                 <th className="bg-[#16324F] px-2 py-2">Flags</th>
                                                 {editable ? <th className="bg-[#16324F] px-2 py-2"> </th> : null}
                                             </tr>
@@ -2310,7 +2353,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                         <tbody>
                                             {filtered.length === 0 ? (
                                                 <tr>
-                                                    <td className="px-2 py-4 text-muted-foreground" colSpan={editable ? 11 : 10}>No openings yet. Choose Count door or Count window, then click a door on the sheet.</td>
+                                                    <td className="px-2 py-4 text-muted-foreground" colSpan={editable ? 10 : 9}>No openings yet. Choose Count door or Count window, then click a door on the sheet.</td>
                                                 </tr>
                                             ) : null}
                                             {drafts.new ? (
@@ -2351,8 +2394,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                                     <td className="px-2 py-2">{quantity}</td>
                                                     <td className="px-2 py-2">{[width, height, depth].filter(Boolean).join(' x ')} {unit}</td>
                                                     <td className={`px-2 py-2 ${selectedOpeningId === opening.id ? 'font-medium' : ''}`}>{locationText || '—'}</td>
-                                                    <td className="px-2 py-2">{openingSpecs(opening)}</td>
-                                                    <td className="px-2 py-2"><OpeningProducts inclusions={opening.inclusions ?? []} configuration={opening.door_type} handing={opening.handing} /></td>
+                                                    <td className="w-[46%] min-w-[28rem] px-2 py-2"><OpeningProducts inclusions={opening.inclusions ?? []} opening={opening} /></td>
                                                     <td className="px-2 py-2">{opening.flags.length || '—'}</td>
                                                     {editable ? (
                                                         <td className="px-2 py-2">

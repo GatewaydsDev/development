@@ -17,6 +17,15 @@ class TakeoffOpeningInclusion extends Model
         'takeoff_id',
         'opening_id',
         'product_id',
+        'door_configuration_id',
+        'handing',
+        'frame_type',
+        'door_panel',
+        'finish',
+        'door_hinge',
+        'sound_seal',
+        'vision_light',
+        'door_threshold',
         'tax_state_id',
         'supplier_quote_id',
         'supplier_name',
@@ -49,6 +58,11 @@ class TakeoffOpeningInclusion extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function doorConfiguration(): BelongsTo
+    {
+        return $this->belongsTo(DoorConfiguration::class);
     }
 
     public function taxState(): BelongsTo

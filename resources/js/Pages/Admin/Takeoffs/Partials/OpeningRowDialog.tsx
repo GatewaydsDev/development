@@ -1,6 +1,5 @@
-import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSelect';
 import InputError from '@/Components/InputError';
-import TextInput from '@/Components/TextInput';
+import MaskedDecimalInput from '@/Components/MaskedDecimalInput';
 import { Button } from '@/Components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -8,85 +7,58 @@ import {
     AudioLinesIcon,
     ChevronDownIcon,
     DoorOpenIcon,
-    FileTextIcon,
     FlameIcon,
     HashIcon,
     PackageIcon,
     RulerIcon,
-    TagsIcon,
     Trash2Icon,
     XIcon,
     type LucideIcon,
 } from 'lucide-react';
 import type { PageProps } from '@/types';
 import { router, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { OpeningForm } from './OpeningEditor';
-import DrawingSpecFields from './DrawingSpecFields';
-import OpeningInclusions, { type CatalogProduct, type InclusionDraft } from './OpeningInclusions';
-import type { OpeningInclusion, SupplierQuote } from '../types';
-
-type CatalogName = { id: number | null; name: string };
+import { type CatalogProduct, type InclusionDraft } from './OpeningInclusions';
+import { type OpeningInclusion, type SupplierQuote } from '../types';
 
 function text(value: unknown): string {
     return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
 }
 
-function storedOpeningType(name: string | null | undefined): string {
-    const value = text(name);
-    const lower = value.toLowerCase();
-
-    if (lower === 'door' || lower === 'doors') {
-        return 'door';
-    }
-
-    if (lower === 'window' || lower === 'windows') {
-        return 'window';
-    }
-
-    return value;
+function namesOf(rows: { name: string }[] | undefined): string[] {
+    return (rows ?? []).map((row) => row.name).filter((name) => name.trim() !== '');
 }
 
-function namedOptions(names: Array<string | null | undefined>): CreatableOption[] {
-    const seen = new Set<string>();
-    const options: CreatableOption[] = [];
+function percent(value: string | null | undefined): string {
+    if (value === null || value === undefined || value.trim() === '') {
+        return '';
+    }
 
-    names.forEach((name) => {
-        const trimmed = text(name);
-        const key = trimmed.toLowerCase();
+    const number = Number(value);
 
-        if (trimmed === '' || seen.has(key)) {
-            return;
-        }
-
-        seen.add(key);
-        options.push({ id: trimmed, name: trimmed });
-    });
-
-    options.sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }));
-
-    return options;
+    return Number.isFinite(number) ? `${number}%` : '';
 }
 
 const controlClass = 'h-10 w-full rounded-md border-input bg-background px-3 text-sm text-foreground shadow-sm';
 
-function SingleCheck({ name, value, options, onChange }: { name: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
+function SingleCheck({ name, value, options, onChange, invalid = false }: { name: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void; invalid?: boolean }) {
     return (
-        <div role="group" className="flex flex-wrap gap-1.5">
+        <div role="group" className={cn('flex min-w-0 flex-wrap gap-1 rounded-md', invalid && 'bg-red-50 p-1 ring-1 ring-red-500 dark:bg-red-950/40')}>
             {options.map((option) => {
                 const checked = String(option.value) === String(value);
 
                 return (
-                    <label key={option.value} className={cn('inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-sm', checked ? 'border-emerald-600 bg-emerald-50 text-foreground dark:bg-emerald-950/40' : 'border-border')}>
+                    <label key={option.value} className={cn('inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md bg-background/80 px-2 py-1 text-xs font-medium text-foreground', checked ? 'bg-emerald-50 ring-1 ring-emerald-600 dark:bg-emerald-950/40' : '', invalid && !checked ? 'ring-1 ring-red-400' : '')}>
                         <input
                             type="checkbox"
                             name={name}
-                            className="size-3.5 rounded border-input"
+                            className="size-3.5 shrink-0 rounded border-input"
                             checked={checked}
                             onChange={() => onChange(checked ? '' : option.value)}
                         />
-                        <span className="leading-5">{option.label}</span>
+                        <span className="min-w-0 wrap-break-word">{option.label}</span>
                     </label>
                 );
             })}
@@ -131,14 +103,12 @@ function productKind(product: CatalogProduct): { label: string; icon: LucideIcon
 
 function SelectedProductCard({
     product,
-    configuration,
-    handing,
     onRemove,
+    children,
 }: {
     product: CatalogProduct;
-    configuration: string;
-    handing: string;
     onRemove: () => void;
+    children?: ReactNode;
 }) {
     const kind = productKind(product);
     const tone = sectionTones[kind.tone];
@@ -158,16 +128,16 @@ function SelectedProductCard({
     ].filter((chip) => chip.label !== '');
 
     return (
-        <div className={cn('rounded-lg border p-4', tone.section)}>
-            <div className="flex items-start gap-3">
-                <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-md', tone.icon)}>
-                    <Icon className="size-5" />
+        <div className={cn('rounded-lg border p-3', tone.section)}>
+            <div className="flex items-start gap-2">
+                <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-md', tone.icon)}>
+                    <Icon className="size-4" />
                 </span>
                 <div className="min-w-0 flex-1">
                     <p className={cn('text-xs font-semibold uppercase tracking-wide', tone.title)}>
                         Selected {kind.label}
                     </p>
-                    <p className="mt-1 text-base font-semibold wrap-break-word text-foreground">
+                    <p className="text-sm font-semibold wrap-break-word text-foreground">
                         {title || product.name}
                     </p>
                     {product.abbreviation ? (
@@ -180,7 +150,7 @@ function SelectedProductCard({
                 </Button>
             </div>
             {chips.length > 0 ? (
-                <div className="mt-3 flex flex-wrap gap-1.5">
+                <div className="mt-2 flex flex-wrap gap-1">
                     {chips.map((chip) => (
                         <span key={chip.label} className="inline-flex items-center gap-1 rounded-md bg-background/80 px-2 py-1 text-xs font-medium text-foreground">
                             <chip.icon className="size-3.5 text-muted-foreground" />
@@ -189,11 +159,7 @@ function SelectedProductCard({
                     ))}
                 </div>
             ) : null}
-            {configuration || handing ? (
-                <p className="mt-3 text-sm text-foreground">
-                    {[configuration ? `Configuration ${configuration}` : null, handing ? `Handing ${handing}` : null].filter(Boolean).join(' · ')}
-                </p>
-            ) : null}
+            {children}
         </div>
     );
 }
@@ -212,8 +178,8 @@ function Section({
     const colors = sectionTones[tone];
 
     return (
-        <section className={cn('rounded-lg border p-4', colors.section)}>
-            <h3 className={cn('mb-4 flex items-center gap-2 text-sm font-semibold', colors.title)}>
+        <section className={cn('min-w-0 overflow-hidden rounded-lg border p-3', colors.section)}>
+            <h3 className={cn('mb-2 flex items-center gap-2 text-sm font-semibold', colors.title)}>
                 <span className={cn('flex size-7 items-center justify-center rounded-md', colors.icon)}>
                     <Icon className="size-4" />
                 </span>
@@ -267,19 +233,19 @@ function ProductPicker({
     });
 
     return (
-        <div className="grid gap-2">
+        <div className="grid min-w-0 gap-2">
             <button
                 type="button"
-                className={cn(controlClass, 'flex h-auto min-h-10 items-center justify-between gap-2 py-1.5 text-left')}
+                className={cn(controlClass, 'flex h-auto min-h-10 min-w-0 items-center justify-between gap-2 py-1.5 text-left')}
                 aria-expanded={open}
                 onClick={() => setOpen((current) => !current)}
             >
                 <span className="min-w-0">
-                    <span className="block truncate">
+                    <span className="block wrap-break-word">
                         {selectedChoice?.identity || 'Select a product'}
                     </span>
                     {selectedChoice && (selectedChoice.group || selectedChoice.specs.length > 0) ? (
-                        <span className="block truncate text-xs text-muted-foreground">
+                        <span className="block wrap-break-word text-xs text-muted-foreground">
                             {[selectedChoice.group, selectedChoice.specs.join(' · ')].filter(Boolean).join(' · ')}
                         </span>
                     ) : null}
@@ -298,10 +264,10 @@ function ProductPicker({
                             autoFocus
                         />
                     </div>
-                    <div className="max-h-72 overflow-y-auto">
+                    <div className="max-h-56 space-y-0.5 overflow-y-auto p-1.5">
                         <button
                             type="button"
-                            className="block w-full px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted"
+                            className="block w-full rounded-md px-2.5 py-2 text-left text-sm text-muted-foreground hover:bg-muted"
                             onClick={() => {
                                 onChange('');
                                 setQuery('');
@@ -319,7 +285,7 @@ function ProductPicker({
                                     key={product.id}
                                     type="button"
                                     className={cn(
-                                        'block w-full border-t border-border px-3 py-2 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/30',
+                                        'block w-full min-w-0 rounded-md px-2.5 py-2 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/30',
                                         active && 'bg-emerald-50 dark:bg-emerald-950/40',
                                     )}
                                     onClick={() => {
@@ -329,15 +295,15 @@ function ProductPicker({
                                     }}
                                 >
                                     {choice.group ? (
-                                        <span className="block text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                                        <span className="block wrap-break-word text-xs font-semibold text-emerald-800 dark:text-emerald-200">
                                             {choice.group}
                                         </span>
                                     ) : null}
-                                    <span className="block text-sm font-medium text-foreground">
+                                    <span className="block wrap-break-word text-sm font-medium text-foreground">
                                         {choice.identity || product.name}
                                     </span>
                                     {choice.specs.length > 0 ? (
-                                        <span className="mt-0.5 block text-xs text-muted-foreground">
+                                        <span className="mt-0.5 block wrap-break-word text-xs text-muted-foreground">
                                             {choice.specs.join(' · ')}
                                         </span>
                                     ) : null}
@@ -345,7 +311,7 @@ function ProductPicker({
                             );
                         })}
                         {matches.length === 0 ? (
-                            <p className="border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                            <p className="px-2.5 py-3 text-sm text-muted-foreground">
                                 No products match.
                             </p>
                         ) : null}
@@ -356,39 +322,137 @@ function ProductPicker({
     );
 }
 
-function Field({ label, className, error, children }: { label: string; className?: string; error?: string; children: ReactNode }) {
-    return (
-        <label className={cn('grid gap-2 text-sm', className)}>
-            <span className="font-medium text-foreground">{label}</span>
-            {children}
-            <InputError message={error} />
-        </label>
-    );
+type ProductSpecs = {
+    door_configuration_id: string;
+    handing: string;
+    frame_type: string;
+    door_panel: string;
+    finish: string;
+    door_hinge: string;
+    sound_seal: string;
+    vision_light: string;
+    door_threshold: string;
+};
+
+type QueuedProduct = InclusionDraft & ProductSpecs & {
+    inclusionId?: number;
+    label: string;
+};
+
+function emptySpecs(): ProductSpecs {
+    return {
+        door_configuration_id: '',
+        handing: '',
+        frame_type: '',
+        door_panel: '',
+        finish: '',
+        door_hinge: '',
+        sound_seal: '',
+        vision_light: '',
+        door_threshold: '',
+    };
 }
 
-const shownErrors = new Set([
-    'tag',
-    'opening_type',
-    'door_configuration_id',
-    'quantity',
-    'width',
-    'height',
-    'depth',
-    'dimension_unit',
-    'location',
-    'building_name',
-    'product_category',
-    'scope',
-    'scheduled_thickness',
-    'frame_type',
-    'frame_width',
-    'frame_height',
-    'frame_depth',
-    'fire_requirement',
-    'glazing',
-    'hardware_set',
-    'finish',
-]);
+function specsFromForm(form: OpeningForm): ProductSpecs {
+    return {
+        door_configuration_id: form.door_configuration_id ? String(form.door_configuration_id) : '',
+        handing: form.handing ?? '',
+        frame_type: form.frame_type ?? '',
+        door_panel: form.door_panel ?? '',
+        finish: form.finish ?? '',
+        door_hinge: form.door_hinge ?? '',
+        sound_seal: form.sound_seal ?? '',
+        vision_light: form.vision_light ?? '',
+        door_threshold: form.door_threshold ?? '',
+    };
+}
+
+function specsFromInclusion(item: OpeningInclusion, form: OpeningForm): ProductSpecs {
+    const own: ProductSpecs = {
+        door_configuration_id: item.door_configuration_id ? String(item.door_configuration_id) : '',
+        handing: item.handing ?? '',
+        frame_type: item.frame_type ?? '',
+        door_panel: item.door_panel ?? '',
+        finish: item.finish ?? '',
+        door_hinge: item.door_hinge ?? '',
+        sound_seal: item.sound_seal ?? '',
+        vision_light: item.vision_light ?? '',
+        door_threshold: item.door_threshold ?? '',
+    };
+
+    if (Object.values(own).some((value) => value.trim() !== '')) {
+        return own;
+    }
+
+    return String(item.product_id ?? '') === String(form.product_id) ? specsFromForm(form) : own;
+}
+
+function savedPrice(value: string | null | undefined): string {
+    const amount = Number(String(value ?? '').replace(/,/g, ''));
+
+    return Number.isFinite(amount) && amount > 0 ? String(value) : '';
+}
+
+function productTitle(product: CatalogProduct | undefined, fallback: string): string {
+    const title = [product?.category_name, product?.subcategory_name, product?.supplier_name, product?.name]
+        .map((value) => text(value))
+        .filter(Boolean)
+        .join(' - ');
+
+    return title || fallback || 'Product';
+}
+
+function choiceGroups(product: CatalogProduct | null) {
+    return [
+        { title: 'Frame', field: 'frame_type' as const, names: namesOf(product?.frames) },
+        { title: 'Panel', field: 'door_panel' as const, names: namesOf(product?.panels) },
+        { title: 'Finish', field: 'finish' as const, names: namesOf(product?.finishes) },
+        { title: 'Hinge', field: 'door_hinge' as const, names: namesOf(product?.hinges) },
+        { title: 'Seal', field: 'sound_seal' as const, names: namesOf(product?.sound_seals) },
+        { title: 'Vision', field: 'vision_light' as const, names: namesOf(product?.vision_lights) },
+        { title: 'Threshold', field: 'door_threshold' as const, names: namesOf(product?.thresholds) },
+    ].filter((group) => group.names.length > 0);
+}
+
+function seedProducts(inclusions: OpeningInclusion[], form: OpeningForm, catalog: CatalogProduct[]): QueuedProduct[] {
+    const rows = inclusions.flatMap((item): QueuedProduct[] => {
+        if (!item.product_id) {
+            return [];
+        }
+
+        const product = catalog.find((row) => row.id === item.product_id);
+
+        return [{
+            inclusionId: item.id,
+            product_id: String(item.product_id),
+            tax_state_id: item.tax_state_id ? String(item.tax_state_id) : '',
+            supplier_quote_id: item.supplier_quote_id ? String(item.supplier_quote_id) : '',
+            supplier_name: item.supplier_name ?? '',
+            unit_price: savedPrice(item.unit_price),
+            notes: item.notes ?? '',
+            label: productTitle(product, item.product_name || 'Product'),
+            ...specsFromInclusion(item, form),
+        }];
+    });
+
+    if (form.product_id && !rows.some((item) => item.product_id === String(form.product_id))) {
+        const product = catalog.find((row) => String(row.id) === String(form.product_id));
+        rows.unshift({
+            product_id: String(form.product_id),
+            tax_state_id: '',
+            supplier_quote_id: '',
+            supplier_name: product?.supplier_name ?? form.manufacturer ?? '',
+            unit_price: '',
+            notes: '',
+            label: productTitle(product, form.product_model || 'Product'),
+            ...specsFromForm(form),
+        });
+    }
+
+    return rows;
+}
+
+const shownErrors = new Set(['door_configuration_id']);
 
 export default function OpeningRowDialog({
     open,
@@ -412,7 +476,7 @@ export default function OpeningRowDialog({
     saving: boolean;
     onChange: (patch: Partial<OpeningForm>) => void;
     onClose: () => void;
-    onSave: (inclusion: InclusionDraft | null) => void;
+    onSave: (inclusions: InclusionDraft[], formPatch?: Partial<OpeningForm> | null) => void;
     takeoffUuid?: string;
     openingId?: number | null;
     inclusions?: OpeningInclusion[];
@@ -421,56 +485,16 @@ export default function OpeningRowDialog({
 }) {
     const page = usePage<PageProps<{
         doorTypes?: { id: number; name: string }[];
-        openingCategories?: CatalogName[];
-        openingTypes?: { id: number; name: string }[];
         costProducts?: CatalogProduct[];
+        priceStates?: { id: number; name: string; abbreviation: string | null; rate?: string | null }[];
+        priceStateId?: number | null;
     }>>();
     const catalogProducts = page.props.costProducts ?? [];
-    const categoryOptions = useMemo(
-        () => namedOptions([
-            ...(page.props.openingCategories ?? []).map((category) => category.name),
-            form.product_category,
-        ]),
-        [form.product_category, page.props.openingCategories],
-    );
-    const openingTypeOptions = useMemo(() => {
-        const seen = new Set<string>();
-        const options: CreatableOption[] = [];
-
-        [...(page.props.openingTypes ?? []).map((type) => type.name), form.opening_type].forEach((name) => {
-            const stored = storedOpeningType(name);
-            const key = stored.toLowerCase();
-
-            if (stored === '' || seen.has(key)) {
-                return;
-            }
-
-            seen.add(key);
-            options.push({ id: stored, name: text(name) || stored });
-        });
-
-        return options;
-    }, [form.opening_type, page.props.openingTypes]);
-    const inclusionDraft = useRef<InclusionDraft | null>(null);
+    const priceStates = page.props.priceStates ?? [];
+    const doorTypes = page.props.doorTypes ?? [];
     const [choiceError, setChoiceError] = useState('');
-    const selectedProduct = catalogProducts.find((product) => String(product.id) === form.product_id) ?? null;
-    const doorTypes = (selectedProduct?.kind === 'door' && (selectedProduct.configurations ?? []).length > 0
-        ? selectedProduct.configurations ?? []
-        : page.props.doorTypes ?? []
-    ).map((type) => ({ id: type.id, name: type.name }));
-    const configurationOptions = doorTypes.map((type) => ({ value: String(type.id), label: type.name }));
-    if (form.door_configuration_id && !configurationOptions.some((option) => option.value === String(form.door_configuration_id))) {
-        const saved = (page.props.doorTypes ?? []).find((type) => String(type.id) === String(form.door_configuration_id));
-        if (saved) {
-            configurationOptions.unshift({ value: String(saved.id), label: saved.name });
-        }
-    }
-    const handingOptions = (selectedProduct?.handings ?? []).map((handing) => ({ value: handing.name, label: handing.name }));
-    if (form.handing && !handingOptions.some((option) => option.value === form.handing)) {
-        handingOptions.unshift({ value: form.handing, label: form.handing });
-    }
-    const selectedConfiguration = configurationOptions.find((option) => option.value === String(form.door_configuration_id))?.label ?? '';
-    const categoryValue = categoryOptions.find((option) => option.name.toLowerCase() === text(form.product_category).toLowerCase());
+    const [invalidChoice, setInvalidChoice] = useState<{ productId: string; field: string } | null>(null);
+    const [queued, setQueued] = useState<QueuedProduct[]>(() => seedProducts(inclusions, form, catalogProducts));
     const extraErrors = Object.entries(errors).filter(([name, message]) => message && !shownErrors.has(name));
     const size = [form.width, form.height, form.depth].filter(Boolean).join(' × ');
     const summary = [
@@ -480,74 +504,125 @@ export default function OpeningRowDialog({
         form.location || null,
     ].filter(Boolean).join(' · ');
 
-    const chooseProduct = (id: string) => {
-        const product = catalogProducts.find((item) => String(item.id) === id);
-
-        if (!product) {
-            onChange({
-                product_id: '',
-                product_model: '',
-                manufacturer: '',
-                door_configuration_id: '',
-                handing: '',
-            });
-
+    const addProduct = (id: string) => {
+        if (!id || queued.some((item) => item.product_id === id)) {
             return;
         }
 
-        const configurations = product.configurations ?? [];
-        const handings = product.handings ?? [];
-        const currentConfiguration = configurations.some((item) => String(item.id) === String(form.door_configuration_id))
-            ? String(form.door_configuration_id)
-            : '';
-        const currentHanding = handings.some((item) => item.name === form.handing) ? form.handing : '';
-        const glazing = [product.glass_type, product.glazing_type, product.seal].filter(Boolean).join(' · ');
+        const product = catalogProducts.find((item) => String(item.id) === id);
+
+        if (!product) {
+            return;
+        }
 
         setChoiceError('');
-        onChange({
+        setQueued((current) => [...current, {
             product_id: String(product.id),
-            product_model: product.name,
-            manufacturer: product.supplier_name ?? '',
-            ...(product.kind === 'door' || product.kind === 'window' ? { opening_type: product.kind } : {}),
-            door_configuration_id: product.kind === 'door' ? currentConfiguration : '',
-            handing: product.kind === 'door' ? currentHanding : form.handing,
-            ...(product.kind === 'window' && glazing ? { glazing } : {}),
-            ...(!form.scheduled_thickness && product.thickness ? { scheduled_thickness: product.thickness } : {}),
-        });
+            tax_state_id: '',
+            supplier_quote_id: '',
+            supplier_name: product.supplier_name ?? '',
+            unit_price: '',
+            notes: '',
+            label: productTitle(product, product.name),
+            ...emptySpecs(),
+        }]);
     };
 
-    const removeProduct = () => {
-        const linked = inclusions.find((item) => String(item.product_id) === String(form.product_id));
+    const updateProduct = (productId: string, patch: Partial<QueuedProduct>) => {
+        setChoiceError('');
+        setInvalidChoice((current) => current?.productId === productId ? null : current);
+        setQueued((current) => current.map((item) => item.product_id === productId ? { ...item, ...patch } : item));
+    };
 
-        chooseProduct('');
+    const removeQueued = (productId: string) => {
+        const linked = queued.find((item) => item.product_id === productId);
+        setQueued((current) => current.filter((item) => item.product_id !== productId));
 
-        if (linked && takeoffUuid && openingId) {
-            router.delete(route('admin.takeoffs.inclusions.destroy', [takeoffUuid, openingId, linked.id]), {
+        if (linked?.inclusionId && takeoffUuid && openingId) {
+            router.delete(route('admin.takeoffs.inclusions.destroy', [takeoffUuid, openingId, linked.inclusionId]), {
                 preserveScroll: true,
             });
         }
     };
 
+    const problemFor = (item: QueuedProduct): { field: string; message: string } | null => {
+        const product = catalogProducts.find((row) => String(row.id) === item.product_id);
+
+        if (!product) {
+            return null;
+        }
+
+        const configurations = product.kind === 'door' ? product.configurations ?? [] : [];
+
+        if (configurations.length > 0 && !item.door_configuration_id) {
+            return { field: 'door_configuration_id', message: `Select the configuration for ${item.label}.` };
+        }
+
+        if (product.kind === 'door' && (product.handings ?? []).length > 0 && !item.handing) {
+            return { field: 'handing', message: `Select the handing for ${item.label}.` };
+        }
+
+        const missing = choiceGroups(product).find((group) => (item[group.field] ?? '').trim() === '');
+
+        if (missing) {
+            return { field: missing.field, message: `Select the ${missing.title.toLowerCase()} for ${item.label}.` };
+        }
+
+        return null;
+    };
+
     const saveOpening = () => {
-        const configurations = selectedProduct?.configurations ?? [];
-        const handings = selectedProduct?.handings ?? [];
+        for (const item of queued) {
+            const problem = problemFor(item);
 
-        if (selectedProduct?.kind === 'door' && configurations.length > 0 && !form.door_configuration_id) {
-            setChoiceError('Select the door configuration for this opening.');
+            if (problem) {
+                setChoiceError(problem.message);
+                setInvalidChoice({ productId: item.product_id, field: problem.field });
+                window.setTimeout(() => {
+                    window.document.getElementById(`choice-${item.product_id}-${problem.field}`)?.scrollIntoView({ block: 'nearest' });
+                }, 40);
 
-            return;
+                return;
+            }
         }
 
-        if (selectedProduct?.kind === 'door' && handings.length > 0 && !form.handing) {
-            setChoiceError('Select the handing for this opening.');
-
-            return;
-        }
+        const first = queued[0];
+        const product = first ? catalogProducts.find((row) => String(row.id) === first.product_id) : null;
+        const glazing = product ? [product.glass_type, product.glazing_type, product.seal].filter(Boolean).join(' · ') : '';
+        const patch: Partial<OpeningForm> = first ? {
+            product_id: first.product_id,
+            product_model: product?.name ?? first.label,
+            manufacturer: product?.supplier_name ?? first.supplier_name,
+            ...(product?.kind === 'door' || product?.kind === 'window' ? { opening_type: product.kind } : {}),
+            door_configuration_id: first.door_configuration_id,
+            handing: first.handing,
+            frame_type: first.frame_type,
+            door_panel: first.door_panel,
+            finish: first.finish,
+            door_hinge: first.door_hinge,
+            sound_seal: first.sound_seal,
+            vision_light: first.vision_light,
+            door_threshold: first.door_threshold,
+            ...(product?.kind === 'window' && glazing ? { glazing } : {}),
+            ...(!form.scheduled_thickness && product?.thickness ? { scheduled_thickness: product.thickness } : {}),
+        } : {
+            product_id: '',
+            product_model: '',
+            manufacturer: '',
+            door_configuration_id: '',
+            handing: '',
+            frame_type: '',
+            door_panel: '',
+            finish: '',
+            door_hinge: '',
+            sound_seal: '',
+            vision_light: '',
+            door_threshold: '',
+        };
 
         setChoiceError('');
-        const draft = inclusionDraft.current;
-        const alreadyLinked = Boolean(draft?.product_id) && inclusions.some((item) => String(item.product_id) === draft?.product_id);
-        onSave(alreadyLinked ? null : draft);
+        setInvalidChoice(null);
+        onSave(queued, patch);
     };
 
     useEffect(() => {
@@ -587,177 +662,148 @@ export default function OpeningRowDialog({
                     </div>
                 </div>
                 <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); saveOpening(); }}>
-                    <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5">
-                        {extraErrors.map(([name, message]) => <InputError key={name} message={message} />)}
-                        {selectedProduct ? (
-                            <SelectedProductCard
-                                product={selectedProduct}
-                                configuration={selectedConfiguration}
-                                handing={form.handing}
-                                onRemove={removeProduct}
-                            />
-                        ) : null}
+                    <div className="shrink-0 border-b px-6 py-3">
                         <Section title="Product" icon={PackageIcon} tone="emerald">
-                            <div className="grid gap-5">
-                                <div className="grid gap-2 text-sm">
-                                    <span className="font-medium text-foreground">Verified product</span>
-                                    <ProductPicker
-                                        products={catalogProducts}
-                                        value={form.product_id}
-                                        onChange={chooseProduct}
-                                    />
-                                </div>
-                                {selectedProduct ? null : (
-                                    <p className="text-sm text-muted-foreground">Select a product. Its details, configuration, and handing show here so you can choose what this opening uses.</p>
-                                )}
-                                {selectedProduct?.kind === 'door' ? (
-                                    <div className="grid gap-5">
-                                        <div className="grid gap-2">
-                                            <span className="text-sm font-medium text-foreground">Configuration</span>
-                                            <SingleCheck
-                                                name="opening-configuration"
-                                                value={String(form.door_configuration_id)}
-                                                options={configurationOptions}
-                                                onChange={(value) => { setChoiceError(''); onChange({ door_configuration_id: value }); }}
-                                            />
-                                            <InputError message={errors.door_configuration_id} />
-                                        </div>
-                                        {handingOptions.length > 0 ? (
-                                            <div className="grid gap-2">
-                                                <span className="text-sm font-medium text-foreground">Handing for this opening</span>
+                            <div className="grid min-w-0 gap-2 text-sm">
+                                <span className="font-medium text-foreground">Verified product</span>
+                                <ProductPicker products={catalogProducts} value="" onChange={addProduct} />
+                                <p className="text-sm text-muted-foreground">Select a product. Each door or window keeps its configuration on its own panel.</p>
+                            </div>
+                        </Section>
+                    </div>
+                    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
+                        {extraErrors.map(([name, message]) => <InputError key={name} message={message} />)}
+                        <InputError message={choiceError} />
+                        {queued.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No products on this opening yet.</p>
+                        ) : null}
+                        {queued.map((item) => {
+                            const product = catalogProducts.find((row) => String(row.id) === item.product_id);
+
+                            if (!product) {
+                                return (
+                                    <div key={item.product_id} className="flex items-start justify-between gap-2 rounded-lg border p-3">
+                                        <p className="min-w-0 wrap-break-word text-sm font-semibold text-foreground">{item.label}</p>
+                                        <Button type="button" variant="outline" size="sm" onClick={() => removeQueued(item.product_id)}>
+                                            <Trash2Icon className="size-4" />
+                                            Remove
+                                        </Button>
+                                    </div>
+                                );
+                            }
+
+                            const configurationOptions = (product.kind === 'door' ? product.configurations ?? [] : [])
+                                .map((type) => ({ value: String(type.id), label: type.name }));
+
+                            if (item.door_configuration_id && !configurationOptions.some((option) => option.value === item.door_configuration_id)) {
+                                const saved = doorTypes.find((type) => String(type.id) === item.door_configuration_id);
+
+                                if (saved) {
+                                    configurationOptions.unshift({ value: String(saved.id), label: saved.name });
+                                }
+                            }
+
+                            const handingOptions = (product.handings ?? []).map((handing) => ({ value: handing.name, label: handing.name }));
+
+                            if (item.handing && !handingOptions.some((option) => option.value === item.handing)) {
+                                handingOptions.unshift({ value: item.handing, label: item.handing });
+                            }
+
+                            const groups = choiceGroups(product);
+                            const stateChoices = priceStates.map((state) => {
+                                const row = (product.state_prices ?? []).find((price) => price.tax_state_id === state.id);
+                                const rate = percent(row?.tax_rate) || percent(state.rate);
+                                const name = state.abbreviation ? `${state.abbreviation} — ${state.name}` : state.name;
+
+                                return {
+                                    value: String(state.id),
+                                    label: rate ? `${name} · ${rate}` : name,
+                                };
+                            });
+
+                            const productIndex = queued.indexOf(item);
+                            const missing = (field: string) => (
+                                (invalidChoice?.productId === item.product_id && invalidChoice.field === field)
+                                || Boolean(errors[`inclusions.${productIndex}.${field}`])
+                                || (productIndex === 0 && Boolean(errors[field]))
+                            );
+                            const priceInvalid = Boolean(errors['inclusion.unit_price'] || errors.unit_price || errors[`inclusions.${productIndex}.unit_price`]);
+
+                            return (
+                                <SelectedProductCard key={item.product_id} product={product} onRemove={() => removeQueued(item.product_id)}>
+                                    <div className="mt-3 grid min-w-0 gap-3">
+                                        {configurationOptions.length > 0 ? (
+                                            <div id={`choice-${item.product_id}-door_configuration_id`} className="grid min-w-0 gap-1">
+                                                <span className={cn('text-xs font-medium', missing('door_configuration_id') ? 'text-red-600' : 'text-foreground')}>Configuration</span>
                                                 <SingleCheck
-                                                    name="opening-handing"
-                                                    value={form.handing}
+                                                    name={`opening-configuration-${item.product_id}`}
+                                                    value={item.door_configuration_id}
+                                                    options={configurationOptions}
+                                                    invalid={missing('door_configuration_id')}
+                                                    onChange={(value) => updateProduct(item.product_id, { door_configuration_id: value })}
+                                                />
+                                                <InputError message={errors.door_configuration_id} />
+                                            </div>
+                                        ) : null}
+                                        {handingOptions.length > 0 ? (
+                                            <div id={`choice-${item.product_id}-handing`} className="grid min-w-0 gap-1">
+                                                <span className={cn('text-xs font-medium', missing('handing') ? 'text-red-600' : 'text-foreground')}>Handing</span>
+                                                <SingleCheck
+                                                    name={`opening-handing-${item.product_id}`}
+                                                    value={item.handing}
                                                     options={handingOptions}
-                                                    onChange={(value) => { setChoiceError(''); onChange({ handing: value }); }}
+                                                    invalid={missing('handing')}
+                                                    onChange={(value) => updateProduct(item.product_id, { handing: value })}
                                                 />
                                             </div>
                                         ) : null}
+                                        {groups.map((group) => (
+                                            <div key={group.field} id={`choice-${item.product_id}-${group.field}`} className="grid min-w-0 gap-1">
+                                                <span className={cn('text-xs font-medium', missing(group.field) ? 'text-red-600' : 'text-foreground')}>{group.title}</span>
+                                                <SingleCheck
+                                                    name={`opening-${group.field}-${item.product_id}`}
+                                                    value={item[group.field]}
+                                                    options={group.names.map((name) => ({ value: name, label: name }))}
+                                                    invalid={missing(group.field)}
+                                                    onChange={(value) => updateProduct(item.product_id, { [group.field]: value })}
+                                                />
+                                            </div>
+                                        ))}
+                                        {canConfigure ? (
+                                            <div className="grid min-w-0 gap-1">
+                                                <div className="flex min-w-0 flex-wrap items-end gap-2">
+                                                    <label className="grid w-36 min-w-0 gap-1 text-xs font-medium text-foreground">
+                                                        State tax
+                                                        <select
+                                                            className="h-8 w-full rounded-md border-input bg-background px-2 text-xs text-foreground shadow-sm"
+                                                            value={item.tax_state_id}
+                                                            onChange={(event) => updateProduct(item.product_id, { tax_state_id: event.target.value })}
+                                                        >
+                                                            <option value="">Select a state</option>
+                                                            {stateChoices.map((choice) => (
+                                                                <option key={choice.value} value={choice.value}>{choice.label}</option>
+                                                            ))}
+                                                        </select>
+                                                    </label>
+                                                    <label className={cn('grid min-w-0 flex-1 gap-1 text-xs font-medium', priceInvalid ? 'text-red-600' : 'text-foreground')}>
+                                                        Price
+                                                        <MaskedDecimalInput
+                                                            id={`opening-product-price-${item.product_id}`}
+                                                            className={cn('h-8', priceInvalid && 'ring-1 ring-red-500')}
+                                                            prefix="$"
+                                                            value={item.unit_price}
+                                                            onChange={(value) => updateProduct(item.product_id, { unit_price: value })}
+                                                            placeholder="0.00"
+                                                        />
+                                                    </label>
+                                                </div>
+                                                <InputError message={errors['inclusion.unit_price'] || errors.unit_price || errors[`inclusions.${productIndex}.unit_price`]} />
+                                            </div>
+                                        ) : null}
                                     </div>
-                                ) : null}
-                                <InputError message={choiceError} />
-                            </div>
-                        </Section>
-                        <Section title="Opening" icon={DoorOpenIcon} tone="sky">
-                            <div className="grid gap-5 sm:grid-cols-2">
-                                <Field label={form.opening_type.toLowerCase().includes('window') ? 'Window number' : 'Door number'} className="sm:col-span-2" error={errors.tag}>
-                                    <TextInput className="h-10" value={form.tag} onChange={(event) => onChange({ tag: event.target.value })} placeholder="101 or W1" />
-                                </Field>
-                                <label className="flex items-center gap-3 rounded-md border border-border bg-background px-3 py-2 text-sm sm:col-span-2">
-                                    <input
-                                        type="checkbox"
-                                        className="size-4 rounded border-input"
-                                        checked={form.is_bulk}
-                                        onChange={(event) => onChange({ is_bulk: event.target.checked })}
-                                    />
-                                    <span>
-                                        <span className="font-medium">Bulk quantity</span>
-                                        <span className="block text-xs text-muted-foreground">A quantity without its own opening tag.</span>
-                                    </span>
-                                </label>
-                                <CreatableSelect
-                                    id="opening-row-type"
-                                    label="Type"
-                                    value={storedOpeningType(form.opening_type)}
-                                    options={openingTypeOptions}
-                                    createRoute={route('admin.takeoffs.opening-types.store')}
-                                    optionsProp="openingTypes"
-                                    entityLabel="opening type"
-                                    placeholder="Search or add a type"
-                                    compact
-                                    keepTypedValue
-                                    error={errors.opening_type}
-                                    onChange={(id, option) => {
-                                        const openingType = storedOpeningType(option?.name ?? id);
-                                        onChange({
-                                            opening_type: openingType,
-                                            ...(openingType === 'door' ? {} : { door_configuration_id: '' }),
-                                        });
-                                    }}
-                                />
-                                {form.opening_type === 'door' && selectedProduct?.kind !== 'door' ? (
-                                    <CreatableSelect
-                                        id="opening-row-door-type"
-                                        label="Door type"
-                                        value={form.door_configuration_id}
-                                        options={doorTypes}
-                                        createRoute={route('admin.takeoffs.door-types.store')}
-                                        optionsProp="doorTypes"
-                                        entityLabel="door type"
-                                        placeholder="Search or add a door type"
-                                        compact
-                                        error={errors.door_configuration_id}
-                                        onChange={(id) => onChange({ door_configuration_id: id })}
-                                    />
-                                ) : <span className="hidden sm:block" />}
-                                <Field label="Quantity" error={errors.quantity}>
-                                    <TextInput className="h-10" value={form.quantity} onChange={(event) => onChange({ quantity: event.target.value })} inputMode="decimal" />
-                                </Field>
-                                <Field label="Location" error={errors.location}>
-                                    <TextInput className="h-10" value={form.location} onChange={(event) => onChange({ location: event.target.value })} placeholder="Floor or room" />
-                                </Field>
-                            </div>
-                        </Section>
-                        <Section title={form.opening_type.toLowerCase().includes('window') ? 'Window size' : 'Door size'} icon={RulerIcon} tone="amber">
-                            <div className="grid gap-5 sm:grid-cols-2">
-                                <Field label="Width" error={errors.width}>
-                                    <TextInput className="h-10" value={form.width} onChange={(event) => onChange({ width: event.target.value })} />
-                                </Field>
-                                <Field label="Height" error={errors.height}>
-                                    <TextInput className="h-10" value={form.height} onChange={(event) => onChange({ height: event.target.value })} />
-                                </Field>
-                                <Field label="Unit" error={errors.dimension_unit}>
-                                    <select className={controlClass} value={form.dimension_unit} onChange={(event) => onChange({ dimension_unit: event.target.value })}>
-                                        <option value="in">Inches</option>
-                                        <option value="ft">Feet</option>
-                                        <option value="mm">Millimeters</option>
-                                        <option value="cm">Centimeters</option>
-                                    </select>
-                                </Field>
-                            </div>
-                        </Section>
-                        <Section title="Drawing specifications" icon={FileTextIcon} tone="violet">
-                            <DrawingSpecFields takeoffUuid={takeoffUuid} form={form} errors={errors} canEdit onChange={onChange} />
-                        </Section>
-                        <Section title="Classification" icon={TagsIcon} tone="sky">
-                            <div className="grid gap-5 sm:grid-cols-2">
-                                <CreatableSelect
-                                    id="opening-row-category"
-                                    label="Category"
-                                    value={categoryValue ? String(categoryValue.id) : form.product_category}
-                                    options={categoryOptions}
-                                    createRoute={route('admin.takeoffs.opening-categories.store')}
-                                    optionsProp="openingCategories"
-                                    entityLabel="category"
-                                    placeholder="Search or add a category"
-                                    compact
-                                    keepTypedValue
-                                    error={errors.product_category}
-                                    onChange={(id, option) => onChange({ product_category: option?.name ?? id })}
-                                />
-                                <Field label="Scope" error={errors.scope}>
-                                    <select className={controlClass} value={form.scope} onChange={(event) => onChange({ scope: event.target.value })}>
-                                        <option value="both">Supply and installation</option>
-                                        <option value="supply">Supply only</option>
-                                        <option value="installation">Installation only</option>
-                                    </select>
-                                </Field>
-                            </div>
-                        </Section>
-                        {canConfigure && openingId ? (
-                            <OpeningInclusions
-                                takeoffUuid={takeoffUuid}
-                                openingId={openingId}
-                                inclusions={inclusions}
-                                quotes={quotes}
-                                canEdit
-                                embedded
-                                presetProductId={form.product_id}
-                                onDraftChange={(draft) => {
-                                    inclusionDraft.current = draft;
-                                }}
-                            />
-                        ) : null}
+                                </SelectedProductCard>
+                            );
+                        })}
                     </div>
                     <div className="flex shrink-0 flex-row justify-end gap-3 border-t bg-muted/30 px-5 py-4">
                         <Button type="button" variant="outline" onClick={onClose}>Close</Button>

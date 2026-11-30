@@ -67,6 +67,11 @@ export function openingForm(opening: TakeoffOpening | null, creating: boolean) {
         hardware_set: opening.hardware_set ?? '',
         glazing: opening.glazing ?? '',
         finish: opening.finish ?? '',
+        door_panel: opening.door_panel ?? '',
+        door_hinge: opening.door_hinge ?? '',
+        sound_seal: opening.sound_seal ?? '',
+        vision_light: opening.vision_light ?? '',
+        door_threshold: opening.door_threshold ?? '',
         manufacturer: opening.manufacturer ?? '',
         product_model: opening.product_model ?? '',
         product_id: opening.product_id ? String(opening.product_id) : '',
@@ -126,6 +131,11 @@ export type OpeningForm = {
     hardware_set: string;
     glazing: string;
     finish: string;
+    door_panel: string;
+    door_hinge: string;
+    sound_seal: string;
+    vision_light: string;
+    door_threshold: string;
     manufacturer: string;
     product_model: string;
     product_id: string;
@@ -215,6 +225,11 @@ const empty: OpeningForm = {
     hardware_set: '',
     glazing: '',
     finish: '',
+    door_panel: '',
+    door_hinge: '',
+    sound_seal: '',
+    vision_light: '',
+    door_threshold: '',
     manufacturer: '',
     product_model: '',
     product_id: '',

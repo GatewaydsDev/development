@@ -484,25 +484,13 @@ export default function DoorProductSections({
                         entityLabel={catalog.entityLabel}
                         placeholder={catalog.placeholder}
                         error={errorMessage(errors, catalog.field)}
-                        onAdd={(selectedId) =>
-                            setData(catalog.field, [
-                                ...catalog.rows,
-                                { [catalog.idKey]: selectedId },
-                            ] as never)
-                        }
-                        onAskRemove={(name, index) =>
-                            setPendingRemove({
-                                label: catalog.entityLabel,
-                                name,
-                                remove: () =>
-                                    setData(
-                                        catalog.field,
-                                        catalog.rows.filter(
-                                            (_row, rowIndex) =>
-                                                rowIndex !== index,
-                                        ) as never,
-                                    ),
-                            })
+                        onChangeSelected={(ids) =>
+                            setData(
+                                catalog.field,
+                                ids.map((selectedId) => ({
+                                    [catalog.idKey]: selectedId,
+                                })) as never,
+                            )
                         }
                     />
                 ))}
@@ -667,8 +655,7 @@ type CatalogCardProps = {
     entityLabel: string;
     placeholder: string;
     error?: string;
-    onAdd: (id: string) => void;
-    onAskRemove: (name: string, index: number) => void;
+    onChangeSelected: (ids: string[]) => void;
 };
 
 const summaryIconClass: Record<CatalogCardProps['tone'], string> = {
@@ -712,14 +699,20 @@ function CatalogCard({
     createRoute,
     catalogKey,
     entityLabel,
-    placeholder,
     error,
-    onAdd,
-    onAskRemove,
+    onChangeSelected,
 }: CatalogCardProps) {
-    const selectedRows = rows
-        .map((row, index) => ({ row, index, id: row[idKey] ?? '' }))
-        .filter((item) => item.id !== '');
+    const selectedIds = rows
+        .map((row) => String(row[idKey] ?? ''))
+        .filter((value) => value !== '');
+
+    const toggle = (optionId: string) => {
+        onChangeSelected(
+            selectedIds.includes(optionId)
+                ? selectedIds.filter((value) => value !== optionId)
+                : [...selectedIds, optionId],
+        );
+    };
 
     return (
         <FormSection
@@ -729,68 +722,58 @@ function CatalogCard({
             tone={tone}
         >
             <div className="flex flex-col gap-3">
+                {options.length > 0 ? (
+                    <div role="group" aria-label={title} className="flex min-w-0 flex-wrap gap-1.5">
+                        {options.map((option) => {
+                            const optionId = String(option.id);
+                            const checked = selectedIds.includes(optionId);
+
+                            return (
+                                <label
+                                    key={option.id}
+                                    className={cn(
+                                        'inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent bg-background/80 px-2 py-1 text-sm font-medium text-foreground',
+                                        checked && badgeToneClass[tone],
+                                    )}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        name={id}
+                                        className="size-3.5 shrink-0 rounded border-input"
+                                        checked={checked}
+                                        onChange={() => toggle(optionId)}
+                                    />
+                                    <span className="min-w-0 wrap-break-word">{option.name}</span>
+                                </label>
+                            );
+                        })}
+                    </div>
+                ) : (
+                    <p className="text-sm text-muted-foreground">No {entityLabel}s yet. Add one below.</p>
+                )}
                 <CreatableSelect
                     id={id}
                     label=""
-                    ariaLabel={placeholder}
+                    ariaLabel={`Add a new ${entityLabel}`}
                     value=""
                     options={options}
                     popup
                     clearOnSelect
-                    disabledIds={selectedRows.map((item) => item.id)}
+                    disabledIds={selectedIds}
                     createRoute={createRoute}
                     catalogKey={catalogKey}
                     entityLabel={entityLabel}
-                    placeholder={placeholder}
+                    placeholder={`Add a new ${entityLabel}`}
+                    hint="Check the ones this door uses. Add a new one here if it is not in the list."
                     error={error}
                     onChange={(selectedId) => {
-                        if (
-                            !selectedId ||
-                            selectedRows.some((item) => item.id === selectedId)
-                        ) {
+                        if (!selectedId || selectedIds.includes(selectedId)) {
                             return;
                         }
 
-                        onAdd(selectedId);
+                        onChangeSelected([...selectedIds, selectedId]);
                     }}
                 />
-                {selectedRows.length > 0 ? (
-                    <div className="flex flex-col gap-2">
-                        {selectedRows.map((item) => {
-                            const name =
-                                options.find(
-                                    (option) => String(option.id) === item.id,
-                                )?.name ?? title;
-
-                            return (
-                                <div
-                                    key={`${id}-${item.id}`}
-                                    className={cn(
-                                        'flex h-9 min-w-0 items-center gap-1 rounded-md border px-2',
-                                        badgeToneClass[tone],
-                                    )}
-                                >
-                                    <span
-                                        className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
-                                        title={name}
-                                    >
-                                        {name}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        className="rounded-full p-0.5 text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
-                                        aria-label={`Remove ${name}`}
-                                        onClick={() =>
-                                            onAskRemove(name, item.index)
-                                        }
-                                    >
-                                        <XIcon className="size-3.5" />
-                                    </button>
-                                </div>
-                            );
-                        })}
-                    </div>
-                ) : null}
             </div>
         </FormSection>
     );

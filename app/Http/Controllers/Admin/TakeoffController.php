@@ -298,10 +298,11 @@ class TakeoffController extends Controller
             'quotations' => $quotations->values()->all(),
             'can' => $this->abilities($user),
             'costProducts' => $this->costProducts(),
-            'priceStates' => TaxState::query()->orderBy('name')->get(['id', 'name'])->map(fn (TaxState $state): array => [
+            'priceStates' => TaxState::query()->orderBy('name')->get(['id', 'name', 'rate'])->map(fn (TaxState $state): array => [
                 'id' => $state->id,
                 'name' => $state->name,
                 'abbreviation' => $state->abbreviation(),
+                'rate' => $state->rate !== null && $state->rate !== '' ? (string) $state->rate : null,
             ])->values()->all(),
             'priceStateId' => $this->projectPriceStateId($takeoff),
             'doorTypes' => TakeoffViews::ready()
@@ -625,9 +626,17 @@ class TakeoffController extends Controller
                 'manufacturer:id,name',
                 'category:id,name',
                 'subcategory:id,name',
-                'statePrices:id,product_id,tax_state_id,price',
+                'statePrices:id,product_id,tax_state_id,tax_rate,price',
                 'configurations:id,name',
                 'handings:id,name',
+                'frames:id,name',
+                'panels:id,name',
+                'finishes:id,name',
+                'hinges:id,name',
+                'soundSeals:id,name',
+                'visionLights:id,name',
+                'thresholds:id,name',
+                'constructions:id,name',
                 'glassType:id,name',
                 'glazingType:id,name',
                 'seal:id,name',
@@ -652,7 +661,13 @@ class TakeoffController extends Controller
                 'window_glazing_type_id',
                 'window_seal_id',
             ])
-            ->map(fn (Product $product): array => [
+            ->map(function (Product $product): array {
+                $names = fn ($rows): array => $rows->map(fn ($row): array => [
+                    'id' => $row->id,
+                    'name' => $row->name,
+                ])->values()->all();
+
+                return [
                 'id' => $product->id,
                 'name' => $product->name,
                 'sku' => $product->sku,
@@ -669,19 +684,23 @@ class TakeoffController extends Controller
                 'glass_type' => $product->glassType?->name,
                 'glazing_type' => $product->glazingType?->name,
                 'seal' => $product->seal?->name,
-                'configurations' => $product->configurations->map(fn ($row): array => [
-                    'id' => $row->id,
-                    'name' => $row->name,
-                ])->values()->all(),
-                'handings' => $product->handings->map(fn ($row): array => [
-                    'id' => $row->id,
-                    'name' => $row->name,
-                ])->values()->all(),
+                'configurations' => $names($product->configurations),
+                'handings' => $names($product->handings),
+                'frames' => $names($product->frames),
+                'panels' => $names($product->panels),
+                'finishes' => $names($product->finishes),
+                'hinges' => $names($product->hinges),
+                'sound_seals' => $names($product->soundSeals),
+                'vision_lights' => $names($product->visionLights),
+                'thresholds' => $names($product->thresholds),
+                'constructions' => $names($product->constructions),
                 'state_prices' => $product->statePrices->map(fn ($row): array => [
                     'tax_state_id' => (int) $row->tax_state_id,
                     'unit_price' => $row->price !== null && $row->price !== '' ? (string) $row->price : null,
+                    'tax_rate' => $row->tax_rate !== null && $row->tax_rate !== '' ? (string) $row->tax_rate : null,
                 ])->values()->all(),
-            ])
+            ];
+            })
             ->values()
             ->all();
     }

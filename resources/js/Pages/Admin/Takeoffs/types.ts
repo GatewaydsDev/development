@@ -128,6 +128,11 @@ export type TakeoffOpening = {
     hardware_set: string | null;
     glazing: string | null;
     finish: string | null;
+    door_panel: string | null;
+    door_hinge: string | null;
+    sound_seal: string | null;
+    vision_light: string | null;
+    door_threshold: string | null;
     manufacturer: string | null;
     product_model: string | null;
     product_id: number | null;
@@ -183,6 +188,16 @@ export type OpeningInclusion = {
     product_id: number | null;
     product_name: string | null;
     product_sku: string | null;
+    door_configuration_id?: number | null;
+    configuration_name?: string | null;
+    handing?: string | null;
+    frame_type?: string | null;
+    door_panel?: string | null;
+    finish?: string | null;
+    door_hinge?: string | null;
+    sound_seal?: string | null;
+    vision_light?: string | null;
+    door_threshold?: string | null;
     supplier_quote_id: number | null;
     tax_state_id?: number | null;
     state_name?: string | null;

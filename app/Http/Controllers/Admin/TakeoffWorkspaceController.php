@@ -1095,7 +1095,7 @@ class TakeoffWorkspaceController extends Controller
         $this->ownedOpening($takeoff, $opening);
         $this->guardFresh($request, $opening);
         $data = $this->validatedOpening($request, $takeoff);
-        $inclusion = $this->pendingInclusion($request, $takeoff, $opening);
+        $inclusions = $this->pendingInclusions($request, $takeoff, $opening);
         $attributes = $this->openingAttributes($data, $user, $opening);
 
         if (($attributes['tag'] ?? null) !== $opening->tag) {
@@ -1104,14 +1104,36 @@ class TakeoffWorkspaceController extends Controller
 
         $opening->update($attributes);
 
-        if ($inclusion !== null) {
-            $opening->inclusions()->create([
-                ...$inclusion,
-                'takeoff_id' => $takeoff->id,
-                'inclusion' => TakeoffOpeningInclusion::PENDING,
-                'sort_order' => (int) $opening->inclusions()->max('sort_order') + 1,
-            ]);
-            $takeoff->record($user, 'inclusion.created', 'Linked a product to '.$opening->label().'.');
+        foreach ($inclusions as $inclusion) {
+            $existing = $opening->inclusions()->where('product_id', $inclusion['product_id'])->first();
+
+            if ($existing) {
+                $existing->update([
+                    'door_configuration_id' => $inclusion['door_configuration_id'],
+                    'handing' => $inclusion['handing'],
+                    'frame_type' => $inclusion['frame_type'],
+                    'door_panel' => $inclusion['door_panel'],
+                    'finish' => $inclusion['finish'],
+                    'door_hinge' => $inclusion['door_hinge'],
+                    'sound_seal' => $inclusion['sound_seal'],
+                    'vision_light' => $inclusion['vision_light'],
+                    'door_threshold' => $inclusion['door_threshold'],
+                    'tax_state_id' => $inclusion['tax_state_id'],
+                    'supplier_quote_id' => $inclusion['supplier_quote_id'],
+                    'supplier_name' => $inclusion['supplier_name'],
+                    'unit_price' => $inclusion['unit_price'],
+                    'notes' => $inclusion['notes'],
+                ]);
+                $takeoff->record($user, 'inclusion.updated', 'Updated a product on '.$opening->label().'.');
+            } else {
+                $opening->inclusions()->create([
+                    ...$inclusion,
+                    'takeoff_id' => $takeoff->id,
+                    'inclusion' => TakeoffOpeningInclusion::PENDING,
+                    'sort_order' => (int) $opening->inclusions()->max('sort_order') + 1,
+                ]);
+                $takeoff->record($user, 'inclusion.created', 'Linked a product to '.$opening->label().'.');
+            }
         }
 
         if ($opening->group_id) {
@@ -1702,6 +1724,11 @@ class TakeoffWorkspaceController extends Controller
             'hardware_set' => ['nullable', 'string', 'max:255'],
             'glazing' => ['nullable', 'string', 'max:255'],
             'finish' => ['nullable', 'string', 'max:255'],
+            'door_panel' => ['nullable', 'string', 'max:255'],
+            'door_hinge' => ['nullable', 'string', 'max:255'],
+            'sound_seal' => ['nullable', 'string', 'max:255'],
+            'vision_light' => ['nullable', 'string', 'max:255'],
+            'door_threshold' => ['nullable', 'string', 'max:255'],
             'manufacturer' => ['nullable', 'string', 'max:255'],
             'product_model' => ['nullable', 'string', 'max:255'],
             'product_id' => ['nullable', 'integer', 'exists:products,id'],
@@ -1831,6 +1858,11 @@ class TakeoffWorkspaceController extends Controller
             'hardware_set' => $this->blank($data['hardware_set'] ?? null),
             'glazing' => $this->blank($data['glazing'] ?? null),
             'finish' => $this->blank($data['finish'] ?? null),
+            'door_panel' => $this->blank($data['door_panel'] ?? null),
+            'door_hinge' => $this->blank($data['door_hinge'] ?? null),
+            'sound_seal' => $this->blank($data['sound_seal'] ?? null),
+            'vision_light' => $this->blank($data['vision_light'] ?? null),
+            'door_threshold' => $this->blank($data['door_threshold'] ?? null),
             'manufacturer' => $this->blank($data['manufacturer'] ?? null),
             'product_model' => $this->blank($data['product_model'] ?? null),
             'product_id' => $data['product_id'] ?? null,
@@ -1916,11 +1948,31 @@ class TakeoffWorkspaceController extends Controller
     }
 
     /**
-     * @return array<string, mixed>
+     * @return list<array{product_id: int, door_configuration_id: ?int, handing: ?string, frame_type: ?string, door_panel: ?string, finish: ?string, door_hinge: ?string, sound_seal: ?string, vision_light: ?string, door_threshold: ?string, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string}>
      */
-    /**
-     * @return array{product_id: int, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string}|null
-     */
+    private function pendingInclusions(Request $request, Takeoff $takeoff, TakeoffOpening $opening): array
+    {
+        $rows = $request->input('inclusions');
+
+        if (is_array($rows)) {
+            $parsed = [];
+
+            foreach (array_values($rows) as $index => $row) {
+                if (! is_array($row) || blank($row['product_id'] ?? null)) {
+                    continue;
+                }
+
+                $parsed[] = $this->inclusionFrom($row, $takeoff, $opening, 'inclusions.'.$index.'.');
+            }
+
+            return $parsed;
+        }
+
+        $single = $this->pendingInclusion($request, $takeoff, $opening);
+
+        return $single ? [$single] : [];
+    }
+
     private function pendingInclusion(Request $request, Takeoff $takeoff, TakeoffOpening $opening): ?array
     {
         $input = $request->input('inclusion');
@@ -1934,7 +1986,7 @@ class TakeoffWorkspaceController extends Controller
 
     /**
      * @param  array<string, mixed>  $input
-     * @return array{product_id: int, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string}
+     * @return array{product_id: int, door_configuration_id: ?int, handing: ?string, frame_type: ?string, door_panel: ?string, finish: ?string, door_hinge: ?string, sound_seal: ?string, vision_light: ?string, door_threshold: ?string, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string}
      */
     private function inclusionFrom(array $input, Takeoff $takeoff, TakeoffOpening $opening, string $errorPrefix = ''): array
     {
@@ -1944,6 +1996,15 @@ class TakeoffWorkspaceController extends Controller
 
         $validator = Validator::make($input, [
             'product_id' => ['required', 'integer', 'exists:products,id'],
+            'door_configuration_id' => ['nullable', 'integer', 'exists:door_configurations,id'],
+            'handing' => ['nullable', 'string', 'max:255'],
+            'frame_type' => ['nullable', 'string', 'max:255'],
+            'door_panel' => ['nullable', 'string', 'max:255'],
+            'finish' => ['nullable', 'string', 'max:255'],
+            'door_hinge' => ['nullable', 'string', 'max:255'],
+            'sound_seal' => ['nullable', 'string', 'max:255'],
+            'vision_light' => ['nullable', 'string', 'max:255'],
+            'door_threshold' => ['nullable', 'string', 'max:255'],
             'tax_state_id' => ['nullable', 'integer', 'exists:tax_states,id'],
             'supplier_quote_id' => ['nullable', 'integer'],
             'supplier_name' => ['nullable', 'string', 'max:255'],
@@ -1983,6 +2044,15 @@ class TakeoffWorkspaceController extends Controller
 
         return [
             'product_id' => (int) $data['product_id'],
+            'door_configuration_id' => filled($data['door_configuration_id'] ?? null) ? (int) $data['door_configuration_id'] : null,
+            'handing' => $this->blank($data['handing'] ?? null),
+            'frame_type' => $this->blank($data['frame_type'] ?? null),
+            'door_panel' => $this->blank($data['door_panel'] ?? null),
+            'finish' => $this->blank($data['finish'] ?? null),
+            'door_hinge' => $this->blank($data['door_hinge'] ?? null),
+            'sound_seal' => $this->blank($data['sound_seal'] ?? null),
+            'vision_light' => $this->blank($data['vision_light'] ?? null),
+            'door_threshold' => $this->blank($data['door_threshold'] ?? null),
             'tax_state_id' => filled($data['tax_state_id'] ?? null) ? (int) $data['tax_state_id'] : null,
             'supplier_quote_id' => $quote?->id,
             'supplier_name' => $supplier !== '' ? $supplier : null,

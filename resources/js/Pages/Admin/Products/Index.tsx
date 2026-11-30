@@ -78,7 +78,7 @@ const compactBadgeClassName =
     'h-4 max-w-full truncate rounded-full px-1.5 text-[10px] leading-none';
 
 const productRowGridClassName =
-    'lg:grid-cols-[minmax(4.25rem,0.45fr)_minmax(0,1.35fr)_minmax(0,0.9fr)_minmax(0,1.7fr)_minmax(6.5rem,0.65fr)]';
+    'lg:grid-cols-[minmax(4.5rem,0.4fr)_minmax(12rem,1.15fr)_minmax(8rem,0.75fr)_minmax(32rem,2.8fr)_minmax(6.5rem,0.5fr)]';
 
 const doorSpecGroups: Array<{
     label: string;
@@ -179,11 +179,11 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
                     {ratings.join(' · ')}
                 </p>
             ) : null}
-            <table className="w-full table-fixed border-collapse bg-transparent text-sm lg:table-auto">
+            <table className="w-full border-collapse bg-transparent text-sm">
                 <thead className="hidden sm:table-header-group">
-                    <tr className="text-left text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        <th className="w-[34%] py-1.5 pr-3 sm:w-28">Catalog</th>
-                        <th className="py-1.5">Selected</th>
+                    <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="whitespace-nowrap py-2 pr-4">Catalog</th>
+                        <th className="py-2">Selected</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -192,18 +192,18 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
                             <tr key={group.label} className="block border-b border-border/70 py-1 last:border-b-0 sm:table-row sm:border-0 sm:py-0">
                                 <th
                                     scope="row"
-                                    className="block py-1 pr-3 text-left text-xs font-semibold text-foreground sm:table-cell sm:w-28 sm:py-1.5"
+                                    className="block whitespace-nowrap py-1 pr-4 text-left text-sm font-semibold text-foreground sm:table-cell sm:py-2"
                                 >
                                     {group.label}
                                 </th>
-                                <td className="block pb-2 sm:table-cell sm:py-1.5 sm:pb-0">
-                                    <div className="flex flex-wrap gap-1">
+                                <td className="block pb-2 sm:table-cell sm:py-2 sm:pb-0">
+                                    <div className="flex flex-nowrap gap-1.5">
                                         {group.items.map((item) => (
                                             <Badge
                                                 key={item.id}
                                                 variant="outline"
                                                 className={cn(
-                                                    compactBadgeClassName,
+                                                    'h-auto whitespace-nowrap rounded-full px-2 py-0.5 text-xs leading-none',
                                                     group.className,
                                                 )}
                                             >
@@ -355,7 +355,7 @@ export default function Index({ filters, options, products }: IndexProps) {
         >
             <Head title="Products" />
 
-            <div className="flex flex-col gap-4 py-4 sm:gap-6 sm:py-6 lg:py-8">
+            <div className="flex flex-col gap-4 px-4 py-4 sm:gap-6 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
                 <div className="flex justify-end">
                     <Card
                         size="sm"
@@ -634,7 +634,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                         </CardHeader>
 
                         <CardContent>
-                            <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
+                            <div className="min-w-0 overflow-x-auto rounded-lg border border-border p-3 sm:p-4">
                                 <div className={cn('hidden items-center gap-3 border-b border-emerald-200 bg-emerald-50 px-3 py-3 text-xs font-semibold uppercase tracking-wide text-emerald-800 sm:px-4 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 lg:grid', productRowGridClassName)}>
                                     <div>Type</div>
                                     <div>Category / Sub-category</div>
@@ -712,7 +712,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                     'Not added yet'}
                                             </div>
                                             {isDoorProduct(product) ? (
-                                                <div className="min-w-0">
+                                                <div className="min-w-[32rem]">
                                                     <DoorCatalogTable
                                                         product={product}
                                                     />
