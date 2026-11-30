@@ -691,42 +691,50 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 <DirectoryFieldLabel hideFrom="lg">
                                                     Category / Sub-category
                                                 </DirectoryFieldLabel>
-                                                <p className="text-sm font-semibold wrap-break-word text-emerald-800 dark:text-emerald-200">
-                                                    {product.category?.name ||
-                                                        'No category'}
-                                                    {product.subcategory?.name ? (
-                                                        <span className="font-medium text-foreground">
-                                                            {' · '}
+                                                <div className="overflow-x-auto">
+                                                    <p className="whitespace-nowrap text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+                                                        {product.category
+                                                            ?.name ||
+                                                            'No category'}
+                                                    </p>
+                                                    {product.subcategory
+                                                        ?.name ? (
+                                                        <p className="whitespace-nowrap text-sm font-medium text-foreground">
                                                             {listSubcategoryName(
-                                                                product.subcategory
+                                                                product
+                                                                    .subcategory
                                                                     .name,
                                                             )}
-                                                        </span>
+                                                        </p>
                                                     ) : null}
-                                                </p>
-                                                <p className="font-medium text-foreground wrap-break-word">
-                                                    {product.name}
-                                                </p>
+                                                    <p className="whitespace-nowrap font-medium text-foreground">
+                                                        {product.name}
+                                                    </p>
+                                                </div>
                                                 {product.abbreviation ? (
                                                     <p className="text-sm font-semibold wrap-break-word text-emerald-800 dark:text-emerald-200">
                                                         {product.abbreviation}
                                                     </p>
                                                 ) : null}
-                                                {product.created_on ? (
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Created {product.created_on}
+                                                {product.created_by_name ||
+                                                product.created_on ? (
+                                                    <p className="text-xs wrap-break-word text-muted-foreground">
+                                                        Created by{' '}
+                                                        {product.created_by_name ||
+                                                            '—'}
+                                                        {product.created_on
+                                                            ? ` · ${product.created_on}`
+                                                            : ''}
                                                     </p>
                                                 ) : null}
-                                                {product.created_by_name ? (
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Created by {product.created_by_name}
-                                                    </p>
-                                                ) : null}
-                                                {product.updated_by_name ? (
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Updated by {product.updated_by_name}
+                                                {product.updated_by_name ||
+                                                product.updated_on ? (
+                                                    <p className="text-xs wrap-break-word text-muted-foreground">
+                                                        Updated by{' '}
+                                                        {product.updated_by_name ||
+                                                            '—'}
                                                         {product.updated_on
-                                                            ? ` on ${product.updated_on}`
+                                                            ? ` · ${product.updated_on}`
                                                             : ''}
                                                     </p>
                                                 ) : null}
