@@ -29,6 +29,7 @@ use App\Http\Controllers\Admin\ProfessionController;
 use App\Http\Controllers\Admin\ProjectClientAccessController;
 use App\Http\Controllers\Admin\ProjectControlController;
 use App\Http\Controllers\Admin\ProjectController;
+use App\Http\Controllers\Admin\QuickSearchController;
 use App\Http\Controllers\Admin\QuotationController;
 use App\Http\Controllers\Admin\QuotationRevisionAssignmentController;
 use App\Http\Controllers\Admin\RecordCorrectionController;
@@ -396,6 +397,7 @@ Route::middleware(['auth', 'prevent-back-history'])
     ->prefix('administration')
     ->name('admin.')
     ->group(function () {
+        Route::get('/search', QuickSearchController::class)->name('quick-search');
         Route::get('/record-corrections', [RecordCorrectionController::class, 'index'])
             ->name('record-corrections.index');
         Route::patch('/record-corrections/{table}/{record}', [RecordCorrectionController::class, 'update'])

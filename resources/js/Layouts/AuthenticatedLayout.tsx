@@ -9,6 +9,7 @@ import ContactFollowUpReminders from '@/Components/ContactFollowUpReminders';
 import TabUnreadBadge from '@/Components/TabUnreadBadge';
 import InternalChat from '@/Components/InternalChat';
 import DashboardSnapDrawer from '@/Components/DashboardSnapDrawer';
+import QuickSearch, { QuickSearchButton } from '@/Components/QuickSearch';
 import NavLink from '@/Components/NavLink';
 import {
     RevisionAssignmentListener,
@@ -536,6 +537,7 @@ export default function Authenticated({
                         </div>
 
                         <div className="hidden gap-2 lg:ms-6 lg:flex lg:items-center lg:gap-4">
+                            <QuickSearchButton />
                             <Button
                                 type="button"
                                 variant="outline"
@@ -679,6 +681,7 @@ export default function Authenticated({
                         </div>
 
                         <div className="-me-2 flex items-center gap-2 lg:hidden">
+                            <QuickSearchButton compact />
                             <Button
                                 type="button"
                                 variant="outline"
@@ -862,6 +865,7 @@ export default function Authenticated({
             </div>
 
             <DashboardSnapDrawer />
+            <QuickSearch />
             <InternalChat />
         </div>
     );
