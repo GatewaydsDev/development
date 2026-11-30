@@ -161,6 +161,7 @@ const doorSpecGroups: Array<{
 ];
 
 function DoorCatalogTable({ product }: { product: ProductPayload }) {
+    const [open, setOpen] = useState(false);
     const groups = doorSpecGroups.flatMap((group) => {
         const items = product[group.key];
 
@@ -189,53 +190,81 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
                     {ratings.join(' · ')}
                 </p>
             ) : null}
-            <table className="w-full border-collapse bg-transparent text-sm">
-                <thead className="hidden sm:table-header-group">
-                    <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        <th className="whitespace-nowrap py-2 pr-4">Catalog</th>
-                        <th className="py-2">Selected</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {groups.length > 0 ? (
-                        groups.map((group) => (
-                            <tr key={group.label} className="block border-b border-border/70 py-1 last:border-b-0 sm:table-row sm:border-0 sm:py-0">
-                                <th
-                                    scope="row"
-                                    className="block whitespace-nowrap py-1 pr-4 text-left text-sm font-semibold text-foreground sm:table-cell sm:py-2"
-                                >
-                                    {group.label}
-                                </th>
-                                <td className="block pb-2 sm:table-cell sm:py-2 sm:pb-0">
-                                    <div className="flex flex-nowrap gap-1.5">
-                                        {group.items.map((item) => (
-                                            <Badge
-                                                key={item.id}
-                                                variant="outline"
-                                                className={cn(
-                                                    'h-auto whitespace-nowrap rounded-full px-2 py-0.5 text-xs leading-none',
-                                                    group.className,
-                                                )}
-                                            >
-                                                {item.name}
-                                            </Badge>
-                                        ))}
-                                    </div>
-                                </td>
-                            </tr>
-                        ))
-                    ) : (
-                        <tr>
-                            <td
-                                colSpan={2}
-                                className="py-1.5 text-sm text-muted-foreground"
+            {groups.length > 0 ? (
+                <>
+                    <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => setOpen((current) => !current)}
+                        className="inline-flex items-center gap-1.5 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+                    >
+                        <ChevronDownIcon
+                            className={cn(
+                                'size-4 shrink-0 transition-transform duration-300 ease-out motion-reduce:transition-none',
+                                open && 'rotate-180',
+                            )}
+                            aria-hidden
+                        />
+                        Catalog / Selected
+                    </button>
+                    <div
+                        inert={!open}
+                        aria-hidden={!open}
+                        className={cn(
+                            'grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-300 motion-safe:ease-out',
+                            open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+                        )}
+                    >
+                        <div className="overflow-hidden">
+                            <table
+                                className={cn(
+                                    'w-full border-collapse bg-transparent text-sm motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out',
+                                    open ? 'translate-y-0' : '-translate-y-1',
+                                )}
                             >
-                                No specifications yet.
-                            </td>
-                        </tr>
-                    )}
-                </tbody>
-            </table>
+                                <thead className="hidden sm:table-header-group">
+                                    <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                        <th className="whitespace-nowrap py-2 pr-4">Catalog</th>
+                                        <th className="py-2">Selected</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {groups.map((group) => (
+                                        <tr key={group.label} className="block border-b border-border/70 py-1 last:border-b-0 sm:table-row sm:border-0 sm:py-0">
+                                            <th
+                                                scope="row"
+                                                className="block whitespace-nowrap py-1 pr-4 text-left text-sm font-semibold text-foreground sm:table-cell sm:py-2"
+                                            >
+                                                {group.label}
+                                            </th>
+                                            <td className="block pb-2 sm:table-cell sm:py-2 sm:pb-0">
+                                                <div className="flex flex-nowrap gap-1.5">
+                                                    {group.items.map((item) => (
+                                                        <Badge
+                                                            key={item.id}
+                                                            variant="outline"
+                                                            className={cn(
+                                                                'h-auto whitespace-nowrap rounded-full px-2 py-0.5 text-xs leading-none',
+                                                                group.className,
+                                                            )}
+                                                        >
+                                                            {item.name}
+                                                        </Badge>
+                                                    ))}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </>
+            ) : ratings.length === 0 ? (
+                <p className="py-1.5 text-sm text-muted-foreground">
+                    No specifications yet.
+                </p>
+            ) : null}
         </div>
     );
 }
