@@ -9,6 +9,7 @@ use App\Models\TakeoffDocument;
 use App\Models\TakeoffDocumentPage;
 use App\Models\TakeoffExtractedItem;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -53,13 +54,44 @@ class ConstructionAnalysis
         $run = TakeoffAnalysisRun::query()->create([
             'takeoff_id' => $takeoff->id,
             'takeoff_document_id' => $document->id,
-            'status' => 'queued',
+            'status' => 'running',
             'created_by' => $user->id,
         ]);
 
-        AnalyzeConstructionDocument::dispatch($run->id);
+        if (config('queue.default') === 'sync') {
+            AnalyzeConstructionDocument::dispatch($run->id);
+        }
 
         return $run;
+    }
+
+    public function step(TakeoffAnalysisRun $run): TakeoffAnalysisRun
+    {
+        if (config('queue.default') === 'sync' || ! in_array($run->status, ['queued', 'running'], true)) {
+            return $run;
+        }
+
+        $lock = Cache::lock('takeoff-analysis-'.$run->id, 600);
+
+        if (! $lock->get()) {
+            return $run->fresh() ?? $run;
+        }
+
+        try {
+            $run->refresh();
+
+            if (! in_array($run->status, ['queued', 'running'], true) || $this->workerOwns($run)) {
+                return $run;
+            }
+
+            $this->releaseIdleJob($run);
+            @set_time_limit(0);
+            $this->advance($run->id);
+        } finally {
+            $lock->release();
+        }
+
+        return $run->fresh() ?? $run;
     }
 
     public function advance(int $runId): bool
@@ -302,13 +334,39 @@ class ConstructionAnalysis
 
     private function queued(TakeoffAnalysisRun $run): bool
     {
-        $connection = (string) config('queue.default');
+        return $this->jobQuery($run)->exists();
+    }
 
+    private function workerOwns(TakeoffAnalysisRun $run): bool
+    {
+        $row = $this->jobQuery($run)->first();
+
+        if ($row === null || $row->reserved_at === null) {
+            return false;
+        }
+
+        $retryAfter = (int) config('queue.connections.'.config('queue.default').'.retry_after', 90);
+
+        return (int) $row->reserved_at >= now()->subSeconds($retryAfter)->getTimestamp();
+    }
+
+    private function releaseIdleJob(TakeoffAnalysisRun $run): void
+    {
+        $retryAfter = (int) config('queue.connections.'.config('queue.default').'.retry_after', 90);
+        $expired = now()->subSeconds($retryAfter)->getTimestamp();
+
+        $this->jobQuery($run)
+            ->where(function ($query) use ($expired): void {
+                $query->whereNull('reserved_at')->orWhere('reserved_at', '<', $expired);
+            })
+            ->delete();
+    }
+
+    private function jobQuery(TakeoffAnalysisRun $run): \Illuminate\Database\Query\Builder
+    {
         return DB::table('jobs')
-            ->where('queue', (string) config("queue.connections.{$connection}.queue", 'default'))
             ->where('payload', 'like', '%AnalyzeConstructionDocument%')
-            ->where('payload', 'like', '%i:'.$run->id.';%')
-            ->exists();
+            ->where('payload', 'like', '%i:'.$run->id.';%');
     }
 
     /**

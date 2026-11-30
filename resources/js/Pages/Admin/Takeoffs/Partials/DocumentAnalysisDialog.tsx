@@ -2,6 +2,7 @@ import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import TextInput from '@/Components/TextInput';
 import { router } from '@inertiajs/react';
+import { Loader2Icon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 type AnalysisItem = {
@@ -195,7 +196,8 @@ export default function DocumentAnalysisDialog({
     const pagesTotal = payload?.run?.pages_total ?? 0;
     const pagesDone = payload?.run?.pages_done ?? 0;
     const percent = payload?.run?.status === 'completed' ? 100 : (payload?.run?.percent ?? 0);
-    const showProgress = starting || running || saving || pagesTotal > 0 || payload?.run?.status === 'completed';
+    const busy = starting || running || saving;
+    const showProgress = busy || pagesTotal > 0 || payload?.run?.status === 'completed';
     const progressLabel = saving
         ? 'Saving the analysis'
         : payload?.run?.status === 'completed'
@@ -332,7 +334,10 @@ export default function DocumentAnalysisDialog({
                 {payload?.run ? (
                     <div className="grid gap-2">
                         <div className="flex items-end justify-between gap-3">
-                            <p className="text-3xl font-semibold tabular-nums text-foreground">{percent}%</p>
+                            <div className="flex items-end gap-2">
+                                <p className="text-3xl font-semibold tabular-nums text-foreground">{percent}%</p>
+                                {busy ? <Loader2Icon className="mb-1 size-6 animate-spin text-emerald-600" aria-hidden="true" /> : null}
+                            </div>
                             <p className="pb-1 text-sm text-muted-foreground">
                                 {progressLabel}
                                 {payload.run.verified_at ? ` Verified ${payload.run.verified_at}.` : ''}
@@ -343,11 +348,15 @@ export default function DocumentAnalysisDialog({
                                 <div className={`h-full rounded-full ${payload.run.status === 'failed' ? 'bg-destructive' : 'bg-emerald-600'}`} style={{ width: `${percent}%` }} />
                             </div>
                         ) : null}
+                        {busy ? <p className="text-sm text-muted-foreground">Please wait. Reading this drawing takes a while.</p> : null}
                         {payload.run.error ? <p className="text-sm text-destructive">{payload.run.error}</p> : null}
                     </div>
                 ) : (
                     <div className="grid gap-2">
-                        <p className="text-sm text-muted-foreground">{starting ? 'Waiting to start' : 'This drawing has not been analyzed yet.'}</p>
+                        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                            {starting ? <Loader2Icon className="size-4 animate-spin text-emerald-600" aria-hidden="true" /> : null}
+                            {starting ? 'Please wait. Reading this drawing takes a while.' : 'This drawing has not been analyzed yet.'}
+                        </p>
                         {starting ? (
                             <div className="grid gap-2">
                                 <p className="text-3xl font-semibold tabular-nums text-foreground">0%</p>

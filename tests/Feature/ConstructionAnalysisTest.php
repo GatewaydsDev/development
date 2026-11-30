@@ -206,6 +206,82 @@ test('analysis progress is the share of pages already read', function () {
         ->assertJsonPath('run.percent', 33);
 });
 
+test('checking the analysis reads the next page when no queue worker is running', function () {
+    config(['queue.default' => 'database']);
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::ADMIN]);
+    $user = User::factory()->create(['level_id' => $level->id]);
+    $project = Project::create([
+        'name' => 'Shielded lab',
+        'priority' => 'normal',
+        'created_by' => $user->id,
+    ]);
+    $takeoff = Takeoff::create([
+        'project_id' => $project->id,
+        'title' => 'Door takeoff',
+        'status' => 'draft',
+        'pricing_method' => 'markup',
+        'markup_rate' => '0.000000',
+        'created_by' => $user->id,
+    ]);
+    Storage::disk(config('takeoffs.disk'))->put('takeoffs/analysis-step.pdf', "%PDF-1.4\n");
+    $document = $takeoff->documents()->create([
+        'original_filename' => 'A-601.pdf',
+        'storage_path' => 'takeoffs/analysis-step.pdf',
+        'mime' => 'application/pdf',
+        'size' => 12,
+        'document_type' => 'schedule',
+        'uploaded_by' => $user->id,
+    ]);
+    app()->instance(PdfTextLayout::class, new class extends PdfTextLayout
+    {
+        public function pages(string $path): array
+        {
+            return [
+                ['page' => 1, 'width' => 612, 'height' => 792, 'items' => [
+                    ['text' => 'DOOR SCHEDULE', 'x' => 40, 'y' => 720],
+                    ['text' => '101', 'x' => 40, 'y' => 660],
+                    ['text' => "3'-0\"", 'x' => 140, 'y' => 660],
+                    ['text' => "7'-0\"", 'x' => 240, 'y' => 660],
+                ]],
+                ['page' => 2, 'width' => 612, 'height' => 792, 'items' => [
+                    ['text' => 'DOOR SCHEDULE', 'x' => 40, 'y' => 720],
+                    ['text' => '102', 'x' => 40, 'y' => 660],
+                    ['text' => "3'-0\"", 'x' => 140, 'y' => 660],
+                    ['text' => "7'-0\"", 'x' => 240, 'y' => 660],
+                ]],
+            ];
+        }
+    });
+    app()->instance(PdfPageImageRenderer::class, new class extends PdfPageImageRenderer
+    {
+        public function render(string $pdfPath, int $page, string $destination): ?string
+        {
+            return null;
+        }
+    });
+
+    $this->actingAs($user)
+        ->postJson(route('admin.takeoffs.documents.analysis.store', [$takeoff, $document]))
+        ->assertOk()
+        ->assertJsonPath('run.status', 'running')
+        ->assertJsonPath('run.pages_done', 0)
+        ->assertJsonPath('run.percent', 0);
+
+    $this->actingAs($user)
+        ->getJson(route('admin.takeoffs.documents.analysis.show', [$takeoff, $document]))
+        ->assertOk()
+        ->assertJsonPath('run.pages_done', 1)
+        ->assertJsonPath('run.pages_total', 2)
+        ->assertJsonPath('run.percent', 50);
+
+    $this->actingAs($user)
+        ->getJson(route('admin.takeoffs.documents.analysis.show', [$takeoff, $document]))
+        ->assertOk()
+        ->assertJsonPath('run.status', 'completed')
+        ->assertJsonPath('run.pages_done', 2)
+        ->assertJsonPath('run.percent', 100);
+});
+
 test('a pair is one opening and two leaves, and a coiling door is not a hinged leaf', function () {
     $inventory = new DoorScheduleInventory;
     $rows = [

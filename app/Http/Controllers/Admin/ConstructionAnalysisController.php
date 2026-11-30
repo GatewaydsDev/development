@@ -52,7 +52,9 @@ class ConstructionAnalysisController extends Controller
             ->first();
 
         if ($run) {
-            $run = app(ConstructionAnalysis::class)->releaseStale($run);
+            $analysis = app(ConstructionAnalysis::class);
+            $run = $analysis->releaseStale($run);
+            $run = $analysis->step($run);
         }
 
         return response()->json($run ? $this->payload($run) : ['run' => null, 'pages' => [], 'items' => [], 'summary' => null]);
