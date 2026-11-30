@@ -333,13 +333,28 @@
     animation: inspector-save-cue 0.28s ease-out;
   }
 
+  @keyframes unsaved-dot-blink {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.15;
+    }
+  }
+
+  .unsaved-dot-blink {
+    animation: unsaved-dot-blink 1s ease-in-out infinite;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .animate-bell-ring-loop,
     .animate-bell-shake,
     .animate-mail-alert,
     .inspector-save-pulse,
     .inspector-close-pulse,
-    .inspector-save-cue {
+    .inspector-save-cue,
+    .unsaved-dot-blink {
       animation: none;
     }
 

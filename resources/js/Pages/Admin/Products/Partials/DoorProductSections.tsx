@@ -33,6 +33,7 @@ import {
     ArrowLeftRightIcon,
     AudioLinesIcon,
     Columns3Icon,
+    ChevronDownIcon,
     DoorOpenIcon,
     FileTextIcon,
     FlameIcon,
@@ -48,7 +49,7 @@ import {
     XIcon,
     type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FieldErrors, FieldPath, PathValue } from 'react-hook-form';
 import type {
     DoorConfigurationOption,
@@ -131,11 +132,15 @@ export default function DoorProductSections({
     const soundSealRows = data.sound_seals ?? [];
     const visionLightRows = data.vision_lights ?? [];
     const thresholdRows = data.thresholds ?? [];
+    const formAnchorRef = useRef<HTMLDivElement>(null);
     const [pendingRemove, setPendingRemove] = useState<{
         label: string;
         name: string;
         remove: () => void;
     } | null>(null);
+    const markUnsaved = () => {
+        formAnchorRef.current?.closest('form')?.dispatchEvent(new Event('change', { bubbles: true }));
+    };
     const catalogs: Array<
         Omit<CatalogCardProps, 'error' | 'onAdd' | 'onAskRemove'>
     > = [
@@ -467,7 +472,7 @@ export default function DoorProductSections({
                 </div>
             </FormSection>
 
-            <div className="grid gap-4 md:grid-cols-2">
+            <div ref={formAnchorRef} className="grid gap-4 md:grid-cols-2">
                 {catalogs.map((catalog) => (
                     <CatalogCard
                         key={catalog.id}
@@ -491,6 +496,23 @@ export default function DoorProductSections({
                                     [catalog.idKey]: selectedId,
                                 })) as never,
                             )
+                        }
+                        onAskRemove={(name, optionId) =>
+                            setPendingRemove({
+                                label: catalog.entityLabel,
+                                name,
+                                remove: () => {
+                                    setData(
+                                        catalog.field,
+                                        catalog.rows.filter(
+                                            (row) =>
+                                                String(row[catalog.idKey] ?? '') !==
+                                                optionId,
+                                        ) as never,
+                                    );
+                                    markUnsaved();
+                                },
+                            })
                         }
                     />
                 ))}
@@ -625,6 +647,7 @@ export default function DoorProductSections({
                     <AlertDialogFooter>
                         <AlertDialogCancel>No, keep it</AlertDialogCancel>
                         <AlertDialogAction
+                            variant="destructive"
                             onClick={(event) => {
                                 event.preventDefault();
                                 pendingRemove?.remove();
@@ -656,6 +679,7 @@ type CatalogCardProps = {
     placeholder: string;
     error?: string;
     onChangeSelected: (ids: string[]) => void;
+    onAskRemove: (name: string, optionId: string) => void;
 };
 
 const summaryIconClass: Record<CatalogCardProps['tone'], string> = {
@@ -699,12 +723,21 @@ function CatalogCard({
     createRoute,
     catalogKey,
     entityLabel,
+    placeholder,
     error,
     onChangeSelected,
+    onAskRemove,
 }: CatalogCardProps) {
+    const rootRef = useRef<HTMLDivElement>(null);
+    const [open, setOpen] = useState(false);
     const selectedIds = rows
         .map((row) => String(row[idKey] ?? ''))
         .filter((value) => value !== '');
+    const selectedOptions = selectedIds.map((optionId) => {
+        const match = options.find((option) => String(option.id) === optionId);
+
+        return { id: optionId, name: match?.name || entityLabel };
+    });
 
     const toggle = (optionId: string) => {
         onChangeSelected(
@@ -714,6 +747,30 @@ function CatalogCard({
         );
     };
 
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+
+        const onPointerDown = (event: PointerEvent) => {
+            const target = event.target as HTMLElement | null;
+
+            if (rootRef.current?.contains(target)) {
+                return;
+            }
+
+            if (target?.closest('[role="listbox"], [role="option"], [role="dialog"], [role="alertdialog"]')) {
+                return;
+            }
+
+            setOpen(false);
+        };
+
+        window.document.addEventListener('pointerdown', onPointerDown);
+
+        return () => window.document.removeEventListener('pointerdown', onPointerDown);
+    }, [open]);
+
     return (
         <FormSection
             icon={icon}
@@ -721,59 +778,84 @@ function CatalogCard({
             description={description}
             tone={tone}
         >
-            <div className="flex flex-col gap-3">
-                {options.length > 0 ? (
-                    <div role="group" aria-label={title} className="flex min-w-0 flex-wrap gap-1.5">
-                        {options.map((option) => {
-                            const optionId = String(option.id);
-                            const checked = selectedIds.includes(optionId);
-
-                            return (
-                                <label
-                                    key={option.id}
-                                    className={cn(
-                                        'inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent bg-background/80 px-2 py-1 text-sm font-medium text-foreground',
-                                        checked && badgeToneClass[tone],
-                                    )}
-                                >
-                                    <input
-                                        type="checkbox"
-                                        name={id}
-                                        className="size-3.5 shrink-0 rounded border-input"
-                                        checked={checked}
-                                        onChange={() => toggle(optionId)}
-                                    />
-                                    <span className="min-w-0 wrap-break-word">{option.name}</span>
-                                </label>
-                            );
-                        })}
-                    </div>
-                ) : (
-                    <p className="text-sm text-muted-foreground">No {entityLabel}s yet. Add one below.</p>
-                )}
-                <CreatableSelect
+            <div ref={rootRef} className="grid min-w-0 gap-2">
+                <div
                     id={id}
-                    label=""
-                    ariaLabel={`Add a new ${entityLabel}`}
-                    value=""
-                    options={options}
-                    popup
-                    clearOnSelect
-                    disabledIds={selectedIds}
-                    createRoute={createRoute}
-                    catalogKey={catalogKey}
-                    entityLabel={entityLabel}
-                    placeholder={`Add a new ${entityLabel}`}
-                    hint="Check the ones this door uses. Add a new one here if it is not in the list."
-                    error={error}
-                    onChange={(selectedId) => {
-                        if (!selectedId || selectedIds.includes(selectedId)) {
-                            return;
-                        }
+                    role="combobox"
+                    aria-expanded={open}
+                    aria-label={placeholder}
+                    className="flex min-h-11 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-1.5 text-left"
+                    onClick={() => setOpen((current) => !current)}
+                >
+                    <span className="flex min-w-0 flex-1 flex-wrap gap-1">
+                        {selectedOptions.length > 0 ? selectedOptions.map((option) => (
+                            <span key={option.id} className={cn('inline-flex max-w-full items-center gap-1 rounded-md border py-0.5 pl-2 pr-1 text-sm font-medium wrap-break-word', badgeToneClass[tone])}>
+                                {option.name}
+                                <button
+                                    type="button"
+                                    className="rounded-full p-0.5 text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                                    aria-label={`Remove ${option.name}`}
+                                    onClick={(event) => {
+                                        event.stopPropagation();
+                                        onAskRemove(option.name, option.id);
+                                    }}
+                                >
+                                    <XIcon className="size-3.5" />
+                                </button>
+                            </span>
+                        )) : (
+                            <span className="text-sm text-muted-foreground">{placeholder}</span>
+                        )}
+                    </span>
+                    <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
+                </div>
+                {open ? (
+                    <div className="overflow-hidden rounded-md border border-border bg-background shadow-sm">
+                        <div className="border-b border-border p-2" onClick={(event) => event.stopPropagation()}>
+                            <CreatableSelect
+                                id={`${id}-create`}
+                                label=""
+                                ariaLabel={placeholder}
+                                value=""
+                                options={options}
+                                clearOnSelect
+                                disabledIds={selectedIds}
+                                createRoute={createRoute}
+                                catalogKey={catalogKey}
+                                entityLabel={entityLabel}
+                                placeholder={placeholder}
+                                onChange={(selectedId) => {
+                                    if (!selectedId || selectedIds.includes(selectedId)) {
+                                        return;
+                                    }
 
-                        onChangeSelected([...selectedIds, selectedId]);
-                    }}
-                />
+                                    onChangeSelected([...selectedIds, selectedId]);
+                                }}
+                            />
+                        </div>
+                        <div role="group" aria-label={title} className="grid max-h-56 gap-0.5 overflow-y-auto p-1.5">
+                            {options.map((option) => {
+                                const optionId = String(option.id);
+                                const checked = selectedIds.includes(optionId);
+
+                                return (
+                                    <label key={option.id} className={cn('flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm', checked && 'bg-emerald-50 dark:bg-emerald-950/40')}>
+                                        <input
+                                            type="checkbox"
+                                            name={id}
+                                            className="size-3.5 shrink-0 rounded border-input"
+                                            checked={checked}
+                                            onChange={() => toggle(optionId)}
+                                        />
+                                        <span className="min-w-0 wrap-break-word">{option.name}</span>
+                                    </label>
+                                );
+                            })}
+                            {options.length === 0 ? <p className="px-2 py-2 text-sm text-muted-foreground">No {entityLabel}s yet.</p> : null}
+                        </div>
+                    </div>
+                ) : null}
+                <InputError message={error} />
             </div>
         </FormSection>
     );

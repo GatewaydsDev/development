@@ -131,7 +131,7 @@ export default function FormActionFab({
     const fab = (
         <div
             ref={rootRef}
-            className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(0.75rem,env(safe-area-inset-right))] z-[45] flex w-14 flex-col items-center gap-1.5 sm:bottom-8 sm:right-5 sm:w-16 sm:gap-2 landscape:bottom-3 landscape:right-3 landscape:w-12 landscape:gap-1"
+            className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(0.75rem,env(safe-area-inset-right))] z-[45] flex w-max flex-col items-center gap-1.5 overflow-visible sm:bottom-8 sm:right-5 sm:gap-2 landscape:bottom-3 landscape:right-3 landscape:gap-1"
         >
             <div
                 className={cn(
@@ -300,26 +300,28 @@ export default function FormActionFab({
                 })}
             </div>
 
-            <Button
-                type="button"
-                className={cn(
-                    'relative size-14 sm:size-16 landscape:size-12 rounded-full bg-primary text-primary-foreground shadow-xl shadow-primary/20 transition hover:scale-105 hover:bg-primary/90',
-                    unsaved && 'ring-2 ring-red-600 ring-offset-2',
-                )}
-                aria-expanded={isOpen}
-                aria-label={unsaved ? 'Toggle form actions. Changes are not saved.' : 'Toggle form actions'}
-                onClick={() => setIsOpen((current) => !current)}
-            >
-                {unsaved ? <span className="absolute top-1 right-1 size-3 rounded-full bg-red-600 ring-2 ring-white" /> : null}
-                <MenuIcon
+            <span className="relative">
+                <Button
+                    type="button"
                     className={cn(
-                        'size-6 sm:size-7 landscape:size-5 transition duration-200',
-                        isOpen && 'rotate-45',
+                        'size-14 sm:size-16 landscape:size-12 rounded-full bg-primary text-primary-foreground shadow-xl shadow-primary/20 transition hover:scale-105 hover:bg-primary/90',
+                        unsaved && 'ring-2 ring-red-600 ring-offset-2',
                     )}
-                />
-            </Button>
+                    aria-expanded={isOpen}
+                    aria-label={unsaved ? 'Toggle form actions. Changes are not saved.' : 'Toggle form actions'}
+                    onClick={() => setIsOpen((current) => !current)}
+                >
+                    <MenuIcon
+                        className={cn(
+                            'size-6 sm:size-7 landscape:size-5 transition duration-200',
+                            isOpen && 'rotate-45',
+                        )}
+                    />
+                </Button>
+                {unsaved ? <span className="unsaved-dot-blink pointer-events-none absolute -top-1.5 -right-1.5 size-3.5 rounded-full bg-red-600 ring-2 ring-background" /> : null}
+            </span>
             <span className={cn(
-                'w-max whitespace-nowrap rounded-full bg-background/90 px-2.5 py-0.5 text-[11px] sm:text-xs font-semibold uppercase tracking-wide shadow-sm ring-1 backdrop-blur',
+                'w-max whitespace-nowrap rounded-full bg-background/90 px-3.5 py-1 text-[11px] sm:px-4 sm:text-xs font-semibold uppercase tracking-wide shadow-sm ring-1 backdrop-blur',
                 unsaved ? 'text-red-700 ring-red-300 dark:text-red-300 dark:ring-red-500/60' : 'text-muted-foreground ring-border',
             )}>
                 {unsaved ? 'Not saved' : 'Actions'}
