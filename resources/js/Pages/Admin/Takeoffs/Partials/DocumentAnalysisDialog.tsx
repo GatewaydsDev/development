@@ -68,6 +68,7 @@ type AnalysisPayload = {
         mode: string | null;
         pages_total: number;
         pages_done: number;
+        percent: number;
         error: string | null;
         verified_at: string | null;
     } | null;
@@ -193,43 +194,19 @@ export default function DocumentAnalysisDialog({
     const summary = payload?.summary;
     const pagesTotal = payload?.run?.pages_total ?? 0;
     const pagesDone = payload?.run?.pages_done ?? 0;
-    const waiting = starting || (running && pagesTotal === 0);
-    const serverPercent = payload?.run?.status === 'completed'
-        ? 100
-        : pagesTotal > 0
-            ? Math.min(99, Math.round((pagesDone / pagesTotal) * 100))
-            : 0;
-    const [shown, setShown] = useState(0);
-    const startedAt = useRef<number | null>(null);
+    const percent = payload?.run?.status === 'completed' ? 100 : (payload?.run?.percent ?? 0);
     const showProgress = starting || running || saving || pagesTotal > 0 || payload?.run?.status === 'completed';
-
-    useEffect(() => {
-        if (!open) {
-            startedAt.current = null;
-            setShown(0);
-
-            return;
-        }
-
-        if (payload?.run?.status === 'completed') {
-            setShown(100);
-
-            return;
-        }
-
-        if (!running && !starting) {
-            return;
-        }
-
-        startedAt.current ??= Date.now();
-        const timer = window.setInterval(() => {
-            const elapsed = Date.now() - (startedAt.current ?? Date.now());
-            const moving = Math.min(90, 4 + Math.round(elapsed / 280));
-            setShown((current) => Math.max(current, serverPercent, moving));
-        }, 200);
-
-        return () => window.clearInterval(timer);
-    }, [open, running, starting, serverPercent, payload?.run?.status]);
+    const progressLabel = saving
+        ? 'Saving the analysis'
+        : payload?.run?.status === 'completed'
+            ? 'Opening the door schedule'
+            : payload?.run?.status === 'failed'
+                ? 'Stopped'
+                : payload?.run?.status === 'queued'
+                    ? 'Waiting to start'
+                    : pagesTotal > 0
+                        ? `${pagesDone} of ${pagesTotal} pages read`
+                        : 'Opening the drawing';
 
     const send = async (url: string, method: string, body: Record<string, unknown>) => {
         const response = await fetch(url, {
@@ -342,24 +319,6 @@ export default function DocumentAnalysisDialog({
         }
     };
 
-    const saveInventory = async () => {
-        if (!documentId) {
-            return;
-        }
-
-        setSaving(true);
-        setError(null);
-
-        try {
-            await send(route('admin.takeoffs.documents.inventory.save', [takeoffUuid, documentId]), 'POST', {});
-            await load();
-        } catch {
-            setError('The verified takeoff could not be saved.');
-        } finally {
-            setSaving(false);
-        }
-    };
-
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-5xl">
@@ -373,16 +332,15 @@ export default function DocumentAnalysisDialog({
                 {payload?.run ? (
                     <div className="grid gap-2">
                         <div className="flex items-end justify-between gap-3">
-                            <p className="text-3xl font-semibold tabular-nums text-foreground">{shown}%</p>
+                            <p className="text-3xl font-semibold tabular-nums text-foreground">{percent}%</p>
                             <p className="pb-1 text-sm text-muted-foreground">
-                                {saving ? 'Saving the analysis' : waiting ? 'Opening the PDF' : payload.run.status === 'completed' ? 'Opening the door schedule' : payload.run.status === 'failed' ? 'Stopped' : 'Reading'}
-                                {pagesTotal > 0 ? ` ${pagesDone} of ${pagesTotal} pages` : ''}
+                                {progressLabel}
                                 {payload.run.verified_at ? ` Verified ${payload.run.verified_at}.` : ''}
                             </p>
                         </div>
                         {showProgress ? (
-                            <div className="relative h-3 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={shown} aria-valuemin={0} aria-valuemax={100} aria-label="Drawing analysis progress">
-                                <div className={`h-full rounded-full transition-[width] duration-300 ease-out ${payload.run.status === 'failed' ? 'bg-destructive' : 'bg-emerald-600'}`} style={{ width: `${shown}%` }} />
+                            <div className="relative h-3 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label="Drawing analysis progress">
+                                <div className={`h-full rounded-full ${payload.run.status === 'failed' ? 'bg-destructive' : 'bg-emerald-600'}`} style={{ width: `${percent}%` }} />
                             </div>
                         ) : null}
                         {payload.run.error ? <p className="text-sm text-destructive">{payload.run.error}</p> : null}
@@ -498,14 +456,6 @@ export default function DocumentAnalysisDialog({
                         </div>
                     </form>
                 ) : null}
-                <div className="flex justify-end gap-2">
-                    <Button type="button" variant="outline" className="rounded-lg" disabled={saving || running || !summary || summary.openings === 0} onClick={saveInventory}>
-                        {payload?.run?.verified_at ? 'Save verified takeoff again' : 'Save verified takeoff'}
-                    </Button>
-                    <Button type="button" className="rounded-lg" disabled={starting || running || documentId === null} onClick={start}>
-                        {running ? 'Reading the drawing' : 'Start analysis'}
-                    </Button>
-                </div>
             </DialogContent>
         </Dialog>
     );

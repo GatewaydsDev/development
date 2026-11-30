@@ -193,6 +193,22 @@ class ConstructionAnalysisController extends Controller
         });
     }
 
+    private function percent(TakeoffAnalysisRun $run): int
+    {
+        if ($run->status === 'completed') {
+            return 100;
+        }
+
+        $total = (int) $run->pages_total;
+        $done = min((int) $run->pages_done, $total);
+
+        if ($total < 1 || $done < 1) {
+            return 0;
+        }
+
+        return (int) floor($done * 100 / $total);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -208,6 +224,7 @@ class ConstructionAnalysisController extends Controller
                 'mode' => $run->mode,
                 'pages_total' => $run->pages_total,
                 'pages_done' => $run->pages_done,
+                'percent' => $this->percent($run),
                 'error' => $run->error,
                 'verified_at' => $run->verified_at?->format('m/d/Y g:i A'),
             ],

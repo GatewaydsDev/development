@@ -15,10 +15,7 @@ class AnalyzeConstructionDocument implements ShouldQueue
 
     public int $timeout = 240;
 
-    public function __construct(public readonly int $runId)
-    {
-        $this->onQueue('analysis');
-    }
+    public function __construct(public readonly int $runId) {}
 
     public function handle(ConstructionAnalysis $analysis): void
     {

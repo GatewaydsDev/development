@@ -2,6 +2,7 @@
 
 use App\Models\Project;
 use App\Models\Takeoff;
+use App\Models\TakeoffAnalysisRun;
 use App\Models\TakeoffDocument;
 use App\Models\TakeoffExtractedItem;
 use App\Models\User;
@@ -148,7 +149,9 @@ test('a drawing analysis counts one explicit door and does not count the copy', 
         ->postJson(route('admin.takeoffs.documents.analysis.store', [$takeoff, $document]))
         ->assertOk()
         ->assertJsonPath('run.status', 'completed')
-        ->assertJsonPath('run.pages_total', 2);
+        ->assertJsonPath('run.pages_total', 2)
+        ->assertJsonPath('run.pages_done', 2)
+        ->assertJsonPath('run.percent', 100);
 
     $counted = TakeoffExtractedItem::query()->where('counted', true)->get();
     $copies = TakeoffExtractedItem::query()->whereNotNull('duplicate_of_id')->get();
@@ -160,6 +163,47 @@ test('a drawing analysis counts one explicit door and does not count the copy', 
         ->and($counted->first()->leaf_count)->toBe(1)
         ->and($copies)->toHaveCount(1)
         ->and($copies->first()->counted)->toBeFalse();
+});
+
+test('analysis progress is the share of pages already read', function () {
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::ADMIN]);
+    $user = User::factory()->create(['level_id' => $level->id]);
+    $project = Project::create([
+        'name' => 'Shielded lab',
+        'priority' => 'normal',
+        'created_by' => $user->id,
+    ]);
+    $takeoff = Takeoff::create([
+        'project_id' => $project->id,
+        'title' => 'Door takeoff',
+        'status' => 'draft',
+        'pricing_method' => 'markup',
+        'markup_rate' => '0.000000',
+        'created_by' => $user->id,
+    ]);
+    $document = $takeoff->documents()->create([
+        'original_filename' => 'A-601.pdf',
+        'storage_path' => 'takeoffs/analysis-progress.pdf',
+        'mime' => 'application/pdf',
+        'size' => 12,
+        'document_type' => 'schedule',
+        'uploaded_by' => $user->id,
+    ]);
+    TakeoffAnalysisRun::query()->create([
+        'takeoff_id' => $takeoff->id,
+        'takeoff_document_id' => $document->id,
+        'status' => 'running',
+        'pages_total' => 3,
+        'pages_done' => 1,
+        'created_by' => $user->id,
+    ]);
+
+    $this->actingAs($user)
+        ->getJson(route('admin.takeoffs.documents.analysis.show', [$takeoff, $document]))
+        ->assertOk()
+        ->assertJsonPath('run.pages_done', 1)
+        ->assertJsonPath('run.pages_total', 3)
+        ->assertJsonPath('run.percent', 33);
 });
 
 test('a pair is one opening and two leaves, and a coiling door is not a hinged leaf', function () {

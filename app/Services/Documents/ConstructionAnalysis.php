@@ -77,7 +77,7 @@ class ConstructionAnalysis
         }
 
         try {
-            $pages = $this->readPages($path);
+            $pages = $this->readPages($run, $path);
         } catch (\Throwable $exception) {
             $run->forceFill([
                 'status' => 'failed',
@@ -88,11 +88,11 @@ class ConstructionAnalysis
             return false;
         }
 
-        if ($run->status === 'queued') {
+        if ((int) $run->pages_total !== count($pages)) {
             $run->forceFill([
                 'status' => 'running',
                 'pages_total' => count($pages),
-                'mode' => $this->vision->available() ? 'vision' : 'text',
+                'mode' => $run->mode ?: ($this->vision->available() ? 'vision' : 'text'),
             ])->save();
         }
 
@@ -282,9 +282,6 @@ class ConstructionAnalysis
         return strtoupper((string) preg_replace('/[^A-Z0-9]/i', '', (string) $value));
     }
 
-    /**
-     * @return list<array{page: int, width: float, height: float, items: list<array{text: string, x: float, y: float}>}>
-     */
     public function releaseStale(TakeoffAnalysisRun $run): TakeoffAnalysisRun
     {
         if (! in_array($run->status, ['queued', 'running'], true) || $this->queued($run)) {
@@ -305,21 +302,38 @@ class ConstructionAnalysis
 
     private function queued(TakeoffAnalysisRun $run): bool
     {
+        $connection = (string) config('queue.default');
+
         return DB::table('jobs')
-            ->where('queue', 'analysis')
+            ->where('queue', (string) config("queue.connections.{$connection}.queue", 'default'))
             ->where('payload', 'like', '%AnalyzeConstructionDocument%')
             ->where('payload', 'like', '%i:'.$run->id.';%')
             ->exists();
     }
 
-    private function readPages(string $path): array
+    /**
+     * @return list<array{page: int, width: float, height: float, items: list<array{text: string, x: float, y: float}>}>
+     */
+    private function readPages(TakeoffAnalysisRun $run, string $path): array
     {
         if ($this->path === $path && $this->pages !== null) {
             return $this->pages;
         }
 
+        $relative = 'takeoffs/'.$run->takeoff_id.'/analysis/'.$run->id.'/pages.json';
+        $disk = Storage::disk(config('takeoffs.disk'));
+
+        if ($disk->exists($relative)) {
+            $stored = json_decode($disk->get($relative), true);
+            $this->path = $path;
+            $this->pages = is_array($stored) ? $stored : [];
+
+            return $this->pages;
+        }
+
         $this->path = $path;
         $this->pages = $this->layout->pages($path);
+        $disk->put($relative, json_encode($this->pages) ?: '[]');
 
         return $this->pages;
     }
