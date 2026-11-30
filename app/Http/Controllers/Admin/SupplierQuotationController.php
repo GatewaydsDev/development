@@ -229,6 +229,8 @@ class SupplierQuotationController extends Controller
             'country' => ['nullable', 'string', 'size:2'],
             'email_address' => ['nullable', 'email:filter', 'max:255'],
             'notes' => ['nullable', 'string'],
+            'product_name' => ['nullable', 'string', 'max:255'],
+            'service_name' => ['nullable', 'string', 'max:255'],
         ]);
 
         $contact = ContactDirectoryContact::query()->create([
@@ -261,8 +263,38 @@ class SupplierQuotationController extends Controller
         }
 
         $contact->load('company:id,name', 'manufacturer:id,name');
+        $payload = ['supplier' => $this->supplierOption($contact)];
+        $productName = trim((string) ($data['product_name'] ?? ''));
+        $serviceName = trim((string) ($data['service_name'] ?? ''));
 
-        return response()->json(['supplier' => $this->supplierOption($contact)]);
+        if ($productName !== '') {
+            $manufacturer = Manufacturer::query()->findOrFail((int) $data['manufacturer_id']);
+            $product = Product::query()
+                ->where('manufacturer_id', $manufacturer->id)
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($productName)])
+                ->first();
+
+            if (! $product) {
+                $product = Product::query()->create([
+                    'name' => $productName,
+                    'manufacturer_id' => $manufacturer->id,
+                    'kind' => preg_match('/\bwindows?\b/i', $productName) === 1 ? Product::KIND_WINDOW : Product::KIND_DOOR,
+                ]);
+            }
+
+            $product->load(['manufacturer:id,name', 'category:id,name', 'subcategory:id,name']);
+            $payload['product'] = $this->productOption($product);
+            $payload['manufacturer'] = ['id' => $manufacturer->id, 'name' => $manufacturer->name];
+        }
+
+        if ($serviceName !== '') {
+            $service = Service::query()
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($serviceName)])
+                ->first() ?? Service::query()->create(['name' => $serviceName]);
+            $payload['service'] = ['id' => $service->id, 'name' => $service->name];
+        }
+
+        return response()->json($payload);
     }
 
     public function linkManufacturer(Request $request, ContactDirectoryContact $contact): JsonResponse
@@ -301,26 +333,107 @@ class SupplierQuotationController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'manufacturer_id' => ['required', 'integer', 'exists:manufacturers,id'],
+            'manufacturer_id' => ['nullable', 'integer', 'exists:manufacturers,id'],
+            'supplier_name' => ['nullable', 'string', 'max:255'],
+            'contact_id' => ['nullable', 'integer', Rule::exists(ContactDirectoryContact::class, 'id')->where('contact_type', 'supplier')->whereNull('deleted_at')],
         ]);
         $name = trim($data['name']);
-        $manufacturerId = (int) $data['manufacturer_id'];
+        $supplier = null;
+        $manufacturer = null;
+
+        if (filled($data['manufacturer_id'] ?? null)) {
+            $manufacturer = Manufacturer::query()->findOrFail((int) $data['manufacturer_id']);
+        } elseif (filled($data['contact_id'] ?? null)) {
+            $supplier = ContactDirectoryContact::query()->findOrFail((int) $data['contact_id']);
+            $manufacturer = $this->manufacturerForSupplier($supplier);
+        } elseif (filled($data['supplier_name'] ?? null)) {
+            $supplierName = trim((string) $data['supplier_name']);
+            $manufacturer = $this->manufacturerNamed($supplierName);
+            $supplier = $this->supplierNamed($request, $supplierName, $manufacturer);
+        }
+
+        if ($manufacturer === null) {
+            throw ValidationException::withMessages([
+                'supplier_name' => 'Enter the supplier name and the product name.',
+            ]);
+        }
+
         $product = Product::query()
-            ->where('manufacturer_id', $manufacturerId)
+            ->where('manufacturer_id', $manufacturer->id)
             ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
             ->first();
 
         if (! $product) {
             $product = Product::query()->create([
                 'name' => $name,
-                'manufacturer_id' => $manufacturerId,
+                'manufacturer_id' => $manufacturer->id,
                 'kind' => preg_match('/\bwindows?\b/i', $name) === 1 ? Product::KIND_WINDOW : Product::KIND_DOOR,
             ]);
         }
 
         $product->load(['manufacturer:id,name', 'category:id,name', 'subcategory:id,name']);
+        $payload = [
+            'product' => $this->productOption($product),
+            'manufacturer' => ['id' => $manufacturer->id, 'name' => $manufacturer->name],
+        ];
 
-        return response()->json(['product' => $this->productOption($product)]);
+        if ($supplier) {
+            $supplier->load('company:id,name', 'manufacturer:id,name');
+            $payload['supplier'] = $this->supplierOption($supplier);
+        }
+
+        return response()->json($payload);
+    }
+
+    private function manufacturerNamed(string $name): Manufacturer
+    {
+        $manufacturer = Manufacturer::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->first();
+
+        return $manufacturer ?? Manufacturer::query()->create(['name' => $name]);
+    }
+
+    private function manufacturerForSupplier(ContactDirectoryContact $supplier): Manufacturer
+    {
+        if ($supplier->manufacturer_id) {
+            return Manufacturer::query()->findOrFail((int) $supplier->manufacturer_id);
+        }
+
+        $manufacturer = $this->manufacturerNamed($supplier->supplierLabel());
+        $supplier->update(['manufacturer_id' => $manufacturer->id]);
+
+        return $manufacturer;
+    }
+
+    private function supplierNamed(Request $request, string $name, Manufacturer $manufacturer): ContactDirectoryContact
+    {
+        $needle = mb_strtolower($name);
+        $supplier = ContactDirectoryContact::query()
+            ->with('company:id,name')
+            ->where('contact_type', 'supplier')
+            ->get()
+            ->first(function (ContactDirectoryContact $contact) use ($needle): bool {
+                return mb_strtolower($contact->supplierLabel()) === $needle
+                    || mb_strtolower($contact->fullName()) === $needle;
+            });
+
+        if ($supplier) {
+            if (! $supplier->manufacturer_id) {
+                $supplier->update(['manufacturer_id' => $manufacturer->id]);
+            }
+
+            return $supplier;
+        }
+
+        return ContactDirectoryContact::query()->create([
+            'first_name' => $name,
+            'supplier_name' => $name,
+            'manufacturer_id' => $manufacturer->id,
+            'contact_type' => 'supplier',
+            'owner_id' => $request->user()->id,
+            'is_active' => true,
+        ]);
     }
 
     public function readPdf(Request $request): JsonResponse
@@ -961,7 +1074,9 @@ class SupplierQuotationController extends Controller
             'expires_at' => $quotation->expires_at?->toDateString(),
             'expired' => $quotation->expired(),
             'openings' => $quotation->openings
+                ->sortBy(fn (TakeoffOpening $opening): int => (int) $opening->id)
                 ->map(fn (TakeoffOpening $opening): array => [
+                    'id' => $opening->id,
                     'label' => trim($opening->label().' · '.ucfirst((string) $opening->opening_type)),
                     'decision' => $opening->pivot->decision ?? 'pending',
                 ])
@@ -1116,7 +1231,7 @@ class SupplierQuotationController extends Controller
                     'id' => $takeoff->id,
                     'label' => trim(($projectLabel !== '' ? $projectLabel.' · ' : '').$takeoff->title.$revision),
                     'openings' => $takeoff->openings
-                        ->sortBy(fn (TakeoffOpening $opening): string => $opening->label())
+                        ->sortBy(fn (TakeoffOpening $opening): int => (int) $opening->id)
                         ->map(fn (TakeoffOpening $opening): array => [
                             'id' => $opening->id,
                             'label' => $opening->label().' · '.ucfirst((string) $opening->opening_type),

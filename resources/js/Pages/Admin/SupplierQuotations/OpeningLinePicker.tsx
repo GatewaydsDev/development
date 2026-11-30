@@ -193,7 +193,7 @@ export default function OpeningLinePicker({
                         )}
                         {choices.length === 0 ? (
                             <p className="text-sm text-muted-foreground">
-                                {chooser?.kind === 'service' ? 'No services yet.' : productsReady ? 'No products for this manufacturer.' : 'Link a manufacturer to choose products.'}
+                                {chooser?.kind === 'service' ? 'No services yet.' : productsReady ? 'No products for this supplier yet.' : 'Select a supplier first.'}
                             </p>
                         ) : null}
                     </div>

@@ -77,7 +77,8 @@ class SupplierQuotation extends Model
     {
         return $this->belongsToMany(TakeoffOpening::class, 'supplier_quotation_openings')
             ->withPivot('decision')
-            ->withTimestamps();
+            ->withTimestamps()
+            ->orderBy('takeoff_openings.id');
     }
 
     public function creator(): BelongsTo

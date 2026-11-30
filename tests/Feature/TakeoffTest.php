@@ -2641,6 +2641,71 @@ test('a supplier product can be created for that manufacturer', function () {
     ])->assertOk()->assertJsonPath('product.kind', Product::KIND_WINDOW);
 });
 
+test('a missing supplier can be added with a product name', function () {
+    $admin = takeoffUser();
+
+    $this->actingAs($admin)->postJson(route('admin.supplier-quotations.products.store'), [
+        'supplier_name' => 'Overly Door',
+        'name' => 'SCIF hollow metal leaf',
+    ])->assertOk()
+        ->assertJsonPath('supplier.label', 'Overly Door')
+        ->assertJsonPath('product.name', 'SCIF hollow metal leaf');
+
+    $supplier = ContactDirectoryContact::query()->where('supplier_name', 'Overly Door')->first();
+    $product = Product::query()->where('name', 'SCIF hollow metal leaf')->first();
+
+    expect($supplier)->not->toBeNull()
+        ->and($supplier->contact_type)->toBe('supplier')
+        ->and($supplier->manufacturer_id)->not->toBeNull()
+        ->and($product)->not->toBeNull()
+        ->and($product->manufacturer_id)->toBe($supplier->manufacturer_id);
+
+    $this->actingAs($admin)->postJson(route('admin.supplier-quotations.products.store'), [
+        'supplier_name' => 'Overly Door',
+        'name' => 'SCIF hollow metal leaf',
+    ])->assertOk()
+        ->assertJsonPath('supplier.id', $supplier->id)
+        ->assertJsonPath('product.id', $product->id);
+
+    expect(ContactDirectoryContact::query()->where('supplier_name', 'Overly Door')->count())->toBe(1)
+        ->and(Product::query()->where('name', 'SCIF hollow metal leaf')->count())->toBe(1);
+});
+
+test('a new supplier can include a product and a service', function () {
+    $admin = takeoffUser();
+    $manufacturer = Manufacturer::query()->create(['name' => 'Overly']);
+
+    $this->actingAs($admin)->postJson(route('admin.supplier-quotations.suppliers.store'), [
+        'first_name' => 'Pat',
+        'manufacturer_id' => $manufacturer->id,
+        'product_name' => 'SCIF leaf',
+        'service_name' => 'Hang and align',
+    ])->assertOk()
+        ->assertJsonPath('supplier.label', 'Pat')
+        ->assertJsonPath('product.name', 'SCIF leaf')
+        ->assertJsonPath('product.manufacturer_id', $manufacturer->id)
+        ->assertJsonPath('service.name', 'Hang and align');
+
+    $product = Product::query()->where('name', 'SCIF leaf')->first();
+    $service = Service::query()->where('name', 'Hang and align')->first();
+
+    expect($product)->not->toBeNull()
+        ->and($product->manufacturer_id)->toBe($manufacturer->id)
+        ->and($service)->not->toBeNull();
+
+    $this->actingAs($admin)->postJson(route('admin.supplier-quotations.suppliers.store'), [
+        'first_name' => 'Sam',
+        'manufacturer_id' => $manufacturer->id,
+        'product_name' => 'SCIF leaf',
+        'service_name' => 'Hang and align',
+    ])->assertOk()
+        ->assertJsonPath('product.id', $product->id)
+        ->assertJsonPath('service.id', $service->id);
+
+    expect(Product::query()->where('name', 'SCIF leaf')->count())->toBe(1)
+        ->and(Service::query()->where('name', 'Hang and align')->count())->toBe(1);
+});
+
 test('supplier quotations are numbered for the year', function () {
     $year = now()->year;
 

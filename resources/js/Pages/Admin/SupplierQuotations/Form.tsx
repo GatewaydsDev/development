@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import PhoneInput, { formatPhoneNumber } from '@/Components/PhoneInput';
 import RichTextEditor from '@/Components/RichTextEditor';
 import { notesToHtml } from '@/lib/notesHtml';
+import CreatableSelect from '@/Components/CreatableSelect';
 import OpeningLinePicker, { type OpeningLine } from '@/Pages/Admin/SupplierQuotations/OpeningLinePicker';
 import { productSummaryLine } from '@/Pages/Admin/Takeoffs/Partials/ProductPicker';
 import { money } from '@/Pages/Admin/Takeoffs/types';
@@ -151,7 +152,8 @@ const emptySupplier = {
     phone_number: '',
     country: 'US',
     email_address: '',
-    notes: '',
+    product_name: '',
+    service_name: '',
 };
 
 function nextQuoteKey(): string {
@@ -367,13 +369,17 @@ export default function Form({
     const [suppliers, setSuppliers] = useState(supplierOptions);
     const [manufacturers, setManufacturers] = useState(manufacturerOptions);
     const [catalog, setCatalog] = useState<CatalogItem[]>(products);
-    const [manufacturerName, setManufacturerName] = useState('');
-    const [manufacturerSaving, setManufacturerSaving] = useState(false);
+    const [serviceOptions, setServiceOptions] = useState(services);
     const [productOpen, setProductOpen] = useState(false);
     const [productQuoteIndex, setProductQuoteIndex] = useState(0);
     const [productName, setProductName] = useState('');
     const [productSaving, setProductSaving] = useState(false);
     const [productError, setProductError] = useState('');
+    const [quickOpen, setQuickOpen] = useState(false);
+    const [quickSupplier, setQuickSupplier] = useState('');
+    const [quickProduct, setQuickProduct] = useState('');
+    const [quickError, setQuickError] = useState('');
+    const [quickSaving, setQuickSaving] = useState(false);
     const [supplierOpen, setSupplierOpen] = useState(false);
     const [supplierDraft, setSupplierDraft] = useState(emptySupplier);
     const [supplierErrors, setSupplierErrors] = useState<Record<string, string>>({});
@@ -531,9 +537,16 @@ export default function Form({
                     'X-XSRF-TOKEN': csrf(),
                 },
                 body: JSON.stringify({
-                    ...supplierDraft,
+                    first_name: supplierDraft.first_name,
+                    last_name: supplierDraft.last_name,
+                    job_title: supplierDraft.job_title,
                     company_id: supplierDraft.company_id || null,
                     manufacturer_id: supplierDraft.manufacturer_id || null,
+                    phone_number: supplierDraft.phone_number,
+                    country: supplierDraft.country,
+                    email_address: supplierDraft.email_address,
+                    product_name: supplierDraft.product_name.trim() || null,
+                    service_name: supplierDraft.service_name.trim() || null,
                 }),
             });
             const body = await response.json().catch(() => ({}));
@@ -552,10 +565,40 @@ export default function Form({
             }
 
             const supplier = body.supplier as SupplierOption;
+            const product = body.product as CatalogItem | undefined;
+            const service = body.service as { id: number; name: string } | undefined;
             setSuppliers((current) => current.some((item) => item.id === supplier.id) ? current : [...current, supplier].sort((a, b) => a.label.localeCompare(b.label)));
+
+            if (product) {
+                rememberProduct(product);
+            }
+
+            if (service) {
+                setServiceOptions((current) => current.some((item) => item.id === service.id) ? current : [...current, service].sort((left, right) => left.name.localeCompare(right.name)));
+            }
+
             form.setData((current) => ({
                 ...current,
-                quotes: current.quotes.map((item, itemIndex) => itemIndex === supplierQuoteIndex ? { ...item, contact_id: String(supplier.id) } : item),
+                quotes: current.quotes.map((item, itemIndex) => {
+                    if (itemIndex !== supplierQuoteIndex) {
+                        return item;
+                    }
+
+                    const products = product && !item.products.some((line) => line.product_id === String(product.id))
+                        ? [...item.products, { product_id: String(product.id), unit_price: '', notes: '' }]
+                        : item.products;
+                    const openingLines = service
+                        ? item.opening_ids.reduce<OpeningLine[]>((lines, openingId) => {
+                            if (lines.some((line) => line.opening_id === openingId && line.service_id === String(service.id))) {
+                                return lines;
+                            }
+
+                            return [...lines, { opening_id: openingId, product_id: '', service_id: String(service.id), unit_price: '', notes: '' }];
+                        }, item.opening_lines)
+                        : item.opening_lines;
+
+                    return { ...item, contact_id: String(supplier.id), products, opening_lines: openingLines };
+                }),
             }));
             setSupplierDraft(emptySupplier);
             setSupplierOpen(false);
@@ -570,8 +613,6 @@ export default function Form({
         if (trimmed === '') {
             return null;
         }
-
-        setManufacturerSaving(true);
 
         try {
             const response = await fetch(route('admin.supplier-quotations.manufacturers.store'), {
@@ -592,11 +633,10 @@ export default function Form({
 
             const manufacturer = body.manufacturer as ManufacturerOption;
             setManufacturers((current) => current.some((item) => item.id === manufacturer.id) ? current : [...current, manufacturer].sort((a, b) => a.name.localeCompare(b.name)));
-            setManufacturerName('');
 
             return manufacturer;
-        } finally {
-            setManufacturerSaving(false);
+        } catch {
+            return null;
         }
     };
 
@@ -625,13 +665,61 @@ export default function Form({
         setSuppliers((current) => current.map((item) => item.id === supplier.id ? supplier : item));
     };
 
+    const rememberSupplier = (supplier: SupplierOption) => {
+        setSuppliers((current) => current.some((item) => item.id === supplier.id)
+            ? current.map((item) => item.id === supplier.id ? supplier : item)
+            : [...current, supplier].sort((left, right) => left.label.localeCompare(right.label)));
+    };
+
+    const rememberManufacturer = (manufacturer: ManufacturerOption) => {
+        setManufacturers((current) => current.some((item) => item.id === manufacturer.id) ? current : [...current, manufacturer].sort((left, right) => left.name.localeCompare(right.name)));
+    };
+
+    const rememberProduct = (product: CatalogItem) => {
+        setCatalog((current) => current.some((item) => item.id === product.id) ? current : [...current, product].sort((left, right) => left.name.localeCompare(right.name)));
+    };
+
+    const saveNamedProduct = async (payload: { name: string; manufacturer_id?: number; contact_id?: string; supplier_name?: string }) => {
+        const response = await fetch(route('admin.supplier-quotations.products.store'), {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': csrf(),
+            },
+            body: JSON.stringify(payload),
+        });
+        const body = await response.json().catch(() => ({}));
+
+        if (!response.ok || !body.product) {
+            return null;
+        }
+
+        if (body.manufacturer) {
+            rememberManufacturer(body.manufacturer as ManufacturerOption);
+        }
+
+        if (body.supplier) {
+            rememberSupplier(body.supplier as SupplierOption);
+        }
+
+        const product = body.product as CatalogItem;
+        rememberProduct(product);
+
+        return {
+            product,
+            supplier: body.supplier as SupplierOption | undefined,
+        };
+    };
+
     const saveProduct = async () => {
         const quote = form.data.quotes[productQuoteIndex];
-        const manufacturerId = quote ? manufacturerIdFor(quote.contact_id) : null;
         const name = productName.trim();
+        const manufacturerId = quote ? manufacturerIdFor(quote.contact_id) : null;
 
-        if (!quote || !manufacturerId || name === '') {
-            setProductError(name === '' ? 'Enter a product name.' : 'Link the supplier to a manufacturer first.');
+        if (!quote || !quote.contact_id || name === '') {
+            setProductError(name === '' ? 'Enter a product name.' : 'Select a supplier first.');
 
             return;
         }
@@ -640,30 +728,69 @@ export default function Form({
         setProductError('');
 
         try {
-            const response = await fetch(route('admin.supplier-quotations.products.store'), {
-                method: 'POST',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-XSRF-TOKEN': csrf(),
-                },
-                body: JSON.stringify({ name, manufacturer_id: manufacturerId }),
+            const saved = await saveNamedProduct({
+                name,
+                ...(manufacturerId ? { manufacturer_id: manufacturerId } : { contact_id: quote.contact_id }),
             });
-            const body = await response.json().catch(() => ({}));
 
-            if (!response.ok || !body.product) {
+            if (!saved) {
                 setProductError('The product could not be saved.');
 
                 return;
             }
 
-            const product = body.product as CatalogItem;
-            setCatalog((current) => current.some((item) => item.id === product.id) ? current : [...current, product].sort((a, b) => a.name.localeCompare(b.name)));
             setProductName('');
             setProductOpen(false);
         } finally {
             setProductSaving(false);
+        }
+    };
+
+    const saveSupplierAndProduct = async () => {
+        const supplierName = quickSupplier.trim();
+        const productNameValue = quickProduct.trim();
+
+        if (supplierName === '' || productNameValue === '') {
+            setQuickError('Enter the supplier name and the product name.');
+
+            return;
+        }
+
+        setQuickSaving(true);
+        setQuickError('');
+
+        try {
+            const saved = await saveNamedProduct({
+                name: productNameValue,
+                supplier_name: supplierName,
+            });
+
+            if (!saved?.supplier) {
+                setQuickError('The supplier and product could not be saved.');
+
+                return;
+            }
+
+            const quote = form.data.quotes[productQuoteIndex];
+            const takeoff = takeoffs.find((item) => String(item.id) === form.data.takeoff_id);
+
+            if (quote && supplierTaken(saved.supplier.id, quote, form.data.quotes, takeoff, quotation)) {
+                setQuickError('This supplier already has a quote on this takeoff.');
+
+                return;
+            }
+
+            patchQuote(productQuoteIndex, {
+                contact_id: String(saved.supplier.id),
+                products: quote?.products.some((line) => line.product_id === String(saved.product.id))
+                    ? quote.products
+                    : [...(quote?.products ?? []), { product_id: String(saved.product.id), unit_price: '', notes: '' }],
+            });
+            setQuickSupplier('');
+            setQuickProduct('');
+            setQuickOpen(false);
+        } finally {
+            setQuickSaving(false);
         }
     };
 
@@ -807,33 +934,36 @@ export default function Form({
                                                             <PlusIcon data-icon="inline-start" />
                                                             Add supplier
                                                         </Button>
+                                                        <Button type="button" variant="outline" size="sm" className="shrink-0 rounded-lg" onClick={() => { setQuickError(''); setQuickSupplier(''); setQuickProduct(''); setProductQuoteIndex(quoteIndex); setQuickOpen(true); }}>
+                                                            Add supplier and product
+                                                        </Button>
                                                     </div>
-                                                    <p className="mt-1 text-sm text-muted-foreground">Each supplier can have one quote on this takeoff. Products come from that supplier’s manufacturer.</p>
+                                                    <p className="mt-1 text-sm text-muted-foreground">Select a supplier before the openings. If the supplier is not in the list, add the supplier name and the product name together.</p>
                                                     {quote.contact_id && !manufacturerIdFor(quote.contact_id) ? (
                                                         <div className="mt-3">
-                                                            <InputLabel className={sectionTones.emerald.title} value="Manufacturer" />
-                                                            <div className="mt-1 flex items-end gap-2">
-                                                                <select
-                                                                    className="h-11 min-w-0 flex-1 rounded-md border-input bg-background px-3 text-sm text-foreground shadow-sm"
-                                                                    value=""
-                                                                    onChange={(event) => linkManufacturer(quote.contact_id, event.target.value)}
-                                                                >
-                                                                    <option value="">Link a manufacturer</option>
-                                                                    {manufacturers.map((manufacturer) => (
-                                                                        <option key={manufacturer.id} value={manufacturer.id}>{manufacturer.name}</option>
-                                                                    ))}
-                                                                </select>
-                                                                <TextInput className="h-11 w-40 text-sm" value={manufacturerName} placeholder="New name" onChange={(event) => setManufacturerName(event.target.value)} />
-                                                                <Button type="button" variant="create" size="sm" className="rounded-lg" disabled={manufacturerSaving} onClick={async () => {
-                                                                    const manufacturer = await saveManufacturer(manufacturerName);
-                                                                    if (manufacturer) {
-                                                                        await linkManufacturer(quote.contact_id, String(manufacturer.id));
+                                                            <CreatableSelect
+                                                                id={`quote-manufacturer-${quote.clientKey}`}
+                                                                label="Manufacturer"
+                                                                value=""
+                                                                options={manufacturers}
+                                                                popup
+                                                                showCreateFooter
+                                                                entityLabel="manufacturer"
+                                                                placeholder="Select or add a manufacturer"
+                                                                hint="Select an existing manufacturer, or add a new one."
+                                                                onChange={(manufacturerId) => {
+                                                                    if (manufacturerId) {
+                                                                        void linkManufacturer(quote.contact_id, manufacturerId);
                                                                     }
-                                                                }}>
-                                                                    <PlusIcon data-icon="inline-start" />
-                                                                    Add
-                                                                </Button>
-                                                            </div>
+                                                                }}
+                                                                onCreateName={(name) => {
+                                                                    void saveManufacturer(name).then((manufacturer) => {
+                                                                        if (manufacturer) {
+                                                                            void linkManufacturer(quote.contact_id, String(manufacturer.id));
+                                                                        }
+                                                                    });
+                                                                }}
+                                                            />
                                                         </div>
                                                     ) : null}
                                                     {quote.contact_id && manufacturerIdFor(quote.contact_id) ? (
@@ -851,7 +981,7 @@ export default function Form({
                                                             const takeoffOpenings = takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.openings ?? [];
                                                             const allSelected = takeoffOpenings.length > 0 && takeoffOpenings.every((opening) => quote.opening_ids.includes(String(opening.id)));
 
-                                                            if (takeoffOpenings.length === 0) {
+                                                            if (!quote.contact_id || takeoffOpenings.length === 0) {
                                                                 return null;
                                                             }
 
@@ -868,6 +998,10 @@ export default function Form({
                                                     {(() => {
                                                         const takeoffOpenings = takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.openings ?? [];
 
+                                                        if (!quote.contact_id) {
+                                                            return <p className="mt-2 text-sm text-muted-foreground">Select a supplier first.</p>;
+                                                        }
+
                                                         if (!form.data.takeoff_id) {
                                                             return <p className="mt-2 text-sm text-muted-foreground">Select a takeoff first.</p>;
                                                         }
@@ -882,9 +1016,9 @@ export default function Form({
                                                                 selectedIds={quote.opening_ids}
                                                                 onSelectedIds={(ids) => patchQuote(quoteIndex, { opening_ids: ids })}
                                                                 products={productsFor(quote.contact_id)}
-                                                                services={services}
+                                                                services={serviceOptions}
                                                                 lines={quote.opening_lines}
-                                                                productsReady={Boolean(manufacturerIdFor(quote.contact_id))}
+                                                                productsReady={Boolean(quote.contact_id)}
                                                                 onChange={(openingLines) => patchQuote(quoteIndex, { opening_lines: openingLines })}
                                                                 onNewProduct={() => { setProductError(''); setProductName(''); setProductQuoteIndex(quoteIndex); setProductOpen(true); }}
                                                             />
@@ -1062,7 +1196,7 @@ export default function Form({
                 <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle>New supplier</DialogTitle>
-                        <DialogDescription>Save this person in Contacts as a supplier. They can then be chosen on this quotation and on others.</DialogDescription>
+                        <DialogDescription>Save this person in Contacts as a supplier. Add a product or a service for them at the same time.</DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
@@ -1094,30 +1228,36 @@ export default function Form({
                             <InputError message={supplierErrors.company_id} />
                         </div>
                         <div className="sm:col-span-2">
-                            <InputLabel className={sectionTones.emerald.title} value="Manufacturer" />
-                            <div className="mt-1 flex items-end gap-2">
-                                <select
-                                    className="h-11 min-w-0 flex-1 rounded-md border-input bg-background px-3 text-sm text-foreground shadow-sm"
-                                    value={supplierDraft.manufacturer_id}
-                                    onChange={(event) => setSupplierDraft({ ...supplierDraft, manufacturer_id: event.target.value })}
-                                >
-                                    <option value="">Select a manufacturer</option>
-                                    {manufacturers.map((manufacturer) => (
-                                        <option key={manufacturer.id} value={manufacturer.id}>{manufacturer.name}</option>
-                                    ))}
-                                </select>
-                                <TextInput className="h-11 w-40 text-sm" value={manufacturerName} placeholder="New name" onChange={(event) => setManufacturerName(event.target.value)} />
-                                <Button type="button" variant="create" size="sm" className="rounded-lg" disabled={manufacturerSaving} onClick={async () => {
-                                    const manufacturer = await saveManufacturer(manufacturerName);
-                                    if (manufacturer) {
-                                        setSupplierDraft((current) => ({ ...current, manufacturer_id: String(manufacturer.id) }));
-                                    }
-                                }}>
-                                    <PlusIcon data-icon="inline-start" />
-                                    Add
-                                </Button>
-                            </div>
-                            <InputError message={supplierErrors.manufacturer_id} />
+                            <CreatableSelect
+                                id="new-supplier-manufacturer"
+                                label="Manufacturer"
+                                value={supplierDraft.manufacturer_id}
+                                options={manufacturers}
+                                popup
+                                showCreateFooter
+                                entityLabel="manufacturer"
+                                placeholder="Select or add a manufacturer"
+                                hint="Select an existing manufacturer, or type a new name and add it."
+                                error={supplierErrors.manufacturer_id}
+                                onChange={(manufacturerId) => setSupplierDraft((current) => ({ ...current, manufacturer_id: manufacturerId }))}
+                                onCreateName={(name) => {
+                                    void saveManufacturer(name).then((manufacturer) => {
+                                        if (manufacturer) {
+                                            setSupplierDraft((current) => ({ ...current, manufacturer_id: String(manufacturer.id) }));
+                                        }
+                                    });
+                                }}
+                            />
+                        </div>
+                        <div>
+                            <InputLabel className={sectionTones.violet.title} value="Product name" />
+                            <TextInput className={fieldClass} value={supplierDraft.product_name} placeholder="Optional" onChange={(event) => setSupplierDraft({ ...supplierDraft, product_name: event.target.value })} />
+                            <InputError message={supplierErrors.product_name} />
+                        </div>
+                        <div>
+                            <InputLabel className={sectionTones.violet.title} value="Service name" />
+                            <TextInput className={fieldClass} value={supplierDraft.service_name} placeholder="Optional" onChange={(event) => setSupplierDraft({ ...supplierDraft, service_name: event.target.value })} />
+                            <InputError message={supplierErrors.service_name} />
                         </div>
                         <div className="sm:col-span-2">
                             <InputLabel className={sectionTones.emerald.title} value="Phone" />
@@ -1138,14 +1278,33 @@ export default function Form({
                             <TextInput className={fieldClass} type="email" value={supplierDraft.email_address} onChange={(event) => setSupplierDraft({ ...supplierDraft, email_address: event.target.value })} />
                             <InputError message={supplierErrors.email_address} />
                         </div>
-                        <div className="sm:col-span-2">
-                            <InputLabel className={sectionTones.emerald.title} value="Notes" />
-                            <RichTextEditor id="new-supplier-notes" compact showPlaceholders={false} value={notesToHtml(supplierDraft.notes)} onChange={(html) => setSupplierDraft({ ...supplierDraft, notes: html })} />
-                        </div>
                     </div>
                     <DialogFooter>
                         <Button type="button" variant="outline" onClick={() => setSupplierOpen(false)}>Cancel</Button>
                         <Button type="button" variant="create" disabled={supplierSaving} onClick={saveSupplier}>{supplierSaving ? 'Saving…' : 'Save supplier'}</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+            <Dialog open={quickOpen} onOpenChange={setQuickOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Supplier and product</DialogTitle>
+                        <DialogDescription>The supplier is not in the list yet. Save the supplier name and the product name, then choose the openings.</DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4">
+                        <div>
+                            <InputLabel className={sectionTones.emerald.title} value="Supplier name" />
+                            <TextInput className={fieldClass} value={quickSupplier} onChange={(event) => setQuickSupplier(event.target.value)} />
+                        </div>
+                        <div>
+                            <InputLabel className={sectionTones.violet.title} value="Product name" />
+                            <TextInput className={fieldClass} value={quickProduct} onChange={(event) => setQuickProduct(event.target.value)} />
+                        </div>
+                        <InputError message={quickError} />
+                    </div>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" onClick={() => setQuickOpen(false)}>Cancel</Button>
+                        <Button type="button" variant="create" disabled={quickSaving} onClick={saveSupplierAndProduct}>{quickSaving ? 'Saving…' : 'Save supplier and product'}</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

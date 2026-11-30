@@ -33,7 +33,7 @@ type QuotationRow = {
     expires_at: string | null;
     expired: boolean;
     product_names: string[];
-    openings: { label: string; decision: 'pending' | 'approved' | 'disapproved' }[];
+    openings: { id?: number; label: string; decision: 'pending' | 'approved' | 'disapproved' }[];
     item_count: number;
     total: string | null;
     updated_at: string | null;
@@ -45,24 +45,26 @@ function formatDate(value: string | null): string {
     return match ? `${match[2]}/${match[3]}/${match[1]}` : '—';
 }
 
-function openingGroups(openings: QuotationRow['openings']): { type: string; items: { label: string; decision: QuotationRow['openings'][number]['decision'] }[] }[] {
-    const groups = new Map<string, { label: string; decision: QuotationRow['openings'][number]['decision'] }[]>();
+function openingGroups(openings: QuotationRow['openings']): { type: string; items: { id: number; label: string; decision: QuotationRow['openings'][number]['decision'] }[] }[] {
+    const groups = new Map<string, { id: number; label: string; decision: QuotationRow['openings'][number]['decision'] }[]>();
 
-    openings.forEach((opening) => {
+    openings.forEach((opening, index) => {
         const split = opening.label.lastIndexOf(' · ');
         const type = split === -1 ? 'Opening' : opening.label.slice(split + 3);
         const label = split === -1 ? opening.label : opening.label.slice(0, split);
         const items = groups.get(type) ?? [];
-        items.push({ label, decision: opening.decision });
+        items.push({ id: opening.id ?? index, label, decision: opening.decision });
         groups.set(type, items);
     });
 
     return [...groups.entries()]
-        .sort(([left], [right]) => left.localeCompare(right))
         .map(([type, items]) => ({
             type,
-            items: items.sort((left, right) => left.label.localeCompare(right.label, undefined, { numeric: true })),
-        }));
+            items: [...items].sort((left, right) => left.id - right.id),
+            firstId: Math.min(...items.map((item) => item.id)),
+        }))
+        .sort((left, right) => left.firstId - right.firstId)
+        .map(({ type, items }) => ({ type, items }));
 }
 
 function decisionLabel(decision: QuotationRow['openings'][number]['decision']): string {

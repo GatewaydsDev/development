@@ -56,14 +56,20 @@ class ProductController extends Controller
         $highlight = (string) $request->query('highlight', '');
         $specFilters = $this->doorSpecFilters($request);
 
-        $products = $this->productListingQuery($request)
-            ->when($highlight !== '', function ($query) use ($highlight): void {
-                $query->orderByRaw('CASE WHEN products.uuid = ? THEN 0 ELSE 1 END', [$highlight]);
-            })
-            ->orderByRaw('COALESCE((SELECT sort_order FROM product_categories WHERE product_categories.id = products.product_category_id), 9999)')
-            ->orderByRaw('COALESCE((SELECT sort_order FROM product_subcategories WHERE product_subcategories.id = products.product_subcategory_id), 9999)')
-            ->orderBy('products.name')
-            ->paginate(10)
+        $productsQuery = $this->productListingQuery($request)->orderBy('products.id');
+        $page = $request->filled('page') ? (int) $request->query('page') : null;
+
+        if ($page === null && $highlight !== '') {
+            $highlightedId = (clone $productsQuery)->where('products.uuid', $highlight)->value('products.id');
+
+            if ($highlightedId) {
+                $before = (clone $productsQuery)->where('products.id', '<', $highlightedId)->count();
+                $page = intdiv($before, 10) + 1;
+            }
+        }
+
+        $products = $productsQuery
+            ->paginate(10, ['*'], 'page', $page)
             ->withQueryString();
         $doorOverview = ProductViews::forProducts(
             $products->getCollection()->pluck('id')->map(fn ($id): int => (int) $id)->all(),

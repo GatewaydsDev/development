@@ -185,7 +185,7 @@ class SupplierQuotationOverview
                     'id' => (int) $takeoff->id,
                     'label' => trim(($projectLabel !== '' ? $projectLabel.' · ' : '').$takeoff->title.$revision),
                     'openings' => collect($takeoff->openings ?? [])
-                        ->sortBy(fn (mixed $opening): string => (string) ($opening['label'] ?? ''))
+                        ->sortBy(fn (mixed $opening): int => (int) ($opening['id'] ?? 0))
                         ->map(fn (mixed $opening): array => [
                             'id' => (int) ($opening['id'] ?? 0),
                             'label' => (string) ($opening['label'] ?? ''),
@@ -225,7 +225,9 @@ class SupplierQuotationOverview
             'expires_at' => self::date($quote->expires_at),
             'expired' => (bool) $quote->expired,
             'openings' => $openings
+                ->sortBy(fn (mixed $opening): int => (int) ($opening['id'] ?? 0))
                 ->map(fn (mixed $opening): array => [
+                    'id' => (int) ($opening['id'] ?? 0),
                     'label' => trim((string) ($opening['label'] ?? '')),
                     'decision' => $opening['decision'] ?? 'pending',
                 ])

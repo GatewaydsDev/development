@@ -125,6 +125,21 @@ test('the product list filters a door by handing and frame together', function (
         );
 });
 
+test('the product list is ordered by id', function () {
+    $admin = productAdmin();
+    $first = Product::create(['name' => 'Zebra Door', 'kind' => Product::KIND_DOOR]);
+    $second = Product::create(['name' => 'Aardvark Door', 'kind' => Product::KIND_DOOR]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Products/Index')
+            ->where('products.data.0.id', $first->id)
+            ->where('products.data.1.id', $second->id)
+        );
+});
+
 test('a product stores the selected category', function () {
     $admin = productAdmin();
     $manufacturer = Manufacturer::create(['name' => 'Gateway Door Systems']);
