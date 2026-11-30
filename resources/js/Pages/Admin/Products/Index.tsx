@@ -31,7 +31,6 @@ import {
     isDoorProduct,
     isWindowProduct,
     kindLabel,
-    productActivityLine,
     type ProductOptions,
     type ProductPayload,
     type ProductsPaginator,
@@ -78,8 +77,18 @@ function selectedSpecs(specs: Record<string, string>) {
 const compactBadgeClassName =
     'h-4 max-w-full truncate rounded-full px-1.5 text-[10px] leading-none';
 
+const typeBadgeClassName = (kind?: string | null) =>
+    cn(
+        'h-auto max-w-full whitespace-normal rounded-md px-2.5 py-1 text-sm font-semibold leading-snug',
+        kind === 'window'
+            ? 'border-sky-300 bg-sky-100 text-sky-950 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-100'
+            : kind === 'part'
+              ? 'border-amber-300 bg-amber-100 text-amber-950 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100'
+              : 'border-emerald-300 bg-emerald-100 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-100',
+    );
+
 const productRowGridClassName =
-    'lg:grid-cols-[minmax(4.5rem,0.4fr)_minmax(12rem,1.15fr)_minmax(8rem,0.75fr)_minmax(32rem,2.8fr)_minmax(6.5rem,0.5fr)]';
+    'lg:grid-cols-[minmax(6rem,0.55fr)_minmax(12rem,1.15fr)_minmax(8rem,0.75fr)_minmax(32rem,2.8fr)_minmax(6.5rem,0.5fr)]';
 
 const doorSpecGroups: Array<{
     label: string;
@@ -229,6 +238,12 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
             </table>
         </div>
     );
+}
+
+function listSubcategoryName(name: string) {
+    const withoutType = name.replace(/\s+doors?$/i, '').trim();
+
+    return withoutType === '' ? name : withoutType;
 }
 
 function CatalogBadges({
@@ -663,9 +678,10 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 </DirectoryFieldLabel>
                                                 <Badge
                                                     variant="outline"
-                                                    className={
-                                                        compactBadgeClassName
-                                                    }
+                                                    className={typeBadgeClassName(
+                                                        product.type?.kind ||
+                                                            product.kind,
+                                                    )}
                                                 >
                                                     {product.type?.name ||
                                                         kindLabel(product.kind)}
@@ -681,21 +697,37 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                     {product.subcategory?.name ? (
                                                         <span className="font-medium text-foreground">
                                                             {' · '}
-                                                            {product.subcategory.name}
+                                                            {listSubcategoryName(
+                                                                product.subcategory
+                                                                    .name,
+                                                            )}
                                                         </span>
                                                     ) : null}
                                                 </p>
                                                 <p className="font-medium text-foreground wrap-break-word">
                                                     {product.name}
                                                 </p>
-                                                {productActivityLine(product) ? (
-                                                    <p className="truncate text-xs text-muted-foreground">
-                                                        {productActivityLine(product)}
+                                                {product.abbreviation ? (
+                                                    <p className="text-sm font-semibold wrap-break-word text-emerald-800 dark:text-emerald-200">
+                                                        {product.abbreviation}
                                                     </p>
                                                 ) : null}
-                                                {product.abbreviation ? (
-                                                    <p className="truncate text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                                                        {product.abbreviation}
+                                                {product.created_on ? (
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Created {product.created_on}
+                                                    </p>
+                                                ) : null}
+                                                {product.created_by_name ? (
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Created by {product.created_by_name}
+                                                    </p>
+                                                ) : null}
+                                                {product.updated_by_name ? (
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Updated by {product.updated_by_name}
+                                                        {product.updated_on
+                                                            ? ` on ${product.updated_on}`
+                                                            : ''}
                                                     </p>
                                                 ) : null}
                                                 {product.constructions
