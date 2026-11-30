@@ -927,7 +927,7 @@ class DrawingCrossReference
             $roles[] = 'hardware_schedule';
         }
 
-        if (str_contains($blob, 'door schedule') || in_array('door_schedule', $kinds, true)) {
+        if (preg_match('/door\s*(?:and\s+|\/\s*)?(?:frame\s+)?schedule|schedule\s+of\s+doors|opening\s+schedule|doors?\s+schedule|window\s+schedule|schedule\s+of\s+windows|windows?\s+schedule/', $blob) === 1 || in_array('door_schedule', $kinds, true)) {
             $roles[] = 'door_schedule';
         }
 

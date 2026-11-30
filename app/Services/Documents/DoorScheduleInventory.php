@@ -39,10 +39,14 @@ class DoorScheduleInventory
         $coiling = preg_match('/\b(coiling|rolling steel|rolling shutter|overhead door)\b/i', $text) === 1;
         $pair = $item['inactive_leaf_width']
             || preg_match('/\b(pair|double|dbl|pr|two leaves|2 leaves)\b/i', $text) === 1;
+        $window = $this->isWindow($item);
 
         if ($lockedAssembly !== null) {
             $assembly = $lockedAssembly;
             $basis = 'verified';
+        } elseif ($window) {
+            $assembly = 'window';
+            $basis = 'explicit';
         } elseif ($coiling) {
             $assembly = 'coiling';
             $basis = 'explicit';
@@ -134,6 +138,7 @@ class DoorScheduleInventory
         $single = 0;
         $double = 0;
         $coiling = 0;
+        $windows = 0;
         $unknown = 0;
         $leaves = 0;
         $buckets = [
@@ -155,16 +160,21 @@ class DoorScheduleInventory
         foreach ($rows as $row) {
             $assembly = $row['assembly'] ?? 'unknown';
             $leafCount = $row['leaf_count'] ?? null;
+            $isWindow = $assembly === 'window' || preg_match('/^windows?$/i', (string) ($row['door_type'] ?? '')) === 1;
 
-            match ($assembly) {
-                'single' => $single++,
-                'double' => $double++,
-                'coiling' => $coiling++,
-                default => $unknown++,
-            };
+            if ($isWindow) {
+                $windows++;
+            } else {
+                match ($assembly) {
+                    'single' => $single++,
+                    'double' => $double++,
+                    'coiling' => $coiling++,
+                    default => $unknown++,
+                };
 
-            if ($leafCount !== null) {
-                $leaves += (int) $leafCount;
+                if ($leafCount !== null) {
+                    $leaves += (int) $leafCount;
+                }
             }
 
             foreach ($this->buckets($row) as $bucket) {
@@ -202,7 +212,7 @@ class DoorScheduleInventory
         }
 
         $openings = count($rows);
-        $partition = $single + $double + $coiling + $unknown;
+        $partition = $single + $double + $coiling + $unknown + $windows;
         $leafSum = 0;
 
         foreach ($rows as $row) {
@@ -232,6 +242,7 @@ class DoorScheduleInventory
             'single' => $single,
             'double' => $double,
             'coiling' => $coiling,
+            'windows' => $windows,
             'unknown_assembly' => $unknown,
             'stainless_steel' => $buckets['stainless_steel'],
             'hollow_metal' => $buckets['hollow_metal'],
@@ -248,6 +259,29 @@ class DoorScheduleInventory
             'discrepancy_notes' => $notes,
             'trace' => $trace,
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     */
+    private function isWindow(array $item): bool
+    {
+        $type = strtolower(trim((string) ($item['door_type'] ?? '')));
+
+        if (in_array($type, ['window', 'windows'], true)) {
+            return true;
+        }
+
+        $tag = strtoupper(trim((string) ($item['door_number'] ?? '')));
+
+        if (preg_match('/^(?:WIN|W)[-.]?\d/', $tag) === 1) {
+            return true;
+        }
+
+        $source = (string) ($item['source_text'] ?? '');
+
+        return preg_match('/\bwindows?\b/i', $source) === 1
+            && preg_match('/\bdoors?\b/i', $source) !== 1;
     }
 
     /**

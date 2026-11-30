@@ -49,16 +49,10 @@ class PdfTextLayout
                 ];
             }
 
-            if ($items === []) {
-                $plain = trim($page->getText());
+            $plainLines = $this->plainLines($page->getText());
 
-                foreach (preg_split('/\R/', $plain) ?: [] as $offset => $line) {
-                    $line = trim($line);
-
-                    if ($line !== '') {
-                        $items[] = ['text' => $line, 'x' => 36.0, 'y' => round($box['height'] - (12 * ($offset + 1)), 2)];
-                    }
-                }
+            if ($plainLines !== [] && ($items === [] || $this->positionedTextIsThin($items, $plainLines))) {
+                $items = $this->plainItems($plainLines, $box['height']);
             }
 
             $pages[] = [
@@ -97,5 +91,66 @@ class PdfTextLayout
             'width' => max(1.0, $width),
             'height' => max(1.0, $height),
         ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function plainLines(string $text): array
+    {
+        $lines = [];
+
+        foreach (preg_split('/\R/', $text) ?: [] as $line) {
+            $line = trim($line);
+
+            if ($line !== '') {
+                $lines[] = $line;
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * A generated openings PDF often has a text layer the coordinate reader barely sees.
+     *
+     * @param  list<array{text: string, x: float, y: float}>  $items
+     * @param  list<string>  $plainLines
+     */
+    private function positionedTextIsThin(array $items, array $plainLines): bool
+    {
+        $positioned = trim(implode(' ', array_map(fn (array $item): string => $item['text'], $items)));
+        $plain = implode("\n", $plainLines);
+
+        if ($plain !== '' && mb_strlen($positioned) < (int) (mb_strlen($plain) * 0.6)) {
+            return true;
+        }
+
+        $buckets = [];
+
+        foreach ($items as $item) {
+            $buckets[(int) round(((float) $item['y']) / 4)] = true;
+        }
+
+        return count($plainLines) >= 4 && count($buckets) <= 2;
+    }
+
+    /**
+     * @param  list<string>  $lines
+     * @return list<array{text: string, x: float, y: float}>
+     */
+    private function plainItems(array $lines, float $height): array
+    {
+        $items = [];
+
+        foreach ($lines as $offset => $line) {
+            $items[] = [
+                'text' => $line,
+                'x' => 36.0,
+                'y' => round($height - (12 * ($offset + 1)), 2),
+            ];
+        }
+
+        return $items;
     }
 }

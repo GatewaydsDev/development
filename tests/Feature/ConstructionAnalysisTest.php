@@ -97,6 +97,7 @@ test('a drawing analysis counts one explicit door and does not count the copy', 
         'created_by' => $user->id,
     ]);
     Storage::disk(config('takeoffs.disk'))->put('takeoffs/analysis-test.pdf', "%PDF-1.4\n");
+    Storage::disk(config('takeoffs.disk'))->deleteDirectory('takeoffs/'.$takeoff->id.'/analysis');
     $document = $takeoff->documents()->create([
         'original_filename' => 'A-601.pdf',
         'storage_path' => 'takeoffs/analysis-test.pdf',
@@ -224,6 +225,7 @@ test('checking the analysis reads the next page when no queue worker is running'
         'created_by' => $user->id,
     ]);
     Storage::disk(config('takeoffs.disk'))->put('takeoffs/analysis-step.pdf', "%PDF-1.4\n");
+    Storage::disk(config('takeoffs.disk'))->deleteDirectory('takeoffs/'.$takeoff->id.'/analysis');
     $document = $takeoff->documents()->create([
         'original_filename' => 'A-601.pdf',
         'storage_path' => 'takeoffs/analysis-step.pdf',
@@ -374,6 +376,7 @@ test('a corrected schedule row can be saved as the verified takeoff', function (
         'created_by' => $user->id,
     ]);
     Storage::disk(config('takeoffs.disk'))->put('takeoffs/inventory-test.pdf', "%PDF-1.4\n");
+    Storage::disk(config('takeoffs.disk'))->deleteDirectory('takeoffs/'.$takeoff->id.'/analysis');
     $document = $takeoff->documents()->create([
         'original_filename' => 'A-601.pdf',
         'storage_path' => 'takeoffs/inventory-test.pdf',
@@ -443,4 +446,80 @@ test('a corrected schedule row can be saved as the verified takeoff', function (
         ->and($item->fresh()->leaf_count)->toBe(2)
         ->and($item->fresh()->run->verified_at)->not->toBeNull()
         ->and($item->fresh()->run->summary['openings'])->toBe(1);
+});
+
+test('an openings list pdf is read for doors and windows', function () {
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::ADMIN]);
+    $user = User::factory()->create(['level_id' => $level->id]);
+    $project = Project::create([
+        'name' => 'Shielded lab',
+        'priority' => 'normal',
+        'created_by' => $user->id,
+    ]);
+    $takeoff = Takeoff::create([
+        'project_id' => $project->id,
+        'title' => 'Opening takeoff',
+        'status' => 'draft',
+        'pricing_method' => 'markup',
+        'markup_rate' => '0.000000',
+        'created_by' => $user->id,
+    ]);
+    Storage::disk(config('takeoffs.disk'))->put('takeoffs/openings-list.pdf', "%PDF-1.4\n");
+    Storage::disk(config('takeoffs.disk'))->deleteDirectory('takeoffs/'.$takeoff->id.'/analysis');
+    $document = $takeoff->documents()->create([
+        'original_filename' => 'openings.pdf',
+        'storage_path' => 'takeoffs/openings-list.pdf',
+        'mime' => 'application/pdf',
+        'size' => 12,
+        'document_type' => 'schedule',
+        'uploaded_by' => $user->id,
+    ]);
+    app()->instance(PdfTextLayout::class, new class extends PdfTextLayout
+    {
+        public function pages(string $path): array
+        {
+            return [[
+                'page' => 1,
+                'width' => 612,
+                'height' => 792,
+                'items' => [
+                    ['text' => 'Opening Number', 'x' => 40, 'y' => 700],
+                    ['text' => 'Width', 'x' => 220, 'y' => 700],
+                    ['text' => 'Height', 'x' => 400, 'y' => 700],
+                    ['text' => '100-1', 'x' => 40, 'y' => 670],
+                    ['text' => "3'-0\"", 'x' => 220, 'y' => 670],
+                    ['text' => "7'-0\"", 'x' => 400, 'y' => 670],
+                    ['text' => 'W2', 'x' => 40, 'y' => 640],
+                    ['text' => "4'-0\"", 'x' => 220, 'y' => 640],
+                    ['text' => "4'-0\"", 'x' => 400, 'y' => 640],
+                    ['text' => 'Window', 'x' => 520, 'y' => 640],
+                    ['text' => 'D4 Door 3\'-0" x 7\'-0" Stair', 'x' => 36, 'y' => 600],
+                ],
+            ]];
+        }
+    });
+    app()->instance(PdfPageImageRenderer::class, new class extends PdfPageImageRenderer
+    {
+        public function render(string $pdfPath, int $page, string $destination): ?string
+        {
+            return null;
+        }
+    });
+
+    $this->actingAs($user)
+        ->postJson(route('admin.takeoffs.documents.analysis.store', [$takeoff, $document]))
+        ->assertOk()
+        ->assertJsonPath('run.status', 'completed');
+
+    $counted = TakeoffExtractedItem::query()->where('takeoff_id', $takeoff->id)->where('counted', true)->orderBy('door_number')->get();
+
+    expect($counted->pluck('door_number')->all())->toEqualCanonicalizing(['100-1', 'D4', 'W2'])
+        ->and($counted->firstWhere('door_number', '100-1')?->width)->toBe("3'-0\"")
+        ->and($counted->firstWhere('door_number', '100-1')?->height)->toBe("7'-0\"")
+        ->and($counted->firstWhere('door_number', '100-1')?->assembly)->toBe('single')
+        ->and($counted->firstWhere('door_number', 'W2')?->door_type)->toBe('Window')
+        ->and($counted->firstWhere('door_number', 'W2')?->assembly)->toBe('window')
+        ->and($counted->firstWhere('door_number', 'W2')?->width)->toBe("4'-0\"")
+        ->and($counted->firstWhere('door_number', 'D4')?->assembly)->toBe('single')
+        ->and($counted->firstWhere('door_number', 'D4')?->width)->toBe("3'-0\"");
 });

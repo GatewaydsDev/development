@@ -80,7 +80,7 @@ type Report = {
 
 const sections = [
     ['summary', 'Summary'],
-    ['schedule', 'Door schedule'],
+    ['schedule', 'Opening schedule'],
     ['materials', 'Materials'],
     ['fire', 'Fire ratings'],
     ['hardware', 'Hardware'],
@@ -107,6 +107,7 @@ const facts: Array<[keyof Report['overview'], string]> = [
 
 const quantities: Array<[string, string]> = [
     ['openings', 'Openings'],
+    ['windows', 'Windows'],
     ['leaves', 'Physical leaves'],
     ['single', 'Single-leaf'],
     ['double', 'Double-leaf'],
@@ -124,6 +125,8 @@ const quantities: Array<[string, string]> = [
 const csrf = () => decodeURIComponent(document.cookie.split('; ').find((row) => row.startsWith('XSRF-TOKEN='))?.split('=')[1] ?? '');
 
 const confidence = (value: number | null) => value === null ? '—' : `${Math.round(value * 100)}%`;
+
+const assemblyLabel = (door: Door) => door.assembly === 'window' ? 'Window' : `${door.assembly || '—'}${door.leaf_count ? ` · ${door.leaf_count}` : ''}`;
 
 const assemblyChoices: CreatableOption[] = [
     { id: 'single', name: 'Single leaf' },
@@ -464,7 +467,7 @@ export default function Analysis({ takeoffUuid, canEdit, report }: { takeoffUuid
                                                 <tr className={`border-b align-middle ${draft?.uuid === door.uuid ? 'bg-[#eef3f8] dark:bg-[#212429]' : 'hover:bg-muted/40'}`}>
                                                     <td className="px-3 py-2.5"><button type="button" className="font-medium text-[#16324F] underline-offset-2 hover:underline dark:text-[#d6e6f8]" onClick={() => openSource(door, door.source_text || door.door_number || '')}>{door.door_number || 'Blank'}</button></td>
                                                     <td className="py-2.5 pr-3 text-muted-foreground">{door.drawing_number ? `${door.drawing_number} · ` : ''}p. {door.page}{door.schedule_row ? ` row ${door.schedule_row}` : ''}</td>
-                                                    <td className="py-2.5 pr-3">{door.assembly || '—'}{door.leaf_count ? ` · ${door.leaf_count}` : ''}</td>
+                                                    <td className="py-2.5 pr-3">{assemblyLabel(door)}</td>
                                                     <td className="py-2.5 pr-3">{door.opening_width || '—'}</td>
                                                     <td className="py-2.5 pr-3">{door.door_material || '—'}</td>
                                                     <td className="py-2.5 pr-3">{door.fire_rating || '—'}</td>
@@ -584,7 +587,7 @@ export default function Analysis({ takeoffUuid, canEdit, report }: { takeoffUuid
                         <div className="grid gap-2 text-sm">
                             <p>Stainless {report.specialty.stainless_steel} · Hollow metal {report.specialty.hollow_metal} · Aluminum {report.specialty.aluminum} · Blast {report.specialty.blast} · Watertight {report.specialty.watertight} · Fire-rated {report.specialty.fire_rated} · Coiling {report.specialty.coiling} · Other {report.specialty.other_specialty}</p>
                             {report.specialty.rows.map((door) => (
-                                <button key={door.uuid} type="button" className="text-left text-indigo-700" onClick={() => openSource(door, door.door_number || '')}>{door.door_number} · {(door.specialty ?? []).join(', ') || door.assembly}</button>
+                                <button key={door.uuid} type="button" className="text-left text-indigo-700" onClick={() => openSource(door, door.door_number || '')}>{door.door_number} · {(door.specialty ?? []).join(', ') || assemblyLabel(door)}</button>
                             ))}
                         </div>
                     ) : null}

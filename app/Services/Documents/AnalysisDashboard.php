@@ -105,7 +105,9 @@ class AnalysisDashboard
                     'drawing_number' => $page?->drawing_number ?: $item->drawing_number,
                     'kinds' => $page?->kinds ?? [],
                 ]);
-                $role = in_array('door_schedule', $roles, true) ? 'door_schedule' : $this->primaryRole($roles);
+                $role = in_array('door_schedule', $roles, true) || (! in_array('floor_plan', $roles, true) && (filled($item->door_number) || filled($item->asset_id)))
+                    ? 'door_schedule'
+                    : $this->primaryRole($roles);
                 $locked = ($item->field_origins['assembly'] ?? null) === 'verified' ? $item->assembly : null;
                 $classified = $this->inventory->classify($item->toArray(), $locked);
                 $rows[] = $this->row($document, $item, $classified, $role);
@@ -401,6 +403,9 @@ class AnalysisDashboard
             return $overview['project_name'].' has '.$overview['documents'].' uploaded drawings and '.$overview['sheets'].' analyzed sheets. A door schedule has not been read yet.';
         }
 
-        return $overview['project_name'].' has '.$summary['openings'].' scheduled openings and '.$summary['leaves'].' physical leaves. '.$summary['single'].' are single-leaf, '.$summary['double'].' are double-leaf, and '.$summary['coiling'].' are coiling assemblies. '.$summary['incomplete'].' openings are missing information. '.$discrepancies.' cross-check discrepancies are on the latest report.';
+        $windows = (int) ($summary['windows'] ?? 0);
+        $windowSentence = $windows > 0 ? ' '.$windows.($windows === 1 ? ' is a window.' : ' are windows.') : '';
+
+        return $overview['project_name'].' has '.$summary['openings'].' scheduled openings and '.$summary['leaves'].' physical leaves. '.$summary['single'].' are single-leaf, '.$summary['double'].' are double-leaf, and '.$summary['coiling'].' are coiling assemblies.'.$windowSentence.' '.$summary['incomplete'].' openings are missing information. '.$discrepancies.' cross-check discrepancies are on the latest report.';
     }
 }

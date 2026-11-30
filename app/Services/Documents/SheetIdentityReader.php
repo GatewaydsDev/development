@@ -23,7 +23,7 @@ class SheetIdentityReader
         $blob = implode("\n", $lines);
         $kinds = [];
 
-        if (preg_match('/door\s+schedule/i', $blob) === 1) {
+        if (preg_match('/door\s*(?:and\s+|\/\s*)?(?:frame\s+)?schedule|schedule\s+of\s+doors|opening\s+schedule|doors?\s+schedule|window\s+schedule|schedule\s+of\s+windows|windows?\s+schedule/i', $blob) === 1) {
             $kinds[] = 'door_schedule';
         }
 

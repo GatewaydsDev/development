@@ -59,7 +59,7 @@ class ApprovedOpeningImporter
                     'tag' => $tag,
                     'is_bulk' => false,
                     'counted_tag' => false,
-                    'opening_type' => 'door',
+                    'opening_type' => $this->openingType($door),
                     'quantity' => 1,
                     'product_category' => OpeningCategory::remember(isset($door['door_material']) ? (string) $door['door_material'] : null),
                     'width' => $width,
@@ -138,6 +138,22 @@ class ApprovedOpeningImporter
         $text = trim((string) ($value ?? ''));
 
         return $text === '' ? null : $text;
+    }
+
+    /**
+     * @param  array<string, mixed>  $door
+     */
+    private function openingType(array $door): string
+    {
+        $type = strtolower(trim((string) ($door['door_type'] ?? '')));
+        $assembly = strtolower(trim((string) ($door['assembly'] ?? '')));
+        $tag = strtoupper(trim((string) ($door['door_number'] ?? '')));
+
+        if ($assembly === 'window' || in_array($type, ['window', 'windows'], true) || preg_match('/^(?:WIN|W)[-.]?\d/', $tag) === 1) {
+            return 'window';
+        }
+
+        return 'door';
     }
 
     private function key(mixed $value): string

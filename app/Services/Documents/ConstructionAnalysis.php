@@ -9,6 +9,7 @@ use App\Models\TakeoffDocument;
 use App\Models\TakeoffDocumentPage;
 use App\Models\TakeoffExtractedItem;
 use App\Models\User;
+use App\Support\TakeoffPdfScope;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -190,6 +191,7 @@ class ConstructionAnalysis
             }
         }
 
+        $table = $this->mergeListedOpenings($table, $items, $evidence, $page['page']);
         $identity = $this->sheets->read($items);
 
         if ($scanned) {
@@ -255,6 +257,7 @@ class ConstructionAnalysis
                 continue;
             }
 
+            $raw = $this->labelWindow($raw);
             $key = $this->doorKey($raw);
 
             if ($key !== '' && isset($seen[$key]) && ! in_array($raw, $table, true)) {
@@ -312,6 +315,299 @@ class ConstructionAnalysis
         $value = $raw['door_number']['value'] ?? $raw['door_number'] ?? $raw['asset_id']['value'] ?? $raw['asset_id'] ?? '';
 
         return strtoupper((string) preg_replace('/[^A-Z0-9]/i', '', (string) $value));
+    }
+
+    /**
+     * A positioned door schedule stays as it was read. A PDF that is only a list of openings
+     * has no columns, so the same line reader used by the Openings tool supplies those rows.
+     *
+     * @param  list<array<string, mixed>>  $table
+     * @param  list<array{text: string, x: float, y: float}>  $items
+     * @return list<array<string, mixed>>
+     */
+    private function mergeListedOpenings(array $table, array $items, string $evidence, int $page): array
+    {
+        if (trim($evidence) === '' || ($this->isFloorPlan($evidence) && ! $this->isSchedule($evidence))) {
+            return $table;
+        }
+
+        $scheduleFound = $table !== [];
+        $seen = [];
+
+        foreach ($table as $raw) {
+            if (! is_array($raw)) {
+                continue;
+            }
+
+            $key = $this->doorKey($raw);
+
+            if ($key !== '') {
+                $seen[$key] = true;
+            }
+        }
+
+        foreach ($this->listedRows($this->readingLines($items), $page) as $raw) {
+            $key = $this->doorKey($raw);
+
+            if ($key === '' || isset($seen[$key]) || ! $this->keepListed($raw, $scheduleFound)) {
+                continue;
+            }
+
+            $seen[$key] = true;
+            $table[] = $raw;
+        }
+
+        return $table;
+    }
+
+    /**
+     * @param  list<array{text: string, x: float, y: float}>  $items
+     */
+    private function readingLines(array $items): string
+    {
+        $buckets = [];
+
+        foreach ($items as $item) {
+            $text = trim($item['text']);
+
+            if ($text === '') {
+                continue;
+            }
+
+            $key = (int) round(((float) $item['y']) / 6);
+            $buckets[$key]['y'] = (float) $item['y'];
+            $buckets[$key]['cells'][] = ['text' => $text, 'x' => (float) $item['x']];
+        }
+
+        uasort($buckets, fn (array $a, array $b): int => $b['y'] <=> $a['y']);
+        $lines = [];
+
+        foreach ($buckets as $bucket) {
+            $cells = $bucket['cells'];
+            usort($cells, fn (array $a, array $b): int => $a['x'] <=> $b['x']);
+            $lines[] = trim(implode(' ', array_map(fn (array $cell): string => $cell['text'], $cells)));
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function listedRows(string $lines, int $page): array
+    {
+        if (trim($lines) === '') {
+            return [];
+        }
+
+        $rows = [];
+
+        foreach (TakeoffPdfScope::openingsFromSection('Openings', $lines, $page) as $opening) {
+            if (! is_array($opening)) {
+                continue;
+            }
+
+            $tag = strtoupper(trim((string) ($opening['tag'] ?? '')));
+
+            if ($tag === '') {
+                continue;
+            }
+
+            $rows[] = $this->listedRow($opening, $this->lineForTag($lines, $tag));
+        }
+
+        foreach (preg_split('/\R/', $lines) ?: [] as $line) {
+            $row = $this->openingLine((string) $line);
+
+            if ($row !== null) {
+                $rows[] = $row;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<string, mixed>  $opening
+     * @return array<string, mixed>
+     */
+    private function listedRow(array $opening, string $line): array
+    {
+        $tag = strtoupper(trim((string) ($opening['tag'] ?? '')));
+        [$width, $height] = $this->dimensions($line);
+        $window = ($opening['opening_type'] ?? '') === 'window'
+            || $this->windowTag($tag)
+            || (preg_match('/\bwindows?\b/i', $line) === 1 && preg_match('/\bdoors?\b/i', $line) !== 1);
+        $row = [
+            'door_number' => ['value' => $tag, 'origin' => 'explicit', 'confidence' => 0.9],
+            'source_text' => mb_substr($line !== '' ? $line : $tag, 0, 4000),
+            'confidence' => 0.9,
+        ];
+
+        if ($window) {
+            $row['door_type'] = ['value' => 'Window', 'origin' => preg_match('/\bwindows?\b/i', $line) === 1 ? 'explicit' : 'inferred', 'confidence' => 0.85];
+        }
+
+        if ($width !== null) {
+            $row['width'] = ['value' => $width, 'origin' => 'explicit', 'confidence' => 0.9];
+        } elseif (filled($opening['width'] ?? null)) {
+            $row['width'] = ['value' => (string) $opening['width'], 'origin' => 'inferred', 'confidence' => 0.8];
+        }
+
+        if ($height !== null) {
+            $row['height'] = ['value' => $height, 'origin' => 'explicit', 'confidence' => 0.9];
+        } elseif (filled($opening['height'] ?? null)) {
+            $row['height'] = ['value' => (string) $opening['height'], 'origin' => 'inferred', 'confidence' => 0.8];
+        }
+
+        return $row;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function openingLine(string $line): ?array
+    {
+        $line = trim((string) preg_replace('/\s+/', ' ', $line));
+
+        if ($line === '' || preg_match('/^(?:sheet|title|project|date|page|revision|rev)\b/i', $line) === 1) {
+            return null;
+        }
+
+        if (preg_match('/^\d+\s*[\'′"]/u', $line) === 1 || preg_match('/^\d+(?:\.\d+)?\s*[x×]/iu', $line) === 1) {
+            return null;
+        }
+
+        if (preg_match('/^([A-Z]{0,4}\d{1,5}(?:[.\-]\d{1,4})?[A-Z]?)\b/i', $line, $mark) !== 1) {
+            return null;
+        }
+
+        $tag = strtoupper($mark[1]);
+
+        if (preg_match('/^(?:SET|HW|HDW|HDWR|STC|QTY|19\d{2}|20\d{2})$/', $tag) === 1 || strlen((string) preg_replace('/[^A-Z0-9]/', '', $tag)) < 2) {
+            return null;
+        }
+
+        [$width, $height] = $this->dimensions($line);
+        $saysWindow = preg_match('/\bwindows?\b/i', $line) === 1;
+        $saysDoor = preg_match('/\bdoors?\b/i', $line) === 1;
+        $window = $this->windowTag($tag) || ($saysWindow && ! $saysDoor);
+
+        if ($width === null && $height === null && ! $saysWindow && ! $saysDoor && ! $window) {
+            return null;
+        }
+
+        $row = [
+            'door_number' => ['value' => $tag, 'origin' => 'explicit', 'confidence' => 0.9],
+            'source_text' => mb_substr($line, 0, 4000),
+            'confidence' => ($width !== null || $height !== null) ? 0.9 : 0.7,
+        ];
+
+        if ($window) {
+            $row['door_type'] = ['value' => 'Window', 'origin' => $saysWindow ? 'explicit' : 'inferred', 'confidence' => 0.85];
+        }
+
+        if ($width !== null) {
+            $row['width'] = ['value' => $width, 'origin' => 'explicit', 'confidence' => 0.9];
+        }
+
+        if ($height !== null) {
+            $row['height'] = ['value' => $height, 'origin' => 'explicit', 'confidence' => 0.9];
+        }
+
+        return $row;
+    }
+
+    /**
+     * @param  array<string, mixed>  $raw
+     * @return array<string, mixed>
+     */
+    private function labelWindow(array $raw): array
+    {
+        $tag = strtoupper(trim((string) ($raw['door_number']['value'] ?? $raw['door_number'] ?? '')));
+        $type = trim((string) ($raw['door_type']['value'] ?? (is_string($raw['door_type'] ?? null) ? $raw['door_type'] : '')));
+        $source = (string) ($raw['source_text'] ?? '');
+        $window = $this->windowTag($tag) || (preg_match('/\bwindows?\b/i', $source) === 1 && preg_match('/\bdoors?\b/i', $source) !== 1);
+
+        if (! $window || preg_match('/^windows?$/i', $type) === 1 || $type !== '') {
+            return $raw;
+        }
+
+        $raw['door_type'] = [
+            'value' => 'Window',
+            'origin' => preg_match('/\bwindows?\b/i', $source) === 1 ? 'explicit' : 'inferred',
+            'confidence' => 0.85,
+        ];
+
+        return $raw;
+    }
+
+    /**
+     * @param  array<string, mixed>  $raw
+     */
+    private function keepListed(array $raw, bool $scheduleFound): bool
+    {
+        $tag = strtoupper(trim((string) ($raw['door_number']['value'] ?? $raw['door_number'] ?? '')));
+        $source = (string) ($raw['source_text'] ?? '');
+        $hasSize = filled($raw['width']['value'] ?? null) || filled($raw['height']['value'] ?? null);
+
+        if ($scheduleFound) {
+            return $hasSize;
+        }
+
+        if ($hasSize || $this->windowTag($tag) || preg_match('/^(?:DR|WD|D)[-.]?\d/', $tag) === 1) {
+            return true;
+        }
+
+        return preg_match('/\b(?:doors?|windows?)\b/i', $source) === 1;
+    }
+
+    private function lineForTag(string $lines, string $tag): string
+    {
+        foreach (preg_split('/\R/', $lines) ?: [] as $line) {
+            $line = trim((string) $line);
+
+            if ($line !== '' && preg_match('/\b'.preg_quote($tag, '/').'\b/i', $line) === 1) {
+                return $line;
+            }
+        }
+
+        return $tag;
+    }
+
+    /**
+     * @return array{0: ?string, 1: ?string}
+     */
+    private function dimensions(string $line): array
+    {
+        if (preg_match('/(\d+\s*[\'′]\s*-?\s*\d{0,2}(?:\s+\d+\s*\/\s*\d+)?\s*(?:["″]|in\.?)?)\s*[x×]\s*(\d+\s*[\'′]\s*-?\s*\d{0,2}(?:\s+\d+\s*\/\s*\d+)?\s*(?:["″]|in\.?)?)/iu', $line, $match) === 1) {
+            return [trim($match[1]), trim($match[2])];
+        }
+
+        if (preg_match_all('/\d+\s*[\'′]\s*-?\s*\d{0,2}(?:\s+\d+\s*\/\s*\d+)?\s*["″]/u', $line, $found) >= 2) {
+            return [trim($found[0][0]), trim($found[0][1])];
+        }
+
+        if (preg_match('/(\d+(?:\.\d+)?)\s*(?:mm|cm|in|["″])?\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|in|["″])?/iu', $line, $match) === 1) {
+            return [trim($match[1]), trim($match[2])];
+        }
+
+        return [null, null];
+    }
+
+    private function windowTag(string $tag): bool
+    {
+        return preg_match('/^(?:WIN|W)[-.]?\d/i', trim($tag)) === 1;
+    }
+
+    private function isFloorPlan(string $evidence): bool
+    {
+        return preg_match('/floor\s+plan/i', $evidence) === 1;
+    }
+
+    private function isSchedule(string $evidence): bool
+    {
+        return preg_match('/door\s*(?:and\s+|\/\s*)?(?:frame\s+)?schedule|schedule\s+of\s+doors|opening\s+schedule|doors?\s+schedule|window\s+schedule|schedule\s+of\s+windows|windows?\s+schedule/i', $evidence) === 1;
     }
 
     public function releaseStale(TakeoffAnalysisRun $run): TakeoffAnalysisRun
