@@ -343,12 +343,23 @@ export default function Index({ filters, options, products }: IndexProps) {
         ...selectedSpecs(specs),
     };
 
+    const addProductButton = options.can.create ? (
+        <Button asChild variant="create">
+            <Link href={route('admin.products.create')}>
+                <PlusIcon className="size-4" />
+                Add product
+            </Link>
+        </Button>
+    ) : null;
+
     return (
         <AuthenticatedLayout
+            stickyTitle="Products"
+            stickyActions={addProductButton}
             header={
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <nav className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                             <span>Administration</span>
                             <span>/</span>
                             <span className="text-foreground">Products</span>
@@ -358,14 +369,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                         </h2>
                     </div>
 
-                    {options.can.create && (
-                        <Button asChild variant="create">
-                            <Link href={route('admin.products.create')}>
-                                <PlusIcon className="size-4" />
-                                Add product
-                            </Link>
-                        </Button>
-                    )}
+                    {addProductButton}
                 </div>
             }
         >
