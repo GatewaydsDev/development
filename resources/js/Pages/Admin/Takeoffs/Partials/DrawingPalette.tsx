@@ -70,6 +70,7 @@ type Props = {
     onUpload?: () => void;
     onScan?: () => void;
     onAnalyze?: () => void;
+    onOpeningsPage?: () => void;
     uploading?: boolean;
     onUndo?: () => void;
     canUndo?: boolean;
@@ -225,7 +226,7 @@ export default function DrawingPalette(props: Props) {
                 : props.tool === 'copy'
                     ? 'Drag around the part to copy, such as door hardware sets. The text in that area is saved as a section.'
                     : props.tool === 'openings'
-                        ? 'Drag around the schedule. When you let go, name the openings as a door, a window, or any other type. The box stays on the drawing.'
+                        ? 'Drag around a schedule, or use this whole page. Then name the openings as a door, a window, or any other type.'
                     : props.tool === 'hand'
                     ? 'Drag the sheet. Hold Space for the hand from any tool.'
                     : props.tool === 'remove'
@@ -381,6 +382,15 @@ export default function DrawingPalette(props: Props) {
                                         </button>
                                     ))}
                                 </div>
+                            ) : null}
+                            {props.tool === 'openings' && props.onOpeningsPage ? (
+                                <button
+                                    type="button"
+                                    className="mt-2 flex h-9 w-full items-center justify-center rounded-lg border border-[#16324F] bg-white text-xs font-semibold text-[#16324F] hover:bg-[#eef3f8]"
+                                    onClick={props.onOpeningsPage}
+                                >
+                                    Use this whole page
+                                </button>
                             ) : null}
                             {props.tool === 'pen' ? (
                                 <div className="mt-2 flex items-center gap-1.5" role="group" aria-label="Outline color">

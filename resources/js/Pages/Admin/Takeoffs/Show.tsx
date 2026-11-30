@@ -1235,7 +1235,8 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
         setOpeningsNaming(true);
         setOpeningsDragOpen(true);
         setOpeningsDragPercent(0);
-        setOpeningsDragLabel('Name the openings in this selection.');
+        const wholePage = region.x === 0 && region.y === 0 && region.x2 === 1 && region.y2 === 1;
+        setOpeningsDragLabel(wholePage ? 'Name the openings on this page.' : 'Name the openings in this selection.');
     };
 
     const readOpenings = async (region: { documentId: number; page: number; x: number; y: number; x2: number; y2: number }, openingType: string) => {
@@ -1252,7 +1253,8 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
         setOpeningsDragReading(true);
         setOpeningsDragError(null);
         setOpeningsDragPercent(0);
-        setOpeningsDragLabel(`Reading the ${named.toLowerCase()} selection`);
+        const wholePage = region.x === 0 && region.y === 0 && region.x2 === 1 && region.y2 === 1;
+        setOpeningsDragLabel(wholePage ? `Reading the ${named.toLowerCase()}s on this page` : `Reading the ${named.toLowerCase()} selection`);
 
         const apply = (percent: number, label: string) => {
             if (percent < seen.current) {
@@ -2067,7 +2069,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                     <div className="pointer-events-auto w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-[#b7ebc9] bg-[#e7f8ee] p-4 text-neutral-950 shadow-xl">
                         <div className="flex items-start justify-between gap-3">
                             <div>
-                                <p className="text-base font-semibold">{openingsNaming ? 'Name this selection' : openingsDragError ? 'This selection cannot be created' : openingsDragReading ? 'Reading the selection' : openingsDragLabel.toLowerCase().includes('already') && openingsFound.length === 0 ? 'Already on the list' : openingsFound.length > 0 ? 'Openings added' : 'Selection checked'}</p>
+                                <p className="text-base font-semibold">{openingsNaming ? (openingsBox && openingsBox.x === 0 && openingsBox.y === 0 && openingsBox.x2 === 1 && openingsBox.y2 === 1 ? 'Name this page' : 'Name this selection') : openingsDragError ? 'This selection cannot be created' : openingsDragReading ? 'Reading the selection' : openingsDragLabel.toLowerCase().includes('already') && openingsFound.length === 0 ? 'Already on the list' : openingsFound.length > 0 ? 'Openings added' : 'Selection checked'}</p>
                                 <p className="mt-1 text-sm text-neutral-700">{openingsDragError ?? openingsDragLabel}</p>
                             </div>
                             {openingsDragReading ? null : (
@@ -2505,7 +2507,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                         <BookmarkIcon className="size-4" />
                                         Sections
                                     </h3>
-                                    <p className="text-sm text-muted-foreground">Marked parts of the drawing. Use Openings, next to Copy, to drag a schedule. Name it as a door, a window, or another type, and those marks are added to the list.</p>
+                                    <p className="text-sm text-muted-foreground">Marked parts of the drawing. Use Openings, next to Copy, to drag a schedule or to read this whole page. Name it as a door, a window, or another type, and those marks are added to the list.</p>
                                 </div>
                                 {(takeoff.sections ?? []).length === 0 ? (
                                     <p className="rounded-xl border border-dashed border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">Choose Copy on the drawing tools and drag around the part you want to keep.</p>

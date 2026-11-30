@@ -2267,6 +2267,14 @@ export default function PdfWorkspace({
                     onUpload={canEdit && onUpload ? choosePdf : undefined}
                     onScan={canEdit && onScan ? onScan : undefined}
                     onAnalyze={canEdit && onAnalyze ? onAnalyze : undefined}
+                    onOpeningsPage={canEdit && onOpeningsRegion && document ? () => onOpeningsRegion({
+                        documentId: document.id,
+                        page,
+                        x: 0,
+                        y: 0,
+                        x2: 1,
+                        y2: 1,
+                    }) : undefined}
                     uploading={uploading}
                     onUndo={onUndo}
                     canUndo={canUndo}
