@@ -46,6 +46,7 @@ import {
     isAssemblyProduct,
     isWindowProduct,
     kindLabel,
+    operationLabel,
     type ProductOptions,
     type ProductPayload,
 } from './types';
@@ -195,6 +196,42 @@ export default function Show({ product, options }: ShowProps) {
                                         kindLabel(product.kind)
                                     }
                                 />
+                                <DetailItem
+                                    label="Created"
+                                    value={
+                                        product.created_on
+                                            ? `${product.created_on}${product.created_by_name ? ` by ${product.created_by_name}` : ''}`
+                                            : product.created_by_name
+                                    }
+                                />
+                                <DetailItem
+                                    label="Updated"
+                                    value={
+                                        product.updated_on
+                                            ? `${product.updated_on}${product.updated_by_name ? ` by ${product.updated_by_name}` : ''}`
+                                            : product.updated_by_name
+                                    }
+                                />
+                                {(product.operations ?? []).length > 0 ? (
+                                    <div className="rounded-lg border border-border bg-background p-4 md:col-span-2">
+                                        <p className="text-sm font-medium text-muted-foreground">
+                                            History
+                                        </p>
+                                        <ul className="mt-2 flex flex-col gap-1 text-sm text-foreground">
+                                            {product.operations?.map((entry) => (
+                                                <li key={entry.id}>
+                                                    {operationLabel(entry.operation)}
+                                                    {entry.happened_on
+                                                        ? ` ${entry.happened_on}`
+                                                        : ''}
+                                                    {entry.user_name
+                                                        ? ` by ${entry.user_name}`
+                                                        : ''}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                ) : null}
                                 {isDoor ? (
                                     <>
                                         <DetailItem label="SKU" value={product.sku} />

@@ -172,6 +172,19 @@ export type ProductPayload = {
         name: string;
         abbreviation?: string | null;
     }>;
+    created_on?: string | null;
+    updated_on?: string | null;
+    created_by_name?: string | null;
+    updated_by_name?: string | null;
+    operations?: ProductOperationPayload[];
+};
+
+export type ProductOperationPayload = {
+    id: number;
+    operation: string;
+    user_id?: number | null;
+    user_name?: string | null;
+    happened_on?: string | null;
 };
 
 export type ProductFormData = {
@@ -286,6 +299,42 @@ export const isAssemblyProduct = (
     Boolean(product?.type?.allows_parts) ||
     product?.kind === 'door' ||
     product?.kind === 'window';
+
+export const operationLabel = (operation: string) =>
+    operation === 'created'
+        ? 'Created'
+        : operation === 'updated'
+          ? 'Updated'
+          : operation === 'removed'
+            ? 'Removed'
+            : operation;
+
+export const productActivityLine = (
+    product: Pick<
+        ProductPayload,
+        | 'operations'
+        | 'created_on'
+        | 'updated_on'
+        | 'created_by_name'
+        | 'updated_by_name'
+    >,
+) => {
+    const latest = product.operations?.[product.operations.length - 1];
+
+    if (latest) {
+        const when =
+            latest.happened_on || product.updated_on || product.created_on;
+        const who = latest.user_name ? ` by ${latest.user_name}` : '';
+
+        return `${operationLabel(latest.operation)}${when ? ` ${when}` : ''}${who}`;
+    }
+
+    if (!product.created_on && !product.created_by_name) {
+        return null;
+    }
+
+    return `Created ${product.created_on ?? ''}${product.created_by_name ? ` by ${product.created_by_name}` : ''}`.trim();
+};
 
 export const blankPart = () => ({
     part_id: '',

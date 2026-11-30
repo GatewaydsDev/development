@@ -13,6 +13,7 @@ use App\Models\DoorPanel;
 use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductOperation;
 use App\Models\ProductSubcategory;
 use App\Models\ProductModel;
 use App\Models\ProductType;
@@ -146,6 +147,62 @@ test('a product stores the selected category', function () {
     expect($product->product_subcategory_id)->toBe($subcategory->id);
     expect($product->category?->name)->toBe('Acoustical & SCIF');
     expect($product->subcategory?->kind)->toBe('door');
+});
+
+test('a product records who created it, who updated it, and the operation', function () {
+    $admin = productAdmin();
+    $manufacturer = Manufacturer::create(['name' => 'Gateway Door Systems']);
+    $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
+    $subcategory = ProductSubcategory::query()->where('name', 'SCIF Compliant Hollow Metal Doors')->firstOrFail();
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $subcategory->product_category_id,
+            'product_subcategory_id' => $subcategory->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'Recorded SCIF Door',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $product = Product::query()->where('name', 'Recorded SCIF Door')->firstOrFail();
+
+    expect($product->created_by)->toBe($admin->id)
+        ->and($product->updated_by)->toBe($admin->id)
+        ->and($product->operations)->toHaveCount(1)
+        ->and($product->operations->first()?->operation)->toBe('created')
+        ->and($product->operations->first()?->user_id)->toBe($admin->id);
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.show', $product))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('product.created_by_name', $admin->name)
+            ->where('product.updated_by_name', $admin->name)
+            ->where('product.created_on', $product->created_at->format('m/d/Y'))
+            ->where('product.updated_on', $product->updated_at->format('m/d/Y'))
+            ->where('product.operations.0.operation', 'created')
+            ->where('product.operations.0.user_name', $admin->name)
+            ->where('product.operations.0.happened_on', $product->created_at->format('m/d/Y'))
+        );
+
+    $this->actingAs($admin)
+        ->patch(route('admin.products.update', $product), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $subcategory->product_category_id,
+            'product_subcategory_id' => $subcategory->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'Recorded SCIF Door',
+            'abbreviation' => 'RSCIF',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $product->refresh();
+
+    expect($product->abbreviation)->toBe('RSCIF')
+        ->and($product->created_by)->toBe($admin->id)
+        ->and($product->updated_by)->toBe($admin->id)
+        ->and($product->operations()->orderBy('id')->pluck('operation')->all())->toBe(['created', 'updated']);
 });
 
 test('a subcategory can be added under the selected category', function () {
@@ -913,6 +970,12 @@ test('a product can be deleted', function () {
         ->assertSessionHas('success', 'Product removed successfully.');
 
     expect(Product::query()->whereKey($product->id)->exists())->toBeFalse();
+
+    $operation = ProductOperation::query()->where('product_name', 'Temp door')->first();
+
+    expect($operation?->operation)->toBe('removed')
+        ->and($operation?->user_id)->toBe($admin->id)
+        ->and($operation?->product_id)->toBeNull();
 });
 
 test('the product list can be printed and exported as pdf or word', function () {

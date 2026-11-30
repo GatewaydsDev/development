@@ -31,6 +31,7 @@ import {
     isDoorProduct,
     isWindowProduct,
     kindLabel,
+    productActivityLine,
     type ProductOptions,
     type ProductPayload,
     type ProductsPaginator,
@@ -687,6 +688,11 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 <p className="font-medium text-foreground wrap-break-word">
                                                     {product.name}
                                                 </p>
+                                                {productActivityLine(product) ? (
+                                                    <p className="truncate text-xs text-muted-foreground">
+                                                        {productActivityLine(product)}
+                                                    </p>
+                                                ) : null}
                                                 {product.abbreviation ? (
                                                     <p className="truncate text-sm font-medium text-emerald-700 dark:text-emerald-300">
                                                         {product.abbreviation}

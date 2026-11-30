@@ -17,6 +17,7 @@ use App\Models\DoorHanding;
 use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductOperation;
 use App\Models\ProductSubcategory;
 use App\Models\ProductModel;
 use App\Models\ProductStatePrice;
@@ -27,6 +28,7 @@ use App\Models\WindowGlassType;
 use App\Models\WindowGlazingType;
 use App\Models\WindowSeal;
 use App\Support\ProductAccess;
+use App\Support\ProductActivity;
 use App\Support\ProductViews;
 use App\Support\ProductCatalogDocument;
 use App\Support\StateInitials;
@@ -126,6 +128,7 @@ class ProductController extends Controller
         $product = DB::transaction(function () use ($request, $validated): Product {
             $product = Product::create($this->productAttributes($request, $validated));
             $this->syncRelatedCatalogs($product, $validated);
+            ProductActivity::record($product, $request->user(), ProductOperation::CREATED);
 
             return $product;
         });
@@ -157,11 +160,12 @@ class ProductController extends Controller
             return back()->with('success', 'Product already exists.');
         }
 
-        Product::create([
+        $product = Product::create([
             'name' => $name,
             'kind' => $validated['kind'] ?? Product::KIND_PART,
             'description' => trim((string) ($validated['description'] ?? '')) ?: null,
         ]);
+        ProductActivity::record($product, $request->user(), ProductOperation::CREATED);
 
         return back()->with('success', 'Product added successfully.');
     }
@@ -592,7 +596,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canView($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState', 'creator', 'editor', 'operations.user']);
 
         return Inertia::render('Admin/Products/Show', [
             'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
@@ -604,7 +608,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canUpdate($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState', 'creator', 'editor', 'operations.user']);
 
         return Inertia::render('Admin/Products/Edit', [
             'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
@@ -621,6 +625,7 @@ class ProductController extends Controller
         DB::transaction(function () use ($request, $product, $validated): void {
             $product->fill($this->productAttributes($request, $validated, $product))->save();
             $this->syncRelatedCatalogs($product, $validated);
+            ProductActivity::record($product, $request->user(), ProductOperation::UPDATED);
         });
 
         return redirect()
@@ -632,7 +637,10 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canDelete($request->user()), 403);
 
-        $product->delete();
+        DB::transaction(function () use ($request, $product): void {
+            ProductActivity::record($product, $request->user(), ProductOperation::REMOVED);
+            $product->delete();
+        });
 
         return redirect()
             ->route('admin.products.index')
@@ -1432,6 +1440,9 @@ class ProductController extends Controller
                 'seal:id,name',
                 'taxState:id,name,rate',
                 'statePrices.taxState:id,name,rate',
+                'creator:id,name',
+                'editor:id,name',
+                'operations.user:id,name',
             ])
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($query) use ($search): void {
@@ -1778,14 +1789,30 @@ class ProductController extends Controller
                     ])
                     ->values()
                     ->all(),
+            'created_on' => $product->created_at?->format('m/d/Y'),
+            'updated_on' => $product->updated_at?->format('m/d/Y'),
+            'created_by_name' => $product->creator?->name,
+            'updated_by_name' => $product->editor?->name,
+            'operations' => $product->relationLoaded('operations')
+                ? $product->operations
+                    ->map(fn (ProductOperation $operation): array => [
+                        'id' => $operation->id,
+                        'operation' => $operation->operation,
+                        'user_id' => $operation->user_id,
+                        'user_name' => $operation->user?->name,
+                        'happened_on' => $operation->created_at?->format('m/d/Y'),
+                    ])
+                    ->values()
+                    ->all()
+                : [],
         ];
 
         return $this->applyDoorOverview($payload, $doorOverview);
     }
 
     /**
-     * The door form and the product list read one-to-many choices from the
-     * MySQL view, where each catalog is a JSON list of id and name.
+     * Product pages read one-to-many choices, dates, and the operation
+     * history from the MySQL view. Each related list is JSON.
      *
      * @param  array<string, mixed>  $payload
      * @param  array<string, mixed>|null  $doorOverview
@@ -1817,6 +1844,27 @@ class ProductController extends Controller
         }
 
         $payload['ada'] = $doorOverview['ada'] ?? null;
+
+        foreach (['parts', 'state_prices', 'operations'] as $key) {
+            if (array_key_exists($key, $doorOverview)) {
+                $payload[$key] = $doorOverview[$key];
+            }
+        }
+
+        if (array_key_exists('parts', $doorOverview)) {
+            $payload['part_count'] = count($doorOverview['parts']);
+        }
+
+        if (array_key_exists('doors', $doorOverview)) {
+            $payload['doors'] = $doorOverview['doors'];
+            $payload['door_count'] = count($doorOverview['doors']);
+        }
+
+        foreach (['created_on', 'updated_on', 'created_by_name', 'updated_by_name'] as $key) {
+            if (! empty($doorOverview[$key])) {
+                $payload[$key] = $doorOverview[$key];
+            }
+        }
 
         return $payload;
     }

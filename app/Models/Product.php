@@ -53,6 +53,8 @@ class Product extends Model
         'min_markup_percent',
         'tax_state_id',
         'tax_rate',
+        'created_by',
+        'updated_by',
     ];
 
     protected function casts(): array
@@ -79,6 +81,21 @@ class Product extends Model
             $product->syncProductModel();
         });
 
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function editor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'updated_by');
+    }
+
+    public function operations(): HasMany
+    {
+        return $this->hasMany(ProductOperation::class)->orderBy('id');
     }
 
     public function manufacturer(): BelongsTo
