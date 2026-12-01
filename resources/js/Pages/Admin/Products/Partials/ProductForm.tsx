@@ -33,7 +33,7 @@ import {
     Trash2Icon,
     XIcon,
 } from 'lucide-react';
-import { FormEventHandler, useMemo, useRef } from 'react';
+import { FormEventHandler, useEffect, useMemo, useRef } from 'react';
 import {
     FieldErrors,
     FieldPath,
@@ -46,7 +46,6 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import {
     blankConstruction,
-    existingModel,
     productToFormData,
     type ProductFormData,
     type ProductOptions,
@@ -356,41 +355,118 @@ export default function ProductForm({
         (item) => String(item.id) === String(data.product_category_id ?? ''),
     )?.name;
 
-    const currentModelId = product?.product_model_id ?? product?.model?.id ?? null;
+    const modelCheckRequest = useRef(0);
 
-    const checkModelName = (typed: string) => {
-        const existing = existingModel(
-            typed,
-            options.models,
-            currentModelId,
-        );
+    const checkModelName = async (
+        typed: string,
+        manufacturerId = data.manufacturer_id ?? '',
+        categoryId = data.product_category_id ?? '',
+        subcategoryId = data.product_subcategory_id ?? '',
+    ) => {
+        const trimmed = typed.trim();
+        const requestId = ++modelCheckRequest.current;
 
-        if (existing) {
-            setError('name', {
-                type: 'manual',
-                message: 'This model already exists.',
-            });
+        if (
+            trimmed === '' ||
+            manufacturerId.trim() === '' ||
+            categoryId.trim() === '' ||
+            subcategoryId.trim() === ''
+        ) {
+            clearErrors('name');
 
-            return false;
+            return true;
         }
 
-        clearErrors('name');
+        const params = new URLSearchParams({
+            name: trimmed,
+            manufacturer_id: manufacturerId,
+            product_category_id: categoryId,
+            product_subcategory_id: subcategoryId,
+        });
 
-        return true;
-    };
+        if (product?.id) {
+            params.set('product_id', String(product.id));
+        }
 
-    const submit = handleSubmit(
-        (values) => {
-            if (!checkModelName(values.name)) {
-                return;
+        try {
+            const response = await fetch(
+                `${route('admin.products.model-availability')}?${params.toString()}`,
+                {
+                    headers: {
+                        Accept: 'application/json',
+                    },
+                },
+            );
+
+            if (requestId !== modelCheckRequest.current) {
+                return true;
             }
 
+            if (!response.ok) {
+                return true;
+            }
+
+            const result = (await response.json()) as { available: boolean };
+
+            if (!result.available) {
+                setError('name', {
+                    type: 'server',
+                    message:
+                        'This category, subcategory, and manufacturer already have this model.',
+                });
+
+                return false;
+            }
+
+            clearErrors('name');
+
+            return true;
+        } catch {
+            if (requestId !== modelCheckRequest.current) {
+                return true;
+            }
+
+            return true;
+        }
+    };
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            void checkModelName(
+                data.name ?? '',
+                data.manufacturer_id ?? '',
+                data.product_category_id ?? '',
+                data.product_subcategory_id ?? '',
+            );
+        }, 350);
+
+        return () => window.clearTimeout(timer);
+    }, [
+        data.name,
+        data.manufacturer_id,
+        data.product_category_id,
+        data.product_subcategory_id,
+    ]);
+
+    const submit = handleSubmit(
+        async (values) => {
             if (!values.manufacturer_id.trim()) {
                 setError('manufacturer_id', {
                     type: 'manual',
                     message: 'Select a manufacturer.',
                 });
 
+                return;
+            }
+
+            if (
+                !(await checkModelName(
+                    values.name,
+                    values.manufacturer_id,
+                    values.product_category_id,
+                    values.product_subcategory_id,
+                ))
+            ) {
                 return;
             }
 
@@ -729,8 +805,9 @@ export default function ProductForm({
                                     }
                                 />
                                 <p className="text-sm text-muted-foreground">
-                                    Each product has one model. We check that
-                                    the name is not already used.
+                                    A model is unique for its category,
+                                    subcategory, and manufacturer. We check
+                                    the database for that combination.
                                 </p>
                                 <InputError
                                     message={errorMessage(

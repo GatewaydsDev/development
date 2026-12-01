@@ -19,12 +19,23 @@ class ProductViews
             return $ready;
         }
 
-        $found = DB::select(
-            'select table_name from information_schema.views where table_schema = ? and table_name = ? limit 1',
-            [DB::getDatabaseName(), 'product_door_overview'],
-        );
+        return $ready = self::source() !== null;
+    }
 
-        return $ready = $found !== [];
+    private static function source(): ?string
+    {
+        foreach (['product_secure_overview', 'product_door_overview'] as $name) {
+            $found = DB::select(
+                'select table_name from information_schema.views where table_schema = ? and table_name = ? limit 1',
+                [DB::getDatabaseName(), $name],
+            );
+
+            if ($found !== []) {
+                return $name;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -37,7 +48,13 @@ class ProductViews
             return [];
         }
 
-        return DB::table('product_door_overview')
+        $source = self::source();
+
+        if ($source === null) {
+            return [];
+        }
+
+        return DB::table($source)
             ->whereIn('id', $ids)
             ->get()
             ->mapWithKeys(fn (object $row): array => [(int) $row->id => self::row($row)])
@@ -53,7 +70,13 @@ class ProductViews
             return null;
         }
 
-        $row = DB::table('product_door_overview')->where('id', $id)->first();
+        $source = self::source();
+
+        if ($source === null) {
+            return null;
+        }
+
+        $row = DB::table($source)->where('id', $id)->first();
 
         return $row ? self::row($row) : null;
     }

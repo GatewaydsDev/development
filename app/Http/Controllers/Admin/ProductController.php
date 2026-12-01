@@ -34,6 +34,7 @@ use App\Support\ProductCatalogDocument;
 use App\Support\StateInitials;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -122,6 +123,54 @@ class ProductController extends Controller
 
         return Inertia::render('Admin/Products/Create', [
             'options' => $this->options($request->user()),
+        ]);
+    }
+
+    public function modelAvailability(Request $request): JsonResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['nullable', 'string', 'max:255'],
+            'manufacturer_id' => ['nullable', 'integer', Rule::exists(Manufacturer::class, 'id')],
+            'product_category_id' => ['nullable', 'integer', Rule::exists(ProductCategory::class, 'id')],
+            'product_subcategory_id' => ['nullable', 'integer', Rule::exists(ProductSubcategory::class, 'id')],
+            'product_id' => ['nullable', 'integer', Rule::exists(Product::class, 'id')],
+        ]);
+
+        $name = trim((string) ($validated['name'] ?? ''));
+        $manufacturerId = isset($validated['manufacturer_id'])
+            ? (int) $validated['manufacturer_id']
+            : null;
+        $categoryId = isset($validated['product_category_id'])
+            ? (int) $validated['product_category_id']
+            : null;
+        $subcategoryId = isset($validated['product_subcategory_id'])
+            ? (int) $validated['product_subcategory_id']
+            : null;
+
+        if ($name === '' || ! $manufacturerId || ! $categoryId || ! $subcategoryId) {
+            return response()->json(['available' => true]);
+        }
+
+        $product = isset($validated['product_id'])
+            ? Product::query()->find($validated['product_id'])
+            : null;
+
+        return response()->json([
+            'available' => ! $this->modelNameTaken(
+                $name,
+                $manufacturerId,
+                $this->categoryIdFor([
+                    'product_category_id' => $categoryId,
+                    'product_subcategory_id' => $subcategoryId,
+                ], $product),
+                $subcategoryId,
+                $product,
+            ),
         ]);
     }
 
@@ -701,32 +750,31 @@ class ProductController extends Controller
                 'integer',
                 Rule::exists(ProductModel::class, 'id'),
                 'required_without:name',
-                Rule::unique(Product::class, 'product_model_id')->ignore($product?->id),
+                function (string $attribute, mixed $value, \Closure $fail) use ($product, $request): void {
+                    if (! filled($value)) {
+                        return;
+                    }
+
+                    $model = ProductModel::query()->find($value);
+
+                    if ($model && $this->productIdentityTaken($model->name, $request, $product)) {
+                        $fail('This category, subcategory, and manufacturer already have this model.');
+                    }
+                },
             ],
             'name' => [
                 'nullable',
                 'string',
                 'max:255',
                 'required_without:product_model_id',
-                Rule::unique(Product::class, 'name')->ignore($product?->id),
-                function (string $attribute, mixed $value, \Closure $fail) use ($product): void {
+                function (string $attribute, mixed $value, \Closure $fail) use ($product, $request): void {
                     if (! filled($value)) {
                         return;
                     }
 
-                    $existing = ProductModel::query()
-                        ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim((string) $value))])
-                        ->first();
-
-                    if (! $existing) {
-                        return;
+                    if ($this->productIdentityTaken((string) $value, $request, $product)) {
+                        $fail('This category, subcategory, and manufacturer already have this model.');
                     }
-
-                    if ($product && (int) $product->product_model_id === (int) $existing->id) {
-                        return;
-                    }
-
-                    $fail('This model already exists.');
                 },
             ],
             'abbreviation' => [
@@ -2024,6 +2072,60 @@ class ProductController extends Controller
                 'delete' => $user ? ProductAccess::canDelete($user) : false,
             ],
         ];
+    }
+
+    private function productIdentityTaken(string $name, Request $request, ?Product $product = null): bool
+    {
+        $manufacturerId = $request->filled('manufacturer_id')
+            ? (int) $request->input('manufacturer_id')
+            : null;
+        $categoryId = $request->filled('product_category_id')
+            ? (int) $request->input('product_category_id')
+            : null;
+        $subcategoryId = $request->filled('product_subcategory_id')
+            ? (int) $request->input('product_subcategory_id')
+            : null;
+
+        return $this->modelNameTaken(
+            $name,
+            $manufacturerId,
+            $this->categoryIdFor([
+                'product_category_id' => $categoryId,
+                'product_subcategory_id' => $subcategoryId,
+            ], $product),
+            $subcategoryId,
+            $product,
+        );
+    }
+
+    private function modelNameTaken(
+        string $name,
+        ?int $manufacturerId,
+        ?int $categoryId,
+        ?int $subcategoryId,
+        ?Product $product = null,
+    ): bool {
+        $normalized = mb_strtolower(trim($name));
+
+        if ($normalized === '' || ! $manufacturerId) {
+            return false;
+        }
+
+        return Product::query()
+            ->where('manufacturer_id', $manufacturerId)
+            ->when(
+                $categoryId,
+                fn (Builder $query) => $query->where('product_category_id', $categoryId),
+                fn (Builder $query) => $query->whereNull('product_category_id'),
+            )
+            ->when(
+                $subcategoryId,
+                fn (Builder $query) => $query->where('product_subcategory_id', $subcategoryId),
+                fn (Builder $query) => $query->whereNull('product_subcategory_id'),
+            )
+            ->whereRaw('LOWER(name) = ?', [$normalized])
+            ->when($product, fn (Builder $query) => $query->whereKeyNot($product->id))
+            ->exists();
     }
 
     /**

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\DoorConfiguration;
+use App\Support\ProductSecureStore;
 use App\Models\DoorConstruction;
 use App\Models\DoorFinish;
 use App\Models\DoorHinge;
@@ -965,6 +966,77 @@ test('window seals can be created and reused', function () {
     expect(WindowSeal::query()->whereRaw('LOWER(name) = ?', ['epdm'])->count())->toBe(1);
 });
 
+test('a model is unique for its category, subcategory, and manufacturer', function () {
+    $admin = productAdmin();
+    $overly = Manufacturer::create(['name' => 'Overly']);
+    $curries = Manufacturer::create(['name' => 'Curries']);
+    $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
+    $category = ProductCategory::create(['name' => 'Doors']);
+    $hollow = ProductSubcategory::create([
+        'product_category_id' => $category->id,
+        'name' => 'Acoustical Hollow Metal Doors',
+        'kind' => 'door',
+    ]);
+    $veneer = ProductSubcategory::create([
+        'product_category_id' => $category->id,
+        'name' => 'Acoustical Wood Veneer Doors',
+        'kind' => 'door',
+    ]);
+    $model = ProductModel::create(['name' => 'KriegerShield Shared']);
+
+    Product::create([
+        'name' => $model->name,
+        'product_model_id' => $model->id,
+        'kind' => Product::KIND_DOOR,
+        'manufacturer_id' => $overly->id,
+        'product_type_id' => $doorType->id,
+        'product_category_id' => $category->id,
+        'product_subcategory_id' => $hollow->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.model-availability', [
+            'name' => 'kriegershield shared',
+            'manufacturer_id' => $overly->id,
+            'product_category_id' => $category->id,
+            'product_subcategory_id' => $hollow->id,
+        ]))
+        ->assertOk()
+        ->assertJson(['available' => false]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.model-availability', [
+            'name' => 'KriegerShield Shared',
+            'manufacturer_id' => $overly->id,
+            'product_category_id' => $category->id,
+            'product_subcategory_id' => $veneer->id,
+        ]))
+        ->assertOk()
+        ->assertJson(['available' => true]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'manufacturer_id' => $curries->id,
+            'product_category_id' => $category->id,
+            'product_subcategory_id' => $hollow->id,
+            'name' => $model->name,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'manufacturer_id' => $overly->id,
+            'product_category_id' => $category->id,
+            'product_subcategory_id' => $hollow->id,
+            'name' => 'KriegerShield Shared',
+        ])
+        ->assertSessionHasErrors('name');
+
+    expect(Product::query()->whereRaw('LOWER(name) = ?', ['kriegershield shared'])->count())->toBe(2);
+});
+
 test('a product model can only belong to one product', function () {
     $admin = productAdmin();
     $manufacturer = Manufacturer::create(['name' => 'Overly']);
@@ -1058,4 +1130,30 @@ test('the product list can be printed and exported as pdf or word', function () 
     $word->assertOk();
     expect((string) $word->headers->get('content-type'))->toContain('wordprocessingml.document');
     expect((string) $word->headers->get('content-disposition'))->toContain('product-catalog-'.now()->year.'.docx');
+});
+
+test('a product document stores relations as lists and dates as month day year', function () {
+    $product = Product::create([
+        'name' => 'Secure door',
+        'kind' => Product::KIND_DOOR,
+    ]);
+    $configuration = DoorConfiguration::create(['name' => 'Secure single leaf']);
+    $product->configurations()->sync([$configuration->id]);
+    $product->forceFill([
+        'created_at' => '2026-12-01 15:15:00',
+        'updated_at' => '2026-12-01 15:16:00',
+    ])->save();
+    $product->load('configurations');
+
+    $document = ProductSecureStore::document($product);
+
+    expect($document['name'])->toBe('Secure door');
+    expect($document['created_on'])->toBe('12/01/2026');
+    expect($document['updated_on'])->toBe('12/01/2026');
+    expect($document['configurations'])->toBe([
+        ['id' => $configuration->id, 'name' => 'Secure single leaf'],
+    ]);
+    expect($document['frames'])->toBe([]);
+    expect($document['parts'])->toBe([]);
+    expect($document['operations'])->toBe([]);
 });

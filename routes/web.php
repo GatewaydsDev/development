@@ -1126,6 +1126,8 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/products', [ProductController::class, 'store'])
             ->middleware('can:create-products')
             ->name('products.store');
+        Route::get('/products/model-availability', [ProductController::class, 'modelAvailability'])
+            ->name('products.model-availability');
         Route::get('/products/{product}', [ProductController::class, 'show'])
             ->middleware('can:view-products')
             ->name('products.show');

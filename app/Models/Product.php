@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Support\ProductSecureStore;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -81,6 +83,21 @@ class Product extends Model
             $product->syncProductModel();
         });
 
+        static::saved(function (Product $product): void {
+            $productId = $product->id;
+
+            DB::afterCommit(function () use ($productId): void {
+                $saved = Product::query()->find($productId);
+
+                if ($saved) {
+                    ProductSecureStore::save($saved);
+                }
+            });
+        });
+
+        static::deleting(function (Product $product): void {
+            ProductSecureStore::delete((int) $product->id);
+        });
     }
 
     public function creator(): BelongsTo

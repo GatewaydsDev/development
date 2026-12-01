@@ -425,6 +425,7 @@ export default function DoorProductSections({
                 value={data.name ?? ''}
                 placeholder="KriegerShield 40 dB Hollow Metal Door"
                 className={inputClassName}
+                hint="A model is unique for its category, subcategory, and manufacturer. We check the database for that combination."
                 error={errorMessage(errors, 'name')}
                 onChange={(value) => {
                     setData('name', value);
