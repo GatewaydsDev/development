@@ -2,6 +2,11 @@ import FormSection, { formRemoveButtonClassName } from '@/Components/ContactDire
 import RichTextEditor from '@/Components/RichTextEditor';
 import { notesToHtml } from '@/lib/notesHtml';
 import DoorProductSections from '@/Pages/Admin/Products/Partials/DoorProductSections';
+import OneToOneSelect, {
+    fireLabelChoices,
+    stcRatingChoices,
+    thicknessChoices,
+} from '@/Pages/Admin/Products/Partials/OneToOneSelect';
 import CreatableSelect from '@/Components/CreatableSelect';
 import FormActionFab from '@/Components/FormActionFab';
 import InputError from '@/Components/InputError';
@@ -20,7 +25,10 @@ import { cn } from '@/lib/utils';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from '@inertiajs/react';
 import {
+    AppWindowIcon,
+    DoorOpenIcon,
     FileTextIcon,
+    PackageIcon,
     PlusIcon,
     Trash2Icon,
     XIcon,
@@ -56,7 +64,7 @@ type ProductFormProps = {
 };
 
 const schema = z.object({
-    product_type_id: z.string().trim().min(1, 'Select a subcategory.'),
+    product_type_id: z.string().trim().min(1, 'Select Door, Window, or Parts.'),
     product_category_id: z.string().trim().min(1, 'Select a category.'),
     product_subcategory_id: z.string().trim().min(1, 'Select a subcategory.'),
     manufacturer_id: z.string(),
@@ -325,14 +333,17 @@ export default function ProductForm({
         }
 
         setData('product_category_id', String(subcategory.product_category_id));
+    };
 
-        const typeName = subcategory.kind === 'window' ? 'window' : 'door';
-        const type = (options.types ?? []).find(
-            (item) => item.name.trim().toLowerCase() === typeName,
-        );
+    const selectScreen = (kind: 'door' | 'window' | 'part') => {
+        const type = (options.types ?? []).find((item) => item.kind === kind);
 
         if (type) {
             selectType(type);
+
+            if (kind === 'door' && (data.ada ?? '') === '') {
+                setData('ada', '1');
+            }
         }
     };
 
@@ -507,9 +518,8 @@ export default function ProductForm({
                 <CardHeader>
                     <CardTitle>Category</CardTitle>
                     <CardDescription>
-                        {description} Choose the category, then the
-                        subcategory. A door subcategory opens the door form.
-                        A window subcategory opens the window form.
+                        {description} Choose the category and subcategory,
+                        then click Door, Window, or Parts to open that form.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="grid items-start gap-4 sm:grid-cols-2">
@@ -560,17 +570,74 @@ export default function ProductForm({
                                 ? `Type a new subcategory, then leave this field. It will be saved under ${selectedCategoryName}.`
                                 : undefined
                         }
-                        error={
-                            errorMessage(
-                                validationErrors,
-                                'product_subcategory_id',
-                            ) ||
-                            errorMessage(validationErrors, 'product_type_id')
-                        }
+                        error={errorMessage(
+                            validationErrors,
+                            'product_subcategory_id',
+                        )}
                         onChange={(subcategoryId, option) =>
                             selectSubcategory(subcategoryId, option)
                         }
                     />
+                    {data.product_subcategory_id ? (
+                        <div className="flex flex-col gap-2 sm:col-span-2">
+                            <InputLabel
+                                value="Configure the screen"
+                                className="text-sky-700 dark:text-sky-300"
+                            />
+                            <div className="grid grid-cols-3 gap-2">
+                                {(
+                                    [
+                                        {
+                                            kind: 'door',
+                                            label: 'Door',
+                                            icon: DoorOpenIcon,
+                                        },
+                                        {
+                                            kind: 'window',
+                                            label: 'Window',
+                                            icon: AppWindowIcon,
+                                        },
+                                        {
+                                            kind: 'part',
+                                            label: 'Parts',
+                                            icon: PackageIcon,
+                                        },
+                                    ] as const
+                                ).map((choice) => {
+                                    const selected =
+                                        selectedKind === choice.kind &&
+                                        Boolean(selectedType);
+                                    const Icon = choice.icon;
+
+                                    return (
+                                        <button
+                                            key={choice.kind}
+                                            type="button"
+                                            aria-pressed={selected}
+                                            onClick={() =>
+                                                selectScreen(choice.kind)
+                                            }
+                                            className={cn(
+                                                'flex h-11 items-center justify-center gap-2 rounded-md border text-sm font-medium transition',
+                                                selected
+                                                    ? 'border-emerald-500 bg-emerald-600 text-white'
+                                                    : 'border-border bg-background text-foreground hover:border-emerald-300',
+                                            )}
+                                        >
+                                            <Icon className="size-4" />
+                                            {choice.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <InputError
+                                message={errorMessage(
+                                    validationErrors,
+                                    'product_type_id',
+                                )}
+                            />
+                        </div>
+                    ) : null}
                 </CardContent>
             </Card>
 
@@ -589,6 +656,9 @@ export default function ProductForm({
                     soundSeals={options.soundSeals ?? []}
                     visionLights={options.visionLights ?? []}
                     thresholds={options.thresholds ?? []}
+                    thicknesses={options.thicknesses ?? []}
+                    stcRatings={options.stcRatings ?? []}
+                    fireLabels={options.fireLabels ?? []}
                     inputClassName={inputClassName}
                     errors={validationErrors}
                     setData={setData}
@@ -1062,99 +1132,56 @@ export default function ProductForm({
                                                 )}
                                             />
                                         </div>
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-stc-rating"
-                                                value="STC rating"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-stc-rating"
-                                                value={data.stc_rating ?? ''}
-                                                className={cn(
-                                                    inputClassName,
-                                                    'uppercase',
-                                                )}
-                                                placeholder="50"
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'stc_rating',
-                                                        event.target.value.toUpperCase(),
-                                                    )
-                                                }
-                                            />
-                                            <p className="text-sm text-muted-foreground">
-                                                STC-Rated Doors (Sound
-                                                Transmission Class) are
-                                                specially designed doors that
-                                                reduce the amount of sound
-                                                passing from one room to
-                                                another.
-                                            </p>
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'stc_rating',
-                                                )}
-                                            />
-                                        </div>
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-fire-label"
-                                                value="Fire label"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-fire-label"
-                                                value={data.fire_label ?? ''}
-                                                className={inputClassName}
-                                                placeholder="90 min"
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'fire_label',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                            <p className="text-sm text-muted-foreground">
-                                                Fire-Rated Doors are doors
-                                                designed and tested to resist
-                                                fire and heat for a specific
-                                                period, such as 20, 45, 60, 90,
-                                                or 180 minutes.
-                                            </p>
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'fire_label',
-                                                )}
-                                            />
-                                        </div>
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-thickness"
-                                                value="Thickness"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-thickness"
-                                                value={data.thickness ?? ''}
-                                                className={inputClassName}
-                                                placeholder='1 3/4"'
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'thickness',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'thickness',
-                                                )}
-                                            />
-                                        </div>
+                                        <OneToOneSelect
+                                            id="product-stc-rating"
+                                            label="STC Rating"
+                                            value={data.stc_rating ?? ''}
+                                            presets={stcRatingChoices}
+                                            saved={options.stcRatings ?? []}
+                                            placeholder="Select STC"
+                                            hint="STC-Rated Doors (Sound Transmission Class) are specially designed doors that reduce the amount of sound passing from one room to another."
+                                            error={errorMessage(
+                                                validationErrors,
+                                                'stc_rating',
+                                            )}
+                                            normalize={(value) =>
+                                                value.toUpperCase()
+                                            }
+                                            onChange={(value) =>
+                                                setData('stc_rating', value)
+                                            }
+                                        />
+                                        <OneToOneSelect
+                                            id="product-fire-label"
+                                            label="Fire Label"
+                                            value={data.fire_label ?? ''}
+                                            presets={fireLabelChoices}
+                                            saved={options.fireLabels ?? []}
+                                            placeholder="Select fire label"
+                                            hint="Fire-Rated Doors are doors designed and tested to resist fire and heat for a specific period, such as 20, 45, 60, 90, or 180 minutes."
+                                            error={errorMessage(
+                                                validationErrors,
+                                                'fire_label',
+                                            )}
+                                            onChange={(value) =>
+                                                setData('fire_label', value)
+                                            }
+                                        />
+                                        <OneToOneSelect
+                                            id="product-thickness"
+                                            label="Thickness"
+                                            value={data.thickness ?? ''}
+                                            presets={thicknessChoices}
+                                            saved={options.thicknesses ?? []}
+                                            placeholder="Select thickness"
+                                            error={errorMessage(
+                                                validationErrors,
+                                                'thickness',
+                                            )}
+                                            onChange={(value) =>
+                                                setData('thickness', value)
+                                            }
+                                        />
                                     </div>
 
                                     <div className="flex flex-col gap-2">

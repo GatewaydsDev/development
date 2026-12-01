@@ -1,4 +1,9 @@
 import FormSection from '@/Components/ContactDirectory/FormSection';
+import OneToOneSelect, {
+    fireLabelChoices,
+    stcRatingChoices,
+    thicknessChoices,
+} from '@/Pages/Admin/Products/Partials/OneToOneSelect';
 import CreatableSelect from '@/Components/CreatableSelect';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -74,6 +79,9 @@ type DoorProductSectionsProps = {
     soundSeals: DoorConfigurationOption[];
     visionLights: DoorConfigurationOption[];
     thresholds: DoorConfigurationOption[];
+    thicknesses: string[];
+    stcRatings: string[];
+    fireLabels: string[];
     inputClassName: string;
     errors: FieldErrors<ProductFormData>;
     setData: <Field extends FieldPath<ProductFormData>>(
@@ -118,6 +126,9 @@ export default function DoorProductSections({
     soundSeals,
     visionLights,
     thresholds,
+    thicknesses,
+    stcRatings,
+    fireLabels,
     inputClassName,
     errors,
     setData,
@@ -300,6 +311,8 @@ export default function DoorProductSections({
             (option) =>
                 String(option.id) === String(data.product_subcategory_id ?? ''),
         )?.name ?? '';
+    const orderedCatalogs = orderCatalogs(catalogs, subcategoryName);
+    const acousticalDoorFields = usesAcousticalDoorFields(subcategoryName);
     const manufacturerName =
         manufacturers.find(
             (option) => String(option.id) === String(data.manufacturer_id ?? ''),
@@ -348,7 +361,7 @@ export default function DoorProductSections({
             iconClassName: 'text-sky-600 dark:text-sky-300',
         },
     ].filter((row) => row.description !== '');
-    const summaryCatalogs = catalogs
+    const summaryCatalogs = orderedCatalogs
         .map((catalog) => ({
             ...catalog,
             names: selectedNames(catalog.rows, catalog.idKey, catalog.options),
@@ -387,6 +400,141 @@ export default function DoorProductSections({
         });
         markUnsaved();
     };
+    const doorFields = {
+        manufacturer: (
+            <CreatableSelect
+                id="product-manufacturer"
+                label="Manufacturer"
+                value={data.manufacturer_id ?? ''}
+                options={manufacturers}
+                popup={!acousticalDoorFields}
+                createRoute={route('admin.manufacturers.store')}
+                catalogKey="manufacturers"
+                entityLabel="manufacturer"
+                placeholder="Select or add a manufacturer"
+                error={errorMessage(errors, 'manufacturer_id')}
+                onChange={(manufacturerId) =>
+                    setData('manufacturer_id', manufacturerId)
+                }
+            />
+        ),
+        model: (
+            <Field
+                id="product-model"
+                label="Model"
+                value={data.name ?? ''}
+                placeholder="KriegerShield 40 dB Hollow Metal Door"
+                className={inputClassName}
+                error={errorMessage(errors, 'name')}
+                onChange={(value) => {
+                    setData('name', value);
+                    clearNameError();
+                }}
+                onBlur={onModelBlur}
+            />
+        ),
+        abbreviation: (
+            <Field
+                id="product-abbreviation"
+                label="Abbreviation"
+                value={data.abbreviation ?? ''}
+                placeholder="RF-HM-40dB"
+                className={inputClassName}
+                error={errorMessage(errors, 'abbreviation')}
+                onChange={(value) => setData('abbreviation', value)}
+            />
+        ),
+        stc: (
+            <OneToOneSelect
+                id="product-stc-rating"
+                label="STC Rating"
+                value={data.stc_rating ?? ''}
+                presets={stcRatingChoices}
+                saved={stcRatings}
+                placeholder="Select STC"
+                hint="STC-Rated Doors (Sound Transmission Class) are specially designed doors that reduce the amount of sound passing from one room to another."
+                error={errorMessage(errors, 'stc_rating')}
+                normalize={(value) => value.toUpperCase()}
+                onChange={(value) => setData('stc_rating', value)}
+            />
+        ),
+        ada: (
+            <div className="flex flex-col gap-2">
+                <InputLabel
+                    htmlFor="product-ada"
+                    value="ADA Compliant"
+                    className="text-emerald-700 dark:text-emerald-300"
+                />
+                <div className="flex h-8 w-fit items-center gap-2 rounded-md border border-border bg-background px-2">
+                    <span
+                        className={cn(
+                            'text-xs font-medium',
+                            data.ada === '1'
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-muted-foreground',
+                        )}
+                    >
+                        {data.ada === '1'
+                            ? 'Yes'
+                            : data.ada === '0'
+                              ? 'No'
+                              : 'Not set'}
+                    </span>
+                    <Switch
+                        id="product-ada"
+                        checked={data.ada === '1'}
+                        onCheckedChange={(checked) =>
+                            setData('ada', checked ? '1' : '0')
+                        }
+                        aria-label="ADA Compliant"
+                        className="data-[state=checked]:bg-emerald-600 dark:data-[state=checked]:bg-emerald-500"
+                    />
+                </div>
+                <p className="text-sm text-muted-foreground">
+                    ADA-compliant doors are doors designed to meet the
+                    Americans with Disabilities Act (ADA) requirements,
+                    making them accessible to people with disabilities.
+                </p>
+                <InputError message={errorMessage(errors, 'ada')} />
+            </div>
+        ),
+        fire: (
+            <OneToOneSelect
+                id="product-fire-label"
+                label="Fire Label"
+                value={data.fire_label ?? ''}
+                presets={fireLabelChoices}
+                saved={fireLabels}
+                placeholder="Select fire label"
+                hint="Fire-Rated Doors are doors designed and tested to resist fire and heat for a specific period, such as 20, 45, 60, 90, or 180 minutes."
+                error={errorMessage(errors, 'fire_label')}
+                onChange={(value) => setData('fire_label', value)}
+            />
+        ),
+        thickness: (
+            <OneToOneSelect
+                id="product-thickness"
+                label="Thickness"
+                value={data.thickness ?? ''}
+                presets={thicknessChoices}
+                saved={thicknesses}
+                placeholder="Select thickness"
+                error={errorMessage(errors, 'thickness')}
+                onChange={(value) => setData('thickness', value)}
+            />
+        ),
+        sku: (
+            <Field
+                id="product-sku"
+                label="SKU"
+                value={data.sku ?? ''}
+                placeholder="Supplier catalog number"
+                className={inputClassName}
+                error={errorMessage(errors, 'sku')}
+                onChange={(value) => setData('sku', value)}
+            />
+        ),
+    };
 
     return (
         <>
@@ -397,121 +545,39 @@ export default function DoorProductSections({
                 tone="emerald"
             >
                 <div className="grid gap-5 lg:grid-cols-2">
-                    <CreatableSelect
-                        id="product-manufacturer"
-                        label="Manufacturer"
-                        value={data.manufacturer_id ?? ''}
-                        options={manufacturers}
-                        popup
-                        createRoute={route('admin.manufacturers.store')}
-                        catalogKey="manufacturers"
-                        entityLabel="manufacturer"
-                        placeholder="Select or add a manufacturer"
-                        error={errorMessage(errors, 'manufacturer_id')}
-                        onChange={(manufacturerId) =>
-                            setData('manufacturer_id', manufacturerId)
-                        }
-                    />
-                    <Field
-                        id="product-abbreviation"
-                        label="Abbreviation"
-                        value={data.abbreviation ?? ''}
-                        placeholder="RF-HM-40dB"
-                        className={inputClassName}
-                        error={errorMessage(errors, 'abbreviation')}
-                        onChange={(value) => setData('abbreviation', value)}
-                    />
-                    <Field
-                        id="product-model"
-                        label="Model"
-                        value={data.name ?? ''}
-                        placeholder="KriegerShield 40 dB Hollow Metal Door"
-                        className={inputClassName}
-                        error={errorMessage(errors, 'name')}
-                        onChange={(value) => {
-                            setData('name', value);
-                            clearNameError();
-                        }}
-                        onBlur={onModelBlur}
-                    />
-                    <Field
-                        id="product-stc-rating"
-                        label="STC Rating"
-                        value={data.stc_rating ?? ''}
-                        placeholder="45"
-                        className={cn(inputClassName, 'uppercase')}
-                        hint="STC-Rated Doors (Sound Transmission Class) are specially designed doors that reduce the amount of sound passing from one room to another."
-                        error={errorMessage(errors, 'stc_rating')}
-                        onChange={(value) =>
-                            setData('stc_rating', value.toUpperCase())
-                        }
-                    />
-                    <div className="flex flex-col gap-2">
-                        <InputLabel
-                            htmlFor="product-ada"
-                            value="ADA Compliant"
-                            className="text-emerald-700 dark:text-emerald-300"
-                        />
-                        <div className="flex h-11 items-center justify-between gap-3 rounded-md border border-border bg-background px-3">
-                            <span
-                                className={cn(
-                                    'text-sm font-medium',
-                                    data.ada === '1'
-                                        ? 'text-emerald-700 dark:text-emerald-300'
-                                        : 'text-muted-foreground',
-                                )}
-                            >
-                                {data.ada === '1'
-                                    ? 'Yes'
-                                    : data.ada === '0'
-                                      ? 'No'
-                                      : 'Not set'}
-                            </span>
-                            <Switch
-                                id="product-ada"
-                                checked={data.ada === '1'}
-                                onCheckedChange={(checked) =>
-                                    setData('ada', checked ? '1' : '0')
-                                }
-                                aria-label="ADA Compliant"
-                                className="data-[state=checked]:bg-emerald-600 dark:data-[state=checked]:bg-emerald-500"
-                            />
+                    {(acousticalDoorFields
+                        ? [
+                              'manufacturer',
+                              'model',
+                              'abbreviation',
+                              'stc',
+                              'ada',
+                              'fire',
+                              'thickness',
+                              'sku',
+                          ]
+                        : [
+                              'manufacturer',
+                              'abbreviation',
+                              'model',
+                              'stc',
+                              'ada',
+                              'fire',
+                              'thickness',
+                              'sku',
+                          ]
+                    ).map((key) => (
+                        <div
+                            key={key}
+                            className={
+                                acousticalDoorFields && key === 'manufacturer'
+                                    ? 'lg:col-span-2'
+                                    : undefined
+                            }
+                        >
+                            {doorFields[key]}
                         </div>
-                        <p className="text-sm text-muted-foreground">
-                            ADA-compliant doors are doors designed to meet the
-                            Americans with Disabilities Act (ADA) requirements,
-                            making them accessible to people with disabilities.
-                        </p>
-                        <InputError message={errorMessage(errors, 'ada')} />
-                    </div>
-                    <Field
-                        id="product-fire-label"
-                        label="Fire Label"
-                        value={data.fire_label ?? ''}
-                        placeholder="90 min"
-                        className={inputClassName}
-                        hint="Fire-Rated Doors are doors designed and tested to resist fire and heat for a specific period, such as 20, 45, 60, 90, or 180 minutes."
-                        error={errorMessage(errors, 'fire_label')}
-                        onChange={(value) => setData('fire_label', value)}
-                    />
-                    <Field
-                        id="product-thickness"
-                        label="Thickness"
-                        value={data.thickness ?? ''}
-                        placeholder='1 3/4"'
-                        className={inputClassName}
-                        error={errorMessage(errors, 'thickness')}
-                        onChange={(value) => setData('thickness', value)}
-                    />
-                    <Field
-                        id="product-sku"
-                        label="SKU"
-                        value={data.sku ?? ''}
-                        placeholder="Supplier catalog number"
-                        className={inputClassName}
-                        error={errorMessage(errors, 'sku')}
-                        onChange={(value) => setData('sku', value)}
-                    />
+                    ))}
                 </div>
             </FormSection>
 
@@ -533,7 +599,7 @@ export default function DoorProductSections({
             </FormSection>
 
             <div ref={formAnchorRef} className="grid gap-4 md:grid-cols-2">
-                {catalogs.map((catalog) => (
+                {orderedCatalogs.map((catalog) => (
                     <CatalogCard
                         key={catalog.id}
                         id={catalog.id}
@@ -803,6 +869,72 @@ function SelectAllCheckbox({
             <span>{label}</span>
         </label>
     );
+}
+
+const acousticalDoorOrder = [
+    'product-configuration',
+    'product-hinge',
+    'product-frame',
+    'product-sound-seal',
+    'product-panel',
+    'product-vision-light',
+    'product-finish',
+    'product-threshold',
+];
+
+const subcategoryLayouts: Array<{
+    match: string;
+    order: string[];
+    titles?: Record<string, string>;
+}> = [
+    {
+        match: 'acoustical hollow metal doors',
+        order: acousticalDoorOrder,
+    },
+    {
+        match: 'acoustical wood veneer doors',
+        order: acousticalDoorOrder,
+        titles: {
+            'product-finish': 'Wood finishes',
+        },
+    },
+];
+
+function usesAcousticalDoorFields(subcategoryName: string): boolean {
+    const name = subcategoryName.toLowerCase();
+
+    return (
+        name.includes('acoustical hollow metal doors') ||
+        name.includes('acoustical wood veneer doors')
+    );
+}
+
+function orderCatalogs<T extends { id: string; title: string }>(
+    catalogs: T[],
+    subcategoryName: string,
+): T[] {
+    const layout = subcategoryLayouts.find((item) =>
+        subcategoryName.toLowerCase().includes(item.match),
+    );
+
+    if (!layout) {
+        return catalogs;
+    }
+
+    const ranked = layout.order.flatMap((id) => {
+        const catalog = catalogs.find((item) => item.id === id);
+
+        if (!catalog) {
+            return [];
+        }
+
+        const title = layout.titles?.[id];
+
+        return [title && title !== catalog.title ? { ...catalog, title } : catalog];
+    });
+    const rest = catalogs.filter((catalog) => !layout.order.includes(catalog.id));
+
+    return [...ranked, ...rest];
 }
 
 function selectedNames(

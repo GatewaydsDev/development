@@ -1972,6 +1972,9 @@ class ProductController extends Controller
                     'name' => $manufacturer->name,
                 ])
                 ->all(),
+            'thicknesses' => $this->distinctColumnValues('thickness'),
+            'stcRatings' => $this->distinctColumnValues('stc_rating'),
+            'fireLabels' => $this->distinctColumnValues('fire_label'),
             'frames' => $this->namedCatalogOptions(DoorFrame::class),
             'panels' => $this->namedCatalogOptions(DoorPanel::class),
             'finishes' => $this->namedCatalogOptions(DoorFinish::class),
@@ -2021,5 +2024,19 @@ class ProductController extends Controller
                 'delete' => $user ? ProductAccess::canDelete($user) : false,
             ],
         ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function distinctColumnValues(string $column): array
+    {
+        return Product::query()
+            ->whereNotNull($column)
+            ->where($column, '!=', '')
+            ->distinct()
+            ->orderBy($column)
+            ->pluck($column)
+            ->all();
     }
 }

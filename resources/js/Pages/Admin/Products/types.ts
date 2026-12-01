@@ -99,6 +99,9 @@ export type ProductOptions = {
     visionLights?: DoorConfigurationOption[];
     thresholds?: DoorConfigurationOption[];
     handings?: DoorHandingOption[];
+    thicknesses?: string[];
+    stcRatings?: string[];
+    fireLabels?: string[];
     glassTypes?: WindowCatalogOption[];
     glazingTypes?: WindowCatalogOption[];
     seals?: WindowCatalogOption[];
@@ -428,7 +431,7 @@ export const productToFormData = (
     notes: product?.notes ?? '',
     rf_shielding: product?.rf_shielding ?? '',
     stc_rating: product?.stc_rating ?? '',
-    ada: adaToFormValue(product?.ada),
+    ada: product ? adaToFormValue(product.ada) : '1',
     fire_label: product?.fire_label ?? '',
     thickness: product?.thickness ?? '',
     area_tested: product?.area_tested ?? '',
