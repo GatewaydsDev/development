@@ -2,12 +2,13 @@ import ApplicationLogo from '@/Components/ApplicationLogo';
 import UserAvatar from '@/Components/UserAvatar';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
+import { UnreadMailHover } from '@/Components/UnreadMailButton';
 import { useUnreadMail } from '@/lib/unreadMail';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
 import LogoutConfirmDialog from '@/Components/LogoutConfirmDialog';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
     ActivityIcon,
     BriefcaseIcon,
@@ -56,6 +57,7 @@ type NavItem = {
     badge?: string | number;
     badgeVariant?: 'default' | 'secondary' | 'outline' | 'destructive';
     alert?: boolean;
+    mailPreview?: boolean;
 };
 
 type NavGroup = {
@@ -219,6 +221,7 @@ export default function DashboardSidebar({
                               alert: unreadMail > 0,
                               badge: unreadMail > 0 ? unreadMail : undefined,
                               badgeVariant: 'destructive' as const,
+                              mailPreview: true,
                           },
                           {
                               title: 'Sent',
@@ -759,18 +762,18 @@ export default function DashboardSidebar({
                                 {group.items.map((item) => {
                                     const Icon = item.icon;
                                     const isActive = item.active;
-
-                                    return (
+                                    const link = (
                                         <Link
-                                            key={item.title}
                                             href={item.href}
                                             aria-current={isActive ? 'page' : undefined}
                                             onClick={onNavigate}
                                             title={
-                                                collapsed ? item.title : undefined
+                                                collapsed && !(item.mailPreview && unreadMail > 0)
+                                                    ? item.title
+                                                    : undefined
                                             }
                                             className={cn(
-                                                'group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
+                                                'group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
                                                 isActive
                                                     ? 'dash-accent shadow-sm'
                                                     : 'text-muted-foreground hover:bg-white/70 hover:text-foreground dark:hover:bg-white/10',
@@ -809,6 +812,20 @@ export default function DashboardSidebar({
                                                 </Badge>
                                             )}
                                         </Link>
+                                    );
+
+                                    if (!item.mailPreview) {
+                                        return <Fragment key={item.title}>{link}</Fragment>;
+                                    }
+
+                                    return (
+                                        <UnreadMailHover
+                                            key={item.title}
+                                            placement="end"
+                                            className="block w-full"
+                                        >
+                                            {link}
+                                        </UnreadMailHover>
                                     );
                                 })}
                             </div>

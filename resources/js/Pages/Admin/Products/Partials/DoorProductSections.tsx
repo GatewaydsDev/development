@@ -32,6 +32,7 @@ import {
     AppWindowIcon,
     ArrowLeftRightIcon,
     AudioLinesIcon,
+    CheckCheckIcon,
     Columns3Icon,
     ChevronDownIcon,
     DoorOpenIcon,
@@ -353,6 +354,39 @@ export default function DoorProductSections({
             names: selectedNames(catalog.rows, catalog.idKey, catalog.options),
         }))
         .filter((catalog) => catalog.names.length > 0);
+    const totalOptionCount = catalogs.reduce(
+        (count, catalog) => count + catalog.options.length,
+        0,
+    );
+    const selectedOptionCount = catalogs.reduce((count, catalog) => {
+        const optionIds = new Set(
+            catalog.options.map((option) => String(option.id)),
+        );
+
+        return (
+            count +
+            catalog.rows.filter((row) =>
+                optionIds.has(String(row[catalog.idKey] ?? '')),
+            ).length
+        );
+    }, 0);
+    const allCatalogsSelected =
+        totalOptionCount > 0 && selectedOptionCount === totalOptionCount;
+    const someCatalogsSelected =
+        selectedOptionCount > 0 && !allCatalogsSelected;
+    const selectEveryCatalog = (checked: boolean) => {
+        catalogs.forEach((catalog) => {
+            setData(
+                catalog.field,
+                (checked
+                    ? catalog.options.map((option) => ({
+                          [catalog.idKey]: String(option.id),
+                      }))
+                    : []) as never,
+            );
+        });
+        markUnsaved();
+    };
 
     return (
         <>
@@ -470,6 +504,23 @@ export default function DoorProductSections({
                         onChange={(value) => setData('sku', value)}
                     />
                 </div>
+            </FormSection>
+
+            <FormSection
+                icon={CheckCheckIcon}
+                title="Select all"
+                description="Check this to add every option in the lists below. Uncheck it to clear them."
+                tone="emerald"
+            >
+                <SelectAllCheckbox
+                    id="product-configurations-select-all"
+                    label="Select all items"
+                    checked={allCatalogsSelected}
+                    indeterminate={someCatalogsSelected}
+                    disabled={totalOptionCount === 0}
+                    className="w-fit rounded-md px-1 py-1"
+                    onChange={selectEveryCatalog}
+                />
             </FormSection>
 
             <div ref={formAnchorRef} className="grid gap-4 md:grid-cols-2">
@@ -697,6 +748,54 @@ const badgeToneClass: Record<CatalogCardProps['tone'], string> = {
     violet: 'border-violet-300 bg-violet-100 text-violet-950 dark:border-violet-800 dark:bg-violet-900/60 dark:text-violet-50',
 };
 
+function SelectAllCheckbox({
+    id,
+    label,
+    checked,
+    indeterminate,
+    disabled = false,
+    className,
+    onChange,
+}: {
+    id: string;
+    label: string;
+    checked: boolean;
+    indeterminate: boolean;
+    disabled?: boolean;
+    className?: string;
+    onChange: (checked: boolean) => void;
+}) {
+    const inputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (inputRef.current) {
+            inputRef.current.indeterminate = indeterminate;
+        }
+    }, [indeterminate]);
+
+    return (
+        <label
+            htmlFor={id}
+            className={cn(
+                'flex min-w-0 cursor-pointer items-center gap-2 text-sm font-medium',
+                disabled && 'cursor-not-allowed opacity-60',
+                className,
+            )}
+        >
+            <input
+                ref={inputRef}
+                id={id}
+                type="checkbox"
+                className="size-3.5 shrink-0 rounded border-input"
+                checked={checked}
+                disabled={disabled}
+                onChange={(event) => onChange(event.target.checked)}
+            />
+            <span>{label}</span>
+        </label>
+    );
+}
+
 function selectedNames(
     rows: Array<Record<string, string>>,
     idKey: string,
@@ -730,9 +829,14 @@ function CatalogCard({
 }: CatalogCardProps) {
     const rootRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
+    const optionIds = options.map((option) => String(option.id));
     const selectedIds = rows
         .map((row) => String(row[idKey] ?? ''))
         .filter((value) => value !== '');
+    const allChecked =
+        optionIds.length > 0 &&
+        optionIds.every((optionId) => selectedIds.includes(optionId));
+    const someChecked = selectedIds.some((optionId) => optionIds.includes(optionId)) && !allChecked;
     const selectedOptions = selectedIds.map((optionId) => {
         const match = options.find((option) => String(option.id) === optionId);
 
@@ -833,6 +937,20 @@ function CatalogCard({
                                 }}
                             />
                         </div>
+                        {options.length > 0 ? (
+                            <div className="border-b border-border px-1.5 py-1">
+                                <SelectAllCheckbox
+                                    id={`${id}-select-all`}
+                                    label="Select all"
+                                    checked={allChecked}
+                                    indeterminate={someChecked}
+                                    className="rounded-md px-2 py-1.5 hover:bg-muted"
+                                    onChange={(checked) =>
+                                        onChangeSelected(checked ? optionIds : [])
+                                    }
+                                />
+                            </div>
+                        ) : null}
                         <div role="group" aria-label={title} className="grid max-h-56 gap-0.5 overflow-y-auto p-1.5">
                             {options.map((option) => {
                                 const optionId = String(option.id);

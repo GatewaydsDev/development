@@ -544,12 +544,31 @@ class MicrosoftGraphMailService
      */
     public function recentUnread(string $mailbox): array
     {
-        $url = $this->userUrl($mailbox).'/mailFolders/inbox/messages?'.http_build_query([
-            '$select' => 'id,subject,from,receivedDateTime,bodyPreview,isRead',
-            '$top' => 8,
-            '$orderby' => 'receivedDateTime desc',
-        ]);
+        $select = 'id,subject,from,receivedDateTime,bodyPreview,isRead';
 
+        try {
+            return $this->unreadMessagePage($mailbox, [
+                '$select' => $select,
+                '$filter' => 'isRead eq false',
+                '$orderby' => 'receivedDateTime desc',
+                '$top' => 25,
+            ], true);
+        } catch (MicrosoftGraphException) {
+            return $this->unreadMessagePage($mailbox, [
+                '$select' => $select,
+                '$orderby' => 'receivedDateTime desc',
+                '$top' => 25,
+            ], false);
+        }
+    }
+
+    /**
+     * @param  array<string, scalar>  $params
+     * @return list<array{id: string, subject: string, from: string, preview: string}>
+     */
+    private function unreadMessagePage(string $mailbox, array $params, bool $requireUnread): array
+    {
+        $url = $this->userUrl($mailbox).'/mailFolders/inbox/messages?'.http_build_query($params);
         $response = $this->graph('GET', $url, null, false);
 
         if ($response->failed()) {
@@ -559,7 +578,15 @@ class MicrosoftGraphMailService
         $messages = [];
 
         foreach ($response->json('value') ?? [] as $item) {
-            if (! is_array($item) || ($item['isRead'] ?? false) === true) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            if ($requireUnread && ($item['isRead'] ?? false) === true) {
+                throw new MicrosoftGraphException('Microsoft 365 did not apply the unread filter.');
+            }
+
+            if (($item['isRead'] ?? false) === true) {
                 continue;
             }
 

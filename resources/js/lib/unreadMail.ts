@@ -22,7 +22,9 @@ const listeners = new Set<(count: number) => void>();
 const errorListeners = new Set<(failing: boolean) => void>();
 let failing = false;
 let unreadMessageIds: string[] = [];
+let unreadMessagesList: UnreadMessage[] = [];
 const messageIdListeners = new Set<(ids: string[]) => void>();
+const messageListeners = new Set<(messages: UnreadMessage[]) => void>();
 
 function setFailing(next: boolean): void {
     if (failing !== next) {
@@ -31,15 +33,37 @@ function setFailing(next: boolean): void {
     }
 }
 
-function setUnreadMessageIds(messages: UnreadMessage[]): void {
-    const next = messages.map((message) => message.id);
+function sameUnreadMessages(next: UnreadMessage[]): boolean {
+    return next.length === unreadMessagesList.length && next.every((message, index) => {
+        const current = unreadMessagesList[index];
 
-    if (next.length === unreadMessageIds.length && next.every((id, index) => id === unreadMessageIds[index])) {
+        return current?.id === message.id
+            && current.subject === message.subject
+            && current.from === message.from
+            && current.preview === message.preview;
+    });
+}
+
+function publishUnreadMessages(messages: UnreadMessage[]): void {
+    const nextIds = messages.map((message) => message.id);
+    const idsChanged = nextIds.length !== unreadMessageIds.length
+        || nextIds.some((id, index) => id !== unreadMessageIds[index]);
+    const messagesChanged = !sameUnreadMessages(messages);
+
+    if (!idsChanged && !messagesChanged) {
         return;
     }
 
-    unreadMessageIds = next;
-    messageIdListeners.forEach((listener) => listener(unreadMessageIds));
+    unreadMessagesList = messages;
+    unreadMessageIds = nextIds;
+
+    if (messagesChanged) {
+        messageListeners.forEach((listener) => listener(unreadMessagesList));
+    }
+
+    if (idsChanged) {
+        messageIdListeners.forEach((listener) => listener(unreadMessageIds));
+    }
 }
 
 function audioContextConstructor(): typeof AudioContext | null {
@@ -135,6 +159,10 @@ export function setUnreadMail(count: number): void {
     serverUnread = next;
     shown = next;
     notify();
+
+    if (next === 0) {
+        publishUnreadMessages([]);
+    }
 }
 
 export function adjustUnreadMail(change: number): void {
@@ -166,8 +194,7 @@ export function acknowledgeUnreadMail(messageId: string): void {
     }
 
     if (unreadMessageIds.includes(messageId)) {
-        unreadMessageIds = unreadMessageIds.filter((id) => id !== messageId);
-        messageIdListeners.forEach((listener) => listener(unreadMessageIds));
+        publishUnreadMessages(unreadMessagesList.filter((message) => message.id !== messageId));
     }
 
     void refreshUnreadMail();
@@ -204,7 +231,7 @@ async function refreshUnreadMail(): Promise<void> {
         setFailing(data.error === true);
         const visibleMessages = messages.filter((message) => !acknowledgedIds.has(message.id));
         announceNewMail(visibleMessages);
-        setUnreadMessageIds(visibleMessages);
+        publishUnreadMessages(visibleMessages);
         const reported = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
         applyServerCount(Math.max(reported, visibleMessages.length));
     } catch {
@@ -342,6 +369,22 @@ export function useUnreadMail(): number {
     }, []);
 
     return count;
+}
+
+export function useUnreadMailMessages(): UnreadMessage[] {
+    const [messages, setMessages] = useState(unreadMessagesList);
+
+    useEffect(() => {
+        ensureUnreadMailPolling();
+        messageListeners.add(setMessages);
+        setMessages(unreadMessagesList);
+
+        return () => {
+            messageListeners.delete(setMessages);
+        };
+    }, []);
+
+    return messages;
 }
 
 export function useUnreadMailMessageIds(): string[] {
