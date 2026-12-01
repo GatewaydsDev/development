@@ -439,9 +439,12 @@ export default function DoorProductSections({
                         label="STC Rating"
                         value={data.stc_rating ?? ''}
                         placeholder="45"
-                        className={inputClassName}
+                        className={cn(inputClassName, 'uppercase')}
+                        hint="STC-Rated Doors (Sound Transmission Class) are specially designed doors that reduce the amount of sound passing from one room to another."
                         error={errorMessage(errors, 'stc_rating')}
-                        onChange={(value) => setData('stc_rating', value)}
+                        onChange={(value) =>
+                            setData('stc_rating', value.toUpperCase())
+                        }
                     />
                     <div className="flex flex-col gap-2">
                         <InputLabel
@@ -474,6 +477,11 @@ export default function DoorProductSections({
                                 className="data-[state=checked]:bg-emerald-600 dark:data-[state=checked]:bg-emerald-500"
                             />
                         </div>
+                        <p className="text-sm text-muted-foreground">
+                            ADA-compliant doors are doors designed to meet the
+                            Americans with Disabilities Act (ADA) requirements,
+                            making them accessible to people with disabilities.
+                        </p>
                         <InputError message={errorMessage(errors, 'ada')} />
                     </div>
                     <Field
@@ -482,6 +490,7 @@ export default function DoorProductSections({
                         value={data.fire_label ?? ''}
                         placeholder="90 min"
                         className={inputClassName}
+                        hint="Fire-Rated Doors are doors designed and tested to resist fire and heat for a specific period, such as 20, 45, 60, 90, or 180 minutes."
                         error={errorMessage(errors, 'fire_label')}
                         onChange={(value) => setData('fire_label', value)}
                     />
@@ -985,6 +994,7 @@ function Field({
     value,
     placeholder,
     className,
+    hint,
     error,
     onChange,
     onBlur,
@@ -994,6 +1004,7 @@ function Field({
     value: string;
     placeholder: string;
     className: string;
+    hint?: string;
     error?: string;
     onChange: (value: string) => void;
     onBlur?: (value: string) => void;
@@ -1017,6 +1028,9 @@ function Field({
                         : undefined
                 }
             />
+            {hint ? (
+                <p className="text-sm text-muted-foreground">{hint}</p>
+            ) : null}
             <InputError message={error} />
         </div>
     );

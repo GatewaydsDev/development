@@ -441,7 +441,7 @@ export default function ProductForm({
                 ),
                 rf_shielding: isDoor ? values.rf_shielding : null,
                 stc_rating: isAssembly
-                    ? values.stc_rating.trim() || null
+                    ? values.stc_rating.trim().toUpperCase() || null
                     : null,
                 ada: isDoor && values.ada !== '' ? values.ada === '1' : null,
                 fire_label: isDoor ? values.fire_label : null,
@@ -1071,15 +1071,26 @@ export default function ProductForm({
                                             <TextInput
                                                 id="product-stc-rating"
                                                 value={data.stc_rating ?? ''}
-                                                className={inputClassName}
+                                                className={cn(
+                                                    inputClassName,
+                                                    'uppercase',
+                                                )}
                                                 placeholder="50"
                                                 onChange={(event) =>
                                                     setData(
                                                         'stc_rating',
-                                                        event.target.value,
+                                                        event.target.value.toUpperCase(),
                                                     )
                                                 }
                                             />
+                                            <p className="text-sm text-muted-foreground">
+                                                STC-Rated Doors (Sound
+                                                Transmission Class) are
+                                                specially designed doors that
+                                                reduce the amount of sound
+                                                passing from one room to
+                                                another.
+                                            </p>
                                             <InputError
                                                 message={errorMessage(
                                                     validationErrors,
@@ -1105,6 +1116,13 @@ export default function ProductForm({
                                                     )
                                                 }
                                             />
+                                            <p className="text-sm text-muted-foreground">
+                                                Fire-Rated Doors are doors
+                                                designed and tested to resist
+                                                fire and heat for a specific
+                                                period, such as 20, 45, 60, 90,
+                                                or 180 minutes.
+                                            </p>
                                             <InputError
                                                 message={errorMessage(
                                                     validationErrors,
@@ -1176,6 +1194,13 @@ export default function ProductForm({
                                                 );
                                             })}
                                         </div>
+                                        <p className="text-sm text-muted-foreground">
+                                            ADA-compliant doors are doors
+                                            designed to meet the Americans with
+                                            Disabilities Act (ADA) requirements,
+                                            making them accessible to people
+                                            with disabilities.
+                                        </p>
                                         <InputError
                                             message={errorMessage(
                                                 validationErrors,
