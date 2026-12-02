@@ -3,12 +3,14 @@
 namespace App\Services\SamGov;
 
 use App\Exceptions\SamGovException;
+use App\Exceptions\SamGovQuotaException;
 use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator as ValidatorInstance;
@@ -16,6 +18,8 @@ use Throwable;
 
 class SamGovApiService
 {
+    public function __construct(private SamGovQuota $quota) {}
+
     /**
      * Search the SAM.gov Opportunities API v2.
      *
@@ -92,6 +96,19 @@ class SamGovApiService
      */
     private function send(string $url, array $query): array
     {
+        $quota = $this->quota->status();
+
+        if ($quota['exhausted']) {
+            Log::warning('SAM.gov daily quota is exhausted. The request was not sent.', [
+                'status' => 429,
+            ]);
+
+            throw new SamGovQuotaException(
+                (string) $quota['message'],
+                (string) $quota['recorded_at'],
+            );
+        }
+
         try {
             $response = Http::acceptJson()
                 ->connectTimeout(min(10, $this->timeout()))
@@ -218,6 +235,20 @@ class SamGovApiService
     private function payload(Response $response): array
     {
         if ($response->failed()) {
+            Log::warning('SAM.gov request failed.', [
+                'status' => $response->status(),
+            ]);
+
+            if ($this->isDailyQuota($response)) {
+                $this->quota->remember();
+                $stored = $this->quota->status();
+
+                throw new SamGovQuotaException(
+                    SamGovQuota::MESSAGE,
+                    (string) ($stored['recorded_at'] ?? now()->toIso8601String()),
+                );
+            }
+
             throw new SamGovException($this->errorMessage($response), $response->status());
         }
 
@@ -263,7 +294,26 @@ class SamGovApiService
             return false;
         }
 
-        return in_array($exception->response?->status(), [429, 500, 502, 503, 504], true);
+        $response = $exception->response;
+
+        if ($response instanceof Response && $this->isDailyQuota($response)) {
+            return false;
+        }
+
+        return in_array($response?->status(), [429, 500, 502, 503, 504], true);
+    }
+
+    private function isDailyQuota(Response $response): bool
+    {
+        if ($response->status() !== 429) {
+            return false;
+        }
+
+        $body = strtolower($response->body());
+
+        return str_contains($body, 'throttl')
+            || str_contains($body, 'daily')
+            || str_contains($body, 'quota');
     }
 
     private function apiDate(string $value): string

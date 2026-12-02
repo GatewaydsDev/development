@@ -31,6 +31,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('mail:deliver-notifications')->everyMinute()->withoutOverlapping();
         $schedule->command('project-control:deliver-reminders')->everyMinute()->withoutOverlapping();
         $schedule->command('contact-directory:deliver-follow-up-reminders')->everyMinute()->withoutOverlapping();
+        $schedule->command('samgov:sync-daily')
+            ->dailyAt('06:00')
+            ->timezone('America/New_York')
+            ->withoutOverlapping()
+            ->when(fn (): bool => trim((string) config('services.sam_gov.api_key')) !== '');
     })
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->trustProxies(at: '*');

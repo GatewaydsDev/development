@@ -1,11 +1,17 @@
 <?php
 
 use App\Exceptions\SamGovException;
+use App\Exceptions\SamGovQuotaException;
 use App\Services\SamGov\SamGovApiService;
+use App\Services\SamGov\SamGovQuota;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 beforeEach(function () {
+    Cache::flush();
     config([
         'services.sam_gov.url' => 'https://api.sam.gov/opportunities/v2/search',
         'services.sam_gov.api_key' => 'test-sam-key',
@@ -92,6 +98,50 @@ test('an unauthorized sam.gov response does not reveal the api key', function ()
             ->and($exception->getMessage())->not->toContain('api_key=')
             ->and($exception->getMessage())->not->toContain('SAM-aaaaaaaa');
     }
+});
+
+test('a daily sam.gov quota error is stored, logged by status, and not retried', function () {
+    config(['services.sam_gov.retry_times' => 3]);
+    $logged = [];
+    Log::listen(function (MessageLogged $event) use (&$logged): void {
+        $logged[] = $event;
+    });
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://api.sam.gov/*' => Http::response([
+            'message' => 'Message throttled out',
+        ], 429),
+    ]);
+
+    $search = fn () => app(SamGovApiService::class)->searchOpportunities([
+        'postedFrom' => '2026-12-01',
+        'postedTo' => '2026-12-02',
+    ]);
+
+    expect($search)->toThrow(SamGovQuotaException::class, 'Daily API request limit was reached. Try again later. Message throttled out.');
+    expect($search)->toThrow(SamGovQuotaException::class);
+
+    Http::assertSentCount(1);
+    $statusLog = collect($logged)->first(fn (MessageLogged $event): bool => $event->level === 'warning' && ($event->context['status'] ?? null) === 429);
+    expect($statusLog)->not->toBeNull()
+        ->and($statusLog->message)->not->toContain('test-sam-key')
+        ->and(json_encode($statusLog->context))->not->toContain('test-sam-key')
+        ->and(json_encode($statusLog->context))->not->toContain('api_key');
+});
+
+test('a server error is still retried and is not stored as a daily quota', function () {
+    config(['services.sam_gov.retry_times' => 2, 'services.sam_gov.retry_sleep_ms' => 0]);
+    Http::fake([
+        'https://api.sam.gov/*' => Http::response(['message' => 'unavailable'], 500),
+    ]);
+
+    expect(fn () => app(SamGovApiService::class)->searchOpportunities([
+        'postedFrom' => '2026-12-01',
+        'postedTo' => '2026-12-02',
+    ]))->toThrow(SamGovException::class);
+
+    Http::assertSentCount(2);
+    expect(app(SamGovQuota::class)->status()['exhausted'])->toBeFalse();
 });
 
 test('the connection command reports one returned opportunity', function () {

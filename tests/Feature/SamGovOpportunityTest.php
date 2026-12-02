@@ -4,8 +4,16 @@ use App\Models\SamGovOpportunity;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Services\SamGov\SamGovOpportunityImporter;
+use App\Services\SamGov\SamGovQuota;
+use Carbon\Carbon;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
+
+beforeEach(function () {
+    Cache::flush();
+});
 
 function samGovAdmin(): User
 {
@@ -156,6 +164,136 @@ test('samgov sync stops when sam.gov returns an error', function () {
         ->assertFailed();
 
     Http::assertSentCount(1);
+});
+
+test('the daily sam.gov refresh requests one recent page', function () {
+    Carbon::setTestNow('2026-12-02 12:00:00');
+    config([
+        'services.sam_gov.url' => 'https://api.sam.gov/opportunities/v2/search',
+        'services.sam_gov.api_key' => 'test-sam-key',
+        'services.sam_gov.retry_times' => 1,
+        'services.sam_gov.sync_page_delay_ms' => 0,
+        'services.sam_gov.daily_sync_days' => 1,
+        'services.sam_gov.daily_sync_limit' => 1000,
+        'services.sam_gov.daily_sync_max_pages' => 1,
+    ]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://api.sam.gov/*' => Http::response([
+            'totalRecords' => 1,
+            'opportunitiesData' => [samGovOpportunityPayload()],
+        ]),
+    ]);
+
+    $this->artisan('samgov:sync-daily')
+        ->expectsOutputToContain('Posted range: 2026-12-01 to 2026-12-02')
+        ->expectsOutputToContain('Imported: 1')
+        ->assertSuccessful();
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn ($request): bool => $request['postedFrom'] === '12/01/2026'
+        && $request['postedTo'] === '12/02/2026'
+        && (int) $request['limit'] === 1000
+        && $request['api_key'] === 'test-sam-key');
+
+    $event = collect(app(Schedule::class)->events())
+        ->first(fn ($event): bool => str_contains((string) $event->command, 'samgov:sync-daily'));
+
+    expect($event)->not->toBeNull()
+        ->and($event->expression)->toBe('0 6 * * *')
+        ->and($event->timezone)->toBe('America/New_York');
+
+    Carbon::setTestNow();
+});
+
+test('opening the second page of opportunities marks that page as current', function () {
+    foreach (range(1, 11) as $number) {
+        SamGovOpportunity::query()->create([
+            'notice_id' => 'notice-page-'.$number,
+            'title' => 'Opportunity '.$number,
+            'posted_date' => now()->subMinutes($number),
+        ]);
+    }
+
+    $this->actingAs(samGovAdmin())
+        ->get(route('admin.sam-gov.opportunities.index', ['page' => 2]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('opportunities.current_page', 2)
+            ->where('opportunities.links', function (mixed $links): bool {
+                $links = collect($links);
+
+                return $links->contains(fn (array $link): bool => $link['label'] === '2' && $link['active'] === true)
+                    && ! $links->contains(fn (array $link): bool => $link['label'] === '1' && $link['active'] === true);
+            })
+        );
+});
+
+test('a daily quota sync keeps opportunities already saved', function () {
+    config([
+        'services.sam_gov.url' => 'https://api.sam.gov/opportunities/v2/search',
+        'services.sam_gov.api_key' => 'test-sam-key',
+        'services.sam_gov.retry_times' => 3,
+        'services.sam_gov.sync_page_delay_ms' => 0,
+    ]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://api.sam.gov/*' => Http::response([
+            'errorMessage' => 'Daily API request limit was reached. Message throttled out',
+        ], 429),
+    ]);
+    SamGovOpportunity::query()->create([
+        'notice_id' => 'notice-kept',
+        'title' => 'Saved door package',
+    ]);
+
+    $this->artisan('samgov:sync --postedFrom=2026-12-01 --postedTo=2026-12-02')
+        ->expectsOutputToContain('Daily API request limit was reached. Try again later. Message throttled out.')
+        ->assertFailed();
+
+    expect(SamGovOpportunity::query()->where('notice_id', 'notice-kept')->value('title'))->toBe('Saved door package');
+    Http::assertSentCount(1);
+
+    $this->artisan('samgov:sync --postedFrom=2026-12-01 --postedTo=2026-12-02')
+        ->expectsOutputToContain('Daily API request limit was reached.')
+        ->assertFailed();
+
+    Http::assertSentCount(1);
+});
+
+test('the opportunities dashboard warns when the sam.gov daily quota is exhausted', function () {
+    Cache::put('sam_gov.daily_quota', [
+        'message' => SamGovQuota::MESSAGE,
+        'recorded_at' => now()->toIso8601String(),
+    ], now()->addDay());
+    Http::preventStrayRequests();
+    SamGovOpportunity::query()->create([
+        'notice_id' => 'notice-kept',
+        'title' => 'Saved door package',
+        'scope_of_work' => null,
+    ]);
+
+    $this->actingAs(samGovAdmin())
+        ->get(route('admin.sam-gov.opportunities.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('quota.exhausted', true)
+            ->where('quota.message', SamGovQuota::MESSAGE)
+            ->where('opportunities.data.0.notice_id', 'notice-kept')
+        );
+
+    $opportunity = SamGovOpportunity::query()->where('notice_id', 'notice-kept')->firstOrFail();
+
+    $this->actingAs(samGovAdmin())
+        ->get(route('admin.sam-gov.opportunities.show', $opportunity))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('opportunity.scope_of_work', null)
+            ->where('opportunity.scope_error', SamGovQuota::MESSAGE)
+        );
+
+    Http::assertNothingSent();
+    expect($opportunity->fresh()->title)->toBe('Saved door package');
 });
 
 test('the government opportunities directory is available to bid viewers', function () {

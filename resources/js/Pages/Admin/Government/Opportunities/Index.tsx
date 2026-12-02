@@ -13,12 +13,13 @@ import { cn } from '@/lib/utils';
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowDownIcon, ArrowUpIcon, LandmarkIcon, SearchIcon } from 'lucide-react';
 import { FormEvent, ReactNode, useState } from 'react';
-import type { OpportunityFilters, OpportunityPaginator, OpportunityRow, OpportunitySummary } from './types';
+import type { OpportunityFilters, OpportunityPaginator, OpportunityQuota, OpportunityRow, OpportunitySummary } from './types';
 
 type IndexProps = {
     filters: OpportunityFilters;
     summary: OpportunitySummary;
     opportunities: OpportunityPaginator;
+    quota: OpportunityQuota;
     states: string[];
     types: string[];
 };
@@ -66,7 +67,7 @@ const queryFor = (filters: OpportunityFilters, extra: Partial<OpportunityFilters
     return query;
 };
 
-export default function Index({ filters, summary, opportunities, states, types }: IndexProps) {
+export default function Index({ filters, summary, opportunities, quota, states, types }: IndexProps) {
     const [form, setForm] = useState({
         keywords: filters.keywords ?? '',
         state: filters.state ?? '',
@@ -112,6 +113,16 @@ export default function Index({ filters, summary, opportunities, states, types }
 
             <div className="min-w-0 py-6 sm:py-8">
                 <div className="flex w-full min-w-0 flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    {quota.exhausted ? (
+                        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+                            <p className="font-medium">SAM.gov daily limit reached</p>
+                            <p className="mt-1 wrap-break-word">{quota.message}</p>
+                            <p className="mt-1 text-amber-800 dark:text-amber-200">
+                                Saved opportunities stay in this directory. SAM.gov will not be called again until the daily limit resets
+                                {quota.recorded_at ? ` (last reported ${formatWhen(quota.recorded_at)})` : ''}.
+                            </p>
+                        </div>
+                    ) : null}
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         <Stat label="Total opportunities" value={summary.total} />
                         <Stat label="New opportunities" value={summary.new} detail="Posted in the last 7 days" />
@@ -377,7 +388,9 @@ export default function Index({ filters, summary, opportunities, states, types }
                                     />
                                 </Field>
                                 <div className="flex items-end sm:col-span-2 xl:col-span-1">
-                                    <Button type="submit" className="h-11 w-full xl:w-auto">Sync</Button>
+                                    <Button type="submit" className="h-11 w-full xl:w-auto" disabled={quota.exhausted}>
+                                        Sync
+                                    </Button>
                                 </div>
                             </form>
                         </CardContent>

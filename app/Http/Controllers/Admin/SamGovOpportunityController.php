@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SamGovOpportunity;
 use App\Services\SamGov\SamGovApiService;
 use App\Services\SamGov\SamGovOpportunitySync;
+use App\Services\SamGov\SamGovQuota;
 use App\Support\BidAccess;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -116,6 +117,8 @@ class SamGovOpportunityController extends Controller
     {
         abort_unless(BidAccess::canView($request->user()), 403);
 
+        $quota = app(SamGovQuota::class)->status();
+
         $filters = $this->filters($request);
         $opportunities = $this->filtered($filters)
             ->paginate(10)
@@ -126,6 +129,7 @@ class SamGovOpportunityController extends Controller
             'filters' => $filters,
             'summary' => $this->summaryCounts(),
             'opportunities' => $opportunities,
+            'quota' => $quota,
             'states' => SamGovOpportunity::query()
                 ->whereNotNull('place_of_performance_state')
                 ->distinct()

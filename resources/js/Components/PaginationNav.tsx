@@ -49,7 +49,9 @@ function isNextLabel(label: string): boolean {
     return /^next$/i.test(decodeLabel(label));
 }
 
-function withPage(url: string | null | undefined, page: number): string | null {
+const pageParamNames = ['inquiries_page', 'activities_page', 'follow_ups_page', 'contacts_page', 'page'];
+
+function pagePath(url: string | null | undefined): string | null {
     if (!url) {
         return null;
     }
@@ -61,15 +63,53 @@ function withPage(url: string | null | undefined, page: number): string | null {
                 ? window.location.origin
                 : 'http://localhost',
         );
-        const pageName =
-            ['inquiries_page', 'activities_page', 'follow_ups_page', 'contacts_page', 'page'].find(
-                (name) => parsed.searchParams.has(name),
-            ) ?? 'page';
-        parsed.searchParams.set(pageName, String(page));
 
         return `${parsed.pathname}${parsed.search}${parsed.hash}`;
     } catch {
         return url;
+    }
+}
+
+function withPage(url: string | null | undefined, page: number, pageName = 'page'): string | null {
+    const path = pagePath(url);
+
+    if (!path) {
+        return null;
+    }
+
+    try {
+        const parsed = new URL(
+            path,
+            typeof window !== 'undefined'
+                ? window.location.origin
+                : 'http://localhost',
+        );
+        parsed.searchParams.set(pageName, String(page));
+
+        return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+        return path;
+    }
+}
+
+function pageNameFrom(url: string | null | undefined): string {
+    const path = pagePath(url);
+
+    if (!path) {
+        return 'page';
+    }
+
+    try {
+        const parsed = new URL(
+            path,
+            typeof window !== 'undefined'
+                ? window.location.origin
+                : 'http://localhost',
+        );
+
+        return pageParamNames.find((name) => parsed.searchParams.has(name)) ?? 'page';
+    } catch {
+        return 'page';
     }
 }
 
@@ -106,7 +146,7 @@ function NavButton({
 
     return (
         <Button variant="outline" size="sm" asChild>
-            <Link href={href} preserveScroll preserveState>
+            <Link href={href} preserveScroll>
                 {content}
             </Link>
         </Button>
@@ -147,14 +187,15 @@ export default function PaginationNav({
         pageLinks.find((link) => link.url)?.url ??
         previousUrl ??
         nextUrl;
+    const pageName = pageNameFrom(anyUrl);
+    const currentPage = Number(paginator.current_page);
     const firstUrl =
-        paginator.current_page > 1
-            ? (paginator.first_page_url ?? withPage(anyUrl, 1))
+        currentPage > 1
+            ? pagePath(paginator.first_page_url ?? withPage(anyUrl, 1, pageName))
             : null;
     const lastUrl =
-        paginator.current_page < paginator.last_page
-            ? (paginator.last_page_url ??
-              withPage(anyUrl, paginator.last_page))
+        currentPage < paginator.last_page
+            ? pagePath(paginator.last_page_url ?? withPage(anyUrl, paginator.last_page, pageName))
             : null;
 
     const summary = (
@@ -218,15 +259,22 @@ export default function PaginationNav({
                     disabled={!firstUrl}
                 />
                 <NavButton
-                    href={previousUrl}
+                    href={pagePath(previousUrl)}
                     label="Previous"
                     icon={ChevronLeftIcon}
                     disabled={!previousUrl}
                 />
                 {pageLinks.map((link, index) => {
                     const label = decodeLabel(link.label);
+                    const pageNumber = Number(label);
+                    const active = Number.isInteger(pageNumber)
+                        ? pageNumber === currentPage
+                        : link.active;
+                    const href = Number.isInteger(pageNumber)
+                        ? withPage(link.url ?? anyUrl, pageNumber, pageName)
+                        : pagePath(link.url);
 
-                    if (!link.url) {
+                    if (!href) {
                         return (
                             <Button
                                 key={`${label}-${index}`}
@@ -242,18 +290,19 @@ export default function PaginationNav({
                     return (
                         <Button
                             key={`${label}-${index}`}
-                            variant={link.active ? 'default' : 'outline'}
+                            variant={active ? 'default' : 'outline'}
                             size="sm"
+                            aria-current={active ? 'page' : undefined}
                             asChild
                         >
-                            <Link href={link.url} preserveScroll preserveState>
+                            <Link href={href} preserveScroll>
                                 {label}
                             </Link>
                         </Button>
                     );
                 })}
                 <NavButton
-                    href={nextUrl}
+                    href={pagePath(nextUrl)}
                     label="Next"
                     icon={ChevronRightIcon}
                     disabled={!nextUrl}

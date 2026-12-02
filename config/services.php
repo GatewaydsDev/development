@@ -105,6 +105,9 @@ return [
         'retry_sleep_ms' => (int) env('SAM_GOV_RETRY_SLEEP_MS', 500),
         'sync_page_delay_ms' => (int) env('SAM_GOV_SYNC_DELAY_MS', 1000),
         'sync_max_pages' => 10,
+        'daily_sync_days' => (int) env('SAM_GOV_DAILY_SYNC_DAYS', 1),
+        'daily_sync_limit' => (int) env('SAM_GOV_DAILY_SYNC_LIMIT', 1000),
+        'daily_sync_max_pages' => (int) env('SAM_GOV_DAILY_SYNC_MAX_PAGES', 1),
     ],
 
 ];

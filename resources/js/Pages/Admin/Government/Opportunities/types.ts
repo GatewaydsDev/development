@@ -49,6 +49,12 @@ export type OpportunityDetail = OpportunityRow & {
     raw_data?: Record<string, unknown> | null;
 };
 
+export type OpportunityQuota = {
+    exhausted: boolean;
+    message: string | null;
+    recorded_at: string | null;
+};
+
 export type OpportunitySummary = {
     total: number;
     new: number;
