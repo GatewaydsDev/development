@@ -15,7 +15,16 @@ class CatalogThumbnail
 
     public const QUALITY = 55;
 
-    public static function store(UploadedFile $file, string $directory = 'product-catalog-images'): string
+    public const PREVIEW_MAX_WIDTH = 1920;
+
+    public const PREVIEW_MAX_HEIGHT = 1440;
+
+    public const PREVIEW_QUALITY = 82;
+
+    /**
+     * @return array{path: string, preview_path: string}
+     */
+    public static function store(UploadedFile $file, string $directory = 'product-catalog-images'): array
     {
         if (! function_exists('imagewebp') || ! function_exists('imagecreatefromstring')) {
             throw ValidationException::withMessages([
@@ -37,9 +46,34 @@ class CatalogThumbnail
             imagepalettetotruecolor($source);
         }
 
+        $disk = Storage::disk('public');
+        $disk->makeDirectory($directory);
+        $path = self::write($source, $directory, self::MAX_WIDTH, self::MAX_HEIGHT, self::QUALITY);
+        $previewPath = self::write(
+            $source,
+            $directory,
+            self::PREVIEW_MAX_WIDTH,
+            self::PREVIEW_MAX_HEIGHT,
+            self::PREVIEW_QUALITY,
+        );
+        imagedestroy($source);
+
+        return [
+            'path' => $path,
+            'preview_path' => $previewPath,
+        ];
+    }
+
+    private static function write(
+        \GdImage $source,
+        string $directory,
+        int $maxWidth,
+        int $maxHeight,
+        int $quality,
+    ): string {
         $width = imagesx($source);
         $height = imagesy($source);
-        $scale = min(self::MAX_WIDTH / max($width, 1), self::MAX_HEIGHT / max($height, 1), 1);
+        $scale = min($maxWidth / max($width, 1), $maxHeight / max($height, 1), 1);
         $targetWidth = max(1, (int) round($width * $scale));
         $targetHeight = max(1, (int) round($height * $scale));
         $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
@@ -59,12 +93,9 @@ class CatalogThumbnail
             $width,
             $height,
         );
-        imagedestroy($source);
 
-        $disk = Storage::disk('public');
-        $disk->makeDirectory($directory);
         $path = $directory.'/'.Str::uuid().'.webp';
-        $saved = imagewebp($canvas, $disk->path($path), self::QUALITY);
+        $saved = imagewebp($canvas, Storage::disk('public')->path($path), $quality);
         imagedestroy($canvas);
 
         if ($saved !== true) {

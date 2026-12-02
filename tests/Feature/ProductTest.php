@@ -1376,7 +1376,7 @@ test('a photo can be added for a category, subcategory, and manufacturer', funct
             'product_category_id' => $category->id,
             'product_subcategory_id' => $subcategory->id,
             'manufacturer_id' => $manufacturer->id,
-            'image' => UploadedFile::fake()->image('door.jpg', 400, 300),
+            'image' => UploadedFile::fake()->image('door.jpg', 1200, 800),
         ])
         ->assertRedirect()
         ->assertSessionHasNoErrors();
@@ -1385,11 +1385,16 @@ test('a photo can be added for a category, subcategory, and manufacturer', funct
     expect($image)->not->toBeNull();
     expect($image->product_category_id)->toBe($category->id);
     expect($image->path)->toEndWith('.webp');
+    expect($image->preview_path)->toEndWith('.webp');
     Storage::disk('public')->assertExists($image->path);
+    Storage::disk('public')->assertExists($image->preview_path);
     $size = getimagesize(Storage::disk('public')->path($image->path));
+    $previewSize = getimagesize(Storage::disk('public')->path($image->preview_path));
     expect($size[0])->toBeLessThanOrEqual(640);
     expect($size[1])->toBeLessThanOrEqual(384);
     expect($size['mime'])->toBe('image/webp');
+    expect($previewSize[0])->toBeGreaterThan($size[0]);
+    expect($previewSize['mime'])->toBe('image/webp');
 
     $this->actingAs($admin)
         ->post(route('admin.products.catalog-image.store'), [
@@ -1405,7 +1410,9 @@ test('a photo can be added for a category, subcategory, and manufacturer', funct
     $replacement = ProductCatalogImage::query()->first();
     expect($replacement->path)->toEndWith('.webp');
     Storage::disk('public')->assertExists($replacement->path);
+    Storage::disk('public')->assertExists($replacement->preview_path);
     Storage::disk('public')->assertMissing($image->path);
+    Storage::disk('public')->assertMissing($image->preview_path);
 
     $this->actingAs($admin)
         ->get(route('admin.products.create'))

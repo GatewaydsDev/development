@@ -118,6 +118,7 @@ export type ProductCatalogImageOption = {
     product_subcategory_id: number;
     manufacturer_id: number;
     url: string;
+    preview_url?: string;
 };
 
 export type ProductPayload = {

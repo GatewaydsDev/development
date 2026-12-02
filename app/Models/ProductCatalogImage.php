@@ -11,10 +11,18 @@ class ProductCatalogImage extends Model
         'product_subcategory_id',
         'manufacturer_id',
         'path',
+        'preview_path',
     ];
 
     public function url(): string
     {
-        return asset('storage/'.ltrim($this->path, '/'));
+        return asset('storage/'.ltrim((string) $this->path, '/'));
+    }
+
+    public function previewUrl(): string
+    {
+        $path = $this->preview_path ?: $this->path;
+
+        return asset('storage/'.ltrim((string) $path, '/'));
     }
 }

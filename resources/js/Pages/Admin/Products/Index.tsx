@@ -12,8 +12,15 @@ import {
     CardHeader,
     CardTitle,
 } from '@/Components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+} from '@/Components/ui/dialog';
 import { Head, Link, router } from '@inertiajs/react';
 import { applyMarkup, formatCurrency } from '@/lib/money';
+import { productCatalogImage } from '@/lib/productCatalogImage';
 import { isScifConfigurationDoor, stcRatingLabel } from '@/lib/productSpecs';
 import { cn } from '@/lib/utils';
 import {
@@ -32,6 +39,7 @@ import {
     isDoorProduct,
     isWindowProduct,
     kindLabel,
+    type ProductCatalogImageOption,
     type ProductOptions,
     type ProductPayload,
     type ProductsPaginator,
@@ -90,7 +98,41 @@ const typeBadgeClassName = (kind?: string | null) =>
     );
 
 const productRowGridClassName =
-    'lg:grid-cols-[minmax(6rem,0.55fr)_minmax(12rem,1.15fr)_minmax(8rem,0.75fr)_minmax(32rem,2.8fr)_minmax(6.5rem,0.5fr)]';
+    'lg:grid-cols-[minmax(6rem,0.55fr)_minmax(12rem,1.15fr)_minmax(8rem,0.75fr)_minmax(32rem,2.8fr)_16rem_minmax(6.5rem,0.5fr)]';
+
+function directoryProductImage(
+    product: ProductPayload,
+    images: ProductCatalogImageOption[],
+): { src: string; preview: string } | null {
+    const uploaded = images.find(
+        (image) =>
+            image.product_category_id === product.product_category_id &&
+            image.product_subcategory_id === product.product_subcategory_id &&
+            image.manufacturer_id === product.manufacturer_id,
+    );
+
+    if (uploaded) {
+        return {
+            src: uploaded.url,
+            preview: uploaded.preview_url || uploaded.url,
+        };
+    }
+
+    const drawing = productCatalogImage({
+        category: product.category?.name,
+        subcategory: product.subcategory?.name,
+        manufacturer: product.manufacturer?.name,
+    });
+
+    if (!drawing) {
+        return null;
+    }
+
+    return {
+        src: drawing.src,
+        preview: drawing.src,
+    };
+}
 
 const doorSpecGroups: Array<{
     label: string;
@@ -322,6 +364,10 @@ function CatalogBadges({
 }
 
 export default function Index({ filters, options, products }: IndexProps) {
+    const [previewImage, setPreviewImage] = useState<{
+        src: string;
+        name: string;
+    } | null>(null);
     const [search, setSearch] = useState(filters.search ?? '');
     const [searchOpen, setSearchOpen] = useState(false);
     const type = filters.type ? String(filters.type) : '';
@@ -716,11 +762,18 @@ export default function Index({ filters, options, products }: IndexProps) {
                                     <div>Category / Sub-category</div>
                                     <div>Manufacturer</div>
                                     <div>Specifications</div>
+                                    <div>Image</div>
                                     <div className="text-right">Actions</div>
                                 </div>
 
                                 {products.data.length > 0 ? (
-                                    products.data.map((product) => (
+                                    products.data.map((product) => {
+                                        const imageSrc = directoryProductImage(
+                                            product,
+                                            options.catalogImages ?? [],
+                                        );
+
+                                        return (
                                         <div
                                             id={`product-row-${product.uuid}`}
                                             key={product.id}
@@ -913,6 +966,34 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 </div>
                                                 </div>
                                             )}
+                                            <div>
+                                                <DirectoryFieldLabel hideFrom="lg">
+                                                    Image
+                                                </DirectoryFieldLabel>
+                                                {imageSrc ? (
+                                                    <button
+                                                        type="button"
+                                                        className="block w-full cursor-pointer rounded-md"
+                                                        aria-label={`View a larger image of ${product.name}`}
+                                                        onClick={() =>
+                                                            setPreviewImage({
+                                                                src: imageSrc.preview,
+                                                                name: product.name,
+                                                            })
+                                                        }
+                                                    >
+                                                        <img
+                                                            src={imageSrc.src}
+                                                            alt={product.name}
+                                                            className="h-40 w-full rounded-md border border-border bg-white object-contain"
+                                                        />
+                                                    </button>
+                                                ) : (
+                                                    <span className="text-sm text-muted-foreground">
+                                                        —
+                                                    </span>
+                                                )}
+                                            </div>
                                             <div className="flex min-w-0 flex-col gap-1 lg:items-end">
                                                 <DirectoryFieldLabel hideFrom="lg">
                                                     Actions
@@ -959,7 +1040,8 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 </div>
                                             </div>
                                         </div>
-                                    ))
+                                        );
+                                    })
                                 ) : (
                                     <div className="px-4 py-10 text-center text-sm text-muted-foreground">
                                         No products found.
@@ -998,6 +1080,27 @@ export default function Index({ filters, options, products }: IndexProps) {
                     </div>
                 </div>
             </div>
+            <Dialog
+                open={previewImage !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setPreviewImage(null);
+                    }
+                }}
+            >
+                <DialogContent className="max-w-5xl">
+                    <DialogHeader>
+                        <DialogTitle>{previewImage?.name}</DialogTitle>
+                    </DialogHeader>
+                    {previewImage ? (
+                        <img
+                            src={previewImage.src}
+                            alt={previewImage.name}
+                            className="max-h-[75vh] w-full object-contain"
+                        />
+                    ) : null}
+                </DialogContent>
+            </Dialog>
         </AuthenticatedLayout>
     );
 }

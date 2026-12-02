@@ -298,15 +298,15 @@ class ProductController extends Controller
             'image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp,gif', 'max:5120'],
         ]);
 
-        $path = CatalogThumbnail::store($request->file('image'));
+        $stored = CatalogThumbnail::store($request->file('image'));
         $existing = ProductCatalogImage::query()
             ->where('product_category_id', $validated['product_category_id'])
             ->where('product_subcategory_id', $validated['product_subcategory_id'])
             ->where('manufacturer_id', $validated['manufacturer_id'])
             ->first();
 
-        if ($existing?->path) {
-            Storage::disk('public')->delete($existing->path);
+        foreach (array_filter([$existing?->path, $existing?->preview_path]) as $oldPath) {
+            Storage::disk('public')->delete($oldPath);
         }
 
         ProductCatalogImage::query()->updateOrCreate(
@@ -315,7 +315,7 @@ class ProductController extends Controller
                 'product_subcategory_id' => $validated['product_subcategory_id'],
                 'manufacturer_id' => $validated['manufacturer_id'],
             ],
-            ['path' => $path],
+            $stored,
         );
 
         return back()->with('success', 'Image added.');
@@ -2204,7 +2204,7 @@ class ProductController extends Controller
     }
 
     /**
-     * @return list<array{product_category_id: int, product_subcategory_id: int, manufacturer_id: int, url: string}>
+     * @return list<array{product_category_id: int, product_subcategory_id: int, manufacturer_id: int, url: string, preview_url: string}>
      */
     private function catalogImages(): array
     {
@@ -2220,6 +2220,7 @@ class ProductController extends Controller
                 'product_subcategory_id' => (int) $image->product_subcategory_id,
                 'manufacturer_id' => (int) $image->manufacturer_id,
                 'url' => $image->url(),
+                'preview_url' => $image->previewUrl(),
             ])
             ->all();
     }
