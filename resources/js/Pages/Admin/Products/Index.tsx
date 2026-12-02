@@ -77,7 +77,7 @@ function selectedSpecs(specs: Record<string, string>) {
 }
 
 const compactBadgeClassName =
-    'h-4 max-w-full truncate rounded-full px-1.5 text-[10px] leading-none';
+    'h-auto max-w-full truncate rounded-full px-2 py-1 text-sm leading-5';
 
 const typeBadgeClassName = (kind?: string | null) =>
     cn(
@@ -189,7 +189,7 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
     return (
         <div className="min-w-0 bg-transparent">
             {ratings.length > 0 ? (
-                <p className="py-1.5 text-xs font-medium wrap-break-word text-emerald-800 dark:text-emerald-200">
+                <p className="py-1.5 text-sm font-medium leading-6 wrap-break-word text-emerald-800 dark:text-emerald-200">
                     {ratings.join(' · ')}
                 </p>
             ) : null}
@@ -199,7 +199,7 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
                         type="button"
                         aria-expanded={open}
                         onClick={() => setOpen((current) => !current)}
-                        className="inline-flex items-center gap-1.5 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+                        className="inline-flex items-center gap-1.5 py-1.5 text-left text-sm font-semibold uppercase leading-6 tracking-wide text-muted-foreground hover:text-foreground"
                     >
                         <ChevronDownIcon
                             className={cn(
@@ -226,7 +226,7 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
                                 )}
                             >
                                 <thead className="hidden sm:table-header-group">
-                                    <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                    <tr className="text-left text-sm font-semibold uppercase leading-6 tracking-wide text-muted-foreground">
                                         <th className="whitespace-nowrap py-2 pr-4">Catalog</th>
                                         <th className="py-2">Selected</th>
                                     </tr>
@@ -247,7 +247,7 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
                                                             key={item.id}
                                                             variant="outline"
                                                             className={cn(
-                                                                'h-auto whitespace-nowrap rounded-full px-2 py-0.5 text-xs leading-none',
+                                                                'h-auto whitespace-nowrap rounded-full px-2.5 py-1 text-sm leading-5',
                                                                 group.className,
                                                             )}
                                                         >
@@ -694,7 +694,7 @@ export default function Index({ filters, options, products }: IndexProps) {
 
                         <CardContent>
                             <div className="min-w-0 overflow-x-auto rounded-lg border border-border p-3 sm:p-4">
-                                <div className={cn('hidden items-center gap-3 border-b border-emerald-200 bg-emerald-50 px-3 py-3 text-xs font-semibold uppercase tracking-wide text-emerald-800 sm:px-4 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 lg:grid', productRowGridClassName)}>
+                                <div className={cn('hidden items-center gap-3 border-b border-emerald-200 bg-emerald-50 px-3 py-4 text-sm font-semibold uppercase leading-6 tracking-wide text-emerald-800 sm:px-4 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 lg:grid', productRowGridClassName)}>
                                     <div>Type</div>
                                     <div>Category / Sub-category</div>
                                     <div>Manufacturer</div>
@@ -953,6 +953,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                             <PaginationNav
                                 paginator={products}
                                 itemLabel="products"
+                                prominent
                                 pageSize={{
                                     value: products.per_page ?? pageSize,
                                     options: [5, 10, 25, 50],

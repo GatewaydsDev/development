@@ -1,4 +1,5 @@
 import { Button } from '@/Components/ui/button';
+import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
 import {
     ChevronLeftIcon,
@@ -116,6 +117,7 @@ export default function PaginationNav({
     paginator,
     itemLabel,
     pageSize,
+    prominent = false,
 }: {
     paginator: Paginator;
     itemLabel: string;
@@ -124,6 +126,7 @@ export default function PaginationNav({
         options: number[];
         onChange: (value: number) => void;
     };
+    prominent?: boolean;
 }) {
     const pageLinks = (paginator.links ?? []).filter(
         (link) => !isPreviousLabel(link.label) && !isNextLabel(link.label),
@@ -154,13 +157,34 @@ export default function PaginationNav({
               withPage(anyUrl, paginator.last_page))
             : null;
 
+    const summary = (
+        <p
+            className={cn(
+                'min-w-0 text-sm leading-6 text-muted-foreground',
+                prominent &&
+                    'w-full text-lg font-medium leading-8 text-foreground',
+            )}
+        >
+            Showing {paginator.from ?? 0} to {paginator.to ?? 0} of{' '}
+            {paginator.total} {itemLabel}
+        </p>
+    );
+
     return (
-        <div className="mt-5 flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-3">
-                <p className="text-sm text-muted-foreground">
-                    Showing {paginator.from ?? 0} to {paginator.to ?? 0} of{' '}
-                    {paginator.total} {itemLabel}
-                </p>
+        <div
+            className={cn(
+                'mt-5 flex flex-col gap-3 border-t border-border pt-5',
+                !prominent && 'sm:flex-row sm:items-center sm:justify-between',
+            )}
+        >
+            {prominent ? summary : null}
+            <div
+                className={cn(
+                    'flex flex-wrap items-center gap-3',
+                    prominent && 'sm:justify-between',
+                )}
+            >
+                {prominent ? null : summary}
                 {pageSize ? (
                     <select
                         aria-label={`${itemLabel} per page`}
@@ -168,7 +192,12 @@ export default function PaginationNav({
                         onChange={(event) =>
                             pageSize.onChange(Number(event.target.value))
                         }
-                        className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                        className={cn(
+                            'rounded-md border border-border bg-background px-2 text-foreground',
+                            prominent
+                                ? 'h-12 min-w-44 px-3 text-lg font-medium leading-7'
+                                : 'h-10 text-sm leading-6',
+                        )}
                     >
                         {pageSize.options.map((option) => (
                             <option key={option} value={option}>
