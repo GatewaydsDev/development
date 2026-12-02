@@ -15,6 +15,7 @@ import {
     PackageIcon,
     RulerIcon,
     Trash2Icon,
+    UnfoldHorizontalIcon,
     XIcon,
     type LucideIcon,
 } from 'lucide-react';
@@ -116,6 +117,7 @@ function SelectedProductCard({
     const chips = [
         { icon: HashIcon, label: product.sku ? `SKU ${product.sku}` : '' },
         { icon: ShieldIcon, label: text(product.sci_standard) },
+        { icon: UnfoldHorizontalIcon, label: text(product.cam_lift_hinge) ? `Cam lift ${text(product.cam_lift_hinge)}` : '' },
         { icon: AudioLinesIcon, label: stcRatingLabel(product.stc_rating) },
         { icon: FlameIcon, label: product.fire_label ? `Fire ${product.fire_label}` : '' },
         { icon: RulerIcon, label: product.thickness ? product.thickness : '' },

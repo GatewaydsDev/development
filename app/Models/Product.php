@@ -46,6 +46,8 @@ class Product extends Model
         'rf_shielding',
         'sci_standard',
         'sci_standard_id',
+        'cam_lift_hinge',
+        'cam_lift_hinge_id',
         'stc_rating',
         'stc_rating_id',
         'ada',
@@ -65,6 +67,7 @@ class Product extends Model
     protected $appends = [
         'kind',
         'sci_standard',
+        'cam_lift_hinge',
         'stc_rating',
         'fire_label',
         'thickness',
@@ -155,6 +158,11 @@ class Product extends Model
     public function productSciStandard(): BelongsTo
     {
         return $this->belongsTo(ProductSciStandard::class, 'sci_standard_id');
+    }
+
+    public function productCamLiftHinge(): BelongsTo
+    {
+        return $this->belongsTo(ProductCamLiftHinge::class, 'cam_lift_hinge_id');
     }
 
     public function productStcRating(): BelongsTo
@@ -343,6 +351,16 @@ class Product extends Model
     public function setSciStandardAttribute(mixed $value): void
     {
         $this->assignLookup('sci_standard_id', 'productSciStandard', ProductSciStandard::class, $value);
+    }
+
+    public function getCamLiftHingeAttribute(): ?string
+    {
+        return $this->lookupName('cam_lift_hinge_id', 'productCamLiftHinge');
+    }
+
+    public function setCamLiftHingeAttribute(mixed $value): void
+    {
+        $this->assignLookup('cam_lift_hinge_id', 'productCamLiftHinge', ProductCamLiftHinge::class, $value);
     }
 
     public function getStcRatingAttribute(): ?string

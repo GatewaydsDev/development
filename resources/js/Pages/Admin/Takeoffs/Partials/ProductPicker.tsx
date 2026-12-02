@@ -31,6 +31,7 @@ function productChoice(product: CatalogProduct) {
         identity: [text(product.supplier_name), text(product.name)].filter(Boolean).join(' - '),
         specs: [
             text(product.sci_standard),
+            text(product.cam_lift_hinge) ? `Cam lift ${text(product.cam_lift_hinge)}` : '',
             stcRatingLabel(text(product.stc_rating)),
             ada,
             text(product.fire_label) ? `Fire ${text(product.fire_label)}` : '',

@@ -18,6 +18,7 @@ export type CatalogProduct = {
     subcategory_name?: string | null;
     fire_label?: string | null;
     sci_standard?: string | null;
+    cam_lift_hinge?: string | null;
     stc_rating?: string | null;
     ada?: boolean | null;
     rf_shielding?: string | null;

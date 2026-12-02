@@ -19,6 +19,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductFireLabel;
 use App\Models\ProductKind;
+use App\Models\ProductCamLiftHinge;
 use App\Models\ProductSciStandard;
 use App\Models\ProductStcRating;
 use App\Models\ProductThickness;
@@ -34,6 +35,7 @@ use App\Models\WindowGlazingType;
 use App\Models\WindowSeal;
 use App\Support\ProductAccess;
 use App\Support\ProductActivity;
+use App\Support\ProductCatalogOptions;
 use App\Support\ProductViews;
 use App\Support\ProductCatalogDocument;
 use App\Support\StateInitials;
@@ -83,6 +85,11 @@ class ProductController extends Controller
         $doorOverview = ProductViews::forProducts(
             $products->getCollection()->pluck('id')->map(fn ($id): int => (int) $id)->all(),
         );
+        $products->getCollection()->each(function (Product $product) use ($doorOverview): void {
+            if (isset($doorOverview[$product->id])) {
+                ProductViews::hydrate($product, $doorOverview[$product->id]);
+            }
+        });
 
         return Inertia::render('Admin/Products/Index', [
             'filters' => [
@@ -697,10 +704,11 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canView($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'statePrices.taxState', 'creator', 'editor', 'operations.user', 'productSciStandard']);
+        $overview = ProductViews::find($product->id);
+        $this->loadProductPage($product, $overview);
 
         return Inertia::render('Admin/Products/Show', [
-            'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
+            'product' => $this->productPayload($product, doorOverview: $overview),
             'options' => $this->options($request->user()),
         ]);
     }
@@ -709,10 +717,11 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canUpdate($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'statePrices.taxState', 'creator', 'editor', 'operations.user', 'productSciStandard']);
+        $overview = ProductViews::find($product->id);
+        $this->loadProductPage($product, $overview);
 
         return Inertia::render('Admin/Products/Edit', [
-            'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
+            'product' => $this->productPayload($product, doorOverview: $overview),
             'options' => $this->options($request->user(), $product),
         ]);
     }
@@ -817,6 +826,7 @@ class ProductController extends Controller
             'notes' => ['nullable', 'string', 'max:65000'],
             'rf_shielding' => ['nullable', 'string', 'max:255'],
             'sci_standard' => ['nullable', 'string', 'max:255'],
+            'cam_lift_hinge' => ['nullable', 'string', 'max:255'],
             'stc_rating' => ['nullable', 'string', 'max:255'],
             'ada' => ['nullable', 'boolean'],
             'fire_label' => ['nullable', 'string', 'max:255'],
@@ -979,6 +989,21 @@ class ProductController extends Controller
             && mb_strtolower(trim($name)) === 'scif compliant hollow metal doors';
     }
 
+    private function isScifConfigurationSubcategory(?int $subcategoryId): bool
+    {
+        if (! $subcategoryId) {
+            return false;
+        }
+
+        $name = ProductSubcategory::query()->whereKey($subcategoryId)->value('name');
+
+        return is_string($name)
+            && in_array(mb_strtolower(trim($name)), [
+                'scif compliant hollow metal doors',
+                'scif compliant wood veneer doors',
+            ], true);
+    }
+
     /**
      * @param  array<string, mixed>  $validated
      * @return array<string, mixed>
@@ -1015,6 +1040,11 @@ class ProductController extends Controller
                 $subcategoryId ? (int) $subcategoryId : null,
             )
                 ? $this->nullableString($validated['sci_standard'] ?? null)
+                : null,
+            'cam_lift_hinge' => $isDoor && $this->isScifConfigurationSubcategory(
+                $subcategoryId ? (int) $subcategoryId : null,
+            )
+                ? $this->nullableString($validated['cam_lift_hinge'] ?? null)
                 : null,
             'stc_rating' => $isAssembly ? ($this->nullableString($validated['stc_rating'] ?? null)) : null,
             'ada' => $isDoor ? $this->nullableBoolean($validated['ada'] ?? null) : null,
@@ -1478,6 +1508,59 @@ class ProductController extends Controller
     }
 
     /**
+     * @param  array<string, mixed>|null  $overview
+     */
+    private function loadProductPage(Product $product, ?array $overview): void
+    {
+        if ($overview !== null) {
+            ProductViews::hydrate($product, $overview);
+
+            return;
+        }
+
+        $product->load($this->productPageRelations());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function productPageRelations(): array
+    {
+        return [
+            'manufacturer:id,name',
+            'productModel:id,name',
+            'productType:id,name,allows_parts',
+            'category:id,name',
+            'subcategory:id,name,kind,product_category_id',
+            'parts:id,name,abbreviation,description',
+            'doors:id,name,abbreviation',
+            'constructions:id,name',
+            'configurations:id,name',
+            'frames:id,name',
+            'panels:id,name',
+            'finishes:id,name',
+            'hinges:id,name',
+            'soundSeals:id,name',
+            'visionLights:id,name',
+            'thresholds:id,name',
+            'handings:id,name',
+            'glassType:id,name',
+            'glazingType:id,name',
+            'seal:id,name',
+            'statePrices.taxState:id,name,rate',
+            'creator:id,name',
+            'editor:id,name',
+            'operations.user:id,name',
+            'productKind:id,name',
+            'productSciStandard:id,name',
+            'productCamLiftHinge:id,name',
+            'productStcRating:id,name',
+            'productFireLabel:id,name',
+            'productThickness:id,name',
+        ];
+    }
+
+    /**
      * @return Builder<Product>
      */
     private function productListingQuery(Request $request): Builder
@@ -1488,37 +1571,7 @@ class ProductController extends Controller
         $subcategoryId = (int) $request->query('subcategory', 0);
 
         return Product::query()
-            ->with([
-                'manufacturer:id,name',
-                'productModel:id,name',
-                'productType:id,name,allows_parts',
-                'category:id,name',
-                'subcategory:id,name,kind,product_category_id',
-                'parts:id,name',
-                'doors:id,name',
-                'constructions:id,name',
-                'configurations:id,name',
-                'frames:id,name',
-                'panels:id,name',
-                'finishes:id,name',
-                'hinges:id,name',
-                'soundSeals:id,name',
-                'visionLights:id,name',
-                'thresholds:id,name',
-                'handings:id,name',
-                'glassType:id,name',
-                'glazingType:id,name',
-                'seal:id,name',
-                'statePrices.taxState:id,name,rate',
-                'creator:id,name',
-                'editor:id,name',
-                'operations.user:id,name',
-                'productKind:id,name',
-                'productSciStandard:id,name',
-                'productStcRating:id,name',
-                'productFireLabel:id,name',
-                'productThickness:id,name',
-            ])
+            ->when(! ProductViews::ready(), fn ($query) => $query->with($this->productPageRelations()))
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($query) use ($search): void {
                     $query
@@ -1528,6 +1581,9 @@ class ProductController extends Controller
                         ->orWhere('notes', 'like', "%{$search}%")
                         ->orWhere('rf_shielding', 'like', "%{$search}%")
                         ->orWhereHas('productSciStandard', function ($query) use ($search): void {
+                            $query->where('name', 'like', "%{$search}%");
+                        })
+                        ->orWhereHas('productCamLiftHinge', function ($query) use ($search): void {
                             $query->where('name', 'like', "%{$search}%");
                         })
                         ->orWhereHas('productStcRating', function ($query) use ($search): void {
@@ -1643,8 +1699,18 @@ class ProductController extends Controller
         $typeId = (int) $request->query('type', 0);
         $type = $typeId > 0 ? ProductType::query()->find($typeId) : null;
 
+        $products = $this->productListingQuery($request)->orderBy('name')->get();
+        $overview = ProductViews::forProducts(
+            $products->pluck('id')->map(fn ($id): int => (int) $id)->all(),
+        );
+        $products->each(function (Product $product) use ($overview): void {
+            if (isset($overview[$product->id])) {
+                ProductViews::hydrate($product, $overview[$product->id]);
+            }
+        });
+
         return new ProductCatalogDocument(
-            products: $this->productListingQuery($request)->orderBy('name')->get(),
+            products: $products,
             company: Company::query()->where('is_active', true)->latest()->first(),
             user: $request->user(),
             search: (string) $request->query('search', ''),
@@ -1662,11 +1728,8 @@ class ProductController extends Controller
             'id' => $product->id,
             'uuid' => $product->uuid,
             'manufacturer_id' => $product->manufacturer_id,
-            'manufacturer' => $product->manufacturer
-                ? [
-                    'id' => $product->manufacturer->id,
-                    'name' => $product->manufacturer->name,
-                ]
+            'manufacturer' => $product->relationLoaded('manufacturer')
+                ? $this->namedCatalogOption($product->manufacturer)
                 : null,
             'product_type_id' => $product->product_type_id,
             'product_category_id' => $product->product_category_id,
@@ -1685,7 +1748,7 @@ class ProductController extends Controller
                     'kind' => $product->subcategory->kind,
                 ]
                 : null,
-            'type' => $product->productType
+            'type' => $product->relationLoaded('productType') && $product->productType
                 ? [
                     'id' => $product->productType->id,
                     'name' => $product->productType->name,
@@ -1694,11 +1757,8 @@ class ProductController extends Controller
                 ]
                 : null,
             'product_model_id' => $product->product_model_id,
-            'model' => $product->productModel
-                ? [
-                    'id' => $product->productModel->id,
-                    'name' => $product->productModel->name,
-                ]
+            'model' => $product->relationLoaded('productModel')
+                ? $this->namedCatalogOption($product->productModel)
                 : null,
             'name' => $product->name,
             'abbreviation' => $product->abbreviation,
@@ -1784,23 +1844,30 @@ class ProductController extends Controller
                     ->values()
                     ->all()
                 : [],
-            'kind' => $product->kind,
+            'kind' => $product->relationLoaded('productKind') ? $product->kind : null,
             'description' => $summary ? null : $product->description,
             'notes' => $summary ? null : $product->notes,
             'rf_shielding' => $summary ? null : $product->rf_shielding,
-            'sci_standard' => $product->sci_standard,
-            'stc_rating' => $product->stc_rating,
+            'sci_standard' => $product->relationLoaded('productSciStandard') ? $product->sci_standard : null,
+            'cam_lift_hinge' => $product->relationLoaded('productCamLiftHinge') ? $product->cam_lift_hinge : null,
+            'stc_rating' => $product->relationLoaded('productStcRating') ? $product->stc_rating : null,
             'ada' => $product->ada === null ? null : (bool) $product->ada,
-            'fire_label' => $product->fire_label,
-            'thickness' => $product->thickness,
+            'fire_label' => $product->relationLoaded('productFireLabel') ? $product->fire_label : null,
+            'thickness' => $product->relationLoaded('productThickness') ? $product->thickness : null,
             'area_tested' => $product->area_tested,
             'weight' => $product->weight,
             'window_glass_type_id' => $product->window_glass_type_id,
             'window_glazing_type_id' => $product->window_glazing_type_id,
             'window_seal_id' => $product->window_seal_id,
-            'glass_type' => $this->namedCatalogOption($product->glassType),
-            'glazing_type' => $this->namedCatalogOption($product->glazingType),
-            'seal' => $this->namedCatalogOption($product->seal),
+            'glass_type' => $product->relationLoaded('glassType')
+                ? $this->namedCatalogOption($product->glassType)
+                : null,
+            'glazing_type' => $product->relationLoaded('glazingType')
+                ? $this->namedCatalogOption($product->glazingType)
+                : null,
+            'seal' => $product->relationLoaded('seal')
+                ? $this->namedCatalogOption($product->seal)
+                : null,
             'state_prices' => $product->relationLoaded('statePrices')
                 ? $product->statePrices
                     ->map(fn (ProductStatePrice $statePrice): array => [
@@ -1835,7 +1902,8 @@ class ProductController extends Controller
                 : [],
             'part_count' => $product->relationLoaded('parts') ? $product->parts->count() : 0,
             'door_count' => $product->relationLoaded('doors') ? $product->doors->count() : 0,
-            'parts' => $product->parts
+            'parts' => $product->relationLoaded('parts')
+                ? $product->parts
                 ->map(fn (Product $part): array => [
                     'id' => $part->id,
                     'name' => $part->name,
@@ -1843,8 +1911,9 @@ class ProductController extends Controller
                     'description' => $summary ? null : $part->description,
                 ])
                 ->values()
-                ->all(),
-            'doors' => $summary
+                ->all()
+                : [],
+            'doors' => $summary || ! $product->relationLoaded('doors')
                 ? []
                 : $product->doors
                     ->map(fn (Product $door): array => [
@@ -1856,8 +1925,8 @@ class ProductController extends Controller
                     ->all(),
             'created_on' => $product->created_at?->format('m/d/Y'),
             'updated_on' => $product->updated_at?->format('m/d/Y'),
-            'created_by_name' => $product->creator?->name,
-            'updated_by_name' => $product->editor?->name,
+            'created_by_name' => $product->relationLoaded('creator') ? $product->creator?->name : null,
+            'updated_by_name' => $product->relationLoaded('editor') ? $product->editor?->name : null,
             'operations' => $product->relationLoaded('operations')
                 ? $product->operations
                     ->map(fn (ProductOperation $operation): array => [
@@ -1904,8 +1973,10 @@ class ProductController extends Controller
             $payload[$key] = $doorOverview[$key] ?? [];
         }
 
-        foreach (['stc_rating', 'fire_label', 'thickness', 'sku', 'abbreviation'] as $key) {
-            $payload[$key] = $doorOverview[$key] ?? $payload[$key] ?? null;
+        foreach (['kind', 'sci_standard', 'cam_lift_hinge', 'stc_rating', 'fire_label', 'thickness', 'sku', 'abbreviation'] as $key) {
+            if (array_key_exists($key, $doorOverview)) {
+                $payload[$key] = $doorOverview[$key];
+            }
         }
 
         $payload['ada'] = $doorOverview['ada'] ?? null;
@@ -1940,6 +2011,12 @@ class ProductController extends Controller
     private function options(?User $user, ?Product $product = null): array
     {
         ProductType::ensureCanonical();
+
+        $lists = ProductCatalogOptions::lists();
+
+        if ($lists !== null) {
+            return $this->finishCatalogOptions($lists, $user, $product);
+        }
 
         return [
             'categories' => ProductCategory::query()
@@ -2003,6 +2080,7 @@ class ProductController extends Controller
                 ->all(),
             'thicknesses' => ProductThickness::query()->orderBy('name')->pluck('name')->all(),
             'sciStandards' => ProductSciStandard::query()->orderBy('name')->pluck('name')->all(),
+            'camLiftHinges' => ProductCamLiftHinge::query()->orderBy('name')->pluck('name')->all(),
             'stcRatings' => ProductStcRating::query()->orderBy('name')->pluck('name')->all(),
             'fireLabels' => ProductFireLabel::query()->orderBy('name')->pluck('name')->all(),
             'frames' => $this->namedCatalogOptions(DoorFrame::class),
@@ -2048,11 +2126,42 @@ class ProductController extends Controller
                     'rate' => $taxState->rate === null ? null : (float) $taxState->rate,
                 ])
                 ->all(),
-            'can' => [
-                'create' => $user ? ProductAccess::canCreate($user) : false,
-                'update' => $user ? ProductAccess::canUpdate($user) : false,
-                'delete' => $user ? ProductAccess::canDelete($user) : false,
-            ],
+            'can' => $this->productAbilities($user),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $options
+     * @return array<string, mixed>
+     */
+    private function finishCatalogOptions(array $options, ?User $user, ?Product $product): array
+    {
+        $currentId = $product?->id;
+        $options['models'] = array_map(function (array $model) use ($currentId): array {
+            $usedBy = $model['product_id'] ?? null;
+            unset($model['product_id']);
+            $model['in_use'] = $usedBy !== null && (int) $usedBy !== $currentId;
+
+            return $model;
+        }, $options['models'] ?? []);
+        $options['parts'] = array_values(array_filter(
+            $options['parts'] ?? [],
+            fn (array $part): bool => $currentId === null || (int) $part['id'] !== $currentId,
+        ));
+        $options['can'] = $this->productAbilities($user);
+
+        return $options;
+    }
+
+    /**
+     * @return array{create: bool, update: bool, delete: bool}
+     */
+    private function productAbilities(?User $user): array
+    {
+        return [
+            'create' => $user ? ProductAccess::canCreate($user) : false,
+            'update' => $user ? ProductAccess::canUpdate($user) : false,
+            'delete' => $user ? ProductAccess::canDelete($user) : false,
         ];
     }
 

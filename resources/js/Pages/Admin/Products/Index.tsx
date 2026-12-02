@@ -14,7 +14,7 @@ import {
 } from '@/Components/ui/card';
 import { Head, Link, router } from '@inertiajs/react';
 import { applyMarkup, formatCurrency } from '@/lib/money';
-import { stcRatingLabel } from '@/lib/productSpecs';
+import { isScifConfigurationDoor, stcRatingLabel } from '@/lib/productSpecs';
 import { cn } from '@/lib/utils';
 import {
     ChevronDownIcon,
@@ -164,7 +164,23 @@ const doorSpecGroups: Array<{
 
 function DoorCatalogTable({ product }: { product: ProductPayload }) {
     const [open, setOpen] = useState(false);
-    const groups = doorSpecGroups.flatMap((group) => {
+    const scifConfigurationDoor = isScifConfigurationDoor(product.subcategory?.name);
+    const scifSpecOrder = [
+        'configurations',
+        'panels',
+        'finishes',
+        'frames',
+        'thresholds',
+        'sound_seals',
+    ] as const;
+    const visibleSpecGroups = scifConfigurationDoor
+        ? scifSpecOrder.flatMap((key) => {
+              const group = doorSpecGroups.find((item) => item.key === key);
+
+              return group ? [group] : [];
+          })
+        : doorSpecGroups;
+    const groups = visibleSpecGroups.flatMap((group) => {
         const items = product[group.key];
 
         if (!Array.isArray(items) || items.length === 0) {
@@ -175,6 +191,7 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
     });
     const ratings = [
         product.sci_standard || null,
+        product.cam_lift_hinge ? `Cam lift ${product.cam_lift_hinge}` : null,
         stcRatingLabel(product.stc_rating) || null,
         product.ada === true
             ? 'ADA yes'

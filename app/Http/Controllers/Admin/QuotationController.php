@@ -1208,7 +1208,7 @@ class QuotationController extends Controller
                 ->values()
                 ->all(),
             'products' => Product::query()
-                ->with(['manufacturer', 'productKind', 'productSciStandard', 'productStcRating', 'productFireLabel', 'productThickness', 'configurations', 'handings', 'constructions', 'glassType', 'glazingType', 'seal'])
+                ->with(['manufacturer', 'productKind', 'productSciStandard', 'productCamLiftHinge', 'productStcRating', 'productFireLabel', 'productThickness', 'configurations', 'handings', 'constructions', 'glassType', 'glazingType', 'seal'])
                 ->orderBy('name')
                 ->get()
                 ->map(fn (Product $product): array => [

@@ -324,10 +324,9 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return false;
         }
 
-        return UserLevel::query()
-            ->whereKey($this->level_id)
-            ->whereIn('name', $levels)
-            ->exists();
+        $this->loadMissing('level');
+
+        return in_array($this->level?->name, $levels, true);
     }
 
     public function isMaster(): bool

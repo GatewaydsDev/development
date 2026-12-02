@@ -20,7 +20,7 @@ import {
 } from '@/Components/ui/card';
 import FormSection from '@/Components/ContactDirectory/FormSection';
 import { notesToHtml } from '@/lib/notesHtml';
-import { isScifHollowMetalDoor } from '@/lib/productSpecs';
+import { isScifConfigurationDoor, isScifHollowMetalDoor } from '@/lib/productSpecs';
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import {
@@ -79,6 +79,7 @@ function DetailItem({
 export default function Show({ product, options }: ShowProps) {
     const isDoor = product.kind === 'door' || product.type?.kind === 'door';
     const scifDoor = isScifHollowMetalDoor(product.subcategory?.name);
+    const scifConfigurationDoor = isScifConfigurationDoor(product.subcategory?.name);
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
     const removeProduct = () => {
         router.delete(route('admin.products.destroy', product.uuid));
@@ -526,6 +527,25 @@ export default function Show({ product, options }: ShowProps) {
                                     </p>
                                 )}
                             </FormSection>
+                            {scifConfigurationDoor ? (
+                                <FormSection
+                                    icon={UnfoldHorizontalIcon}
+                                    title="Cam Lift Hinges"
+                                    description="One cam lift hinge for this door."
+                                    tone="sky"
+                                >
+                                    {product.cam_lift_hinge ? (
+                                        <p className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground">
+                                            {product.cam_lift_hinge}
+                                        </p>
+                                    ) : (
+                                        <p className="text-sm text-muted-foreground">
+                                            No cam lift hinge added yet.
+                                        </p>
+                                    )}
+                                </FormSection>
+                            ) : null}
+                            {scifConfigurationDoor ? null : (
                             <FormSection
                                 icon={ArrowLeftRightIcon}
                                 title="Handing"
@@ -549,6 +569,7 @@ export default function Show({ product, options }: ShowProps) {
                                     </p>
                                 )}
                             </FormSection>
+                            )}
                             <FormSection
                                 icon={FrameIcon}
                                 title="Frame"
@@ -618,6 +639,7 @@ export default function Show({ product, options }: ShowProps) {
                                     </p>
                                 )}
                             </FormSection>
+                            {scifConfigurationDoor ? null : (
                             <FormSection
                                 icon={UnfoldHorizontalIcon}
                                 title="Standard hinge"
@@ -641,6 +663,7 @@ export default function Show({ product, options }: ShowProps) {
                                     </p>
                                 )}
                             </FormSection>
+                            )}
                             <FormSection
                                 icon={AudioLinesIcon}
                                 title="Sound seal"
@@ -664,6 +687,7 @@ export default function Show({ product, options }: ShowProps) {
                                     </p>
                                 )}
                             </FormSection>
+                            {scifConfigurationDoor ? null : (
                             <FormSection
                                 icon={AppWindowIcon}
                                 title="Vision lights"
@@ -687,6 +711,7 @@ export default function Show({ product, options }: ShowProps) {
                                     </p>
                                 )}
                             </FormSection>
+                            )}
                             <FormSection
                                 icon={RectangleHorizontalIcon}
                                 title="Threshold"

@@ -15,6 +15,7 @@ use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductKind;
+use App\Models\ProductCamLiftHinge;
 use App\Models\ProductSciStandard;
 use Illuminate\Support\Facades\Schema;
 use App\Models\ProductOperation;
@@ -264,6 +265,79 @@ test('a scif door stores one sci standard that other doors can reuse', function 
 
     expect($plain->sci_standard)->toBeNull();
     expect(ProductSciStandard::query()->count())->toBe(1);
+});
+
+test('a scif door stores one cam lift hinge that other scif doors can reuse', function () {
+    $admin = productAdmin();
+    $manufacturer = Manufacturer::create(['name' => 'Gateway Door Systems']);
+    $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
+    $hollowMetal = ProductSubcategory::query()->where('name', 'SCIF Compliant Hollow Metal Doors')->firstOrFail();
+    $woodVeneer = ProductSubcategory::query()->where('name', 'SCIF Compliant Wood Veneer Doors')->firstOrFail();
+    $other = ProductSubcategory::query()
+        ->where('kind', 'door')
+        ->whereRaw('LOWER(name) not in (?, ?)', [
+            'scif compliant hollow metal doors',
+            'scif compliant wood veneer doors',
+        ])
+        ->firstOrFail();
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $woodVeneer->product_category_id,
+            'product_subcategory_id' => $woodVeneer->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'SCIF Wood Cam Lift Door',
+            'cam_lift_hinge' => 'CL-100',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $wood = Product::query()->where('name', 'SCIF Wood Cam Lift Door')->firstOrFail();
+
+    expect($wood->cam_lift_hinge)->toBe('CL-100');
+    expect($wood->productCamLiftHinge?->name)->toBe('CL-100');
+    expect(Schema::hasColumn('products', 'cam_lift_hinge'))->toBeFalse();
+    expect(Schema::hasColumn('products', 'cam_lift_hinge_id'))->toBeTrue();
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.edit', $wood))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('product.cam_lift_hinge', 'CL-100')
+            ->where('options.camLiftHinges', ['CL-100'])
+        );
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $hollowMetal->product_category_id,
+            'product_subcategory_id' => $hollowMetal->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'SCIF Hollow Cam Lift Door',
+            'cam_lift_hinge' => 'cl-100',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $hollow = Product::query()->where('name', 'SCIF Hollow Cam Lift Door')->firstOrFail();
+
+    expect($hollow->cam_lift_hinge_id)->toBe($wood->cam_lift_hinge_id);
+    expect(ProductCamLiftHinge::query()->count())->toBe(1);
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $other->product_category_id,
+            'product_subcategory_id' => $other->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'Plain Cam Lift Door',
+            'cam_lift_hinge' => 'CL-100',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $plain = Product::query()->where('name', 'Plain Cam Lift Door')->firstOrFail();
+
+    expect($plain->cam_lift_hinge)->toBeNull();
+    expect(ProductCamLiftHinge::query()->count())->toBe(1);
 });
 
 test('a product records who created it, who updated it, and the operation', function () {

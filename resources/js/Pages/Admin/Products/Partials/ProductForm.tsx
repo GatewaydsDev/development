@@ -1,7 +1,10 @@
 import FormSection, { formRemoveButtonClassName } from '@/Components/ContactDirectory/FormSection';
 import RichTextEditor from '@/Components/RichTextEditor';
 import { notesToHtml } from '@/lib/notesHtml';
+import { productCatalogImage } from '@/lib/productCatalogImage';
+import { isScifConfigurationDoor } from '@/lib/productSpecs';
 import DoorProductSections from '@/Pages/Admin/Products/Partials/DoorProductSections';
+import ProductCatalogImage from '@/Pages/Admin/Products/Partials/ProductCatalogImage';
 import OneToOneSelect, {
     fireLabelChoices,
     stcRatingChoices,
@@ -82,6 +85,7 @@ const schema = z.object({
     notes: z.string().max(65000),
     rf_shielding: z.string().max(255),
     sci_standard: z.string().max(255),
+    cam_lift_hinge: z.string().max(255),
     stc_rating: z.string().max(255),
     ada: z.string(),
     fire_label: z.string().max(255),
@@ -350,6 +354,18 @@ export default function ProductForm({
     const selectedCategoryName = (options.categories ?? []).find(
         (item) => String(item.id) === String(data.product_category_id ?? ''),
     )?.name;
+    const selectedSubcategoryName = (options.subcategories ?? []).find(
+        (item) =>
+            String(item.id) === String(data.product_subcategory_id ?? ''),
+    )?.name;
+    const selectedManufacturerName = (options.manufacturers ?? []).find(
+        (item) => String(item.id) === String(data.manufacturer_id ?? ''),
+    )?.name;
+    const catalogImage = productCatalogImage({
+        category: selectedCategoryName,
+        subcategory: selectedSubcategoryName,
+        manufacturer: selectedManufacturerName,
+    });
 
     const modelCheckRequest = useRef(0);
 
@@ -466,6 +482,14 @@ export default function ProductForm({
                 return;
             }
 
+            const subcategoryName =
+                (options.subcategories ?? []).find(
+                    (item) =>
+                        String(item.id) ===
+                        String(values.product_subcategory_id ?? ''),
+                )?.name ?? '';
+            const scifConfigurationDoor =
+                isDoor && isScifConfigurationDoor(subcategoryName);
             const payload = {
                 product_type_id: values.product_type_id,
                 product_category_id: values.product_category_id.trim() || null,
@@ -502,7 +526,9 @@ export default function ProductForm({
                     ? values.finishes.filter((item) => item.finish_id.trim() !== '')
                     : undefined,
                 hinges: isDoor
-                    ? values.hinges.filter((item) => item.hinge_id.trim() !== '')
+                    ? scifConfigurationDoor
+                        ? []
+                        : values.hinges.filter((item) => item.hinge_id.trim() !== '')
                     : undefined,
                 sound_seals: isDoor
                     ? values.sound_seals.filter(
@@ -510,20 +536,27 @@ export default function ProductForm({
                       )
                     : undefined,
                 vision_lights: isDoor
-                    ? values.vision_lights.filter(
-                          (item) => item.vision_light_id.trim() !== '',
-                      )
+                    ? scifConfigurationDoor
+                        ? []
+                        : values.vision_lights.filter(
+                              (item) => item.vision_light_id.trim() !== '',
+                          )
                     : undefined,
                 thresholds: isDoor
                     ? values.thresholds.filter(
                           (item) => item.threshold_id.trim() !== '',
                       )
                     : undefined,
-                handings: values.handings.filter(
-                    (item) => item.handing_id.trim() !== '',
-                ),
+                handings: scifConfigurationDoor
+                    ? []
+                    : values.handings.filter(
+                          (item) => item.handing_id.trim() !== '',
+                      ),
                 rf_shielding: isDoor ? values.rf_shielding : null,
                 sci_standard: isDoor ? values.sci_standard.trim() || null : null,
+                cam_lift_hinge: scifConfigurationDoor
+                    ? values.cam_lift_hinge.trim() || null
+                    : null,
                 stc_rating: isAssembly
                     ? values.stc_rating.trim().toUpperCase() || null
                     : null,
@@ -588,12 +621,17 @@ export default function ProductForm({
     return (
         <form onSubmit={submit} className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6">
             <Card className="overflow-visible shadow-sm border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
-                <CardHeader>
-                    <CardTitle>Category</CardTitle>
-                    <CardDescription>
-                        {description} Choose the category and subcategory,
-                        then click Door, Window, or Parts to open that form.
-                    </CardDescription>
+                <CardHeader className="flex flex-row items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                        <CardTitle>Category</CardTitle>
+                        <CardDescription>
+                            {description} Choose the category and subcategory,
+                            then click Door, Window, or Parts to open that form.
+                        </CardDescription>
+                    </div>
+                    {catalogImage ? (
+                        <ProductCatalogImage image={catalogImage} />
+                    ) : null}
                 </CardHeader>
                 <CardContent className="grid items-start gap-4 sm:grid-cols-2">
                     <CreatableSelect
@@ -731,6 +769,7 @@ export default function ProductForm({
                     thresholds={options.thresholds ?? []}
                     thicknesses={options.thicknesses ?? []}
                     sciStandards={options.sciStandards ?? []}
+                    camLiftHinges={options.camLiftHinges ?? []}
                     stcRatings={options.stcRatings ?? []}
                     fireLabels={options.fireLabels ?? []}
                     inputClassName={inputClassName}

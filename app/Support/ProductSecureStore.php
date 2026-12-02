@@ -82,6 +82,7 @@ class ProductSecureStore
             ...$attributes,
             'kind' => $product->kind,
             'sci_standard' => $product->sci_standard,
+            'cam_lift_hinge' => $product->cam_lift_hinge,
             'stc_rating' => $product->stc_rating,
             'fire_label' => $product->fire_label,
             'thickness' => $product->thickness,

@@ -101,6 +101,7 @@ export type ProductOptions = {
     handings?: DoorHandingOption[];
     thicknesses?: string[];
     sciStandards?: string[];
+    camLiftHinges?: string[];
     stcRatings?: string[];
     fireLabels?: string[];
     glassTypes?: WindowCatalogOption[];
@@ -147,6 +148,7 @@ export type ProductPayload = {
     notes?: string | null;
     rf_shielding?: string | null;
     sci_standard?: string | null;
+    cam_lift_hinge?: string | null;
     stc_rating?: string | null;
     ada?: boolean | null;
     fire_label?: string | null;
@@ -204,6 +206,7 @@ export type ProductFormData = {
     notes: string;
     rf_shielding: string;
     sci_standard: string;
+    cam_lift_hinge: string;
     stc_rating: string;
     ada: string;
     fire_label: string;
@@ -424,6 +427,7 @@ export const productToFormData = (
     notes: product?.notes ?? '',
     rf_shielding: product?.rf_shielding ?? '',
     sci_standard: product?.sci_standard ?? '',
+    cam_lift_hinge: product?.cam_lift_hinge ?? '',
     stc_rating: product?.stc_rating ?? '',
     ada: product ? adaToFormValue(product.ada) : '1',
     fire_label: product?.fire_label ?? '',

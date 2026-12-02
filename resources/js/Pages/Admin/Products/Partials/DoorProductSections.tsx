@@ -31,7 +31,7 @@ import {
     TraceLine,
     TraceTitle,
 } from '@/Components/ui/trace';
-import { isScifHollowMetalDoor } from '@/lib/productSpecs';
+import { isScifConfigurationDoor, isScifHollowMetalDoor } from '@/lib/productSpecs';
 import { notesToHtml } from '@/lib/notesHtml';
 import { cn } from '@/lib/utils';
 import {
@@ -83,6 +83,7 @@ type DoorProductSectionsProps = {
     thresholds: DoorConfigurationOption[];
     thicknesses: string[];
     sciStandards: string[];
+    camLiftHinges: string[];
     stcRatings: string[];
     fireLabels: string[];
     inputClassName: string;
@@ -131,6 +132,7 @@ export default function DoorProductSections({
     thresholds,
     thicknesses,
     sciStandards,
+    camLiftHinges,
     stcRatings,
     fireLabels,
     inputClassName,
@@ -318,6 +320,7 @@ export default function DoorProductSections({
     const orderedCatalogs = orderCatalogs(catalogs, subcategoryName);
     const acousticalDoorFields = usesAcousticalDoorFields(subcategoryName);
     const scifDoor = isScifHollowMetalDoor(subcategoryName);
+    const scifConfigurationDoor = isScifConfigurationDoor(subcategoryName);
     const stcLabel = scifDoor ? 'STC Ratings' : 'STC Rating';
     const manufacturerName =
         manufacturers.find(
@@ -338,6 +341,17 @@ export default function DoorProductSections({
                       title: 'SCI standard',
                       description: data.sci_standard?.trim() ?? '',
                       iconClassName: 'text-emerald-600 dark:text-emerald-300',
+                  },
+              ]
+            : []),
+        ...(scifConfigurationDoor
+            ? [
+                  {
+                      key: 'cam-lift',
+                      icon: UnfoldHorizontalIcon,
+                      title: 'Cam lift hinges',
+                      description: data.cam_lift_hinge?.trim() ?? '',
+                      iconClassName: 'text-sky-600 dark:text-sky-300',
                   },
               ]
             : []),
@@ -384,11 +398,11 @@ export default function DoorProductSections({
             names: selectedNames(catalog.rows, catalog.idKey, catalog.options),
         }))
         .filter((catalog) => catalog.names.length > 0);
-    const totalOptionCount = catalogs.reduce(
+    const totalOptionCount = orderedCatalogs.reduce(
         (count, catalog) => count + catalog.options.length,
         0,
     );
-    const selectedOptionCount = catalogs.reduce((count, catalog) => {
+    const selectedOptionCount = orderedCatalogs.reduce((count, catalog) => {
         const optionIds = new Set(
             catalog.options.map((option) => String(option.id)),
         );
@@ -405,7 +419,7 @@ export default function DoorProductSections({
     const someCatalogsSelected =
         selectedOptionCount > 0 && !allCatalogsSelected;
     const selectEveryCatalog = (checked: boolean) => {
-        catalogs.forEach((catalog) => {
+        orderedCatalogs.forEach((catalog) => {
             setData(
                 catalog.field,
                 (checked
@@ -633,7 +647,8 @@ export default function DoorProductSections({
             </FormSection>
 
             <div ref={formAnchorRef} className="grid gap-4 md:grid-cols-2">
-                {orderedCatalogs.map((catalog) => (
+                {orderedCatalogs.flatMap((catalog) => {
+                    const card = (
                     <CatalogCard
                         key={catalog.id}
                         id={catalog.id}
@@ -675,7 +690,34 @@ export default function DoorProductSections({
                             })
                         }
                     />
-                ))}
+                    );
+
+                    if (!scifConfigurationDoor || catalog.id !== 'product-configuration') {
+                        return [card];
+                    }
+
+                    return [
+                        card,
+                        <FormSection
+                            key="product-cam-lift-hinge"
+                            icon={UnfoldHorizontalIcon}
+                            title="Cam Lift Hinges"
+                            description="One cam lift hinge for this door. Search the list, or type a new one to add it."
+                            tone="sky"
+                        >
+                            <OneToOneSelect
+                                id="product-cam-lift-hinge"
+                                label="Cam Lift Hinges"
+                                value={data.cam_lift_hinge ?? ''}
+                                presets={[]}
+                                saved={camLiftHinges}
+                                placeholder="Select cam lift hinge"
+                                error={errorMessage(errors, 'cam_lift_hinge')}
+                                onChange={(value) => setData('cam_lift_hinge', value)}
+                            />
+                        </FormSection>,
+                    ];
+                })}
             </div>
 
             <FormSection
@@ -916,9 +958,19 @@ const acousticalDoorOrder = [
     'product-threshold',
 ];
 
+const scifConfigurationOrder = [
+    'product-configuration',
+    'product-panel',
+    'product-finish',
+    'product-frame',
+    'product-threshold',
+    'product-sound-seal',
+];
+
 const subcategoryLayouts: Array<{
     match: string;
     order: string[];
+    exclusive?: boolean;
     titles?: Record<string, string>;
 }> = [
     {
@@ -931,6 +983,16 @@ const subcategoryLayouts: Array<{
         titles: {
             'product-finish': 'Wood finishes',
         },
+    },
+    {
+        match: 'scif compliant hollow metal doors',
+        order: scifConfigurationOrder,
+        exclusive: true,
+    },
+    {
+        match: 'scif compliant wood veneer doors',
+        order: scifConfigurationOrder,
+        exclusive: true,
     },
 ];
 
@@ -966,6 +1028,10 @@ function orderCatalogs<T extends { id: string; title: string }>(
 
         return [title && title !== catalog.title ? { ...catalog, title } : catalog];
     });
+    if (layout.exclusive) {
+        return ranked;
+    }
+
     const rest = catalogs.filter((catalog) => !layout.order.includes(catalog.id));
 
     return [...ranked, ...rest];
