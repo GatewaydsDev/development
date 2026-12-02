@@ -1309,8 +1309,8 @@ class BidController extends Controller
                     'abbreviation' => $product->abbreviation,
                     'kind' => $product->kind,
                     'description' => $product->description,
-                    'price' => $product->price,
-                    'markup_percent' => $product->markup_percent,
+                    'price' => null,
+                    'markup_percent' => null,
                     'sell_price' => $product->sellPriceForState(null),
                     'state_prices' => $product->statePrices
                         ->map(fn ($statePrice): array => [

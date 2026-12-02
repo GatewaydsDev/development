@@ -20,6 +20,7 @@ import {
 } from '@/Components/ui/card';
 import FormSection from '@/Components/ContactDirectory/FormSection';
 import { notesToHtml } from '@/lib/notesHtml';
+import { isScifHollowMetalDoor } from '@/lib/productSpecs';
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import {
@@ -77,16 +78,7 @@ function DetailItem({
 
 export default function Show({ product, options }: ShowProps) {
     const isDoor = product.kind === 'door' || product.type?.kind === 'door';
-    const sellPrice = applyMarkup(product.price, product.markup_percent);
-    const minSellPrice = applyMarkup(
-        product.price,
-        product.min_markup_percent,
-    );
-    const taxRate = product.tax_rate ?? null;
-    const sellTax = applyTax(sellPrice, taxRate);
-    const sellTotal = applyTaxTotal(sellPrice, taxRate);
-    const minSellTax = applyTax(minSellPrice, taxRate);
-    const minSellTotal = applyTaxTotal(minSellPrice, taxRate);
+    const scifDoor = isScifHollowMetalDoor(product.subcategory?.name);
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
     const removeProduct = () => {
         router.delete(route('admin.products.destroy', product.uuid));
@@ -235,13 +227,14 @@ export default function Show({ product, options }: ShowProps) {
                                 {isDoor ? (
                                     <>
                                         <DetailItem label="SKU" value={product.sku} />
+                                        {scifDoor ? (
+                                            <DetailItem
+                                                label="SCI Standard"
+                                                value={product.sci_standard}
+                                            />
+                                        ) : null}
                                         <DetailItem
-                                            label={
-                                                product.subcategory?.name?.toLowerCase() ===
-                                                'scif compliant hollow metal doors'
-                                                    ? 'STC Ratings'
-                                                    : 'STC Rating'
-                                            }
+                                            label={scifDoor ? 'STC Ratings' : 'STC Rating'}
                                             value={product.stc_rating}
                                         />
                                         <DetailItem
@@ -389,96 +382,7 @@ export default function Show({ product, options }: ShowProps) {
                                             )}
                                         </div>
                                     </div>
-                                ) : (
-                                    <>
-                                <DetailItem
-                                    label="Price"
-                                    value={
-                                        product.price
-                                            ? formatCurrency(product.price)
-                                            : null
-                                    }
-                                />
-                                <DetailItem
-                                    label="Sell markup"
-                                    value={
-                                        product.markup_percent
-                                            ? `${product.markup_percent}%`
-                                            : null
-                                    }
-                                />
-                                <DetailItem
-                                    label="Minimum markup"
-                                    value={
-                                        product.min_markup_percent
-                                            ? `${product.min_markup_percent}%`
-                                            : null
-                                    }
-                                />
-                                <DetailItem
-                                    label="Sell price"
-                                    value={
-                                        sellPrice === null
-                                            ? null
-                                            : formatCurrency(sellPrice)
-                                    }
-                                />
-                                <DetailItem
-                                    label="Minimum sell price"
-                                    value={
-                                        minSellPrice === null
-                                            ? null
-                                            : formatCurrency(minSellPrice)
-                                    }
-                                />
-                                <DetailItem
-                                    label="State tax"
-                                    value={
-                                        product.tax_state
-                                            ? `${product.tax_state.name}${
-                                                  product.tax_rate != null ||
-                                                  product.tax_state.rate !=
-                                                      null
-                                                      ? ` (${product.tax_rate ?? product.tax_state.rate}%)`
-                                                      : ''
-                                              }`
-                                            : null
-                                    }
-                                />
-                                <DetailItem
-                                    label="Sell tax"
-                                    value={
-                                        sellTax === null
-                                            ? null
-                                            : formatCurrency(sellTax)
-                                    }
-                                />
-                                <DetailItem
-                                    label="Sell price with tax"
-                                    value={
-                                        sellTotal === null
-                                            ? null
-                                            : formatCurrency(sellTotal)
-                                    }
-                                />
-                                <DetailItem
-                                    label="Minimum sell tax"
-                                    value={
-                                        minSellTax === null
-                                            ? null
-                                            : formatCurrency(minSellTax)
-                                    }
-                                />
-                                <DetailItem
-                                    label="Minimum sell price with tax"
-                                    value={
-                                        minSellTotal === null
-                                            ? null
-                                            : formatCurrency(minSellTotal)
-                                    }
-                                />
-                                    </>
-                                )}
+                                ) : null}
                             </dl>
                         </CardContent>
                     </Card>

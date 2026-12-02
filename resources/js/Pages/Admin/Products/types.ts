@@ -100,6 +100,7 @@ export type ProductOptions = {
     thresholds?: DoorConfigurationOption[];
     handings?: DoorHandingOption[];
     thicknesses?: string[];
+    sciStandards?: string[];
     stcRatings?: string[];
     fireLabels?: string[];
     glassTypes?: WindowCatalogOption[];
@@ -145,6 +146,7 @@ export type ProductPayload = {
     }> | null;
     notes?: string | null;
     rf_shielding?: string | null;
+    sci_standard?: string | null;
     stc_rating?: string | null;
     ada?: boolean | null;
     fire_label?: string | null;
@@ -159,12 +161,6 @@ export type ProductPayload = {
     seal?: WindowCatalogOption | null;
     spec_pdf_url?: string | null;
     spec_pdf_name?: string | null;
-    price?: string | number | null;
-    markup_percent?: string | number | null;
-    min_markup_percent?: string | number | null;
-    tax_state_id?: number | null;
-    tax_state?: TaxStateOption | null;
-    tax_rate?: number | null;
     state_prices?: ProductStatePricePayload[];
     part_count?: number;
     door_count?: number;
@@ -207,6 +203,7 @@ export type ProductFormData = {
     }>;
     notes: string;
     rf_shielding: string;
+    sci_standard: string;
     stc_rating: string;
     ada: string;
     fire_label: string;
@@ -218,11 +215,6 @@ export type ProductFormData = {
     window_seal_id: string;
     spec_pdf: File | null;
     remove_spec_pdf: boolean;
-    price: string;
-    markup_percent: string;
-    min_markup_percent: string;
-    tax_state_id: string;
-    tax_rate: string;
     state_prices: Array<{
         tax_state_id: string;
         tax_rate: string;
@@ -431,6 +423,7 @@ export const productToFormData = (
             : [],
     notes: product?.notes ?? '',
     rf_shielding: product?.rf_shielding ?? '',
+    sci_standard: product?.sci_standard ?? '',
     stc_rating: product?.stc_rating ?? '',
     ada: product ? adaToFormValue(product.ada) : '1',
     fire_label: product?.fire_label ?? '',
@@ -454,70 +447,22 @@ export const productToFormData = (
           : '',
     spec_pdf: null,
     remove_spec_pdf: false,
-    price: product?.price === null || product?.price === undefined
-        ? ''
-        : String(product.price),
-    markup_percent:
-        product?.markup_percent === null || product?.markup_percent === undefined
-            ? ''
-            : String(product.markup_percent),
-    min_markup_percent:
-        product?.min_markup_percent === null ||
-        product?.min_markup_percent === undefined
-            ? ''
-            : String(product.min_markup_percent),
-    tax_state_id: product?.tax_state_id
-        ? String(product.tax_state_id)
-        : product?.tax_state?.id
-          ? String(product.tax_state.id)
-          : '',
-    tax_rate:
-        product?.tax_rate === null || product?.tax_rate === undefined
-            ? product?.tax_state?.rate === null ||
-              product?.tax_state?.rate === undefined
-                ? ''
-                : String(product.tax_state.rate)
-            : String(product.tax_rate),
     state_prices:
-        product?.state_prices?.length
-            ? product.state_prices.map((statePrice) => ({
-                  tax_state_id: statePrice.tax_state_id
-                      ? String(statePrice.tax_state_id)
-                      : statePrice.tax_state?.id
-                        ? String(statePrice.tax_state.id)
-                        : '',
-                  tax_rate: decimalToFormValue(
-                      statePrice.tax_rate ?? statePrice.tax_state?.rate,
-                  ),
-                  price: decimalToFormValue(statePrice.price),
-                  markup_percent: decimalToFormValue(statePrice.markup_percent),
-                  min_markup_percent: decimalToFormValue(
-                      statePrice.min_markup_percent,
-                  ),
-              }))
-            : !product || isAssemblyProduct(product)
-              ? product?.price || product?.tax_state_id || product?.tax_state?.id
-                  ? [
-                        {
-                            tax_state_id: product?.tax_state_id
-                                ? String(product.tax_state_id)
-                                : product?.tax_state?.id
-                                  ? String(product.tax_state.id)
-                                  : '',
-                            tax_rate: decimalToFormValue(
-                                product?.tax_rate ?? product?.tax_state?.rate,
-                            ),
-                            price: decimalToFormValue(product?.price),
-                            markup_percent: decimalToFormValue(
-                                product?.markup_percent,
-                            ),
-                            min_markup_percent: decimalToFormValue(
-                                product?.min_markup_percent,
-                            ),
-                        },
-                    ]
-                  : []
-              : [],
+        product?.state_prices?.map((statePrice) => ({
+            tax_state_id: statePrice.tax_state_id
+                ? String(statePrice.tax_state_id)
+                : statePrice.tax_state?.id
+                  ? String(statePrice.tax_state.id)
+                  : '',
+            tax_rate: decimalToFormValue(
+                statePrice.tax_rate ?? statePrice.tax_state?.rate,
+            ),
+            price: decimalToFormValue(statePrice.price),
+            markup_percent: decimalToFormValue(statePrice.markup_percent),
+            min_markup_percent: decimalToFormValue(
+                statePrice.min_markup_percent,
+            ),
+        })) ?? [],
     configurations:
         product?.configurations?.length
             ? product.configurations.map((configuration) => ({

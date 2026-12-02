@@ -174,6 +174,7 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
         return [{ ...group, items }];
     });
     const ratings = [
+        product.sci_standard || null,
         stcRatingLabel(product.stc_rating) || null,
         product.ada === true
             ? 'ADA yes'
@@ -881,10 +882,6 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                                 },
                                                             )}
                                                         </div>
-                                                    ) : product.price ? (
-                                                        formatCurrency(
-                                                            product.price,
-                                                        )
                                                     ) : (
                                                         '—'
                                                     )}

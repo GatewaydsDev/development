@@ -30,6 +30,7 @@ function productChoice(product: CatalogProduct) {
         group: [text(product.category_name), text(product.subcategory_name)].filter(Boolean).join(' - '),
         identity: [text(product.supplier_name), text(product.name)].filter(Boolean).join(' - '),
         specs: [
+            text(product.sci_standard),
             stcRatingLabel(text(product.stc_rating)),
             ada,
             text(product.fire_label) ? `Fire ${text(product.fire_label)}` : '',

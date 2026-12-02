@@ -44,6 +44,8 @@ class Product extends Model
         'description',
         'notes',
         'rf_shielding',
+        'sci_standard',
+        'sci_standard_id',
         'stc_rating',
         'stc_rating_id',
         'ada',
@@ -56,17 +58,13 @@ class Product extends Model
         'window_glass_type_id',
         'window_glazing_type_id',
         'window_seal_id',
-        'price',
-        'markup_percent',
-        'min_markup_percent',
-        'tax_state_id',
-        'tax_rate',
         'created_by',
         'updated_by',
     ];
 
     protected $appends = [
         'kind',
+        'sci_standard',
         'stc_rating',
         'fire_label',
         'thickness',
@@ -75,10 +73,6 @@ class Product extends Model
     protected function casts(): array
     {
         return [
-            'price' => 'decimal:2',
-            'markup_percent' => 'decimal:2',
-            'min_markup_percent' => 'decimal:2',
-            'tax_rate' => 'decimal:3',
             'weight' => 'decimal:2',
         ];
     }
@@ -156,6 +150,11 @@ class Product extends Model
     public function productKind(): BelongsTo
     {
         return $this->belongsTo(ProductKind::class, 'kind_id');
+    }
+
+    public function productSciStandard(): BelongsTo
+    {
+        return $this->belongsTo(ProductSciStandard::class, 'sci_standard_id');
     }
 
     public function productStcRating(): BelongsTo
@@ -250,11 +249,6 @@ class Product extends Model
             ->orderBy('name');
     }
 
-    public function taxState(): BelongsTo
-    {
-        return $this->belongsTo(TaxState::class);
-    }
-
     public function statePrices(): HasMany
     {
         return $this->hasMany(ProductStatePrice::class)
@@ -339,6 +333,16 @@ class Product extends Model
     public function setKindAttribute(mixed $value): void
     {
         $this->assignLookup('kind_id', 'productKind', ProductKind::class, $value);
+    }
+
+    public function getSciStandardAttribute(): ?string
+    {
+        return $this->lookupName('sci_standard_id', 'productSciStandard');
+    }
+
+    public function setSciStandardAttribute(mixed $value): void
+    {
+        $this->assignLookup('sci_standard_id', 'productSciStandard', ProductSciStandard::class, $value);
     }
 
     public function getStcRatingAttribute(): ?string
@@ -436,14 +440,7 @@ class Product extends Model
             : null;
 
         if ($matched?->price !== null) {
-            return $this->pricedAmount(
-                $matched->price,
-                $matched->markup_percent ?? $this->markup_percent,
-            );
-        }
-
-        if ($this->price !== null) {
-            return $this->pricedAmount($this->price, $this->markup_percent);
+            return $this->pricedAmount($matched->price, $matched->markup_percent);
         }
 
         $fallback = $this->statePrices->first(
@@ -451,10 +448,7 @@ class Product extends Model
         );
 
         if ($fallback) {
-            return $this->pricedAmount(
-                $fallback->price,
-                $fallback->markup_percent ?? $this->markup_percent,
-            );
+            return $this->pricedAmount($fallback->price, $fallback->markup_percent);
         }
 
         return null;

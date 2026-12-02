@@ -31,6 +31,7 @@ import {
     TraceLine,
     TraceTitle,
 } from '@/Components/ui/trace';
+import { isScifHollowMetalDoor } from '@/lib/productSpecs';
 import { notesToHtml } from '@/lib/notesHtml';
 import { cn } from '@/lib/utils';
 import {
@@ -48,6 +49,7 @@ import {
     PaintbrushIcon,
     RulerIcon,
     ShieldCheckIcon,
+    ShieldIcon,
     TagIcon,
     PanelTopIcon,
     RectangleHorizontalIcon,
@@ -80,6 +82,7 @@ type DoorProductSectionsProps = {
     visionLights: DoorConfigurationOption[];
     thresholds: DoorConfigurationOption[];
     thicknesses: string[];
+    sciStandards: string[];
     stcRatings: string[];
     fireLabels: string[];
     inputClassName: string;
@@ -127,6 +130,7 @@ export default function DoorProductSections({
     visionLights,
     thresholds,
     thicknesses,
+    sciStandards,
     stcRatings,
     fireLabels,
     inputClassName,
@@ -313,9 +317,8 @@ export default function DoorProductSections({
         )?.name ?? '';
     const orderedCatalogs = orderCatalogs(catalogs, subcategoryName);
     const acousticalDoorFields = usesAcousticalDoorFields(subcategoryName);
-    const stcLabel = usesScifRatingsLabel(subcategoryName)
-        ? 'STC Ratings'
-        : 'STC Rating';
+    const scifDoor = isScifHollowMetalDoor(subcategoryName);
+    const stcLabel = scifDoor ? 'STC Ratings' : 'STC Rating';
     const manufacturerName =
         manufacturers.find(
             (option) => String(option.id) === String(data.manufacturer_id ?? ''),
@@ -327,12 +330,21 @@ export default function DoorProductSections({
         data.name?.trim() ?? '',
     ].filter((value) => value !== '');
     const summaryFacts = [
+        ...(scifDoor
+            ? [
+                  {
+                      key: 'sci',
+                      icon: ShieldIcon,
+                      title: 'SCI standard',
+                      description: data.sci_standard?.trim() ?? '',
+                      iconClassName: 'text-emerald-600 dark:text-emerald-300',
+                  },
+              ]
+            : []),
         {
             key: 'stc',
             icon: AudioLinesIcon,
-            title: usesScifRatingsLabel(subcategoryName)
-                ? 'STC ratings'
-                : 'STC rating',
+            title: scifDoor ? 'STC ratings' : 'STC rating',
             description: data.stc_rating?.trim() ?? '',
             iconClassName: 'text-sky-600 dark:text-sky-300',
         },
@@ -448,6 +460,18 @@ export default function DoorProductSections({
                 className={inputClassName}
                 error={errorMessage(errors, 'abbreviation')}
                 onChange={(value) => setData('abbreviation', value)}
+            />
+        ),
+        sci: (
+            <OneToOneSelect
+                id="product-sci-standard"
+                label="SCI Standard"
+                value={data.sci_standard ?? ''}
+                presets={[]}
+                saved={sciStandards}
+                placeholder="Select SCI standard"
+                error={errorMessage(errors, 'sci_standard')}
+                onChange={(value) => setData('sci_standard', value)}
             />
         ),
         stc: (
@@ -572,7 +596,11 @@ export default function DoorProductSections({
                               'thickness',
                               'sku',
                           ]
-                    ).map((key) => (
+                    )
+                        .flatMap((key) =>
+                            scifDoor && key === 'stc' ? ['sci', 'stc'] : [key],
+                        )
+                        .map((key) => (
                         <div
                             key={key}
                             className={
@@ -581,7 +609,7 @@ export default function DoorProductSections({
                                     : undefined
                             }
                         >
-                            {doorFields[key]}
+                            {doorFields[key as keyof typeof doorFields]}
                         </div>
                     ))}
                 </div>
@@ -905,10 +933,6 @@ const subcategoryLayouts: Array<{
         },
     },
 ];
-
-function usesScifRatingsLabel(subcategoryName: string): boolean {
-    return subcategoryName.toLowerCase() === 'scif compliant hollow metal doors';
-}
 
 function usesAcousticalDoorFields(subcategoryName: string): boolean {
     const name = subcategoryName.toLowerCase();

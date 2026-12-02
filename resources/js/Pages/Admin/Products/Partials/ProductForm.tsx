@@ -81,6 +81,7 @@ const schema = z.object({
     ),
     notes: z.string().max(65000),
     rf_shielding: z.string().max(255),
+    sci_standard: z.string().max(255),
     stc_rating: z.string().max(255),
     ada: z.string(),
     fire_label: z.string().max(255),
@@ -92,11 +93,6 @@ const schema = z.object({
     window_seal_id: z.string(),
     spec_pdf: z.union([z.instanceof(File), z.null()]),
     remove_spec_pdf: z.boolean(),
-    price: z.string(),
-    markup_percent: z.string(),
-    min_markup_percent: z.string(),
-    tax_state_id: z.string(),
-    tax_rate: z.string(),
     state_prices: z.array(
         z.object({
             tax_state_id: z.string(),
@@ -527,6 +523,7 @@ export default function ProductForm({
                     (item) => item.handing_id.trim() !== '',
                 ),
                 rf_shielding: isDoor ? values.rf_shielding : null,
+                sci_standard: isDoor ? values.sci_standard.trim() || null : null,
                 stc_rating: isAssembly
                     ? values.stc_rating.trim().toUpperCase() || null
                     : null,
@@ -733,6 +730,7 @@ export default function ProductForm({
                     visionLights={options.visionLights ?? []}
                     thresholds={options.thresholds ?? []}
                     thicknesses={options.thicknesses ?? []}
+                    sciStandards={options.sciStandards ?? []}
                     stcRatings={options.stcRatings ?? []}
                     fireLabels={options.fireLabels ?? []}
                     inputClassName={inputClassName}

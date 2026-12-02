@@ -19,6 +19,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductFireLabel;
 use App\Models\ProductKind;
+use App\Models\ProductSciStandard;
 use App\Models\ProductStcRating;
 use App\Models\ProductThickness;
 use App\Models\ProductOperation;
@@ -696,7 +697,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canView($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState', 'creator', 'editor', 'operations.user']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'statePrices.taxState', 'creator', 'editor', 'operations.user', 'productSciStandard']);
 
         return Inertia::render('Admin/Products/Show', [
             'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
@@ -708,7 +709,7 @@ class ProductController extends Controller
     {
         abort_unless(ProductAccess::canUpdate($request->user()), 403);
 
-        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'taxState', 'statePrices.taxState', 'creator', 'editor', 'operations.user']);
+        $product->load(['manufacturer', 'productModel', 'productType', 'category', 'subcategory', 'parts', 'doors', 'constructions', 'configurations', 'frames', 'panels', 'finishes', 'hinges', 'soundSeals', 'visionLights', 'thresholds', 'handings', 'glassType', 'glazingType', 'seal', 'statePrices.taxState', 'creator', 'editor', 'operations.user', 'productSciStandard']);
 
         return Inertia::render('Admin/Products/Edit', [
             'product' => $this->productPayload($product, doorOverview: ProductViews::find($product->id)),
@@ -815,6 +816,7 @@ class ProductController extends Controller
             'description' => ['nullable', 'string', 'max:65000'],
             'notes' => ['nullable', 'string', 'max:65000'],
             'rf_shielding' => ['nullable', 'string', 'max:255'],
+            'sci_standard' => ['nullable', 'string', 'max:255'],
             'stc_rating' => ['nullable', 'string', 'max:255'],
             'ada' => ['nullable', 'boolean'],
             'fire_label' => ['nullable', 'string', 'max:255'],
@@ -836,24 +838,6 @@ class ProductController extends Controller
                 'integer',
                 Rule::exists(WindowSeal::class, 'id'),
             ],
-            'price' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
-            'markup_percent' => ['nullable', 'numeric', 'min:0', 'max:999.99'],
-            'min_markup_percent' => [
-                'nullable',
-                'numeric',
-                'min:0',
-                'max:999.99',
-                Rule::when(
-                    $request->filled('markup_percent'),
-                    ['lte:markup_percent'],
-                ),
-            ],
-            'tax_state_id' => [
-                'nullable',
-                'integer',
-                Rule::exists(TaxState::class, 'id'),
-            ],
-            'tax_rate' => ['nullable', 'numeric', 'min:0', 'max:999.999'],
             'state_prices' => ['array'],
             'state_prices.*.tax_state_id' => [
                 'required',
@@ -983,6 +967,18 @@ class ProductController extends Controller
         return $categoryId ? (int) $categoryId : null;
     }
 
+    private function isScifSubcategory(?int $subcategoryId): bool
+    {
+        if (! $subcategoryId) {
+            return false;
+        }
+
+        $name = ProductSubcategory::query()->whereKey($subcategoryId)->value('name');
+
+        return is_string($name)
+            && mb_strtolower(trim($name)) === 'scif compliant hollow metal doors';
+    }
+
     /**
      * @param  array<string, mixed>  $validated
      * @return array<string, mixed>
@@ -999,19 +995,15 @@ class ProductController extends Controller
             ? ProductModel::query()->find($validated['product_model_id'])
             : ProductModel::firstOrCreateByName((string) ($validated['name'] ?? ''));
 
-        $taxStateId = $isAssembly
-            ? null
-            : $this->syncTaxState(
-                isset($validated['tax_state_id']) ? (int) $validated['tax_state_id'] : null,
-            );
+        $subcategoryId = array_key_exists('product_subcategory_id', $validated)
+            ? ($validated['product_subcategory_id'] ?: null)
+            : $product?->product_subcategory_id;
 
         $attributes = [
             'manufacturer_id' => $validated['manufacturer_id'],
             'product_type_id' => $validated['product_type_id'],
             'product_category_id' => $this->categoryIdFor($validated, $product),
-            'product_subcategory_id' => array_key_exists('product_subcategory_id', $validated)
-                ? ($validated['product_subcategory_id'] ?: null)
-                : $product?->product_subcategory_id,
+            'product_subcategory_id' => $subcategoryId,
             'product_model_id' => $productModel?->id,
             'name' => $productModel?->name ?? ($validated['name'] ?? null),
             'abbreviation' => $this->nullableString($validated['abbreviation'] ?? null),
@@ -1019,6 +1011,11 @@ class ProductController extends Controller
             'description' => $validated['description'] ?? null,
             'notes' => $validated['notes'] ?? null,
             'rf_shielding' => $isDoor ? ($this->nullableString($validated['rf_shielding'] ?? null)) : null,
+            'sci_standard' => $isDoor && $this->isScifSubcategory(
+                $subcategoryId ? (int) $subcategoryId : null,
+            )
+                ? $this->nullableString($validated['sci_standard'] ?? null)
+                : null,
             'stc_rating' => $isAssembly ? ($this->nullableString($validated['stc_rating'] ?? null)) : null,
             'ada' => $isDoor ? $this->nullableBoolean($validated['ada'] ?? null) : null,
             'fire_label' => $isDoor ? ($this->nullableString($validated['fire_label'] ?? null)) : null,
@@ -1029,20 +1026,6 @@ class ProductController extends Controller
             'window_glazing_type_id' => $isWindow ? $this->nullableId($validated['window_glazing_type_id'] ?? null) : null,
             'window_seal_id' => $isWindow ? $this->nullableId($validated['window_seal_id'] ?? null) : null,
         ];
-
-        if (
-            array_key_exists('price', $validated)
-            || array_key_exists('markup_percent', $validated)
-            || array_key_exists('min_markup_percent', $validated)
-            || array_key_exists('tax_state_id', $validated)
-            || array_key_exists('tax_rate', $validated)
-        ) {
-            $attributes['price'] = $isAssembly ? null : ($validated['price'] ?? null);
-            $attributes['markup_percent'] = $isAssembly ? null : ($validated['markup_percent'] ?? null);
-            $attributes['min_markup_percent'] = $isAssembly ? null : ($validated['min_markup_percent'] ?? null);
-            $attributes['tax_state_id'] = $taxStateId;
-            $attributes['tax_rate'] = $taxStateId ? ($validated['tax_rate'] ?? null) : null;
-        }
 
         return $attributes;
     }
@@ -1526,12 +1509,12 @@ class ProductController extends Controller
                 'glassType:id,name',
                 'glazingType:id,name',
                 'seal:id,name',
-                'taxState:id,name,rate',
                 'statePrices.taxState:id,name,rate',
                 'creator:id,name',
                 'editor:id,name',
                 'operations.user:id,name',
                 'productKind:id,name',
+                'productSciStandard:id,name',
                 'productStcRating:id,name',
                 'productFireLabel:id,name',
                 'productThickness:id,name',
@@ -1544,6 +1527,9 @@ class ProductController extends Controller
                         ->orWhere('description', 'like', "%{$search}%")
                         ->orWhere('notes', 'like', "%{$search}%")
                         ->orWhere('rf_shielding', 'like', "%{$search}%")
+                        ->orWhereHas('productSciStandard', function ($query) use ($search): void {
+                            $query->where('name', 'like', "%{$search}%");
+                        })
                         ->orWhereHas('productStcRating', function ($query) use ($search): void {
                             $query->where('name', 'like', "%{$search}%");
                         })
@@ -1589,9 +1575,6 @@ class ProductController extends Controller
                             $query->where('name', 'like', "%{$search}%");
                         })
                         ->orWhereHas('statePrices.taxState', function ($query) use ($search): void {
-                            $query->where('name', 'like', "%{$search}%");
-                        })
-                        ->orWhereHas('taxState', function ($query) use ($search): void {
                             $query->where('name', 'like', "%{$search}%");
                         });
                 });
@@ -1805,6 +1788,7 @@ class ProductController extends Controller
             'description' => $summary ? null : $product->description,
             'notes' => $summary ? null : $product->notes,
             'rf_shielding' => $summary ? null : $product->rf_shielding,
+            'sci_standard' => $product->sci_standard,
             'stc_rating' => $product->stc_rating,
             'ada' => $product->ada === null ? null : (bool) $product->ada,
             'fire_label' => $product->fire_label,
@@ -1817,21 +1801,6 @@ class ProductController extends Controller
             'glass_type' => $this->namedCatalogOption($product->glassType),
             'glazing_type' => $this->namedCatalogOption($product->glazingType),
             'seal' => $this->namedCatalogOption($product->seal),
-            'price' => $product->price,
-            'markup_percent' => $summary ? null : $product->markup_percent,
-            'min_markup_percent' => $summary ? null : $product->min_markup_percent,
-            'tax_state_id' => $product->tax_state_id,
-            'tax_state' => $product->taxState
-                ? [
-                    'id' => $product->taxState->id,
-                    'name' => $product->taxState->name,
-                    'abbreviation' => $product->taxState->abbreviation(),
-                    'rate' => $product->taxState->rate === null
-                        ? null
-                        : (float) $product->taxState->rate,
-                ]
-                : null,
-            'tax_rate' => $this->resolvedTaxRate($product->tax_rate, $product->taxState?->rate),
             'state_prices' => $product->relationLoaded('statePrices')
                 ? $product->statePrices
                     ->map(fn (ProductStatePrice $statePrice): array => [
@@ -2033,6 +2002,7 @@ class ProductController extends Controller
                 ])
                 ->all(),
             'thicknesses' => ProductThickness::query()->orderBy('name')->pluck('name')->all(),
+            'sciStandards' => ProductSciStandard::query()->orderBy('name')->pluck('name')->all(),
             'stcRatings' => ProductStcRating::query()->orderBy('name')->pluck('name')->all(),
             'fireLabels' => ProductFireLabel::query()->orderBy('name')->pluck('name')->all(),
             'frames' => $this->namedCatalogOptions(DoorFrame::class),

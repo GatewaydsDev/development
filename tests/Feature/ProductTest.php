@@ -15,6 +15,7 @@ use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductKind;
+use App\Models\ProductSciStandard;
 use Illuminate\Support\Facades\Schema;
 use App\Models\ProductOperation;
 use App\Models\ProductSubcategory;
@@ -194,6 +195,75 @@ test('a product stores the selected category', function () {
     expect($product->product_subcategory_id)->toBe($subcategory->id);
     expect($product->category?->name)->toBe('Acoustical & SCIF');
     expect($product->subcategory?->kind)->toBe('door');
+});
+
+test('a scif door stores one sci standard that other doors can reuse', function () {
+    $admin = productAdmin();
+    $manufacturer = Manufacturer::create(['name' => 'Gateway Door Systems']);
+    $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
+    $subcategory = ProductSubcategory::query()->where('name', 'SCIF Compliant Hollow Metal Doors')->firstOrFail();
+    $other = ProductSubcategory::query()
+        ->where('kind', 'door')
+        ->whereRaw('LOWER(name) <> ?', ['scif compliant hollow metal doors'])
+        ->firstOrFail();
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $subcategory->product_category_id,
+            'product_subcategory_id' => $subcategory->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'SCIF Standard Door',
+            'sci_standard' => 'ICD 705',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $product = Product::query()->where('name', 'SCIF Standard Door')->firstOrFail();
+
+    expect($product->sci_standard)->toBe('ICD 705');
+    expect($product->productSciStandard?->name)->toBe('ICD 705');
+    expect(Schema::hasColumn('products', 'sci_standard'))->toBeFalse();
+    expect(Schema::hasColumn('products', 'sci_standard_id'))->toBeTrue();
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.edit', $product))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('product.sci_standard', 'ICD 705')
+            ->where('options.sciStandards', ['ICD 705'])
+        );
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $subcategory->product_category_id,
+            'product_subcategory_id' => $subcategory->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'Second SCIF Standard Door',
+            'sci_standard' => 'icd 705',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $second = Product::query()->where('name', 'Second SCIF Standard Door')->firstOrFail();
+
+    expect($second->sci_standard_id)->toBe($product->sci_standard_id);
+    expect(ProductSciStandard::query()->count())->toBe(1);
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $other->product_category_id,
+            'product_subcategory_id' => $other->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'Plain Hollow Metal Door',
+            'sci_standard' => 'ICD 705',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $plain = Product::query()->where('name', 'Plain Hollow Metal Door')->firstOrFail();
+
+    expect($plain->sci_standard)->toBeNull();
+    expect(ProductSciStandard::query()->count())->toBe(1);
 });
 
 test('a product records who created it, who updated it, and the operation', function () {
@@ -445,8 +515,11 @@ test('a door can be saved with a different price per state', function () {
         ->with('statePrices.taxState')
         ->firstOrFail();
 
-    expect($door->price)->toBeNull();
-    expect($door->tax_state_id)->toBeNull();
+    expect(Schema::hasColumn('products', 'price'))->toBeFalse();
+    expect(Schema::hasColumn('products', 'markup_percent'))->toBeFalse();
+    expect(Schema::hasColumn('products', 'min_markup_percent'))->toBeFalse();
+    expect(Schema::hasColumn('products', 'tax_state_id'))->toBeFalse();
+    expect(Schema::hasColumn('products', 'tax_rate'))->toBeFalse();
     expect($door->statePrices)->toHaveCount(2);
     expect($door->statePrices->pluck('taxState.name')->all())->toEqualCanonicalizing(['New Jersey', 'New York']);
     expect((float) $door->statePrices->firstWhere('tax_state_id', $newJersey->id)?->price)->toBe(1250.5);
@@ -463,8 +536,6 @@ test('a product sell price uses the matching project state', function () {
     $door = Product::create([
         'name' => 'State priced door',
         'kind' => Product::KIND_DOOR,
-        'price' => 900,
-        'markup_percent' => 10,
     ]);
     $door->statePrices()->create([
         'tax_state_id' => $newJersey->id,
@@ -480,7 +551,7 @@ test('a product sell price uses the matching project state', function () {
     expect($door->sellPriceForState('NJ'))->toBe(1250.0);
     expect($door->sellPriceForState('New Jersey'))->toBe(1250.0);
     expect($door->sellPriceForState('NY'))->toBe(2200.0);
-    expect($door->sellPriceForState('PA'))->toBe(990.0);
+    expect($door->sellPriceForState('PA'))->toBe(1250.0);
 });
 
 test('a door sell price falls back to a catalog state price', function () {
@@ -500,11 +571,10 @@ test('a door sell price falls back to a catalog state price', function () {
     expect($door->sellPriceForState('NJ'))->toBe(32377.08);
 });
 
-test('a product can be saved with a money price and sell percentages', function () {
+test('a part save ignores the old product price fields', function () {
     $admin = productAdmin();
     $manufacturer = Manufacturer::create(['name' => 'Curries']);
     $partType = ProductType::firstOrCreateForKind(Product::KIND_PART);
-
     $newJersey = TaxState::query()->where('name', 'New Jersey')->firstOrFail();
 
     $this->actingAs($admin)
@@ -524,11 +594,7 @@ test('a product can be saved with a money price and sell percentages', function 
 
     $product = Product::query()->where('name', 'Closer')->firstOrFail();
 
-    expect((float) $product->price)->toBe(1250.5);
-    expect((float) $product->markup_percent)->toBe(25.0);
-    expect((float) $product->min_markup_percent)->toBe(15.0);
-    expect($product->tax_state_id)->toBe($newJersey->id);
-    expect((float) $product->tax_rate)->toBe(6.625);
+    expect($product->statePrices)->toHaveCount(0);
     expect((float) $newJersey->fresh()->rate)->toBe(6.625);
 });
 
@@ -555,23 +621,28 @@ test('a product tax percent can differ from the state default', function () {
     expect((float) $connecticut->rate)->toBe(6.35);
 
     $manufacturer = Manufacturer::create(['name' => 'Curries']);
-    $partType = ProductType::firstOrCreateForKind(Product::KIND_PART);
+    $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
 
     $this->actingAs($admin)
         ->post(route('admin.products.store'), [
-            'product_type_id' => $partType->id,
+            'product_type_id' => $doorType->id,
             'manufacturer_id' => $manufacturer->id,
-            'name' => 'Threshold',
+            'name' => 'Threshold Door',
             'description' => 'Threshold',
             'notes' => '',
-            'tax_state_id' => $connecticut->id,
-            'tax_rate' => '6.99',
+            'state_prices' => [
+                [
+                    'tax_state_id' => $connecticut->id,
+                    'tax_rate' => '6.99',
+                    'price' => '100',
+                ],
+            ],
         ])
         ->assertSessionHasNoErrors();
 
-    $product = Product::query()->where('name', 'Threshold')->firstOrFail();
+    $product = Product::query()->where('name', 'Threshold Door')->firstOrFail();
 
-    expect((float) $product->tax_rate)->toBe(6.99);
+    expect((float) $product->statePrices->first()?->tax_rate)->toBe(6.99);
     expect((float) $connecticut->fresh()->rate)->toBe(6.35);
 });
 
@@ -1136,7 +1207,6 @@ test('the product list can be printed and exported as pdf or word', function () 
         'name' => 'RF Door Catalog Item',
         'kind' => Product::KIND_DOOR,
         'manufacturer_id' => $manufacturer->id,
-        'price' => 1250.5,
     ]);
     Product::create([
         'name' => 'Hidden Closer',

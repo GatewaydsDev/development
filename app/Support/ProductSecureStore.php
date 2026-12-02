@@ -81,6 +81,7 @@ class ProductSecureStore
         return [
             ...$attributes,
             'kind' => $product->kind,
+            'sci_standard' => $product->sci_standard,
             'stc_rating' => $product->stc_rating,
             'fire_label' => $product->fire_label,
             'thickness' => $product->thickness,

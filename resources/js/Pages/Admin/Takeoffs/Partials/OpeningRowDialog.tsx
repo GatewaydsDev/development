@@ -11,6 +11,7 @@ import {
     DoorOpenIcon,
     FlameIcon,
     HashIcon,
+    ShieldIcon,
     PackageIcon,
     RulerIcon,
     Trash2Icon,
@@ -114,6 +115,7 @@ function SelectedProductCard({
     ].map((value) => text(value)).filter(Boolean).join(' - ');
     const chips = [
         { icon: HashIcon, label: product.sku ? `SKU ${product.sku}` : '' },
+        { icon: ShieldIcon, label: text(product.sci_standard) },
         { icon: AudioLinesIcon, label: stcRatingLabel(product.stc_rating) },
         { icon: FlameIcon, label: product.fire_label ? `Fire ${product.fire_label}` : '' },
         { icon: RulerIcon, label: product.thickness ? product.thickness : '' },

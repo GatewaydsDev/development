@@ -292,11 +292,6 @@ class ProductCatalogDocument
                     return $label;
                 })
                 ->implode(', ');
-        } elseif ($product->taxState) {
-            $tax = $product->taxState->name;
-            if ($product->taxState->rate !== null) {
-                $tax .= ' ('.rtrim(rtrim(number_format((float) $product->taxState->rate, 3, '.', ''), '0'), '.').'%)';
-            }
         }
 
         $price = '—';
@@ -311,8 +306,6 @@ class ProductCatalogDocument
                     return $name ? $name.' '.$amount : $amount;
                 })
                 ->implode(', ');
-        } elseif ($product->price !== null && $product->price !== '') {
-            $price = '$'.number_format((float) $product->price, 2);
         }
 
         return [

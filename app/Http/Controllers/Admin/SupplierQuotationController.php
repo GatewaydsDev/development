@@ -816,6 +816,7 @@ class SupplierQuotationController extends Controller
                 'productKind:id,name',
                 'productFireLabel:id,name',
                 'productThickness:id,name',
+                'statePrices:id,product_id,price',
             ])
             ->orderBy('name')
             ->get([
@@ -828,7 +829,6 @@ class SupplierQuotationController extends Controller
                 'ada',
                 'fire_label_id',
                 'thickness_id',
-                'price',
             ])
             ->map(fn (Product $product): array => $this->productOption($product))
             ->all();
@@ -1182,6 +1182,10 @@ class SupplierQuotationController extends Controller
      */
     private function productOption(Product $product): array
     {
+        $statePrice = $product->statePrices->first(
+            fn ($row): bool => $row->price !== null && $row->price !== '',
+        );
+
         return [
             'id' => $product->id,
             'name' => $product->name,
@@ -1193,7 +1197,7 @@ class SupplierQuotationController extends Controller
             'ada' => $product->ada === null ? null : (bool) $product->ada,
             'fire_label' => $product->fire_label,
             'thickness' => $product->thickness,
-            'price' => $product->price !== null ? (string) $product->price : '',
+            'price' => $statePrice ? (string) $statePrice->price : '',
         ];
     }
 
