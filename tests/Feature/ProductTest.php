@@ -128,6 +128,35 @@ test('the product list filters a door by handing and frame together', function (
         );
 });
 
+test('the product list shows five products per page', function () {
+    $admin = productAdmin();
+
+    foreach (range(1, 6) as $number) {
+        Product::create([
+            'name' => "Page door {$number}",
+            'kind' => Product::KIND_DOOR,
+        ]);
+    }
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.per_page', 5)
+            ->where('products.per_page', 5)
+            ->has('products.data', 5)
+        );
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.index', ['per_page' => 10]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.per_page', 10)
+            ->where('products.per_page', 10)
+            ->has('products.data', 6)
+        );
+});
+
 test('the product list is ordered by id', function () {
     $admin = productAdmin();
     $first = Product::create(['name' => 'Zebra Door', 'kind' => Product::KIND_DOOR]);

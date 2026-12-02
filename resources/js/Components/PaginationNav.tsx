@@ -115,9 +115,15 @@ function NavButton({
 export default function PaginationNav({
     paginator,
     itemLabel,
+    pageSize,
 }: {
     paginator: Paginator;
     itemLabel: string;
+    pageSize?: {
+        value: number;
+        options: number[];
+        onChange: (value: number) => void;
+    };
 }) {
     const pageLinks = (paginator.links ?? []).filter(
         (link) => !isPreviousLabel(link.label) && !isNextLabel(link.label),
@@ -150,10 +156,28 @@ export default function PaginationNav({
 
     return (
         <div className="mt-5 flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-                Showing {paginator.from ?? 0} to {paginator.to ?? 0} of{' '}
-                {paginator.total} {itemLabel}
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+                <p className="text-sm text-muted-foreground">
+                    Showing {paginator.from ?? 0} to {paginator.to ?? 0} of{' '}
+                    {paginator.total} {itemLabel}
+                </p>
+                {pageSize ? (
+                    <select
+                        aria-label={`${itemLabel} per page`}
+                        value={pageSize.value}
+                        onChange={(event) =>
+                            pageSize.onChange(Number(event.target.value))
+                        }
+                        className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                    >
+                        {pageSize.options.map((option) => (
+                            <option key={option} value={option}>
+                                {option} per page
+                            </option>
+                        ))}
+                    </select>
+                ) : null}
+            </div>
             <nav
                 aria-label="Pagination"
                 className="flex flex-wrap items-center gap-2"

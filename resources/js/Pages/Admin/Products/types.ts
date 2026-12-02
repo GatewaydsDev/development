@@ -272,6 +272,7 @@ export type ProductsPaginator = {
     from: number | null;
     to: number | null;
     total: number;
+    per_page?: number;
     links: Array<{
         url: string | null;
         label: string;

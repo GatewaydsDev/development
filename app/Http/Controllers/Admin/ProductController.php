@@ -50,6 +50,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ProductController extends Controller
 {
+    private const PRODUCT_PAGE_SIZES = [5, 10, 25, 50];
+
     public function index(Request $request): Response
     {
         abort_unless(ProductAccess::canView($request->user()), 403);
@@ -59,6 +61,7 @@ class ProductController extends Controller
         $categoryId = (int) $request->query('category', 0);
         $subcategoryId = (int) $request->query('subcategory', 0);
         $highlight = (string) $request->query('highlight', '');
+        $perPage = $this->productsPerPage($request);
         $specFilters = $this->doorSpecFilters($request);
 
         $productsQuery = $this->productListingQuery($request)->orderBy('products.id');
@@ -69,12 +72,12 @@ class ProductController extends Controller
 
             if ($highlightedId) {
                 $before = (clone $productsQuery)->where('products.id', '<', $highlightedId)->count();
-                $page = intdiv($before, 10) + 1;
+                $page = intdiv($before, $perPage) + 1;
             }
         }
 
         $products = $productsQuery
-            ->paginate(10, ['*'], 'page', $page)
+            ->paginate($perPage, ['*'], 'page', $page)
             ->withQueryString();
         $doorOverview = ProductViews::forProducts(
             $products->getCollection()->pluck('id')->map(fn ($id): int => (int) $id)->all(),
@@ -88,6 +91,7 @@ class ProductController extends Controller
                 'subcategory' => $subcategoryId > 0 ? $subcategoryId : '',
                 'specs' => $specFilters,
                 'highlight' => $highlight !== '' ? $highlight : null,
+                'per_page' => $perPage,
             ],
             'options' => $this->options($request->user()),
             'products' => $products->through(
@@ -98,6 +102,13 @@ class ProductController extends Controller
                 ),
             ),
         ]);
+    }
+
+    private function productsPerPage(Request $request): int
+    {
+        $perPage = (int) $request->query('per_page', 5);
+
+        return in_array($perPage, self::PRODUCT_PAGE_SIZES, true) ? $perPage : 5;
     }
 
     public function print(Request $request): HttpResponse

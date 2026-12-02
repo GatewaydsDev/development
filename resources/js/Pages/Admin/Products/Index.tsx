@@ -45,6 +45,7 @@ type IndexProps = {
         subcategory?: number | string;
         specs?: Record<string, number | string>;
         highlight?: string | null;
+        per_page?: number;
     };
     options: ProductOptions;
     products: ProductsPaginator;
@@ -322,11 +323,16 @@ export default function Index({ filters, options, products }: IndexProps) {
             ]),
         ),
     );
+    const pageSize = [5, 10, 25, 50].includes(Number(filters.per_page))
+        ? Number(filters.per_page)
+        : 5;
+    const pageSizeQuery = pageSize === 5 ? {} : { per_page: pageSize };
     const listQuery = {
         search,
         type,
         category,
         subcategory,
+        ...pageSizeQuery,
         ...selectedSpecs(specs),
     };
     const highlightedProductUuid = filters.highlight ?? null;
@@ -502,6 +508,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                     type,
                                                     category,
                                                     subcategory,
+                                                    ...pageSizeQuery,
                                                     ...selectedSpecs(specs),
                                                 },
                                                 { preserveState: true, replace: true },
@@ -586,6 +593,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                                 search,
                                                                 type,
                                                                 category,
+                                                                ...pageSizeQuery,
                                                                 ...selectedSpecs(
                                                                     next,
                                                                 ),
@@ -948,6 +956,27 @@ export default function Index({ filters, options, products }: IndexProps) {
                             <PaginationNav
                                 paginator={products}
                                 itemLabel="products"
+                                pageSize={{
+                                    value: products.per_page ?? pageSize,
+                                    options: [5, 10, 25, 50],
+                                    onChange: (value) => {
+                                        router.get(
+                                            route('admin.products.index'),
+                                            {
+                                                ...listQuery,
+                                                per_page:
+                                                    value === 5
+                                                        ? undefined
+                                                        : value,
+                                            },
+                                            {
+                                                preserveState: true,
+                                                preserveScroll: true,
+                                                replace: true,
+                                            },
+                                        );
+                                    },
+                                }}
                             />
                         </CardContent>
                     </Card>
