@@ -28,15 +28,13 @@ import { cn } from '@/lib/utils';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from '@inertiajs/react';
 import {
-    AppWindowIcon,
-    DoorOpenIcon,
+    CheckIcon,
     FileTextIcon,
-    PackageIcon,
     PlusIcon,
     Trash2Icon,
     XIcon,
 } from 'lucide-react';
-import { FormEventHandler, useEffect, useMemo, useRef } from 'react';
+import { FormEventHandler, useEffect, useMemo, useRef, useState } from 'react';
 import {
     FieldErrors,
     FieldPath,
@@ -361,11 +359,114 @@ export default function ProductForm({
     const selectedManufacturerName = (options.manufacturers ?? []).find(
         (item) => String(item.id) === String(data.manufacturer_id ?? ''),
     )?.name;
-    const catalogImage = productCatalogImage({
+    const catalogIdentityReady = Boolean(
+        data.product_category_id &&
+            data.product_subcategory_id &&
+            data.manufacturer_id,
+    );
+    const catalogLabel = [
+        selectedManufacturerName,
+        selectedSubcategoryName,
+        selectedCategoryName,
+    ]
+        .map((value) => (value ?? '').trim())
+        .filter((value) => value !== '')
+        .join(' · ');
+    const uploadedCatalogImage = (options.catalogImages ?? []).find(
+        (item) =>
+            String(item.product_category_id) ===
+                String(data.product_category_id ?? '') &&
+            String(item.product_subcategory_id) ===
+                String(data.product_subcategory_id ?? '') &&
+            String(item.manufacturer_id) === String(data.manufacturer_id ?? ''),
+    );
+    const drawing = productCatalogImage({
         category: selectedCategoryName,
         subcategory: selectedSubcategoryName,
         manufacturer: selectedManufacturerName,
     });
+    const [catalogPreview, setCatalogPreview] = useState<string | null>(null);
+    const [uploadingCatalogImage, setUploadingCatalogImage] = useState(false);
+
+    useEffect(() => {
+        setCatalogPreview((current) => {
+            if (current) {
+                URL.revokeObjectURL(current);
+            }
+
+            return null;
+        });
+    }, [
+        data.product_category_id,
+        data.product_subcategory_id,
+        data.manufacturer_id,
+    ]);
+    const shownCatalogImage = catalogPreview
+        ? { src: catalogPreview, alt: catalogLabel }
+        : uploadedCatalogImage
+          ? { src: uploadedCatalogImage.url, alt: catalogLabel }
+          : drawing;
+
+    const uploadCatalogImage = (file: File) => {
+        if (!catalogIdentityReady) {
+            return;
+        }
+
+        const nextPreview = URL.createObjectURL(file);
+        setCatalogPreview((current) => {
+            if (current) {
+                URL.revokeObjectURL(current);
+            }
+
+            return nextPreview;
+        });
+        setUploadingCatalogImage(true);
+        router.post(
+            route('admin.products.catalog-image.store'),
+            {
+                product_category_id: data.product_category_id,
+                product_subcategory_id: data.product_subcategory_id,
+                manufacturer_id: data.manufacturer_id,
+                image: file,
+            },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    router.reload({
+                        only: ['options'],
+                        preserveScroll: true,
+                        preserveState: true,
+                        onFinish: () => {
+                            setCatalogPreview((current) => {
+                                if (current) {
+                                    URL.revokeObjectURL(current);
+                                }
+
+                                return null;
+                            });
+                        },
+                    });
+                    toast.success('Image added.');
+                },
+                onError: (serverErrors) => {
+                    setCatalogPreview((current) => {
+                        if (current) {
+                            URL.revokeObjectURL(current);
+                        }
+
+                        return null;
+                    });
+                    toast.error(
+                        Object.values(serverErrors)[0] ||
+                            'The image could not be added. Use a JPG, PNG, WEBP, or GIF under 5 MB.',
+                    );
+                },
+                onFinish: () => setUploadingCatalogImage(false),
+            },
+        );
+    };
 
     const modelCheckRequest = useRef(0);
 
@@ -621,19 +722,15 @@ export default function ProductForm({
     return (
         <form onSubmit={submit} className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6">
             <Card className="overflow-visible shadow-sm border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
-                <CardHeader className="flex flex-row items-start justify-between gap-4">
-                    <div className="min-w-0 flex-1">
-                        <CardTitle>Category</CardTitle>
-                        <CardDescription>
-                            {description} Choose the category and subcategory,
-                            then click Door, Window, or Parts to open that form.
-                        </CardDescription>
-                    </div>
-                    {catalogImage ? (
-                        <ProductCatalogImage image={catalogImage} />
-                    ) : null}
+                <CardHeader>
+                    <CardTitle>Category</CardTitle>
+                    <CardDescription>
+                        {description} Choose the category and subcategory,
+                        then click Door, Window, or Parts to open that form.
+                    </CardDescription>
                 </CardHeader>
-                <CardContent className="grid items-start gap-4 sm:grid-cols-2">
+                <CardContent className="flex flex-col items-stretch gap-4 lg:flex-row lg:items-start">
+                    <div className="grid min-w-0 flex-1 items-start gap-4 sm:grid-cols-2">
                     <CreatableSelect
                         id="product-category"
                         label="Category"
@@ -689,36 +786,58 @@ export default function ProductForm({
                             selectSubcategory(subcategoryId, option)
                         }
                     />
+                    <div className="sm:col-span-2">
+                        <CreatableSelect
+                            id="product-manufacturer"
+                            label="Manufacturer"
+                            value={data.manufacturer_id ?? ''}
+                            options={options.manufacturers ?? []}
+                            popup
+                            createRoute={route('admin.manufacturers.store')}
+                            catalogKey="manufacturers"
+                            entityLabel="manufacturer"
+                            placeholder="Select or add a manufacturer"
+                            hint="Who makes this product, for example Krieger or LockMasters."
+                            error={errorMessage(
+                                validationErrors,
+                                'manufacturer_id',
+                            )}
+                            onChange={(manufacturerId) =>
+                                setData('manufacturer_id', manufacturerId)
+                            }
+                        />
+                    </div>
                     {data.product_subcategory_id ? (
                         <div className="flex flex-col gap-2 sm:col-span-2">
-                            <InputLabel
-                                value="Configure the screen"
-                                className="text-sky-700 dark:text-sky-300"
-                            />
-                            <div className="grid grid-cols-3 gap-2">
+                            <p className="text-sm font-medium text-sky-800 dark:text-sky-200">
+                                Open a form
+                            </p>
+                            <div className="flex flex-wrap gap-5">
                                 {(
                                     [
                                         {
                                             kind: 'door',
                                             label: 'Door',
-                                            icon: DoorOpenIcon,
+                                            image: '/images/products/hollow-metal.svg',
+                                            position: 'center',
                                         },
                                         {
                                             kind: 'window',
                                             label: 'Window',
-                                            icon: AppWindowIcon,
+                                            image: '/images/products/acoustic.svg',
+                                            position: 'right',
                                         },
                                         {
                                             kind: 'part',
                                             label: 'Parts',
-                                            icon: PackageIcon,
+                                            image: '/images/products/lkm10k.svg',
+                                            position: 'center',
                                         },
                                     ] as const
                                 ).map((choice) => {
                                     const selected =
                                         selectedKind === choice.kind &&
                                         Boolean(selectedType);
-                                    const Icon = choice.icon;
 
                                     return (
                                         <button
@@ -729,14 +848,30 @@ export default function ProductForm({
                                                 selectScreen(choice.kind)
                                             }
                                             className={cn(
-                                                'flex h-11 items-center justify-center gap-2 rounded-md border text-sm font-medium transition',
+                                                'relative flex w-48 flex-col gap-2 rounded-xl border bg-white p-2.5 text-left shadow-sm transition dark:bg-slate-950',
                                                 selected
-                                                    ? 'border-emerald-500 bg-emerald-600 text-white'
-                                                    : 'border-border bg-background text-foreground hover:border-emerald-300',
+                                                    ? 'border-emerald-500 ring-2 ring-emerald-500/25'
+                                                    : 'border-sky-200 hover:border-emerald-300 hover:shadow dark:border-sky-800',
                                             )}
                                         >
-                                            <Icon className="size-4" />
-                                            {choice.label}
+                                            {selected ? (
+                                                <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+                                                    <CheckIcon className="size-3" />
+                                                </span>
+                                            ) : null}
+                                            <img
+                                                src={choice.image}
+                                                alt=""
+                                                className={cn(
+                                                    'h-24 w-full rounded-lg bg-slate-100 object-cover',
+                                                    choice.position === 'right'
+                                                        ? 'object-right'
+                                                        : 'object-center',
+                                                )}
+                                            />
+                                            <span className="px-1 pb-1 text-sm font-semibold text-foreground">
+                                                {choice.label}
+                                            </span>
                                         </button>
                                     );
                                 })}
@@ -748,6 +883,16 @@ export default function ProductForm({
                                 )}
                             />
                         </div>
+                    ) : null}
+                    </div>
+                    {catalogIdentityReady ? (
+                        <ProductCatalogImage
+                            image={shownCatalogImage}
+                            label={catalogLabel}
+                            hasPhoto={Boolean(uploadedCatalogImage || catalogPreview)}
+                            uploading={uploadingCatalogImage}
+                            onFile={uploadCatalogImage}
+                        />
                     ) : null}
                 </CardContent>
             </Card>
@@ -790,31 +935,10 @@ export default function ProductForm({
                                 {title || `${typeName} information`}
                             </CardTitle>
                             <CardDescription>
-                                {`Enter the ${typeName.toLowerCase()} manufacturer and model.`}
+                                {`Enter the ${typeName.toLowerCase()} model and abbreviation.`}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="flex flex-col gap-5">
-                            <CreatableSelect
-                                id="product-manufacturer"
-                                label="Manufacturer"
-                                value={data.manufacturer_id ?? ''}
-                                options={options.manufacturers ?? []}
-                                popup
-                                createRoute={route(
-                                    'admin.manufacturers.store',
-                                )}
-                                catalogKey="manufacturers"
-                                entityLabel="manufacturer"
-                                placeholder="Select or add a manufacturer"
-                                hint="Who makes this product, for example Assa Abloy or Curries."
-                                error={errorMessage(
-                                    validationErrors,
-                                    'manufacturer_id',
-                                )}
-                                onChange={(manufacturerId) =>
-                                    setData('manufacturer_id', manufacturerId)
-                                }
-                            />
                             <div className="flex flex-col gap-2">
                                 <InputLabel
                                     htmlFor="product-model"
@@ -853,7 +977,7 @@ export default function ProductForm({
                                     )}
                                 />
                             </div>
-                            <div className="flex flex-col gap-2">
+                            <div className="flex w-full max-w-xs flex-col gap-2">
                                 <InputLabel
                                     htmlFor="product-abbreviation"
                                     value="Abbreviation"

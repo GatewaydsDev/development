@@ -1,0 +1,109 @@
+<?php
+
+namespace App\Support;
+
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+class CatalogThumbnail
+{
+    public const MAX_WIDTH = 640;
+
+    public const MAX_HEIGHT = 384;
+
+    public const QUALITY = 55;
+
+    public static function store(UploadedFile $file, string $directory = 'product-catalog-images'): string
+    {
+        if (! function_exists('imagewebp') || ! function_exists('imagecreatefromstring')) {
+            throw ValidationException::withMessages([
+                'image' => 'This server cannot save WebP images.',
+            ]);
+        }
+
+        $contents = file_get_contents($file->getRealPath());
+        $source = is_string($contents) ? @imagecreatefromstring($contents) : false;
+
+        if ($source === false) {
+            throw ValidationException::withMessages([
+                'image' => 'Choose a JPG, PNG, WEBP, or GIF.',
+            ]);
+        }
+
+        $source = self::oriented($source, $file);
+        if (! imageistruecolor($source)) {
+            imagepalettetotruecolor($source);
+        }
+
+        $width = imagesx($source);
+        $height = imagesy($source);
+        $scale = min(self::MAX_WIDTH / max($width, 1), self::MAX_HEIGHT / max($height, 1), 1);
+        $targetWidth = max(1, (int) round($width * $scale));
+        $targetHeight = max(1, (int) round($height * $scale));
+        $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
+        imagealphablending($canvas, false);
+        imagesavealpha($canvas, true);
+        $transparent = imagecolorallocatealpha($canvas, 0, 0, 0, 127);
+        imagefilledrectangle($canvas, 0, 0, $targetWidth, $targetHeight, $transparent);
+        imagecopyresampled(
+            $canvas,
+            $source,
+            0,
+            0,
+            0,
+            0,
+            $targetWidth,
+            $targetHeight,
+            $width,
+            $height,
+        );
+        imagedestroy($source);
+
+        $disk = Storage::disk('public');
+        $disk->makeDirectory($directory);
+        $path = $directory.'/'.Str::uuid().'.webp';
+        $saved = imagewebp($canvas, $disk->path($path), self::QUALITY);
+        imagedestroy($canvas);
+
+        if ($saved !== true) {
+            throw ValidationException::withMessages([
+                'image' => 'The image could not be converted to WebP.',
+            ]);
+        }
+
+        return $path;
+    }
+
+    private static function oriented(\GdImage $image, UploadedFile $file): \GdImage
+    {
+        $mime = (string) $file->getMimeType();
+
+        if (! function_exists('exif_read_data') || ! in_array($mime, ['image/jpeg', 'image/jpg'], true)) {
+            return $image;
+        }
+
+        $exif = @exif_read_data($file->getRealPath());
+        $angle = match ((int) ($exif['Orientation'] ?? 1)) {
+            3 => 180,
+            6 => -90,
+            8 => 90,
+            default => null,
+        };
+
+        if ($angle === null) {
+            return $image;
+        }
+
+        $rotated = imagerotate($image, $angle, 0);
+
+        if ($rotated === false) {
+            return $image;
+        }
+
+        imagedestroy($image);
+
+        return $rotated;
+    }
+}

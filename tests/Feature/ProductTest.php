@@ -13,6 +13,7 @@ use App\Models\DoorHanding;
 use App\Models\DoorPanel;
 use App\Models\Manufacturer;
 use App\Models\Product;
+use App\Models\ProductCatalogImage;
 use App\Models\ProductCategory;
 use App\Models\ProductKind;
 use App\Models\ProductCamLiftHinge;
@@ -25,6 +26,8 @@ use App\Models\ProductType;
 use App\Models\TaxState;
 use App\Models\User;
 use App\Models\UserLevel;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use App\Models\WindowGlassType;
 use App\Models\WindowGlazingType;
 use App\Models\WindowSeal;
@@ -1355,4 +1358,65 @@ test('stc ratings keep the STC label and the number, and thicknesses use plain f
     expect($product->thickness)->toBe('1 3/4"');
     expect($product->productStcRating?->name)->toBe('STC 49');
     expect($product->productThickness?->name)->toBe('1 3/4"');
+});
+
+test('a photo can be added for a category, subcategory, and manufacturer', function () {
+    Storage::fake('public');
+    $admin = productAdmin();
+    $category = ProductCategory::create(['name' => 'Doors']);
+    $subcategory = ProductSubcategory::create([
+        'product_category_id' => $category->id,
+        'name' => 'Acoustical Hollow Metal Doors',
+        'kind' => 'door',
+    ]);
+    $manufacturer = Manufacturer::create(['name' => 'Krieger Photo']);
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.catalog-image.store'), [
+            'product_category_id' => $category->id,
+            'product_subcategory_id' => $subcategory->id,
+            'manufacturer_id' => $manufacturer->id,
+            'image' => UploadedFile::fake()->image('door.jpg', 400, 300),
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $image = ProductCatalogImage::query()->first();
+    expect($image)->not->toBeNull();
+    expect($image->product_category_id)->toBe($category->id);
+    expect($image->path)->toEndWith('.webp');
+    Storage::disk('public')->assertExists($image->path);
+    $size = getimagesize(Storage::disk('public')->path($image->path));
+    expect($size[0])->toBeLessThanOrEqual(640);
+    expect($size[1])->toBeLessThanOrEqual(384);
+    expect($size['mime'])->toBe('image/webp');
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.catalog-image.store'), [
+            'product_category_id' => $category->id,
+            'product_subcategory_id' => $subcategory->id,
+            'manufacturer_id' => $manufacturer->id,
+            'image' => UploadedFile::fake()->image('replacement.png', 200, 200),
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(ProductCatalogImage::query()->count())->toBe(1);
+    $replacement = ProductCatalogImage::query()->first();
+    expect($replacement->path)->toEndWith('.webp');
+    Storage::disk('public')->assertExists($replacement->path);
+    Storage::disk('public')->assertMissing($image->path);
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('options.catalogImages', function ($images) use ($category, $subcategory, $manufacturer, $replacement): bool {
+                return count($images) === 1
+                    && $images[0]['product_category_id'] === $category->id
+                    && $images[0]['product_subcategory_id'] === $subcategory->id
+                    && $images[0]['manufacturer_id'] === $manufacturer->id
+                    && str_contains($images[0]['url'], $replacement->path);
+            })
+        );
 });

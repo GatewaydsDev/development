@@ -109,7 +109,15 @@ export type ProductOptions = {
     seals?: WindowCatalogOption[];
     parts: ProductPartOption[];
     taxStates?: TaxStateOption[];
+    catalogImages?: ProductCatalogImageOption[];
     can: ProductCapabilities;
+};
+
+export type ProductCatalogImageOption = {
+    product_category_id: number;
+    product_subcategory_id: number;
+    manufacturer_id: number;
+    url: string;
 };
 
 export type ProductPayload = {

@@ -318,7 +318,6 @@ export default function DoorProductSections({
                 String(option.id) === String(data.product_subcategory_id ?? ''),
         )?.name ?? '';
     const orderedCatalogs = orderCatalogs(catalogs, subcategoryName);
-    const acousticalDoorFields = usesAcousticalDoorFields(subcategoryName);
     const scifDoor = isScifHollowMetalDoor(subcategoryName);
     const scifConfigurationDoor = isScifConfigurationDoor(subcategoryName);
     const stcLabel = scifDoor ? 'STC Ratings' : 'STC Rating';
@@ -432,23 +431,6 @@ export default function DoorProductSections({
         markUnsaved();
     };
     const doorFields = {
-        manufacturer: (
-            <CreatableSelect
-                id="product-manufacturer"
-                label="Manufacturer"
-                value={data.manufacturer_id ?? ''}
-                options={manufacturers}
-                popup={!acousticalDoorFields}
-                createRoute={route('admin.manufacturers.store')}
-                catalogKey="manufacturers"
-                entityLabel="manufacturer"
-                placeholder="Select or add a manufacturer"
-                error={errorMessage(errors, 'manufacturer_id')}
-                onChange={(manufacturerId) =>
-                    setData('manufacturer_id', manufacturerId)
-                }
-            />
-        ),
         model: (
             <Field
                 id="product-model"
@@ -585,32 +567,19 @@ export default function DoorProductSections({
             <FormSection
                 icon={DoorOpenIcon}
                 title="Door"
-                description="Manufacturer, model, and the ratings for this door."
+                description="Model, abbreviation, and the ratings for this door."
                 tone="emerald"
             >
                 <div className="grid gap-5 lg:grid-cols-2">
-                    {(acousticalDoorFields
-                        ? [
-                              'manufacturer',
-                              'model',
-                              'abbreviation',
-                              'stc',
-                              'ada',
-                              'fire',
-                              'thickness',
-                              'sku',
-                          ]
-                        : [
-                              'manufacturer',
-                              'abbreviation',
-                              'model',
-                              'stc',
-                              'ada',
-                              'fire',
-                              'thickness',
-                              'sku',
-                          ]
-                    )
+                    {[
+                        'model',
+                        'abbreviation',
+                        'stc',
+                        'ada',
+                        'fire',
+                        'thickness',
+                        'sku',
+                    ]
                         .flatMap((key) =>
                             scifDoor && key === 'stc' ? ['sci', 'stc'] : [key],
                         )
@@ -618,9 +587,7 @@ export default function DoorProductSections({
                         <div
                             key={key}
                             className={
-                                acousticalDoorFields && key === 'manufacturer'
-                                    ? 'lg:col-span-2'
-                                    : undefined
+                                key === 'abbreviation' ? 'max-w-xs' : undefined
                             }
                         >
                             {doorFields[key as keyof typeof doorFields]}
@@ -995,15 +962,6 @@ const subcategoryLayouts: Array<{
         exclusive: true,
     },
 ];
-
-function usesAcousticalDoorFields(subcategoryName: string): boolean {
-    const name = subcategoryName.toLowerCase();
-
-    return (
-        name.includes('acoustical hollow metal doors') ||
-        name.includes('acoustical wood veneer doors')
-    );
-}
 
 function orderCatalogs<T extends { id: string; title: string }>(
     catalogs: T[],

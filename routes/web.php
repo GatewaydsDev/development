@@ -1085,6 +1085,8 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('products.create');
         Route::post('/products/catalog', [ProductController::class, 'storeCatalog'])
             ->name('products.catalog');
+        Route::post('/products/catalog-image', [ProductController::class, 'storeCatalogImage'])
+            ->name('products.catalog-image.store');
         Route::post('/manufacturers', [ProductController::class, 'storeManufacturer'])
             ->name('manufacturers.store');
         Route::post('/product-models', [ProductController::class, 'storeModel'])

@@ -16,6 +16,7 @@ use App\Models\DoorPanel;
 use App\Models\DoorHanding;
 use App\Models\Manufacturer;
 use App\Models\Product;
+use App\Models\ProductCatalogImage;
 use App\Models\ProductCategory;
 use App\Models\ProductFireLabel;
 use App\Models\ProductKind;
@@ -33,6 +34,7 @@ use App\Models\User;
 use App\Models\WindowGlassType;
 use App\Models\WindowGlazingType;
 use App\Models\WindowSeal;
+use App\Support\CatalogThumbnail;
 use App\Support\ProductAccess;
 use App\Support\ProductActivity;
 use App\Support\ProductCatalogOptions;
@@ -46,6 +48,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -271,6 +275,50 @@ class ProductController extends Controller
         Manufacturer::create(['name' => $name]);
 
         return back()->with('success', 'Manufacturer added successfully.');
+    }
+
+    public function storeCatalogImage(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProductAccess::canCreate($request->user()) || ProductAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'product_category_id' => ['required', 'integer', 'exists:product_categories,id'],
+            'product_subcategory_id' => [
+                'required',
+                'integer',
+                Rule::exists('product_subcategories', 'id')->where(
+                    'product_category_id',
+                    (int) $request->input('product_category_id'),
+                ),
+            ],
+            'manufacturer_id' => ['required', 'integer', 'exists:manufacturers,id'],
+            'image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp,gif', 'max:5120'],
+        ]);
+
+        $path = CatalogThumbnail::store($request->file('image'));
+        $existing = ProductCatalogImage::query()
+            ->where('product_category_id', $validated['product_category_id'])
+            ->where('product_subcategory_id', $validated['product_subcategory_id'])
+            ->where('manufacturer_id', $validated['manufacturer_id'])
+            ->first();
+
+        if ($existing?->path) {
+            Storage::disk('public')->delete($existing->path);
+        }
+
+        ProductCatalogImage::query()->updateOrCreate(
+            [
+                'product_category_id' => $validated['product_category_id'],
+                'product_subcategory_id' => $validated['product_subcategory_id'],
+                'manufacturer_id' => $validated['manufacturer_id'],
+            ],
+            ['path' => $path],
+        );
+
+        return back()->with('success', 'Image added.');
     }
 
     public function storeModel(Request $request): RedirectResponse
@@ -2116,6 +2164,7 @@ class ProductController extends Controller
                     'kind' => Product::KIND_PART,
                 ])
                 ->all(),
+            'catalogImages' => $this->catalogImages(),
             'taxStates' => TaxState::query()
                 ->orderBy('name')
                 ->get(['id', 'name', 'rate'])
@@ -2148,9 +2197,31 @@ class ProductController extends Controller
             $options['parts'] ?? [],
             fn (array $part): bool => $currentId === null || (int) $part['id'] !== $currentId,
         ));
+        $options['catalogImages'] = $this->catalogImages();
         $options['can'] = $this->productAbilities($user);
 
         return $options;
+    }
+
+    /**
+     * @return list<array{product_category_id: int, product_subcategory_id: int, manufacturer_id: int, url: string}>
+     */
+    private function catalogImages(): array
+    {
+        if (! Schema::hasTable('product_catalog_images')) {
+            return [];
+        }
+
+        return ProductCatalogImage::query()
+            ->orderBy('id')
+            ->get()
+            ->map(fn (ProductCatalogImage $image): array => [
+                'product_category_id' => (int) $image->product_category_id,
+                'product_subcategory_id' => (int) $image->product_subcategory_id,
+                'manufacturer_id' => (int) $image->manufacturer_id,
+                'url' => $image->url(),
+            ])
+            ->all();
     }
 
     /**
