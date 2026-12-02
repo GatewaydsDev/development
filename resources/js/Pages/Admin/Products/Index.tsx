@@ -820,10 +820,13 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                             )}
                                                         </p>
                                                     ) : null}
-                                                    <p className="whitespace-nowrap font-medium text-foreground">
-                                                        {product.name}
-                                                    </p>
                                                 </div>
+                                                <p
+                                                    className="line-clamp-3 font-medium leading-snug wrap-break-word text-foreground"
+                                                    title={product.name}
+                                                >
+                                                    {product.name}
+                                                </p>
                                                 {product.abbreviation ? (
                                                     <p className="text-sm font-semibold wrap-break-word text-emerald-800 dark:text-emerald-200">
                                                         {product.abbreviation}
