@@ -206,9 +206,13 @@ test('a scif door stores one sci standard that other doors can reuse', function 
     $manufacturer = Manufacturer::create(['name' => 'Gateway Door Systems']);
     $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
     $subcategory = ProductSubcategory::query()->where('name', 'SCIF Compliant Hollow Metal Doors')->firstOrFail();
+    $woodVeneer = ProductSubcategory::query()->where('name', 'SCIF Compliant Wood Veneer Doors')->firstOrFail();
     $other = ProductSubcategory::query()
         ->where('kind', 'door')
-        ->whereRaw('LOWER(name) <> ?', ['scif compliant hollow metal doors'])
+        ->whereRaw('LOWER(name) not in (?, ?)', [
+            'scif compliant hollow metal doors',
+            'scif compliant wood veneer doors',
+        ])
         ->firstOrFail();
 
     $this->actingAs($admin)
@@ -267,6 +271,22 @@ test('a scif door stores one sci standard that other doors can reuse', function 
     $plain = Product::query()->where('name', 'Plain Hollow Metal Door')->firstOrFail();
 
     expect($plain->sci_standard)->toBeNull();
+    expect(ProductSciStandard::query()->count())->toBe(1);
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'product_category_id' => $woodVeneer->product_category_id,
+            'product_subcategory_id' => $woodVeneer->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'SCIF Wood Standard Door',
+            'sci_standard' => 'ICD 705',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $wood = Product::query()->where('name', 'SCIF Wood Standard Door')->firstOrFail();
+
+    expect($wood->sci_standard_id)->toBe($product->sci_standard_id);
     expect(ProductSciStandard::query()->count())->toBe(1);
 });
 

@@ -31,7 +31,7 @@ import {
     TraceLine,
     TraceTitle,
 } from '@/Components/ui/trace';
-import { isScifConfigurationDoor, isScifHollowMetalDoor } from '@/lib/productSpecs';
+import { isScifConfigurationDoor } from '@/lib/productSpecs';
 import { notesToHtml } from '@/lib/notesHtml';
 import { cn } from '@/lib/utils';
 import {
@@ -318,9 +318,8 @@ export default function DoorProductSections({
                 String(option.id) === String(data.product_subcategory_id ?? ''),
         )?.name ?? '';
     const orderedCatalogs = orderCatalogs(catalogs, subcategoryName);
-    const scifDoor = isScifHollowMetalDoor(subcategoryName);
     const scifConfigurationDoor = isScifConfigurationDoor(subcategoryName);
-    const stcLabel = scifDoor ? 'STC Ratings' : 'STC Rating';
+    const stcLabel = scifConfigurationDoor ? 'Ratings' : 'STC Rating';
     const manufacturerName =
         manufacturers.find(
             (option) => String(option.id) === String(data.manufacturer_id ?? ''),
@@ -332,12 +331,12 @@ export default function DoorProductSections({
         data.name?.trim() ?? '',
     ].filter((value) => value !== '');
     const summaryFacts = [
-        ...(scifDoor
+        ...(scifConfigurationDoor
             ? [
                   {
                       key: 'sci',
                       icon: ShieldIcon,
-                      title: 'SCI standard',
+                      title: 'SCIF standard',
                       description: data.sci_standard?.trim() ?? '',
                       iconClassName: 'text-emerald-600 dark:text-emerald-300',
                   },
@@ -357,7 +356,7 @@ export default function DoorProductSections({
         {
             key: 'stc',
             icon: AudioLinesIcon,
-            title: scifDoor ? 'STC ratings' : 'STC rating',
+            title: scifConfigurationDoor ? 'Ratings' : 'STC rating',
             description: data.stc_rating?.trim() ?? '',
             iconClassName: 'text-sky-600 dark:text-sky-300',
         },
@@ -461,11 +460,11 @@ export default function DoorProductSections({
         sci: (
             <OneToOneSelect
                 id="product-sci-standard"
-                label="SCI Standard"
+                label="SCIF Standard"
                 value={data.sci_standard ?? ''}
                 presets={[]}
                 saved={sciStandards}
-                placeholder="Select SCI standard"
+                placeholder="Select SCIF standard"
                 error={errorMessage(errors, 'sci_standard')}
                 onChange={(value) => setData('sci_standard', value)}
             />
@@ -581,7 +580,9 @@ export default function DoorProductSections({
                         'sku',
                     ]
                         .flatMap((key) =>
-                            scifDoor && key === 'stc' ? ['sci', 'stc'] : [key],
+                            scifConfigurationDoor && key === 'stc'
+                                ? ['sci', 'stc']
+                                : [key],
                         )
                         .map((key) => (
                         <div

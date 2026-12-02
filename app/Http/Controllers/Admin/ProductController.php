@@ -1034,7 +1034,10 @@ class ProductController extends Controller
         $name = ProductSubcategory::query()->whereKey($subcategoryId)->value('name');
 
         return is_string($name)
-            && mb_strtolower(trim($name)) === 'scif compliant hollow metal doors';
+            && in_array(mb_strtolower(trim($name)), [
+                'scif compliant hollow metal doors',
+                'scif compliant wood veneer doors',
+            ], true);
     }
 
     private function isScifConfigurationSubcategory(?int $subcategoryId): bool

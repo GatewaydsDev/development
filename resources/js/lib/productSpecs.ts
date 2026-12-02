@@ -1,7 +1,3 @@
-export function isScifHollowMetalDoor(name?: string | null): boolean {
-    return (name ?? '').trim().toLowerCase() === 'scif compliant hollow metal doors';
-}
-
 export function isScifConfigurationDoor(name?: string | null): boolean {
     const normalized = (name ?? '').trim().toLowerCase();
 

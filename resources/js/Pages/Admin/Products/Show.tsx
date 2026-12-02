@@ -20,7 +20,7 @@ import {
 } from '@/Components/ui/card';
 import FormSection from '@/Components/ContactDirectory/FormSection';
 import { notesToHtml } from '@/lib/notesHtml';
-import { isScifConfigurationDoor, isScifHollowMetalDoor } from '@/lib/productSpecs';
+import { isScifConfigurationDoor } from '@/lib/productSpecs';
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import {
@@ -78,7 +78,6 @@ function DetailItem({
 
 export default function Show({ product, options }: ShowProps) {
     const isDoor = product.kind === 'door' || product.type?.kind === 'door';
-    const scifDoor = isScifHollowMetalDoor(product.subcategory?.name);
     const scifConfigurationDoor = isScifConfigurationDoor(product.subcategory?.name);
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
     const removeProduct = () => {
@@ -228,14 +227,18 @@ export default function Show({ product, options }: ShowProps) {
                                 {isDoor ? (
                                     <>
                                         <DetailItem label="SKU" value={product.sku} />
-                                        {scifDoor ? (
+                                        {scifConfigurationDoor ? (
                                             <DetailItem
-                                                label="SCI Standard"
+                                                label="SCIF Standard"
                                                 value={product.sci_standard}
                                             />
                                         ) : null}
                                         <DetailItem
-                                            label={scifDoor ? 'STC Ratings' : 'STC Rating'}
+                                            label={
+                                                scifConfigurationDoor
+                                                    ? 'Ratings'
+                                                    : 'STC Rating'
+                                            }
                                             value={product.stc_rating}
                                         />
                                         <DetailItem
