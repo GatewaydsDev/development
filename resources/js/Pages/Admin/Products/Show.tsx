@@ -235,7 +235,15 @@ export default function Show({ product, options }: ShowProps) {
                                 {isDoor ? (
                                     <>
                                         <DetailItem label="SKU" value={product.sku} />
-                                        <DetailItem label="STC Rating" value={product.stc_rating} />
+                                        <DetailItem
+                                            label={
+                                                product.subcategory?.name?.toLowerCase() ===
+                                                'scif compliant hollow metal doors'
+                                                    ? 'STC Ratings'
+                                                    : 'STC Rating'
+                                            }
+                                            value={product.stc_rating}
+                                        />
                                         <DetailItem
                                             label="ADA Compliant"
                                             value={

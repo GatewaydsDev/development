@@ -313,6 +313,9 @@ export default function DoorProductSections({
         )?.name ?? '';
     const orderedCatalogs = orderCatalogs(catalogs, subcategoryName);
     const acousticalDoorFields = usesAcousticalDoorFields(subcategoryName);
+    const stcLabel = usesScifRatingsLabel(subcategoryName)
+        ? 'STC Ratings'
+        : 'STC Rating';
     const manufacturerName =
         manufacturers.find(
             (option) => String(option.id) === String(data.manufacturer_id ?? ''),
@@ -327,7 +330,9 @@ export default function DoorProductSections({
         {
             key: 'stc',
             icon: AudioLinesIcon,
-            title: 'STC rating',
+            title: usesScifRatingsLabel(subcategoryName)
+                ? 'STC ratings'
+                : 'STC rating',
             description: data.stc_rating?.trim() ?? '',
             iconClassName: 'text-sky-600 dark:text-sky-300',
         },
@@ -448,7 +453,7 @@ export default function DoorProductSections({
         stc: (
             <OneToOneSelect
                 id="product-stc-rating"
-                label="STC Rating"
+                label={stcLabel}
                 value={data.stc_rating ?? ''}
                 presets={stcRatingChoices}
                 saved={stcRatings}
@@ -900,6 +905,10 @@ const subcategoryLayouts: Array<{
         },
     },
 ];
+
+function usesScifRatingsLabel(subcategoryName: string): boolean {
+    return subcategoryName.toLowerCase() === 'scif compliant hollow metal doors';
+}
 
 function usesAcousticalDoorFields(subcategoryName: string): boolean {
     const name = subcategoryName.toLowerCase();
