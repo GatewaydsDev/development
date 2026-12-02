@@ -98,6 +98,7 @@ return [
 
     'sam_gov' => [
         'url' => env('SAM_GOV_API_URL', 'https://api.sam.gov/opportunities/v2/search'),
+        'description_url' => env('SAM_GOV_DESCRIPTION_URL', 'https://api.sam.gov/prod/opportunities/v1/noticedesc'),
         'api_key' => env('SAM_GOV_API_KEY'),
         'timeout' => (int) env('SAM_GOV_TIMEOUT', 30),
         'retry_times' => (int) env('SAM_GOV_RETRY_TIMES', 3),

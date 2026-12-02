@@ -26,6 +26,7 @@ class SamGovOpportunity extends Model
         'ui_link',
         'resource_links',
         'raw_data',
+        'scope_of_work',
         'last_synced_at',
     ];
 

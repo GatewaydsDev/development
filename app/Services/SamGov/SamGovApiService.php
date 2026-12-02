@@ -43,6 +43,55 @@ class SamGovApiService
             throw new SamGovException('Set SAM_GOV_API_KEY before searching SAM.gov.', 500);
         }
 
+        return $this->send($url, $this->query($validated, $apiKey));
+    }
+
+    /**
+     * Load the published description, which holds the scope of work.
+     * The API key is added here and is not returned with the text.
+     *
+     * @throws SamGovException
+     */
+    public function noticeDescription(string $noticeId): string
+    {
+        $noticeId = trim($noticeId);
+
+        if ($noticeId === '' || preg_match('/^[A-Za-z0-9-]+$/', $noticeId) !== 1) {
+            throw new SamGovException('This opportunity does not have a usable SAM.gov notice id.', 422);
+        }
+
+        $url = trim((string) config('services.sam_gov.description_url'));
+        $apiKey = trim((string) config('services.sam_gov.api_key'));
+
+        if ($url === '') {
+            throw new SamGovException('Set SAM_GOV_DESCRIPTION_URL before reading a SAM.gov description.', 500);
+        }
+
+        if ($apiKey === '') {
+            throw new SamGovException('Set SAM_GOV_API_KEY before searching SAM.gov.', 500);
+        }
+
+        $payload = $this->send($url, [
+            'noticeid' => $noticeId,
+            'api_key' => $apiKey,
+        ]);
+        $description = $payload['description'] ?? '';
+
+        if (! is_string($description)) {
+            return '';
+        }
+
+        return $this->redactSecrets($this->cleanDescription($description));
+    }
+
+    /**
+     * @param  array<string, int|string>  $query
+     * @return array<string, mixed>
+     *
+     * @throws SamGovException
+     */
+    private function send(string $url, array $query): array
+    {
         try {
             $response = Http::acceptJson()
                 ->connectTimeout(min(10, $this->timeout()))
@@ -53,7 +102,7 @@ class SamGovApiService
                     fn (Throwable $exception): bool => $this->shouldRetry($exception),
                     throw: false,
                 )
-                ->get($url, $this->query($validated, $apiKey));
+                ->get($url, $query);
         } catch (ConnectionException $exception) {
             throw new SamGovException('SAM.gov could not be reached.', 503);
         } catch (Throwable $exception) {
@@ -245,6 +294,104 @@ class SamGovApiService
         }
 
         return null;
+    }
+
+    private function redactSecrets(string $value): string
+    {
+        $value = preg_replace('/api_key=[^&\s"\']+/i', 'api_key=[redacted]', $value) ?? $value;
+
+        return preg_replace('/SAM-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', '[redacted]', $value) ?? $value;
+    }
+
+    private function cleanDescription(string $html): string
+    {
+        $html = trim($html);
+
+        if ($html === '') {
+            return '';
+        }
+
+        $document = new \DOMDocument;
+        $previous = libxml_use_internal_errors(true);
+        $document->loadHTML(
+            '<?xml encoding="UTF-8"><div>'.$html.'</div>',
+            LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD,
+        );
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $allowed = ['div', 'p', 'br', 'ul', 'ol', 'li', 'strong', 'em', 'b', 'i', 'h1', 'h2', 'h3', 'h4', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'span'];
+        $wrapper = $document->getElementsByTagName('div')->item(0);
+
+        if (! $wrapper instanceof \DOMElement) {
+            return trim(strip_tags($html));
+        }
+
+        $this->sanitizeNode($wrapper, $allowed);
+        $result = '';
+
+        foreach ($wrapper->childNodes as $child) {
+            $result .= $document->saveHTML($child);
+        }
+
+        return trim($result);
+    }
+
+    /**
+     * @param  list<string>  $allowed
+     */
+    private function sanitizeNode(\DOMNode $node, array $allowed): void
+    {
+        if (! $node->hasChildNodes()) {
+            return;
+        }
+
+        for ($index = $node->childNodes->length - 1; $index >= 0; $index--) {
+            $child = $node->childNodes->item($index);
+
+            if (! $child instanceof \DOMElement) {
+                continue;
+            }
+
+            $name = strtolower($child->nodeName);
+
+            if (in_array($name, ['script', 'style', 'iframe', 'object', 'embed', 'form'], true)) {
+                $node->removeChild($child);
+
+                continue;
+            }
+
+            $this->sanitizeNode($child, $allowed);
+
+            if (! in_array($name, $allowed, true)) {
+                while ($child->firstChild) {
+                    $node->insertBefore($child->firstChild, $child);
+                }
+                $node->removeChild($child);
+
+                continue;
+            }
+
+            if (! $child->hasAttributes()) {
+                continue;
+            }
+
+            $remove = [];
+
+            foreach ($child->attributes as $attribute) {
+                $attributeName = strtolower($attribute->nodeName);
+
+                if ($name === 'a' && $attributeName === 'href' && preg_match('/^(https?:|mailto:)/i', trim((string) $attribute->nodeValue)) === 1) {
+                    continue;
+                }
+
+                $remove[] = $attribute->nodeName;
+            }
+
+            foreach ($remove as $attributeName) {
+                $child->removeAttribute($attributeName);
+            }
+        }
     }
 
     private function timeout(): int

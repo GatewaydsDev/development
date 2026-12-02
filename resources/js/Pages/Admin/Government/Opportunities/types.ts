@@ -38,6 +38,8 @@ export type OpportunityDetail = OpportunityRow & {
     place_of_performance_zip?: string | null;
     ui_link?: string | null;
     resource_links: string[];
+    scope_of_work?: string | null;
+    scope_error?: string | null;
     last_synced_at?: string | null;
     office: {
         city?: string | null;

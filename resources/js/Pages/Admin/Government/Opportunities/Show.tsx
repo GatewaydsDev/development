@@ -48,23 +48,23 @@ export default function Show({ opportunity }: ShowProps) {
     return (
         <AuthenticatedLayout
             header={
-                <div className="flex flex-col gap-3">
-                    <Button asChild variant="outline" className="w-fit">
+                <div className="flex min-w-0 flex-col gap-3">
+                    <Button asChild variant="outline" className="h-11 w-full sm:w-fit">
                         <Link href={route('admin.sam-gov.opportunities.index')}>
                             <ArrowLeftIcon className="size-4" />
                             Opportunities
                         </Link>
                     </Button>
                     <div>
-                        <nav className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                            <span>Government</span>
-                            <span>/</span>
-                            <span className="text-foreground">Opportunity</span>
-                        </nav>
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                                {opportunity.title}
-                            </h2>
+                    <nav className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
+                        <span>Government</span>
+                        <span>/</span>
+                        <span className="text-foreground">Opportunity</span>
+                    </nav>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <h2 className="min-w-0 text-lg font-semibold leading-tight wrap-break-word text-emerald-700 sm:text-xl dark:text-emerald-300">
+                            {opportunity.title}
+                        </h2>
                             <Badge variant={opportunity.status === 'Open' ? 'success' : opportunity.status === 'Closed' ? 'secondary' : 'outline'}>
                                 {opportunity.status}
                             </Badge>
@@ -75,8 +75,31 @@ export default function Show({ opportunity }: ShowProps) {
         >
             <Head title={opportunity.title} />
 
-            <div className="py-6 sm:py-8">
-                <div className="grid w-full gap-6 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
+            <div className="min-w-0 py-6 sm:py-8">
+                <div className="grid w-full min-w-0 grid-cols-1 gap-6 px-4 sm:px-6 xl:grid-cols-2 xl:px-8">
+                    <Card className="min-w-0 xl:col-span-2">
+                        <CardHeader>
+                            <CardTitle>Scope of work</CardTitle>
+                            <CardDescription>
+                                The description SAM.gov published for this notice. Attached files stay in Resource links.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            {opportunity.scope_error ? (
+                                <p className="text-sm text-destructive">{opportunity.scope_error}</p>
+                            ) : opportunity.scope_of_work ? (
+                                <div
+                                    className="max-w-full overflow-x-auto text-sm leading-6 wrap-break-word text-foreground [&_a]:break-all [&_a]:text-emerald-700 [&_a]:underline dark:[&_a]:text-emerald-300 [&_li]:ms-5 [&_ol]:mb-3 [&_ol]:list-decimal [&_p]:mb-3 [&_table]:w-full [&_ul]:mb-3 [&_ul]:list-disc"
+                                    dangerouslySetInnerHTML={{ __html: opportunity.scope_of_work }}
+                                />
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    SAM.gov did not publish a scope of work for this notice.
+                                </p>
+                            )}
+                        </CardContent>
+                    </Card>
+
                     <DetailCard title="Opportunity" description="The notice saved from SAM.gov.">
                         <Fact label="Title" value={opportunity.title} />
                         <Fact label="Notice ID" value={opportunity.notice_id} />
@@ -119,14 +142,14 @@ export default function Show({ opportunity }: ShowProps) {
                         {opportunity.resource_links.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No attachment links were published.</p>
                         ) : (
-                            <ul className="space-y-2 sm:col-span-2">
+                            <ul className="min-w-0 space-y-2 sm:col-span-2">
                                 {opportunity.resource_links.map((link) => (
-                                    <li key={link}>
+                                    <li key={link} className="min-w-0">
                                         <a
                                             href={link}
                                             target="_blank"
                                             rel="noreferrer"
-                                            className="text-sm font-medium wrap-break-word text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-300"
+                                            className="block text-sm font-medium break-all text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-300"
                                         >
                                             {link}
                                         </a>
@@ -136,7 +159,7 @@ export default function Show({ opportunity }: ShowProps) {
                         )}
                         {opportunity.ui_link && (
                             <div className="sm:col-span-2">
-                                <Button asChild>
+                                <Button asChild className="h-11 w-full sm:w-auto">
                                     <a href={opportunity.ui_link} target="_blank" rel="noreferrer">
                                         <ExternalLinkIcon className="size-4" />
                                         Open on SAM.gov
@@ -146,14 +169,14 @@ export default function Show({ opportunity }: ShowProps) {
                         )}
                     </DetailCard>
 
-                    <Card className="lg:col-span-2">
+                    <Card className="min-w-0 xl:col-span-2">
                         <CardHeader>
                             <CardTitle>Original API data</CardTitle>
                             <CardDescription>The SAM.gov opportunity record stored at the last sync.</CardDescription>
                         </CardHeader>
                         <CardContent>
                             {opportunity.raw_data ? (
-                                <pre className="max-h-[32rem] overflow-auto rounded-lg bg-muted p-4 text-xs leading-relaxed text-foreground">
+                                <pre className="max-h-[32rem] max-w-full overflow-auto rounded-lg bg-muted p-4 text-xs leading-relaxed break-all whitespace-pre-wrap text-foreground">
                                     {JSON.stringify(opportunity.raw_data, null, 2)}
                                 </pre>
                             ) : (
@@ -183,7 +206,7 @@ function DetailCard({
                 {description && <CardDescription>{description}</CardDescription>}
             </CardHeader>
             <CardContent>
-                <dl className="grid gap-4 sm:grid-cols-2">{children}</dl>
+                <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</dl>
             </CardContent>
         </Card>
     );
@@ -191,7 +214,7 @@ function DetailCard({
 
 function Fact({ label, value }: { label: string; value: string }) {
     return (
-        <div>
+        <div className="min-w-0">
             <dt className="text-sm text-muted-foreground">{label}</dt>
             <dd className="mt-1 font-medium wrap-break-word">{value}</dd>
         </div>

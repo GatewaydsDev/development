@@ -168,6 +168,7 @@ test('the government opportunities directory is available to bid viewers', funct
         'posted_date' => '2026-12-02 00:00:00',
         'response_deadline' => now()->addDays(10),
         'last_synced_at' => now(),
+        'scope_of_work' => '<p>Replace the museum doors and hardware.</p>',
         'raw_data' => [
             'noticeId' => 'notice-300',
             'active' => 'Yes',
@@ -196,8 +197,50 @@ test('the government opportunities directory is available to bid viewers', funct
             ->where('opportunity.notice_id', 'notice-300')
             ->where('opportunity.status', 'Open')
             ->where('opportunity.raw_data.noticeId', 'notice-300')
+            ->where('opportunity.scope_of_work', '<p>Replace the museum doors and hardware.</p>')
             ->missing('opportunity.raw_data.api_key')
         );
+});
+
+test('opening an opportunity stores the sam.gov scope of work without exposing the api key', function () {
+    config([
+        'services.sam_gov.description_url' => 'https://api.sam.gov/prod/opportunities/v1/noticedesc',
+        'services.sam_gov.api_key' => 'test-sam-key',
+        'services.sam_gov.retry_times' => 1,
+    ]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://api.sam.gov/prod/opportunities/v1/noticedesc*' => Http::response([
+            'description' => '<p>Install the secure doors.</p><script>alert(1)</script><a href="javascript:alert(1)">bad</a><a href="https://sam.gov/scope">scope file</a><p>See the attached scope.</p>',
+        ]),
+    ]);
+    $opportunity = SamGovOpportunity::query()->create([
+        'notice_id' => 'notice-scope',
+        'title' => 'Secure door scope',
+    ]);
+
+    $this->actingAs(samGovAdmin())
+        ->get(route('admin.sam-gov.opportunities.show', $opportunity))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('opportunity.scope_of_work', fn (mixed $value): bool => is_string($value)
+                && str_contains($value, 'Install the secure doors.')
+                && str_contains($value, 'See the attached scope.')
+                && str_contains($value, 'https://sam.gov/scope')
+                && ! str_contains(strtolower($value), '<script')
+                && ! str_contains(strtolower($value), 'javascript:')
+                && ! str_contains($value, 'alert(1)')
+                && ! str_contains($value, 'test-sam-key'))
+            ->where('opportunity.scope_error', null)
+        );
+
+    expect($opportunity->fresh()->scope_of_work)->toContain('Install the secure doors.');
+
+    $this->actingAs(samGovAdmin())
+        ->get(route('admin.sam-gov.opportunities.show', $opportunity))
+        ->assertOk();
+
+    Http::assertSentCount(1);
 });
 
 test('opportunity filters search the local database', function () {

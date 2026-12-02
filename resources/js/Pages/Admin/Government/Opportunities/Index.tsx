@@ -24,7 +24,18 @@ type IndexProps = {
 };
 
 const fieldClassName =
-    'h-11 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring';
+    'h-11 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+const sortChoices = [
+    ['posted_date', 'Posted date'],
+    ['response_deadline', 'Response deadline'],
+    ['title', 'Opportunity title'],
+    ['solicitation_number', 'Solicitation number'],
+    ['agency', 'Agency'],
+    ['type', 'Type'],
+    ['location', 'Location'],
+    ['status', 'Status'],
+] as const;
 
 const formatWhen = (value?: string | null) => {
     if (!value) {
@@ -86,12 +97,12 @@ export default function Index({ filters, summary, opportunities, states, types }
         <AuthenticatedLayout
             header={
                 <div>
-                    <nav className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                    <nav className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
                         <span>Government</span>
                         <span>/</span>
                         <span className="text-foreground">Opportunities</span>
                     </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                    <h2 className="text-lg font-semibold leading-tight wrap-break-word text-emerald-700 sm:text-xl dark:text-emerald-300">
                         Government opportunities
                     </h2>
                 </div>
@@ -99,16 +110,16 @@ export default function Index({ filters, summary, opportunities, states, types }
         >
             <Head title="Government opportunities" />
 
-            <div className="py-6 sm:py-8">
-                <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="min-w-0 py-6 sm:py-8">
+                <div className="flex w-full min-w-0 flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         <Stat label="Total opportunities" value={summary.total} />
                         <Stat label="New opportunities" value={summary.new} detail="Posted in the last 7 days" />
                         <Stat label="Upcoming deadlines" value={summary.upcoming_deadlines} detail="Response date still ahead" />
                         <Stat label="States" value={summary.by_state.length} detail="Places of performance saved" />
                     </div>
 
-                    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
+                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(16rem,0.8fr)]">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Opportunities by state</CardTitle>
@@ -151,8 +162,8 @@ export default function Index({ filters, summary, opportunities, states, types }
                                             href={route('admin.sam-gov.opportunities.show', opportunity.id)}
                                             className="block rounded-lg border border-border px-3 py-2 transition hover:bg-muted/50"
                                         >
-                                            <p className="font-medium leading-snug">{opportunity.title}</p>
-                                            <p className="mt-1 text-sm text-muted-foreground">
+                                            <p className="font-medium leading-snug wrap-break-word">{opportunity.title}</p>
+                                            <p className="mt-1 text-sm text-muted-foreground wrap-break-word">
                                                 {formatWhen(opportunity.posted_date)} · {opportunity.location}
                                             </p>
                                         </Link>
@@ -173,7 +184,7 @@ export default function Index({ filters, summary, opportunities, states, types }
                             </CardDescription>
                         </CardHeader>
                         <CardContent>
-                            <form onSubmit={search} className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                            <form onSubmit={search} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                                 <Field label="Keywords">
                                     <input
                                         value={form.keywords}
@@ -246,12 +257,12 @@ export default function Index({ filters, summary, opportunities, states, types }
                                         className={fieldClassName}
                                     />
                                 </Field>
-                                <div className="flex flex-col gap-2 sm:flex-row md:col-span-2 xl:col-span-4">
-                                    <Button type="submit">
+                                <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row xl:col-span-4">
+                                    <Button type="submit" className="h-11 w-full sm:w-auto">
                                         <SearchIcon className="size-4" />
                                         Search
                                     </Button>
-                                    <Button asChild variant="outline">
+                                    <Button asChild variant="outline" className="h-11 w-full sm:w-auto">
                                         <Link href={route('admin.sam-gov.opportunities.index')}>Clear</Link>
                                     </Button>
                                 </div>
@@ -265,8 +276,42 @@ export default function Index({ filters, summary, opportunities, states, types }
                             <CardDescription>{opportunities.total} matching saved notices.</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            <div className="overflow-x-auto">
-                                <table className="min-w-full text-left text-sm">
+                            <label className="grid gap-1 text-sm font-medium xl:hidden">
+                                <span>Sort</span>
+                                <select
+                                    value={`${filters.sort}:${filters.direction}`}
+                                    onChange={(event) => {
+                                        const [sort, direction] = event.target.value.split(':');
+                                        router.get(
+                                            route('admin.sam-gov.opportunities.search'),
+                                            queryFor(filters, {
+                                                sort,
+                                                direction: direction === 'asc' ? 'asc' : 'desc',
+                                            }),
+                                            { preserveState: true, replace: true },
+                                        );
+                                    }}
+                                    className={fieldClassName}
+                                >
+                                    {sortChoices.flatMap(([column, label]) => [
+                                        <option key={`${column}:desc`} value={`${column}:desc`}>{label}, newest or Z to A</option>,
+                                        <option key={`${column}:asc`} value={`${column}:asc`}>{label}, oldest or A to Z</option>,
+                                    ])}
+                                </select>
+                            </label>
+                            <div className="space-y-3 xl:hidden">
+                                {opportunities.data.length === 0 ? (
+                                    <p className="px-1 py-8 text-center text-sm text-muted-foreground">
+                                        No saved opportunities match these filters.
+                                    </p>
+                                ) : (
+                                    opportunities.data.map((opportunity) => (
+                                        <OpportunityCard key={opportunity.id} opportunity={opportunity} />
+                                    ))
+                                )}
+                            </div>
+                            <div className="hidden xl:block">
+                                <table className="w-full text-left text-sm">
                                     <thead className="text-xs uppercase tracking-wide text-muted-foreground">
                                         <tr>
                                             <SortHeader label="Opportunity title" column="title" filters={filters} />
@@ -311,7 +356,7 @@ export default function Index({ filters, summary, opportunities, states, types }
                                     event.preventDefault();
                                     router.post(route('admin.sam-gov.opportunities.sync'), syncForm, { preserveScroll: true });
                                 }}
-                                className="grid gap-3 md:grid-cols-[1fr_1fr_auto]"
+                                className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
                             >
                                 <Field label="Posted from">
                                     <input
@@ -331,8 +376,8 @@ export default function Index({ filters, summary, opportunities, states, types }
                                         className={fieldClassName}
                                     />
                                 </Field>
-                                <div className="flex items-end">
-                                    <Button type="submit" className="h-11 w-full md:w-auto">Sync</Button>
+                                <div className="flex items-end sm:col-span-2 xl:col-span-1">
+                                    <Button type="submit" className="h-11 w-full xl:w-auto">Sync</Button>
                                 </div>
                             </form>
                         </CardContent>
@@ -357,7 +402,7 @@ function Stat({ label, value, detail }: { label: string; value: number; detail?:
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
     return (
-        <label className="grid gap-1 text-sm font-medium">
+        <label className="grid min-w-0 gap-1 text-sm font-medium">
             <span>{label}</span>
             {children}
         </label>
@@ -393,25 +438,64 @@ function SortHeader({
 function OpportunityTableRow({ opportunity }: { opportunity: OpportunityRow }) {
     return (
         <tr className="border-t border-border align-top">
-            <td className="min-w-64 px-3 py-3">
+            <td className="max-w-64 px-3 py-3">
                 <Link
                     href={route('admin.sam-gov.opportunities.show', opportunity.id)}
-                    className="font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                    className="font-medium wrap-break-word text-emerald-700 hover:underline dark:text-emerald-300"
                 >
                     {opportunity.title}
                 </Link>
             </td>
-            <td className="px-3 py-3">{opportunity.solicitation_number || 'Not listed'}</td>
-            <td className="min-w-48 px-3 py-3">{opportunity.agency || 'Not listed'}</td>
+            <td className="px-3 py-3 wrap-break-word">{opportunity.solicitation_number || 'Not listed'}</td>
+            <td className="max-w-48 px-3 py-3 wrap-break-word">{opportunity.agency || 'Not listed'}</td>
             <td className="px-3 py-3">{opportunity.type || 'Not listed'}</td>
             <td className="whitespace-nowrap px-3 py-3">{formatWhen(opportunity.posted_date)}</td>
             <td className="whitespace-nowrap px-3 py-3">{formatWhen(opportunity.response_deadline)}</td>
-            <td className="px-3 py-3">{opportunity.location}</td>
+            <td className="px-3 py-3 wrap-break-word">{opportunity.location}</td>
             <td className="px-3 py-3">
-                <Badge variant={opportunity.status === 'Open' ? 'success' : opportunity.status === 'Closed' ? 'secondary' : 'outline'}>
-                    {opportunity.status}
-                </Badge>
+                <StatusBadge status={opportunity.status} />
             </td>
         </tr>
+    );
+}
+
+function OpportunityCard({ opportunity }: { opportunity: OpportunityRow }) {
+    return (
+        <article className="rounded-xl border border-border bg-background p-4">
+            <div className="flex items-start justify-between gap-3">
+                <Link
+                    href={route('admin.sam-gov.opportunities.show', opportunity.id)}
+                    className="min-w-0 font-medium leading-snug wrap-break-word text-emerald-700 hover:underline dark:text-emerald-300"
+                >
+                    {opportunity.title}
+                </Link>
+                <StatusBadge status={opportunity.status} />
+            </div>
+            <dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <CardFact label="Solicitation number" value={opportunity.solicitation_number || 'Not listed'} />
+                <CardFact label="Agency" value={opportunity.agency || 'Not listed'} />
+                <CardFact label="Type" value={opportunity.type || 'Not listed'} />
+                <CardFact label="Posted date" value={formatWhen(opportunity.posted_date)} />
+                <CardFact label="Response deadline" value={formatWhen(opportunity.response_deadline)} />
+                <CardFact label="Location" value={opportunity.location} />
+            </dl>
+        </article>
+    );
+}
+
+function CardFact({ label, value }: { label: string; value: string }) {
+    return (
+        <div className="min-w-0">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="mt-0.5 font-medium wrap-break-word">{value}</dd>
+        </div>
+    );
+}
+
+function StatusBadge({ status }: { status: string }) {
+    return (
+        <Badge variant={status === 'Open' ? 'success' : status === 'Closed' ? 'secondary' : 'outline'} className="shrink-0">
+            {status}
+        </Badge>
     );
 }

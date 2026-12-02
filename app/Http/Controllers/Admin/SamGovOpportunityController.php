@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\SamGovException;
 use App\Http\Controllers\Controller;
 use App\Models\SamGovOpportunity;
+use App\Services\SamGov\SamGovApiService;
 use App\Services\SamGov\SamGovOpportunitySync;
 use App\Support\BidAccess;
 use Carbon\Carbon;
@@ -48,12 +49,28 @@ class SamGovOpportunityController extends Controller
         return $this->page($request);
     }
 
-    public function show(Request $request, SamGovOpportunity $samGovOpportunity): Response
+    public function show(Request $request, SamGovOpportunity $samGovOpportunity, SamGovApiService $samGov): Response
     {
         abort_unless(BidAccess::canView($request->user()), 403);
 
+        $scopeError = null;
+
+        if ($samGovOpportunity->scope_of_work === null) {
+            try {
+                $samGovOpportunity->forceFill([
+                    'scope_of_work' => $samGov->noticeDescription((string) $samGovOpportunity->notice_id),
+                ])->save();
+            } catch (SamGovException $exception) {
+                $scopeError = $exception->getMessage();
+            }
+        }
+
         return Inertia::render('Admin/Government/Opportunities/Show', [
-            'opportunity' => $this->detail($samGovOpportunity),
+            'opportunity' => [
+                ...$this->detail($samGovOpportunity),
+                'scope_of_work' => $samGovOpportunity->scope_of_work,
+                'scope_error' => $scopeError,
+            ],
         ]);
     }
 
