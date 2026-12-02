@@ -80,6 +80,10 @@ class ProductSecureStore
 
         return [
             ...$attributes,
+            'kind' => $product->kind,
+            'stc_rating' => $product->stc_rating,
+            'fire_label' => $product->fire_label,
+            'thickness' => $product->thickness,
             'manufacturer_name' => $product->manufacturer?->name,
             'category_name' => $product->category?->name,
             'subcategory_name' => $product->subcategory?->name,

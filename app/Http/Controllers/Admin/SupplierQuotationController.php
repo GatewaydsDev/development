@@ -809,18 +809,25 @@ class SupplierQuotationController extends Controller
     private function products(): array
     {
         return Product::query()
-            ->with(['manufacturer:id,name', 'category:id,name', 'subcategory:id,name'])
+            ->with([
+                'manufacturer:id,name',
+                'category:id,name',
+                'subcategory:id,name',
+                'productKind:id,name',
+                'productFireLabel:id,name',
+                'productThickness:id,name',
+            ])
             ->orderBy('name')
             ->get([
                 'id',
                 'name',
-                'kind',
+                'kind_id',
                 'manufacturer_id',
                 'product_category_id',
                 'product_subcategory_id',
                 'ada',
-                'fire_label',
-                'thickness',
+                'fire_label_id',
+                'thickness_id',
                 'price',
             ])
             ->map(fn (Product $product): array => $this->productOption($product))

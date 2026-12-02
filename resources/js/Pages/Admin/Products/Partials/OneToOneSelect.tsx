@@ -4,7 +4,14 @@ import { cn } from '@/lib/utils';
 import { ChevronDownIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-export const stcRatingChoices = ['30', '35', '40', '45', '50', '55'];
+export const stcRatingChoices = [
+    'STC 30',
+    'STC 35',
+    'STC 40',
+    'STC 45',
+    'STC 50',
+    'STC 55',
+];
 
 export const fireLabelChoices = [
     '20 min',

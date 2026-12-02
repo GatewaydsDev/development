@@ -173,7 +173,7 @@ class BidController extends Controller
             'assignee:id,name',
             'stages.type',
             'scopes.title',
-            'scopes.products.product',
+            'scopes.products.product.productKind',
             'scopes.products.service',
             'pricings.items.status',
             'revisions.user:id,name',
@@ -217,7 +217,7 @@ class BidController extends Controller
             'assignee:id,name',
             'stages.type',
             'scopes.title',
-            'scopes.products.product',
+            'scopes.products.product.productKind',
             'scopes.products.service',
             'pricings.items.status',
             'revisions.user:id,name',
@@ -1298,9 +1298,9 @@ class BidController extends Controller
                 ])
                 ->all(),
             'products' => Product::query()
-                ->whereIn('kind', Product::KINDS)
-                ->with(['statePrices.taxState'])
-                ->orderBy('kind')
+                ->whereKindIn(Product::KINDS)
+                ->with(['statePrices.taxState', 'productKind:id,name'])
+                ->orderByKindName()
                 ->orderBy('name')
                 ->get()
                 ->map(fn (Product $product): array => [
@@ -1479,7 +1479,7 @@ class BidController extends Controller
                 'assignee:id,name',
                 'stages.type',
                 'scopes.title',
-                'scopes.products.product',
+                'scopes.products.product.productKind',
                 'scopes.products.service',
                 'pricings.items',
             ])

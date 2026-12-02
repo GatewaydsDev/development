@@ -2,6 +2,7 @@ import InputError from '@/Components/InputError';
 import MaskedDecimalInput from '@/Components/MaskedDecimalInput';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
+import { stcRatingLabel } from '@/lib/productSpecs';
 import { cn } from '@/lib/utils';
 import {
     AppWindowIcon,
@@ -113,7 +114,7 @@ function SelectedProductCard({
     ].map((value) => text(value)).filter(Boolean).join(' - ');
     const chips = [
         { icon: HashIcon, label: product.sku ? `SKU ${product.sku}` : '' },
-        { icon: AudioLinesIcon, label: product.stc_rating ? `STC ${product.stc_rating}` : '' },
+        { icon: AudioLinesIcon, label: stcRatingLabel(product.stc_rating) },
         { icon: FlameIcon, label: product.fire_label ? `Fire ${product.fire_label}` : '' },
         { icon: RulerIcon, label: product.thickness ? product.thickness : '' },
         { icon: AppWindowIcon, label: [product.glass_type, product.glazing_type, product.seal].map((value) => text(value)).filter(Boolean).join(' · ') },

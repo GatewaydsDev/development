@@ -278,7 +278,7 @@ class QuickSearch
     private static function products(string $like): array
     {
         return Product::query()
-            ->with('manufacturer:id,name')
+            ->with(['manufacturer:id,name', 'productKind:id,name'])
             ->where(function ($query) use ($like): void {
                 $query->where('name', 'like', $like)
                     ->orWhere('sku', 'like', $like)

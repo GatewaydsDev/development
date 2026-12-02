@@ -856,6 +856,10 @@ class TakeoffController extends Controller
                 'glassType:id,name',
                 'glazingType:id,name',
                 'seal:id,name',
+                'productKind:id,name',
+                'productStcRating:id,name',
+                'productFireLabel:id,name',
+                'productThickness:id,name',
             ])
             ->orderBy('name')
             ->limit(400)
@@ -867,12 +871,12 @@ class TakeoffController extends Controller
                 'manufacturer_id',
                 'product_category_id',
                 'product_subcategory_id',
-                'kind',
-                'fire_label',
-                'stc_rating',
+                'kind_id',
+                'fire_label_id',
+                'stc_rating_id',
                 'ada',
                 'rf_shielding',
-                'thickness',
+                'thickness_id',
                 'window_glass_type_id',
                 'window_glazing_type_id',
                 'window_seal_id',
@@ -942,7 +946,7 @@ class TakeoffController extends Controller
         $term = trim((string) $request->query('q', ''));
 
         $products = Product::query()
-            ->with('manufacturer:id,name')
+            ->with(['manufacturer:id,name', 'productKind:id,name'])
             ->when($term !== '', function ($query) use ($term): void {
                 $query->where(function ($query) use ($term): void {
                     $query->where('name', 'like', '%'.$term.'%')
@@ -951,7 +955,7 @@ class TakeoffController extends Controller
             })
             ->orderBy('name')
             ->limit(20)
-            ->get(['id', 'name', 'manufacturer_id', 'kind']);
+            ->get(['id', 'name', 'manufacturer_id', 'kind_id']);
 
         return response()->json($products->map(fn (Product $product): array => [
             'id' => $product->id,

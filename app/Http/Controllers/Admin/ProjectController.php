@@ -1751,10 +1751,11 @@ class ProjectController extends Controller
                 ])
                 ->all(),
             'products' => Product::query()
-                ->whereIn('kind', Product::KINDS)
-                ->orderBy('kind')
+                ->whereKindIn(Product::KINDS)
+                ->with('productKind:id,name')
+                ->orderByKindName()
                 ->orderBy('name')
-                ->get(['id', 'name', 'abbreviation', 'kind'])
+                ->get(['id', 'name', 'abbreviation', 'kind_id'])
                 ->map(fn (Product $product): array => [
                     'id' => $product->id,
                     'name' => $product->name,

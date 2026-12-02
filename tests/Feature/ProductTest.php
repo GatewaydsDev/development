@@ -14,6 +14,8 @@ use App\Models\DoorPanel;
 use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductKind;
+use Illuminate\Support\Facades\Schema;
 use App\Models\ProductOperation;
 use App\Models\ProductSubcategory;
 use App\Models\ProductModel;
@@ -365,7 +367,7 @@ test('a window can be created after the door type with reusable parts', function
     expect($window->product_type_id)->toBe($windowType->id);
     expect($window->parts)->toHaveCount(1);
     expect($window->parts->first()?->name)->toBe('RF glazing');
-    expect($window->stc_rating)->toBe('46');
+    expect($window->stc_rating)->toBe('STC 46');
     expect($window->thickness)->toBe('14"');
     expect($window->area_tested)->toBe('18 SQ. FT.');
     expect($window->glazingType?->name)->toBe('Neoprene');
@@ -725,7 +727,16 @@ test('a door can be created with construction ratings', function () {
     expect($door->thresholds->pluck('name')->all())->toEqual(['¼″ aluminum threshold']);
     expect($door->handings->pluck('name')->all())->toEqualCanonicalizing(['Left Hand', 'Right Hand']);
     expect($door->rf_shielding)->toBe('60 dB');
-    expect($door->stc_rating)->toBe('52');
+    expect($door->kind_id)->toBe(ProductKind::idFor(Product::KIND_DOOR));
+    expect($door->productKind?->name)->toBe(Product::KIND_DOOR);
+    expect($door->productStcRating?->name)->toBe('STC 52');
+    expect($door->productFireLabel?->name)->toBe('90 min');
+    expect($door->productThickness?->name)->toBe('1 3/4"');
+    expect(Schema::hasColumn('products', 'kind'))->toBeFalse();
+    expect(Schema::hasColumn('products', 'stc_rating'))->toBeFalse();
+    expect(Schema::hasColumn('products', 'fire_label'))->toBeFalse();
+    expect(Schema::hasColumn('products', 'thickness'))->toBeFalse();
+    expect($door->stc_rating)->toBe('STC 52');
     expect((bool) $door->ada)->toBeTrue();
     expect($door->fire_label)->toBe('90 min');
     expect($door->thickness)->toBe('1 3/4"');
@@ -1148,6 +1159,7 @@ test('a product document stores relations as lists and dates as month day year',
     $document = ProductSecureStore::document($product);
 
     expect($document['name'])->toBe('Secure door');
+    expect($document['kind'])->toBe(Product::KIND_DOOR);
     expect($document['created_on'])->toBe('12/01/2026');
     expect($document['updated_on'])->toBe('12/01/2026');
     expect($document['configurations'])->toBe([
@@ -1156,4 +1168,18 @@ test('a product document stores relations as lists and dates as month day year',
     expect($document['frames'])->toBe([]);
     expect($document['parts'])->toBe([]);
     expect($document['operations'])->toBe([]);
+});
+
+test('stc ratings keep the STC label and the number, and thicknesses use plain fractions', function () {
+    $product = Product::create([
+        'name' => 'Clean specs',
+        'kind' => Product::KIND_DOOR,
+        'stc_rating' => 'stc-49 extra',
+        'thickness' => '1 ¾"',
+    ]);
+
+    expect($product->stc_rating)->toBe('STC 49');
+    expect($product->thickness)->toBe('1 3/4"');
+    expect($product->productStcRating?->name)->toBe('STC 49');
+    expect($product->productThickness?->name)->toBe('1 3/4"');
 });

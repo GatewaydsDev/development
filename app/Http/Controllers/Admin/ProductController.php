@@ -17,6 +17,10 @@ use App\Models\DoorHanding;
 use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductFireLabel;
+use App\Models\ProductKind;
+use App\Models\ProductStcRating;
+use App\Models\ProductThickness;
 use App\Models\ProductOperation;
 use App\Models\ProductSubcategory;
 use App\Models\ProductModel;
@@ -737,8 +741,6 @@ class ProductController extends Controller
      */
     private function validatedProduct(Request $request, ?Product $product = null): array
     {
-        $isWindowRequest = ProductType::query()->find((int) $request->input('product_type_id'))?->kind() === Product::KIND_WINDOW;
-
         $rules = [
             'manufacturer_id' => [
                 'required',
@@ -802,14 +804,7 @@ class ProductController extends Controller
             'description' => ['nullable', 'string', 'max:65000'],
             'notes' => ['nullable', 'string', 'max:65000'],
             'rf_shielding' => ['nullable', 'string', 'max:255'],
-            'stc_rating' => [
-                'nullable',
-                Rule::when(
-                    $isWindowRequest && $request->filled('stc_rating'),
-                    ['integer', 'min:0', 'max:999'],
-                ),
-                Rule::when(! $isWindowRequest, ['string', 'max:255']),
-            ],
+            'stc_rating' => ['nullable', 'string', 'max:255'],
             'ada' => ['nullable', 'boolean'],
             'fire_label' => ['nullable', 'string', 'max:255'],
             'thickness' => ['nullable', 'string', 'max:255'],
@@ -939,7 +934,7 @@ class ProductController extends Controller
                 'required',
                 'integer',
                 'distinct',
-                Rule::exists(Product::class, 'id')->where('kind', Product::KIND_PART),
+                Rule::exists(Product::class, 'id')->where('kind_id', ProductKind::idFor(Product::KIND_PART)),
             ],
         ];
 
@@ -1013,9 +1008,7 @@ class ProductController extends Controller
             'description' => $validated['description'] ?? null,
             'notes' => $validated['notes'] ?? null,
             'rf_shielding' => $isDoor ? ($this->nullableString($validated['rf_shielding'] ?? null)) : null,
-            'stc_rating' => $isWindow && isset($validated['stc_rating']) && $validated['stc_rating'] !== '' && $validated['stc_rating'] !== null
-                ? (string) (int) $validated['stc_rating']
-                : ($isDoor ? ($this->nullableString($validated['stc_rating'] ?? null)) : null),
+            'stc_rating' => $isAssembly ? ($this->nullableString($validated['stc_rating'] ?? null)) : null,
             'ada' => $isDoor ? $this->nullableBoolean($validated['ada'] ?? null) : null,
             'fire_label' => $isDoor ? ($this->nullableString($validated['fire_label'] ?? null)) : null,
             'thickness' => $isAssembly ? ($this->nullableString($validated['thickness'] ?? null)) : null,
@@ -1527,6 +1520,10 @@ class ProductController extends Controller
                 'creator:id,name',
                 'editor:id,name',
                 'operations.user:id,name',
+                'productKind:id,name',
+                'productStcRating:id,name',
+                'productFireLabel:id,name',
+                'productThickness:id,name',
             ])
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($query) use ($search): void {
@@ -1536,8 +1533,12 @@ class ProductController extends Controller
                         ->orWhere('description', 'like', "%{$search}%")
                         ->orWhere('notes', 'like', "%{$search}%")
                         ->orWhere('rf_shielding', 'like', "%{$search}%")
-                        ->orWhere('stc_rating', 'like', "%{$search}%")
-                        ->orWhere('fire_label', 'like', "%{$search}%")
+                        ->orWhereHas('productStcRating', function ($query) use ($search): void {
+                            $query->where('name', 'like', "%{$search}%");
+                        })
+                        ->orWhereHas('productFireLabel', function ($query) use ($search): void {
+                            $query->where('name', 'like', "%{$search}%");
+                        })
                         ->orWhere('area_tested', 'like', "%{$search}%")
                         ->orWhere('weight', 'like', "%{$search}%")
                         ->orWhereHas('productModel', function ($query) use ($search): void {
@@ -2020,9 +2021,9 @@ class ProductController extends Controller
                     'name' => $manufacturer->name,
                 ])
                 ->all(),
-            'thicknesses' => $this->distinctColumnValues('thickness'),
-            'stcRatings' => $this->distinctColumnValues('stc_rating'),
-            'fireLabels' => $this->distinctColumnValues('fire_label'),
+            'thicknesses' => ProductThickness::query()->orderBy('name')->pluck('name')->all(),
+            'stcRatings' => ProductStcRating::query()->orderBy('name')->pluck('name')->all(),
+            'fireLabels' => ProductFireLabel::query()->orderBy('name')->pluck('name')->all(),
             'frames' => $this->namedCatalogOptions(DoorFrame::class),
             'panels' => $this->namedCatalogOptions(DoorPanel::class),
             'finishes' => $this->namedCatalogOptions(DoorFinish::class),
@@ -2044,7 +2045,7 @@ class ProductController extends Controller
             'glazingTypes' => $this->namedCatalogOptions(WindowGlazingType::class),
             'seals' => $this->namedCatalogOptions(WindowSeal::class),
             'parts' => Product::query()
-                ->where('kind', Product::KIND_PART)
+                ->whereKind(Product::KIND_PART)
                 ->when($product, fn ($query) => $query->where('id', '!=', $product->id))
                 ->orderBy('name')
                 ->get(['id', 'name', 'abbreviation', 'description'])
@@ -2126,19 +2127,5 @@ class ProductController extends Controller
             ->whereRaw('LOWER(name) = ?', [$normalized])
             ->when($product, fn (Builder $query) => $query->whereKeyNot($product->id))
             ->exists();
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function distinctColumnValues(string $column): array
-    {
-        return Product::query()
-            ->whereNotNull($column)
-            ->where($column, '!=', '')
-            ->distinct()
-            ->orderBy($column)
-            ->pluck($column)
-            ->all();
     }
 }

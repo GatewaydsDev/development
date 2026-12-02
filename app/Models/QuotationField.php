@@ -80,6 +80,10 @@ class QuotationField extends Model
     {
         $product->loadMissing([
             'manufacturer',
+            'productKind',
+            'productStcRating',
+            'productFireLabel',
+            'productThickness',
             'configurations',
             'handings',
             'constructions',

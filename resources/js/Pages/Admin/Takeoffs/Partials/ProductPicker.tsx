@@ -1,3 +1,4 @@
+import { stcRatingLabel } from '@/lib/productSpecs';
 import { cn } from '@/lib/utils';
 import { ChevronDownIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -29,7 +30,7 @@ function productChoice(product: CatalogProduct) {
         group: [text(product.category_name), text(product.subcategory_name)].filter(Boolean).join(' - '),
         identity: [text(product.supplier_name), text(product.name)].filter(Boolean).join(' - '),
         specs: [
-            text(product.stc_rating) ? `STC ${text(product.stc_rating)}` : '',
+            stcRatingLabel(text(product.stc_rating)),
             ada,
             text(product.fire_label) ? `Fire ${text(product.fire_label)}` : '',
             text(product.thickness),

@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
 use App\Support\ProductSecureStore;
+use App\Support\ProductSpec;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -38,13 +40,17 @@ class Product extends Model
         'abbreviation',
         'sku',
         'kind',
+        'kind_id',
         'description',
         'notes',
         'rf_shielding',
         'stc_rating',
+        'stc_rating_id',
         'ada',
         'fire_label',
+        'fire_label_id',
         'thickness',
+        'thickness_id',
         'area_tested',
         'weight',
         'window_glass_type_id',
@@ -57,6 +63,13 @@ class Product extends Model
         'tax_rate',
         'created_by',
         'updated_by',
+    ];
+
+    protected $appends = [
+        'kind',
+        'stc_rating',
+        'fire_label',
+        'thickness',
     ];
 
     protected function casts(): array
@@ -138,6 +151,26 @@ class Product extends Model
     public function productModel(): BelongsTo
     {
         return $this->belongsTo(ProductModel::class);
+    }
+
+    public function productKind(): BelongsTo
+    {
+        return $this->belongsTo(ProductKind::class, 'kind_id');
+    }
+
+    public function productStcRating(): BelongsTo
+    {
+        return $this->belongsTo(ProductStcRating::class, 'stc_rating_id');
+    }
+
+    public function productFireLabel(): BelongsTo
+    {
+        return $this->belongsTo(ProductFireLabel::class, 'fire_label_id');
+    }
+
+    public function productThickness(): BelongsTo
+    {
+        return $this->belongsTo(ProductThickness::class, 'thickness_id');
     }
 
     public function parts(): BelongsToMany
@@ -273,6 +306,71 @@ class Product extends Model
         $this->name = $model->name;
     }
 
+    public function scopeWhereKind(Builder $query, string $kind): Builder
+    {
+        return $query->where('kind_id', ProductKind::idFor($kind));
+    }
+
+    public function scopeWhereKindIn(Builder $query, array $kinds): Builder
+    {
+        $ids = array_values(array_filter(array_map(
+            fn (string $kind): ?int => ProductKind::idFor($kind),
+            $kinds,
+        )));
+
+        return $query->whereIn('kind_id', $ids === [] ? [0] : $ids);
+    }
+
+    public function scopeOrderByKindName(Builder $query, string $direction = 'asc'): Builder
+    {
+        $direction = strtolower($direction) === 'desc' ? 'desc' : 'asc';
+
+        return $query->orderBy(
+            ProductKind::query()->select('name')->whereColumn('product_kinds.id', 'products.kind_id'),
+            $direction,
+        );
+    }
+
+    public function getKindAttribute(): ?string
+    {
+        return $this->lookupName('kind_id', 'productKind');
+    }
+
+    public function setKindAttribute(mixed $value): void
+    {
+        $this->assignLookup('kind_id', 'productKind', ProductKind::class, $value);
+    }
+
+    public function getStcRatingAttribute(): ?string
+    {
+        return $this->lookupName('stc_rating_id', 'productStcRating');
+    }
+
+    public function setStcRatingAttribute(mixed $value): void
+    {
+        $this->assignLookup('stc_rating_id', 'productStcRating', ProductStcRating::class, ProductSpec::stc($value));
+    }
+
+    public function getFireLabelAttribute(): ?string
+    {
+        return $this->lookupName('fire_label_id', 'productFireLabel');
+    }
+
+    public function setFireLabelAttribute(mixed $value): void
+    {
+        $this->assignLookup('fire_label_id', 'productFireLabel', ProductFireLabel::class, $value);
+    }
+
+    public function getThicknessAttribute(): ?string
+    {
+        return $this->lookupName('thickness_id', 'productThickness');
+    }
+
+    public function setThicknessAttribute(mixed $value): void
+    {
+        $this->assignLookup('thickness_id', 'productThickness', ProductThickness::class, ProductSpec::thickness($value));
+    }
+
     public function syncKindAndType(): void
     {
         if (! $this->product_type_id) {
@@ -308,6 +406,24 @@ class Product extends Model
     public function isPart(): bool
     {
         return $this->kind === self::KIND_PART;
+    }
+
+    private function lookupName(string $foreignKey, string $relation): ?string
+    {
+        $id = $this->attributes[$foreignKey] ?? null;
+
+        if ($id === null || $id === '') {
+            return null;
+        }
+
+        return $this->{$relation}?->name;
+    }
+
+    private function assignLookup(string $foreignKey, string $relation, string $modelClass, mixed $value): void
+    {
+        $name = is_scalar($value) ? trim((string) $value) : '';
+        $this->attributes[$foreignKey] = $name === '' ? null : $modelClass::idFor($name);
+        $this->unsetRelation($relation);
     }
 
     public function sellPriceForState(?string $projectState): ?float

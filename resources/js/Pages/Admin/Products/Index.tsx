@@ -14,6 +14,7 @@ import {
 } from '@/Components/ui/card';
 import { Head, Link, router } from '@inertiajs/react';
 import { applyMarkup, formatCurrency } from '@/lib/money';
+import { stcRatingLabel } from '@/lib/productSpecs';
 import { cn } from '@/lib/utils';
 import {
     ChevronDownIcon,
@@ -172,7 +173,7 @@ function DoorCatalogTable({ product }: { product: ProductPayload }) {
         return [{ ...group, items }];
     });
     const ratings = [
-        product.stc_rating ? `STC ${product.stc_rating}` : null,
+        stcRatingLabel(product.stc_rating) || null,
         product.ada === true
             ? 'ADA yes'
             : product.ada === false
