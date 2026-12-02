@@ -1,23 +1,13 @@
-import FormSection, { formRemoveButtonClassName } from '@/Components/ContactDirectory/FormSection';
-import RichTextEditor from '@/Components/RichTextEditor';
-import { notesToHtml } from '@/lib/notesHtml';
 import { productCatalogImage } from '@/lib/productCatalogImage';
 import { isScifConfigurationDoor } from '@/lib/productSpecs';
 import DoorProductSections from '@/Pages/Admin/Products/Partials/DoorProductSections';
 import WindowProductSections from '@/Pages/Admin/Products/Partials/WindowProductSections';
 import ProductCatalogImage from '@/Pages/Admin/Products/Partials/ProductCatalogImage';
-import OneToOneSelect, {
-    fireLabelChoices,
-    stcRatingChoices,
-    thicknessChoices,
-} from '@/Pages/Admin/Products/Partials/OneToOneSelect';
 import CreatableSelect from '@/Components/CreatableSelect';
 import FormActionFab from '@/Components/FormActionFab';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
-import { Badge } from '@/Components/ui/badge';
-import { Button } from '@/Components/ui/button';
 import {
     Card,
     CardContent,
@@ -28,26 +18,18 @@ import {
 import { cn } from '@/lib/utils';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from '@inertiajs/react';
-import {
-    CheckIcon,
-    FileTextIcon,
-    PlusIcon,
-    Trash2Icon,
-    XIcon,
-} from 'lucide-react';
+import { CheckIcon } from 'lucide-react';
 import { FormEventHandler, useEffect, useMemo, useRef, useState } from 'react';
 import {
     FieldErrors,
     FieldPath,
     PathValue,
-    useFieldArray,
     useForm,
     useWatch,
 } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import {
-    blankConstruction,
     productToFormData,
     type ProductFormData,
     type ProductOptions,
@@ -112,6 +94,11 @@ const schema = z.object({
     window_class_types: z.array(
         z.object({
             class_type_id: z.string(),
+        }),
+    ),
+    window_glasses: z.array(
+        z.object({
+            glass_type_id: z.string(),
         }),
     ),
     spec_pdf: z.union([z.instanceof(File), z.null()]),
@@ -205,7 +192,6 @@ function errorMessage(
 export default function ProductForm({
     action,
     method = 'post',
-    title,
     description,
     options,
     product,
@@ -214,8 +200,6 @@ export default function ProductForm({
         () => productToFormData(product),
         [product],
     );
-    const specPdfInputRef = useRef<HTMLInputElement>(null);
-
     const {
         control,
         handleSubmit,
@@ -226,33 +210,6 @@ export default function ProductForm({
     } = useForm<ProductFormData>({
         resolver: zodResolver(schema),
         defaultValues,
-    });
-
-    const {
-        fields: configurationFields,
-        append: appendConfiguration,
-        remove: removeConfiguration,
-    } = useFieldArray({
-        control,
-        name: 'configurations',
-    });
-
-    const {
-        fields: handingFields,
-        append: appendHanding,
-        remove: removeHanding,
-    } = useFieldArray({
-        control,
-        name: 'handings',
-    });
-
-    const {
-        fields: constructionFields,
-        append: appendConstruction,
-        remove: removeConstruction,
-    } = useFieldArray({
-        control,
-        name: 'constructions',
     });
 
     const data = useWatch({
@@ -268,10 +225,7 @@ export default function ProductForm({
     const isWindow = selectedKind === 'window';
     const isDoor = selectedKind === 'door';
     const isAssembly = isDoor || isWindow;
-    const typeName = selectedType?.name ?? 'product';
     const previousTypeNameRef = useRef(selectedType?.name ?? '');
-    const hasExistingPdf =
-        Boolean(product?.spec_pdf_url) && !data.remove_spec_pdf && !data.spec_pdf;
 
     const setData = <Field extends FieldPath<ProductFormData>>(
         field: Field,
@@ -361,6 +315,36 @@ export default function ProductForm({
 
             if (kind === 'door' && (data.ada ?? '') === '') {
                 setData('ada', '1');
+            }
+
+            if (kind === 'part') {
+                setData('configurations', []);
+                setData('frames', []);
+                setData('panels', []);
+                setData('finishes', []);
+                setData('hinges', []);
+                setData('sound_seals', []);
+                setData('vision_lights', []);
+                setData('thresholds', []);
+                setData('handings', []);
+                setData('constructions', []);
+                setData('window_stc_ratings', []);
+                setData('window_thicknesses', []);
+                setData('window_weights', []);
+                setData('window_class_types', []);
+                setData('window_glasses', []);
+                setData('stc_rating', '');
+                setData('fire_label', '');
+                setData('thickness', '');
+                setData('sci_standard', '');
+                setData('cam_lift_hinge', '');
+                setData('rf_shielding', '');
+                setData('area_tested', '');
+                setData('weight', '');
+                setData('ada', '');
+                setData('window_glass_type_id', '');
+                setData('window_glazing_type_id', '');
+                setData('window_seal_id', '');
             }
         }
     };
@@ -610,6 +594,7 @@ export default function ProductForm({
                         String(item.id) ===
                         String(values.product_subcategory_id ?? ''),
                 )?.name ?? '';
+            const isPart = !isDoor && !isWindow;
             const scifConfigurationDoor =
                 isDoor && isScifConfigurationDoor(subcategoryName);
             const payload = {
@@ -630,68 +615,99 @@ export default function ProductForm({
                     : isDoor
                       ? undefined
                       : values.parts.filter((part) => part.part_id.trim() !== ''),
-                window_stc_ratings: isWindow
-                    ? values.window_stc_ratings.filter(
-                          (item) => item.stc_rating_id.trim() !== '',
-                      )
-                    : undefined,
-                window_thicknesses: isWindow
-                    ? values.window_thicknesses.filter(
-                          (item) => item.thickness_id.trim() !== '',
-                      )
-                    : undefined,
-                window_weights: isWindow
-                    ? values.window_weights.filter(
-                          (item) => item.weight_id.trim() !== '',
-                      )
-                    : undefined,
-                window_class_types: isWindow
-                    ? values.window_class_types.filter(
-                          (item) => item.class_type_id.trim() !== '',
-                      )
-                    : undefined,
-                constructions: isDoor
-                    ? undefined
-                    : values.constructions.filter(
-                          (item) => item.construction_id.trim() !== '',
+                window_stc_ratings: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_stc_ratings.filter(
+                            (item) => item.stc_rating_id.trim() !== '',
+                        )
+                      : undefined,
+                window_thicknesses: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_thicknesses.filter(
+                            (item) => item.thickness_id.trim() !== '',
+                        )
+                      : undefined,
+                window_weights: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_weights.filter(
+                            (item) => item.weight_id.trim() !== '',
+                        )
+                      : undefined,
+                window_class_types: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_class_types.filter(
+                            (item) => item.class_type_id.trim() !== '',
+                        )
+                      : undefined,
+                window_glasses: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_glasses.filter(
+                            (item) => item.glass_type_id.trim() !== '',
+                        )
+                      : undefined,
+                constructions: isPart
+                    ? []
+                    : isDoor
+                      ? undefined
+                      : values.constructions.filter(
+                            (item) => item.construction_id.trim() !== '',
                       ),
-                configurations: isWindow
+                configurations: isPart || isWindow
                     ? []
                     : values.configurations.filter(
                           (item) => item.configuration_id.trim() !== '',
                       ),
-                frames: isDoor
-                    ? values.frames.filter((item) => item.frame_id.trim() !== '')
-                    : undefined,
-                panels: isDoor
-                    ? values.panels.filter((item) => item.panel_id.trim() !== '')
-                    : undefined,
-                finishes: isDoor
-                    ? values.finishes.filter((item) => item.finish_id.trim() !== '')
-                    : undefined,
-                hinges: isDoor
-                    ? scifConfigurationDoor
-                        ? []
-                        : values.hinges.filter((item) => item.hinge_id.trim() !== '')
-                    : undefined,
-                sound_seals: isDoor
-                    ? values.sound_seals.filter(
-                          (item) => item.sound_seal_id.trim() !== '',
-                      )
-                    : undefined,
-                vision_lights: isDoor
-                    ? scifConfigurationDoor
-                        ? []
-                        : values.vision_lights.filter(
-                              (item) => item.vision_light_id.trim() !== '',
-                          )
-                    : undefined,
-                thresholds: isDoor
-                    ? values.thresholds.filter(
-                          (item) => item.threshold_id.trim() !== '',
-                      )
-                    : undefined,
-                handings: scifConfigurationDoor
+                frames: isPart
+                    ? []
+                    : isDoor
+                      ? values.frames.filter((item) => item.frame_id.trim() !== '')
+                      : undefined,
+                panels: isPart
+                    ? []
+                    : isDoor
+                      ? values.panels.filter((item) => item.panel_id.trim() !== '')
+                      : undefined,
+                finishes: isPart
+                    ? []
+                    : isDoor || isWindow
+                      ? values.finishes.filter((item) => item.finish_id.trim() !== '')
+                      : undefined,
+                hinges: isPart
+                    ? []
+                    : isDoor
+                      ? scifConfigurationDoor
+                          ? []
+                          : values.hinges.filter((item) => item.hinge_id.trim() !== '')
+                      : undefined,
+                sound_seals: isPart
+                    ? []
+                    : isDoor
+                      ? values.sound_seals.filter(
+                            (item) => item.sound_seal_id.trim() !== '',
+                        )
+                      : undefined,
+                vision_lights: isPart
+                    ? []
+                    : isDoor
+                      ? scifConfigurationDoor
+                          ? []
+                          : values.vision_lights.filter(
+                                (item) => item.vision_light_id.trim() !== '',
+                            )
+                      : undefined,
+                thresholds: isPart
+                    ? []
+                    : isDoor
+                      ? values.thresholds.filter(
+                            (item) => item.threshold_id.trim() !== '',
+                        )
+                      : undefined,
+                handings: isPart || scifConfigurationDoor
                     ? []
                     : values.handings.filter(
                           (item) => item.handing_id.trim() !== '',
@@ -709,9 +725,7 @@ export default function ProductForm({
                 thickness: isAssembly ? values.thickness : null,
                 area_tested: isWindow ? values.area_tested : null,
                 weight: isWindow ? values.weight.trim() || null : null,
-                window_glass_type_id: isWindow
-                    ? values.window_glass_type_id.trim() || null
-                    : null,
+                window_glass_type_id: null,
                 window_glazing_type_id: isWindow
                     ? values.window_glazing_type_id.trim() || null
                     : null,
@@ -757,10 +771,6 @@ export default function ProductForm({
 
     const inputClassName =
         'h-11 w-full border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring';
-    const specPdfName =
-        data.spec_pdf instanceof File
-            ? data.spec_pdf.name
-            : product?.spec_pdf_name;
 
     return (
         <form onSubmit={submit} className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6">
@@ -984,669 +994,6 @@ export default function ProductForm({
                 />
             ) : null}
 
-            {selectedType && !isDoor && !isWindow ? (
-                <>
-                    <Card className="overflow-visible shadow-sm border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
-                        <CardHeader>
-                            <CardTitle>
-                                {title || `${typeName} information`}
-                            </CardTitle>
-                            <CardDescription>
-                                {`Enter the ${typeName.toLowerCase()} model and abbreviation.`}
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="flex flex-col gap-5">
-                            <div className="flex flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="product-model"
-                                    value="Model"
-                                    className="text-emerald-700 dark:text-emerald-300"
-                                />
-                                <TextInput
-                                    id="product-model"
-                                    value={data.name ?? ''}
-                                    className={inputClassName}
-                                    placeholder={
-                                        isWindow
-                                            ? 'KriegerShield 46 dB Window'
-                                            : isDoor
-                                              ? 'KriegerShield 40 dB Hollow Metal Door'
-                                              : selectedType?.name ||
-                                                'Hinge, lockset, closer...'
-                                    }
-                                    onChange={(event) => {
-                                        setData('name', event.target.value);
-                                        clearErrors('name');
-                                    }}
-                                    onBlur={(event) =>
-                                        checkModelName(event.target.value)
-                                    }
-                                />
-                                <p className="text-sm text-muted-foreground">
-                                    A model is unique for its category,
-                                    subcategory, and manufacturer. We check
-                                    the database for that combination.
-                                </p>
-                                <InputError
-                                    message={errorMessage(
-                                        validationErrors,
-                                        'name',
-                                    )}
-                                />
-                            </div>
-                            <div className="flex w-full max-w-xs flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="product-abbreviation"
-                                    value="Abbreviation"
-                                    className="text-emerald-700 dark:text-emerald-300"
-                                />
-                                <TextInput
-                                    id="product-abbreviation"
-                                    value={data.abbreviation ?? ''}
-                                    className={inputClassName}
-                                    placeholder={
-                                        isWindow
-                                            ? 'RF-W-46'
-                                            : isDoor
-                                              ? 'RF-HM-40dB'
-                                              : 'HD-Hinge'
-                                    }
-                                    onChange={(event) =>
-                                        setData(
-                                            'abbreviation',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <p className="text-sm text-muted-foreground">
-                                    Short code for this model, for example
-                                    RF-HM-40dB.
-                                </p>
-                                <InputError
-                                    message={errorMessage(
-                                        validationErrors,
-                                        'abbreviation',
-                                    )}
-                                />
-                            </div>
-                            <div className="flex flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="product-sku"
-                                    value="SKU"
-                                    className="text-emerald-700 dark:text-emerald-300"
-                                />
-                                <TextInput
-                                    id="product-sku"
-                                    value={data.sku ?? ''}
-                                    className={inputClassName}
-                                    placeholder="Supplier catalog number"
-                                    onChange={(event) =>
-                                        setData('sku', event.target.value)
-                                    }
-                                />
-                                <p className="text-sm text-muted-foreground">
-                                    Supplier catalog number for this model.
-                                </p>
-                                <InputError
-                                    message={errorMessage(
-                                        validationErrors,
-                                        'sku',
-                                    )}
-                                />
-                            </div>
-
-
-                            {isDoor ? (
-                                <div className="flex flex-col gap-5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-                                    <div className="flex flex-col gap-3">
-                                        <CreatableSelect
-                                            id="product-configuration"
-                                            label="Configuration"
-                                            value=""
-                                            options={
-                                                options.configurations ?? []
-                                            }
-                                            disabledIds={configurationFields
-                                                .map(
-                                                    (_, index) =>
-                                                        data.configurations?.[
-                                                            index
-                                                        ]?.configuration_id ??
-                                                        '',
-                                                )
-                                                .filter(Boolean)}
-                                            createRoute={route(
-                                                'admin.door-configurations.store',
-                                            )}
-                                            catalogKey="configurations"
-                                            entityLabel="configuration"
-                                            clearOnSelect
-                                            placeholder="Single, Uneven, Double"
-                                            hint="Select a configuration to add it. A door can have more than one."
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'configurations',
-                                            )}
-                                            onChange={(configurationId) => {
-                                                if (
-                                                    !configurationId ||
-                                                    (
-                                                        data.configurations ??
-                                                        []
-                                                    ).some(
-                                                        (item) =>
-                                                            item.configuration_id ===
-                                                            configurationId,
-                                                    )
-                                                ) {
-                                                    return;
-                                                }
-
-                                                appendConfiguration({
-                                                    configuration_id:
-                                                        configurationId,
-                                                });
-                                            }}
-                                        />
-                                        {configurationFields.length > 0 ? (
-                                            <div className="flex flex-wrap gap-2">
-                                                {configurationFields.map(
-                                                    (field, index) => {
-                                                        const selectedId =
-                                                            data
-                                                                .configurations?.[
-                                                                index
-                                                            ]
-                                                                ?.configuration_id ??
-                                                            '';
-                                                        const selected = (
-                                                            options.configurations ??
-                                                            []
-                                                        ).find(
-                                                            (option) =>
-                                                                String(
-                                                                    option.id,
-                                                                ) ===
-                                                                selectedId,
-                                                        );
-
-                                                        if (
-                                                            !selected &&
-                                                            !selectedId
-                                                        ) {
-                                                            return null;
-                                                        }
-
-                                                        return (
-                                                            <Badge
-                                                                key={field.id}
-                                                                variant="outline"
-                                                                className="h-7 gap-1.5 border-emerald-200 bg-background pr-1 text-sm dark:border-emerald-900/70"
-                                                            >
-                                                                {selected?.name ??
-                                                                    'Configuration'}
-                                                                <button
-                                                                    type="button"
-                                                                    className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                                    aria-label={`Remove ${selected?.name ?? 'configuration'}`}
-                                                                    onClick={() =>
-                                                                        removeConfiguration(
-                                                                            index,
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <XIcon className="size-3.5" />
-                                                                </button>
-                                                            </Badge>
-                                                        );
-                                                    },
-                                                )}
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                    <div className="flex flex-col gap-3">
-                                        <CreatableSelect
-                                            id="product-handing"
-                                            label="Door handing"
-                                            value=""
-                                            options={options.handings ?? []}
-                                            disabledIds={handingFields
-                                                .map(
-                                                    (_, index) =>
-                                                        data.handings?.[index]
-                                                            ?.handing_id ?? '',
-                                                )
-                                                .filter(Boolean)}
-                                            createRoute={route(
-                                                'admin.door-handings.store',
-                                            )}
-                                            catalogKey="handings"
-                                            entityLabel="handing"
-                                            clearOnSelect
-                                            placeholder="Left Hand, Right Hand Reverse..."
-                                            hint="Select a handing to add it. A door can have more than one."
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'handings',
-                                            )}
-                                            onChange={(handingId) => {
-                                                if (
-                                                    !handingId ||
-                                                    (
-                                                        data.handings ?? []
-                                                    ).some(
-                                                        (item) =>
-                                                            item.handing_id ===
-                                                            handingId,
-                                                    )
-                                                ) {
-                                                    return;
-                                                }
-
-                                                appendHanding({
-                                                    handing_id: handingId,
-                                                });
-                                            }}
-                                        />
-                                        {handingFields.length > 0 ? (
-                                            <div className="flex flex-wrap gap-2">
-                                                {handingFields.map(
-                                                    (field, index) => {
-                                                        const selectedId =
-                                                            data.handings?.[
-                                                                index
-                                                            ]?.handing_id ?? '';
-                                                        const selected = (
-                                                            options.handings ??
-                                                            []
-                                                        ).find(
-                                                            (option) =>
-                                                                String(
-                                                                    option.id,
-                                                                ) ===
-                                                                selectedId,
-                                                        );
-
-                                                        if (
-                                                            !selected &&
-                                                            !selectedId
-                                                        ) {
-                                                            return null;
-                                                        }
-
-                                                        return (
-                                                            <Badge
-                                                                key={field.id}
-                                                                variant="outline"
-                                                                className="h-7 gap-1.5 border-emerald-200 bg-background pr-1 text-sm dark:border-emerald-900/70"
-                                                            >
-                                                                {selected?.name ??
-                                                                    'Handing'}
-                                                                <button
-                                                                    type="button"
-                                                                    className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                                    aria-label={`Remove ${selected?.name ?? 'handing'}`}
-                                                                    onClick={() =>
-                                                                        removeHanding(
-                                                                            index,
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <XIcon className="size-3.5" />
-                                                                </button>
-                                                            </Badge>
-                                                        );
-                                                    },
-                                                )}
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                        <div>
-                                            <h3 className="text-sm font-semibold text-foreground">
-                                                Construction
-                                            </h3>
-                                            <p className="text-sm text-muted-foreground">
-                                                Metal, wood, or another
-                                                construction. Add more if the
-                                                door uses more than one.
-                                            </p>
-                                        </div>
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() => {
-                                                const index = constructionFields.length;
-                                                appendConstruction(blankConstruction());
-                                                window.setTimeout(() => document.getElementById(`product-construction-${index}`)?.focus(), 0);
-                                            }}
-                                        >
-                                            <PlusIcon className="size-4" />
-                                            Add construction
-                                        </Button>
-                                    </div>
-                                    <div className="flex flex-col gap-4">
-                                        {constructionFields.map(
-                                            (field, index) => {
-                                                const selectedIds = (
-                                                    data.constructions ?? []
-                                                )
-                                                    .map((item, itemIndex) =>
-                                                        itemIndex === index
-                                                            ? ''
-                                                            : item.construction_id,
-                                                    )
-                                                    .filter(Boolean);
-
-                                                return (
-                                                    <div
-                                                        key={field.id}
-                                                        className="grid gap-4 overflow-visible rounded-lg border border-emerald-200 bg-background p-4 dark:border-emerald-900/70 lg:grid-cols-[minmax(0,1fr)_auto]"
-                                                    >
-                                                        <CreatableSelect
-                                                            id={`product-construction-${index}`}
-                                                            label="Construction"
-                                                            value={
-                                                                data
-                                                                    .constructions?.[
-                                                                    index
-                                                                ]
-                                                                    ?.construction_id ??
-                                                                ''
-                                                            }
-                                                            options={
-                                                                options.constructions ??
-                                                                []
-                                                            }
-                                                            disabledIds={
-                                                                selectedIds
-                                                            }
-                                                            createRoute={route(
-                                                                'admin.door-constructions.store',
-                                                            )}
-                                                            catalogKey="constructions"
-                                                            entityLabel="construction"
-                                                            placeholder="Metal, Wood..."
-                                                            error={errorMessage(
-                                                                validationErrors,
-                                                                `constructions.${index}.construction_id`,
-                                                            )}
-                                                            onChange={(
-                                                                constructionId,
-                                                            ) =>
-                                                                setData(
-                                                                    `constructions.${index}.construction_id`,
-                                                                    constructionId,
-                                                                )
-                                                            }
-                                                        />
-                                                        <div className="flex items-start lg:pt-7">
-                                                            <Button
-                                                                type="button"
-                                                                variant="outline"
-                                                                className={formRemoveButtonClassName}
-                                                                aria-label={`Remove construction ${index + 1}`}
-                                                                onClick={() =>
-                                                                    removeConstruction(
-                                                                        index,
-                                                                    )
-                                                                }
-                                                            >
-                                                                <Trash2Icon className="size-4" />
-                                                            </Button>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            },
-                                        )}
-                                    </div>
-
-                                    <div className="grid gap-5 lg:grid-cols-2">
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-rf-shielding"
-                                                value="RF shielding"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-rf-shielding"
-                                                value={data.rf_shielding ?? ''}
-                                                className={inputClassName}
-                                                placeholder="60 dB"
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'rf_shielding',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'rf_shielding',
-                                                )}
-                                            />
-                                        </div>
-                                        <OneToOneSelect
-                                            id="product-stc-rating"
-                                            label="STC Rating"
-                                            value={data.stc_rating ?? ''}
-                                            presets={stcRatingChoices}
-                                            saved={options.stcRatings ?? []}
-                                            placeholder="Select STC"
-                                            hint="STC-Rated Doors (Sound Transmission Class) are specially designed doors that reduce the amount of sound passing from one room to another."
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'stc_rating',
-                                            )}
-                                            normalize={(value) =>
-                                                value.toUpperCase()
-                                            }
-                                            onChange={(value) =>
-                                                setData('stc_rating', value)
-                                            }
-                                        />
-                                        <OneToOneSelect
-                                            id="product-fire-label"
-                                            label="Fire Label"
-                                            value={data.fire_label ?? ''}
-                                            presets={fireLabelChoices}
-                                            saved={options.fireLabels ?? []}
-                                            placeholder="Select fire label"
-                                            hint="Fire-Rated Doors are doors designed and tested to resist fire and heat for a specific period, such as 20, 45, 60, 90, or 180 minutes."
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'fire_label',
-                                            )}
-                                            onChange={(value) =>
-                                                setData('fire_label', value)
-                                            }
-                                        />
-                                        <OneToOneSelect
-                                            id="product-thickness"
-                                            label="Thickness"
-                                            value={data.thickness ?? ''}
-                                            presets={thicknessChoices}
-                                            saved={options.thicknesses ?? []}
-                                            placeholder="Select thickness"
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'thickness',
-                                            )}
-                                            onChange={(value) =>
-                                                setData('thickness', value)
-                                            }
-                                        />
-                                    </div>
-
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            value="ADA"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <div className="grid grid-cols-2 gap-2 sm:max-w-sm">
-                                            {[
-                                                { value: '1', label: 'Yes' },
-                                                { value: '0', label: 'No' },
-                                            ].map((choice) => {
-                                                const selected =
-                                                    data.ada === choice.value;
-
-                                                return (
-                                                    <button
-                                                        key={choice.value}
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setData(
-                                                                'ada',
-                                                                selected
-                                                                    ? ''
-                                                                    : choice.value,
-                                                            )
-                                                        }
-                                                        className={cn(
-                                                            'h-11 rounded-md border text-sm font-medium transition',
-                                                            selected
-                                                                ? 'border-emerald-500 bg-emerald-600 text-white'
-                                                                : 'border-border bg-background text-foreground hover:border-emerald-300',
-                                                        )}
-                                                    >
-                                                        {choice.label}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                        <p className="text-sm text-muted-foreground">
-                                            ADA-compliant doors are doors
-                                            designed to meet the Americans with
-                                            Disabilities Act (ADA) requirements,
-                                            making them accessible to people
-                                            with disabilities.
-                                        </p>
-                                        <InputError
-                                            message={errorMessage(
-                                                validationErrors,
-                                                'ada',
-                                            )}
-                                        />
-                                    </div>
-
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="product-spec-pdf"
-                                            value={`${typeName} information PDF`}
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <input
-                                            ref={specPdfInputRef}
-                                            id="product-spec-pdf"
-                                            type="file"
-                                            accept="application/pdf"
-                                            className="block w-full text-sm text-muted-foreground file:mr-4 file:rounded-md file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-emerald-700"
-                                            onChange={(event) => {
-                                                const file =
-                                                    event.target.files?.[0] ??
-                                                    null;
-
-                                                setData('spec_pdf', file);
-                                                setData(
-                                                    'remove_spec_pdf',
-                                                    false,
-                                                );
-                                            }}
-                                        />
-                                        <p className="text-sm text-muted-foreground">
-                                            PDF up to 10 MB. Uploading a new
-                                            file replaces the current one.
-                                        </p>
-                                        {(hasExistingPdf ||
-                                            data.spec_pdf instanceof File) && (
-                                            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-background px-3 py-2 dark:border-emerald-900/70">
-                                                <FileTextIcon className="size-4 text-emerald-700 dark:text-emerald-300" />
-                                                {hasExistingPdf &&
-                                                product?.spec_pdf_url ? (
-                                                    <a
-                                                        href={
-                                                            product.spec_pdf_url
-                                                        }
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        className="text-sm font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
-                                                    >
-                                                        {specPdfName ||
-                                                            'Current PDF'}
-                                                    </a>
-                                                ) : (
-                                                    <span className="text-sm font-medium text-foreground">
-                                                        {specPdfName}
-                                                    </span>
-                                                )}
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    className={formRemoveButtonClassName}
-                                                    onClick={() => {
-                                                        setData(
-                                                            'spec_pdf',
-                                                            null,
-                                                        );
-                                                        setData(
-                                                            'remove_spec_pdf',
-                                                            true,
-                                                        );
-
-                                                        if (
-                                                            specPdfInputRef.current
-                                                        ) {
-                                                            specPdfInputRef.current.value =
-                                                                '';
-                                                        }
-                                                    }}
-                                                >
-                                                    <Trash2Icon className="size-4" />
-                                                    Remove PDF
-                                                </Button>
-                                            </div>
-                                        )}
-                                        <InputError
-                                            message={errorMessage(
-                                                validationErrors,
-                                                'spec_pdf',
-                                            )}
-                                        />
-                                    </div>
-                                </div>
-                            ) : null}
-
-                        </CardContent>
-                    </Card>
-
-                    <FormSection
-                        icon={FileTextIcon}
-                        title="Additional description/notes"
-                        description="Extra description and notes for this product."
-                        tone="violet"
-                    >
-                        <div className="flex flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="product-description"
-                                    value="Description"
-                                    className="text-violet-700 dark:text-violet-300"
-                                />
-                                <RichTextEditor
-                                    id="product-description"
-                                    compact
-                                    showPlaceholders={false}
-                                    allowSideToolbar={false}
-                                    value={notesToHtml(data.description)}
-                                    onChange={(html) =>
-                                        setData('description', html)
-                                    }
-                                />
-                        </div>
-                    </FormSection>
-                </>
-            ) : null}
 
             <FormActionFab
                 cancelHref={route('admin.products.index')}

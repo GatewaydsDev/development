@@ -856,7 +856,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                 ) : null}
                                                 {product.constructions
                                                     ?.length &&
-                                                !isWindowProduct(product) ? (
+                                                isDoorProduct(product) ? (
                                                     <div className="mt-1">
                                                         <CatalogBadges
                                                             items={
@@ -944,45 +944,34 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                             )
                                                             .join(', ') || '—'}
                                                     </p>
+                                                    <p>
+                                                        <span className="font-semibold text-foreground">
+                                                            Finishes{' '}
+                                                        </span>
+                                                        {(product.finishes ?? [])
+                                                            .map(
+                                                                (item) =>
+                                                                    item.name,
+                                                            )
+                                                            .join(', ') || '—'}
+                                                    </p>
+                                                    <p>
+                                                        <span className="font-semibold text-foreground">
+                                                            Glass{' '}
+                                                        </span>
+                                                        {(
+                                                            product.window_glasses ??
+                                                            []
+                                                        )
+                                                            .map(
+                                                                (item) =>
+                                                                    item.name,
+                                                            )
+                                                            .join(', ') || '—'}
+                                                    </p>
                                                 </div>
                                             ) : (
                                                 <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
-                                            <div className="min-w-0">
-                                                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                                    {isWindowProduct(product)
-                                                        ? 'Glass type'
-                                                        : 'Configuration'}
-                                                </p>
-                                                {isWindowProduct(product) ? (
-                                                    <p className="truncate text-sm text-muted-foreground">
-                                                        {product.glass_type
-                                                            ?.name || '—'}
-                                                    </p>
-                                                ) : (
-                                                    <CatalogBadges
-                                                        items={
-                                                            product.configurations
-                                                        }
-                                                    />
-                                                )}
-                                            </div>
-                                            <div className="min-w-0">
-                                                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                                    {isWindowProduct(product)
-                                                        ? 'Glazing'
-                                                        : 'Handing'}
-                                                </p>
-                                                {isWindowProduct(product) ? (
-                                                    <p className="truncate text-sm text-muted-foreground">
-                                                        {product.glazing_type
-                                                            ?.name || '—'}
-                                                    </p>
-                                                ) : (
-                                                    <CatalogBadges
-                                                        items={product.handings}
-                                                    />
-                                                )}
-                                            </div>
                                                 <div className="min-w-0 text-sm text-muted-foreground">
                                                     <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                                         Sell price

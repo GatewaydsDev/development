@@ -934,6 +934,8 @@ class ProductController extends Controller
             'window_weights.*.weight_id' => ['nullable', 'integer', Rule::exists(ProductWeight::class, 'id')],
             'window_class_types' => ['nullable', 'array'],
             'window_class_types.*.class_type_id' => ['nullable', 'integer', Rule::exists(ProductClassType::class, 'id')],
+            'window_glasses' => ['nullable', 'array'],
+            'window_glasses.*.glass_type_id' => ['nullable', 'integer', Rule::exists(WindowGlassType::class, 'id')],
             'window_glass_type_id' => [
                 'nullable',
                 'integer',
@@ -1162,7 +1164,9 @@ class ProductController extends Controller
             'weight' => $isWindow && array_key_exists('window_weights', $validated)
                 ? null
                 : ($isWindow ? ($validated['weight'] ?? null) : null),
-            'window_glass_type_id' => $isWindow ? $this->nullableId($validated['window_glass_type_id'] ?? null) : null,
+            'window_glass_type_id' => $isWindow && array_key_exists('window_glasses', $validated)
+                ? null
+                : ($isWindow ? $this->nullableId($validated['window_glass_type_id'] ?? null) : null),
             'window_glazing_type_id' => $isWindow ? $this->nullableId($validated['window_glazing_type_id'] ?? null) : null,
             'window_seal_id' => $isWindow ? $this->nullableId($validated['window_seal_id'] ?? null) : null,
         ];
@@ -1313,6 +1317,7 @@ class ProductController extends Controller
                 'windowThicknesses:id,name',
                 'windowWeights:id,name',
                 'windowClassTypes:id,name',
+                ...($this->windowGlassRelation()),
             ])
             ->get()
             ->keyBy('id');
@@ -1328,7 +1333,18 @@ class ProductController extends Controller
             $product->setRelation('windowThicknesses', $source->windowThicknesses);
             $product->setRelation('windowWeights', $source->windowWeights);
             $product->setRelation('windowClassTypes', $source->windowClassTypes);
+            if ($source->relationLoaded('windowGlasses')) {
+                $product->setRelation('windowGlasses', $source->windowGlasses);
+            }
         }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function windowGlassRelation(): array
+    {
+        return Schema::hasTable('product_window_glass') ? ['windowGlasses:id,name'] : [];
     }
 
     private function syncTaxState(?int $taxStateId): ?int
@@ -1419,6 +1435,9 @@ class ProductController extends Controller
             $product->windowThicknesses()->sync([]);
             $product->windowWeights()->sync([]);
             $product->windowClassTypes()->sync([]);
+            if (Schema::hasTable('product_window_glass')) {
+                $product->windowGlasses()->sync([]);
+            }
 
             return;
         }
@@ -1427,6 +1446,9 @@ class ProductController extends Controller
         $this->syncWindowIds($product, 'windowThicknesses', $validated, 'window_thicknesses', 'thickness_id');
         $this->syncWindowIds($product, 'windowWeights', $validated, 'window_weights', 'weight_id');
         $this->syncWindowIds($product, 'windowClassTypes', $validated, 'window_class_types', 'class_type_id');
+        if (Schema::hasTable('product_window_glass')) {
+            $this->syncWindowIds($product, 'windowGlasses', $validated, 'window_glasses', 'glass_type_id');
+        }
     }
 
     /**
@@ -1570,7 +1592,7 @@ class ProductController extends Controller
      */
     private function syncFinishes(Product $product, array $finishes): void
     {
-        if (! $product->isDoor()) {
+        if (! $product->isDoor() && ! $product->isWindow()) {
             $product->finishes()->sync([]);
 
             return;
@@ -1795,6 +1817,7 @@ class ProductController extends Controller
             'windowThicknesses:id,name',
             'windowWeights:id,name',
             'windowClassTypes:id,name',
+            'windowGlasses:id,name',
         ];
     }
 
@@ -2099,6 +2122,7 @@ class ProductController extends Controller
             'window_thicknesses' => $this->namedRelationList($product, 'windowThicknesses'),
             'window_weights' => $this->namedRelationList($product, 'windowWeights'),
             'window_class_types' => $this->namedRelationList($product, 'windowClassTypes'),
+            'window_glasses' => $this->namedRelationList($product, 'windowGlasses'),
             'window_glass_type_id' => $product->window_glass_type_id,
             'window_glazing_type_id' => $product->window_glazing_type_id,
             'window_seal_id' => $product->window_seal_id,

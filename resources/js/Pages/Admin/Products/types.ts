@@ -172,6 +172,7 @@ export type ProductPayload = {
     window_thicknesses?: DoorConfigurationOption[];
     window_weights?: DoorConfigurationOption[];
     window_class_types?: DoorConfigurationOption[];
+    window_glasses?: DoorConfigurationOption[];
     window_glass_type_id?: number | null;
     window_glazing_type_id?: number | null;
     window_seal_id?: number | null;
@@ -244,6 +245,9 @@ export type ProductFormData = {
     }>;
     window_class_types: Array<{
         class_type_id: string;
+    }>;
+    window_glasses: Array<{
+        glass_type_id: string;
     }>;
     spec_pdf: File | null;
     remove_spec_pdf: boolean;
@@ -489,6 +493,9 @@ export const productToFormData = (
     })),
     window_class_types: (product?.window_class_types ?? []).map((item) => ({
         class_type_id: String(item.id),
+    })),
+    window_glasses: (product?.window_glasses ?? []).map((item) => ({
+        glass_type_id: String(item.id),
     })),
     spec_pdf: null,
     remove_spec_pdf: false,

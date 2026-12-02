@@ -674,6 +674,42 @@ test('a window stores many stc ratings, thicknesses, weights, and class types', 
     expect(Product::query()->where('name', 'Door Without Window Specs')->firstOrFail()->windowClassTypes)->toHaveCount(0);
 });
 
+test('a window configuration stores finishes and glass', function () {
+    $admin = productAdmin();
+    $manufacturer = Manufacturer::create(['name' => 'Gateway Window Finishes']);
+    $windowType = ProductType::firstOrCreateForKind(Product::KIND_WINDOW);
+    $prime = DoorFinish::query()->where('name', 'Prime Painted')->firstOrFail();
+    $stainless = DoorFinish::query()->where('name', 'Stainless Steel')->firstOrFail();
+    $historic = DoorFinish::query()->where('name', 'Historic Designs')->firstOrFail();
+    $glass = WindowGlassType::query()->where('name', 'Glass Options')->firstOrFail();
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $windowType->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'Finished Window',
+            'finishes' => [
+                ['finish_id' => $prime->id],
+                ['finish_id' => $stainless->id],
+                ['finish_id' => $historic->id],
+            ],
+            'window_glasses' => [
+                ['glass_type_id' => $glass->id],
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $window = Product::query()->where('name', 'Finished Window')->firstOrFail();
+
+    expect($window->finishes->pluck('name')->all())->toEqualCanonicalizing([
+        'Prime Painted',
+        'Stainless Steel',
+        'Historic Designs',
+    ]);
+    expect($window->windowGlasses->pluck('name')->all())->toEqual(['Glass Options']);
+    expect($window->window_glass_type_id)->toBeNull();
+});
+
 test('a door can be saved with a different price per state', function () {
     $admin = productAdmin();
     $manufacturer = Manufacturer::create(['name' => 'Overly']);

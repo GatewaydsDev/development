@@ -11,7 +11,7 @@ import {
     type ProductFormData,
     type ProductOptions,
 } from '@/Pages/Admin/Products/types';
-import { AppWindowIcon, FileTextIcon, XIcon } from 'lucide-react';
+import { AppWindowIcon, Columns3Icon, FileTextIcon, XIcon } from 'lucide-react';
 import { FieldErrors, FieldPath, PathValue } from 'react-hook-form';
 
 type WindowProductSectionsProps = {
@@ -150,6 +150,10 @@ export default function WindowProductSections({
     const weightIds = (data.window_weights ?? []).map((item) => item.weight_id);
     const classTypeIds = (data.window_class_types ?? []).map(
         (item) => item.class_type_id,
+    );
+    const finishIds = (data.finishes ?? []).map((item) => item.finish_id);
+    const glassIds = (data.window_glasses ?? []).map(
+        (item) => item.glass_type_id,
     );
 
     return (
@@ -293,6 +297,51 @@ export default function WindowProductSections({
                                 ids.map((class_type_id) => ({
                                     class_type_id,
                                 })),
+                            )
+                        }
+                    />
+                </div>
+            </FormSection>
+            <FormSection
+                icon={Columns3Icon}
+                title="Configurations"
+                description="Finishes and glass for this window. A window can use more than one of each."
+                tone="emerald"
+            >
+                <div className="grid gap-5 lg:grid-cols-2">
+                    <ManyChoices
+                        id="product-window-finish"
+                        label="Finishes"
+                        hint="Prime Painted, Stainless Steel, and Historic Designs are in this list."
+                        placeholder="Select a finish"
+                        entityLabel="finish"
+                        options={options.finishes ?? []}
+                        selectedIds={finishIds}
+                        createRoute={route('admin.door-finishes.store')}
+                        catalogKey="finishes"
+                        error={errorMessage(errors, 'finishes')}
+                        onChange={(ids) =>
+                            setData(
+                                'finishes',
+                                ids.map((finish_id) => ({ finish_id })),
+                            )
+                        }
+                    />
+                    <ManyChoices
+                        id="product-window-glass"
+                        label="Glass"
+                        hint="Glass Options is in this list. A window can have more than one."
+                        placeholder="Select glass"
+                        entityLabel="glass"
+                        options={options.glassTypes ?? []}
+                        selectedIds={glassIds}
+                        createRoute={route('admin.window-glass-types.store')}
+                        catalogKey="glassTypes"
+                        error={errorMessage(errors, 'window_glasses')}
+                        onChange={(ids) =>
+                            setData(
+                                'window_glasses',
+                                ids.map((glass_type_id) => ({ glass_type_id })),
                             )
                         }
                     />

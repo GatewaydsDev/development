@@ -258,6 +258,18 @@ export default function Show({ product, options }: ShowProps) {
                                                 .map((item) => item.name)
                                                 .join(', ')}
                                         />
+                                        <DetailItem
+                                            label="Finishes"
+                                            value={(product.finishes ?? [])
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                        <DetailItem
+                                            label="Glass"
+                                            value={(product.window_glasses ?? [])
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
                                     </>
                                 ) : null}
                                 {isDoor ? (

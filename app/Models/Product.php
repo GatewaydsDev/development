@@ -204,6 +204,12 @@ class Product extends Model
             ->orderBy('name');
     }
 
+    public function windowGlasses(): BelongsToMany
+    {
+        return $this->belongsToMany(WindowGlassType::class, 'product_window_glass')
+            ->orderBy('name');
+    }
+
     public function parts(): BelongsToMany
     {
         return $this->belongsToMany(self::class, 'product_part', 'product_id', 'part_id')
