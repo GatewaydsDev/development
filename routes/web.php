@@ -3,16 +3,19 @@
 use App\Http\Controllers\Admin\AccessControlController;
 use App\Http\Controllers\Admin\AccountController;
 use App\Http\Controllers\Admin\AiDraftController;
+use App\Http\Controllers\Admin\AnalysisDashboardController;
 use App\Http\Controllers\Admin\BidCatalogController;
 use App\Http\Controllers\Admin\BidController;
 use App\Http\Controllers\Admin\CertificationController;
 use App\Http\Controllers\Admin\ClientCompanyController;
 use App\Http\Controllers\Admin\CompanyController;
+use App\Http\Controllers\Admin\ConstructionAnalysisController;
 use App\Http\Controllers\Admin\ContactController;
 use App\Http\Controllers\Admin\ContractorController;
 use App\Http\Controllers\Admin\DailyTaskController;
 use App\Http\Controllers\Admin\DailyTaskTitleController;
 use App\Http\Controllers\Admin\DocumentSettingController;
+use App\Http\Controllers\Admin\DrawingCrossReferenceController;
 use App\Http\Controllers\Admin\EditorImageController;
 use App\Http\Controllers\Admin\EmployeeAttendanceController;
 use App\Http\Controllers\Admin\EmployeeController;
@@ -22,6 +25,7 @@ use App\Http\Controllers\Admin\ImpersonationController;
 use App\Http\Controllers\Admin\JobProgressController;
 use App\Http\Controllers\Admin\JobTitleController;
 use App\Http\Controllers\Admin\LanguageController;
+use App\Http\Controllers\Admin\ManufacturerRfqController;
 use App\Http\Controllers\Admin\MyScheduleController;
 use App\Http\Controllers\Admin\PresenceController;
 use App\Http\Controllers\Admin\ProductController;
@@ -33,15 +37,12 @@ use App\Http\Controllers\Admin\QuickSearchController;
 use App\Http\Controllers\Admin\QuotationController;
 use App\Http\Controllers\Admin\QuotationRevisionAssignmentController;
 use App\Http\Controllers\Admin\RecordCorrectionController;
+use App\Http\Controllers\Admin\SamGovOpportunityController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\SignatureController;
 use App\Http\Controllers\Admin\SkillController;
 use App\Http\Controllers\Admin\SupplierQuotationController;
 use App\Http\Controllers\Admin\SystemUpdateController;
-use App\Http\Controllers\Admin\AnalysisDashboardController;
-use App\Http\Controllers\Admin\ManufacturerRfqController;
-use App\Http\Controllers\Admin\ConstructionAnalysisController;
-use App\Http\Controllers\Admin\DrawingCrossReferenceController;
 use App\Http\Controllers\Admin\TakeoffController;
 use App\Http\Controllers\Admin\TakeoffQuoteRequestController;
 use App\Http\Controllers\Admin\TakeoffWorkspaceController;
@@ -52,15 +53,15 @@ use App\Http\Controllers\ClientPortalController;
 use App\Http\Controllers\ClientTeamController;
 use App\Http\Controllers\ContactDirectory\AddressTypeController;
 use App\Http\Controllers\ContactDirectory\ContactCompanyController;
-use App\Http\Controllers\ContactDirectory\ContactTypeController;
-use App\Http\Controllers\ContactDirectory\PhoneLabelController;
 use App\Http\Controllers\ContactDirectory\ContactDirectoryController;
 use App\Http\Controllers\ContactDirectory\ContactDirectoryInquiryController;
 use App\Http\Controllers\ContactDirectory\ContactEmailController;
+use App\Http\Controllers\ContactDirectory\ContactTypeController;
 use App\Http\Controllers\ContactDirectory\EmailTemplateController;
 use App\Http\Controllers\ContactDirectory\FollowUpController;
 use App\Http\Controllers\ContactDirectory\FollowUpTaskOptionController;
 use App\Http\Controllers\ContactDirectory\MyDayController;
+use App\Http\Controllers\ContactDirectory\PhoneLabelController;
 use App\Http\Controllers\ContactDirectory\PriceRequestController;
 use App\Http\Controllers\ContactDirectory\SupplierQuoteController;
 use App\Http\Controllers\ContactSubmissionController;
@@ -1067,6 +1068,19 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/supplier-quotations/{supplierQuotation}/file', [SupplierQuotationController::class, 'file'])
             ->middleware('can:view-takeoff-pricing')
             ->name('supplier-quotations.file');
+
+        Route::get('/sam-gov/opportunities', [SamGovOpportunityController::class, 'index'])
+            ->middleware('can:view-bids')
+            ->name('sam-gov.opportunities.index');
+        Route::get('/sam-gov/opportunities/search', [SamGovOpportunityController::class, 'search'])
+            ->middleware('can:view-bids')
+            ->name('sam-gov.opportunities.search');
+        Route::post('/sam-gov/opportunities/sync', [SamGovOpportunityController::class, 'sync'])
+            ->middleware('can:view-bids')
+            ->name('sam-gov.opportunities.sync');
+        Route::get('/sam-gov/opportunities/{samGovOpportunity}', [SamGovOpportunityController::class, 'show'])
+            ->middleware('can:view-bids')
+            ->name('sam-gov.opportunities.show');
 
         Route::get('/products', [ProductController::class, 'index'])
             ->middleware('can:view-products')

@@ -25,6 +25,7 @@ import {
     IdCardIcon,
     ArchiveIcon,
     InboxIcon,
+    LandmarkIcon,
     LayoutDashboardIcon,
     KeyRoundIcon,
     LockKeyholeIcon,
@@ -315,6 +316,21 @@ export default function DashboardSidebar({
                               href: route('admin.supplier-quotations.index'),
                               icon: ReceiptIcon,
                               active: isRouteActive('admin.supplier-quotations.*'),
+                          },
+                      ]
+                    : []),
+            ],
+        },
+        {
+            label: 'Government',
+            items: [
+                ...(canViewBids
+                    ? [
+                          {
+                              title: 'Opportunities',
+                              href: route('admin.sam-gov.opportunities.index'),
+                              icon: LandmarkIcon,
+                              active: isRouteActive('admin.sam-gov.*'),
                           },
                       ]
                     : []),

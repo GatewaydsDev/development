@@ -96,4 +96,14 @@ return [
         'secret_key' => env('TURNSTILE_SECRET_KEY'),
     ],
 
+    'sam_gov' => [
+        'url' => env('SAM_GOV_API_URL', 'https://api.sam.gov/opportunities/v2/search'),
+        'api_key' => env('SAM_GOV_API_KEY'),
+        'timeout' => (int) env('SAM_GOV_TIMEOUT', 30),
+        'retry_times' => (int) env('SAM_GOV_RETRY_TIMES', 3),
+        'retry_sleep_ms' => (int) env('SAM_GOV_RETRY_SLEEP_MS', 500),
+        'sync_page_delay_ms' => (int) env('SAM_GOV_SYNC_DELAY_MS', 1000),
+        'sync_max_pages' => 10,
+    ],
+
 ];

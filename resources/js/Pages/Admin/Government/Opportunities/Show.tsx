@@ -1,0 +1,199 @@
+import { Badge } from '@/Components/ui/badge';
+import { Button } from '@/Components/ui/button';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/Components/ui/card';
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { Head, Link } from '@inertiajs/react';
+import type { ReactNode } from 'react';
+import { ArrowLeftIcon, ExternalLinkIcon } from 'lucide-react';
+import type { OpportunityDetail } from './types';
+
+type ShowProps = {
+    opportunity: OpportunityDetail;
+};
+
+const formatWhen = (value?: string | null) => {
+    if (!value) {
+        return 'Not listed';
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return value;
+    }
+
+    return new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    }).format(date);
+};
+
+const listed = (value?: string | null) => value || 'Not listed';
+
+export default function Show({ opportunity }: ShowProps) {
+    const agencyLevels = (opportunity.agency ?? '')
+        .split('.')
+        .map((part) => part.trim())
+        .filter(Boolean);
+    const office = [opportunity.office.city, opportunity.office.state, opportunity.office.zip]
+        .filter(Boolean)
+        .join(', ');
+
+    return (
+        <AuthenticatedLayout
+            header={
+                <div className="flex flex-col gap-3">
+                    <Button asChild variant="outline" className="w-fit">
+                        <Link href={route('admin.sam-gov.opportunities.index')}>
+                            <ArrowLeftIcon className="size-4" />
+                            Opportunities
+                        </Link>
+                    </Button>
+                    <div>
+                        <nav className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                            <span>Government</span>
+                            <span>/</span>
+                            <span className="text-foreground">Opportunity</span>
+                        </nav>
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                            <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                                {opportunity.title}
+                            </h2>
+                            <Badge variant={opportunity.status === 'Open' ? 'success' : opportunity.status === 'Closed' ? 'secondary' : 'outline'}>
+                                {opportunity.status}
+                            </Badge>
+                        </div>
+                    </div>
+                </div>
+            }
+        >
+            <Head title={opportunity.title} />
+
+            <div className="py-6 sm:py-8">
+                <div className="grid w-full gap-6 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
+                    <DetailCard title="Opportunity" description="The notice saved from SAM.gov.">
+                        <Fact label="Title" value={opportunity.title} />
+                        <Fact label="Notice ID" value={opportunity.notice_id} />
+                        <Fact label="Type" value={listed(opportunity.type)} />
+                        <Fact label="Original type" value={listed(opportunity.base_type)} />
+                        <Fact label="Classification" value={listed(opportunity.classification_code)} />
+                        <Fact label="Posted" value={formatWhen(opportunity.posted_date)} />
+                        <Fact label="Archive date" value={formatWhen(opportunity.archive_date)} />
+                        <Fact label="Last synced" value={formatWhen(opportunity.last_synced_at)} />
+                    </DetailCard>
+
+                    <DetailCard title="Agency" description="Organization path published with the notice.">
+                        {agencyLevels.length === 0 ? (
+                            <Fact label="Organization" value="Not listed" />
+                        ) : (
+                            agencyLevels.map((level, index) => (
+                                <Fact key={`${level}-${index}`} label={`Level ${index + 1}`} value={level} />
+                            ))
+                        )}
+                        <Fact label="Office" value={office || 'Not listed'} />
+                    </DetailCard>
+
+                    <DetailCard title="Solicitation and deadline">
+                        <Fact label="Solicitation number" value={listed(opportunity.solicitation_number)} />
+                        <Fact label="Response deadline" value={formatWhen(opportunity.response_deadline)} />
+                    </DetailCard>
+
+                    <DetailCard title="Place of performance">
+                        <Fact label="City" value={listed(opportunity.place_of_performance_city)} />
+                        <Fact label="State" value={listed(opportunity.place_of_performance_state)} />
+                        <Fact label="ZIP" value={listed(opportunity.place_of_performance_zip)} />
+                    </DetailCard>
+
+                    <DetailCard title="Classification">
+                        <Fact label="NAICS code" value={listed(opportunity.naics_code)} />
+                        <Fact label="Set-aside" value={listed(opportunity.set_aside)} />
+                    </DetailCard>
+
+                    <DetailCard title="Resource links" description="Attachments published with this notice.">
+                        {opportunity.resource_links.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No attachment links were published.</p>
+                        ) : (
+                            <ul className="space-y-2 sm:col-span-2">
+                                {opportunity.resource_links.map((link) => (
+                                    <li key={link}>
+                                        <a
+                                            href={link}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="text-sm font-medium wrap-break-word text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-300"
+                                        >
+                                            {link}
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                        {opportunity.ui_link && (
+                            <div className="sm:col-span-2">
+                                <Button asChild>
+                                    <a href={opportunity.ui_link} target="_blank" rel="noreferrer">
+                                        <ExternalLinkIcon className="size-4" />
+                                        Open on SAM.gov
+                                    </a>
+                                </Button>
+                            </div>
+                        )}
+                    </DetailCard>
+
+                    <Card className="lg:col-span-2">
+                        <CardHeader>
+                            <CardTitle>Original API data</CardTitle>
+                            <CardDescription>The SAM.gov opportunity record stored at the last sync.</CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            {opportunity.raw_data ? (
+                                <pre className="max-h-[32rem] overflow-auto rounded-lg bg-muted p-4 text-xs leading-relaxed text-foreground">
+                                    {JSON.stringify(opportunity.raw_data, null, 2)}
+                                </pre>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">No original record was stored.</p>
+                            )}
+                        </CardContent>
+                    </Card>
+                </div>
+            </div>
+        </AuthenticatedLayout>
+    );
+}
+
+function DetailCard({
+    title,
+    description,
+    children,
+}: {
+    title: string;
+    description?: string;
+    children: ReactNode;
+}) {
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>{title}</CardTitle>
+                {description && <CardDescription>{description}</CardDescription>}
+            </CardHeader>
+            <CardContent>
+                <dl className="grid gap-4 sm:grid-cols-2">{children}</dl>
+            </CardContent>
+        </Card>
+    );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+    return (
+        <div>
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className="mt-1 font-medium wrap-break-word">{value}</dd>
+        </div>
+    );
+}
