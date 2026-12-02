@@ -1,8 +1,9 @@
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
+import TextInput from '@/Components/TextInput';
 import { cn } from '@/lib/utils';
-import { ChevronDownIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { CheckIcon, ChevronDownIcon, PlusIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 export const stcRatingChoices = [
     'STC 30',
@@ -70,15 +71,40 @@ export default function OneToOneSelect({
     normalize = (next) => next,
     onChange,
 }: OneToOneSelectProps) {
+    const listboxId = useId();
     const rootRef = useRef<HTMLDivElement>(null);
-    const [open, setOpen] = useState(false);
-    const [draft, setDraft] = useState('');
-    const [added, setAdded] = useState<string[]>([]);
+    const inputRef = useRef<HTMLInputElement>(null);
     const selected = normalize(value.trim());
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState(selected);
+    const [hasTyped, setHasTyped] = useState(false);
+    const [added, setAdded] = useState<string[]>([]);
+    const [highlighted, setHighlighted] = useState(0);
     const choices = uniqueChoices(
         [...presets, ...saved, ...added, selected],
         normalize,
     );
+    const typed = normalize(query.trim());
+    const filtering = hasTyped && typed !== '';
+    const filtered = filtering
+        ? choices.filter((choice) =>
+              choice.toLowerCase().includes(typed.toLowerCase()),
+          )
+        : choices;
+    const exactMatch = choices.find(
+        (choice) => choice.toLowerCase() === typed.toLowerCase(),
+    );
+    const canAdd = filtering && exactMatch === undefined;
+    const optionCount = filtered.length + (canAdd ? 1 : 0);
+
+    useEffect(() => {
+        setQuery(selected);
+        setHasTyped(false);
+    }, [selected]);
+
+    useEffect(() => {
+        setHighlighted(0);
+    }, [typed, open]);
 
     useEffect(() => {
         if (!open) {
@@ -92,6 +118,18 @@ export default function OneToOneSelect({
                 return;
             }
 
+            const match = choices.find(
+                (choice) => choice.toLowerCase() === typed.toLowerCase(),
+            );
+
+            if (match) {
+                onChange(match);
+                setQuery(match);
+            } else {
+                setQuery(selected);
+            }
+
+            setHasTyped(false);
             setOpen(false);
         };
 
@@ -100,28 +138,54 @@ export default function OneToOneSelect({
         return () => {
             document.removeEventListener('pointerdown', close);
         };
-    }, [open]);
+    }, [choices, onChange, open, selected, typed]);
 
     const choose = (choice: string) => {
-        onChange(selected.toLowerCase() === choice.toLowerCase() ? '' : choice);
+        onChange(choice);
+        setQuery(choice);
+        setHasTyped(false);
         setOpen(false);
     };
 
     const addChoice = () => {
-        const next = normalize(draft.trim());
-
-        if (next === '') {
+        if (!canAdd) {
             return;
         }
 
         setAdded((current) =>
-            current.some((item) => item.toLowerCase() === next.toLowerCase())
+            current.some((item) => item.toLowerCase() === typed.toLowerCase())
                 ? current
-                : [...current, next],
+                : [...current, typed],
         );
-        onChange(next);
-        setDraft('');
+        onChange(typed);
+        setQuery(typed);
+        setHasTyped(false);
         setOpen(false);
+    };
+
+    const highlightOption = (index: number) => {
+        if (optionCount === 0) {
+            return;
+        }
+
+        const nextIndex = (index + optionCount) % optionCount;
+        setHighlighted(nextIndex);
+        document
+            .getElementById(`${listboxId}-option-${nextIndex}`)
+            ?.scrollIntoView({ block: 'nearest' });
+    };
+
+    const applyHighlighted = () => {
+        if (canAdd && highlighted === filtered.length) {
+            addChoice();
+            return;
+        }
+
+        const choice = filtered[highlighted];
+
+        if (choice) {
+            choose(choice);
+        }
     };
 
     return (
@@ -131,80 +195,146 @@ export default function OneToOneSelect({
                 value={label}
                 className="text-emerald-700 dark:text-emerald-300"
             />
-            <button
-                id={id}
-                type="button"
-                aria-haspopup="listbox"
-                aria-expanded={open}
-                onClick={() => setOpen((current) => !current)}
-                className="flex h-11 items-center justify-between gap-2 rounded-md border border-border bg-background px-3 text-left text-sm text-foreground"
-            >
-                <span className={cn('truncate', selected === '' && 'text-muted-foreground')}>
-                    {selected === '' ? placeholder : selected}
-                </span>
-                <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
-            </button>
-            {open ? (
+            <div className="relative">
+                <TextInput
+                    ref={inputRef}
+                    id={id}
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={open}
+                    aria-controls={listboxId}
+                    value={query}
+                    autoComplete="off"
+                    placeholder={placeholder}
+                    className="h-11 w-full border-border bg-background pr-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
+                    onFocus={() => {
+                        setHasTyped(false);
+                        setOpen(true);
+                        window.requestAnimationFrame(() => {
+                            inputRef.current?.select();
+                        });
+                    }}
+                    onChange={(event) => {
+                        const nextValue = normalize(event.target.value);
+
+                        setQuery(nextValue);
+                        setHasTyped(true);
+                        setOpen(true);
+
+                        if (nextValue.trim() === '') {
+                            onChange('');
+                        }
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === 'ArrowDown') {
+                            event.preventDefault();
+                            setOpen(true);
+                            highlightOption(open ? highlighted + 1 : 0);
+                            return;
+                        }
+
+                        if (event.key === 'ArrowUp') {
+                            event.preventDefault();
+                            setOpen(true);
+                            highlightOption(highlighted - 1);
+                            return;
+                        }
+
+                        if (event.key === 'Enter') {
+                            event.preventDefault();
+
+                            if (open && optionCount > 0) {
+                                applyHighlighted();
+                                return;
+                            }
+
+                            if (exactMatch) {
+                                choose(exactMatch);
+                                return;
+                            }
+
+                            addChoice();
+                            return;
+                        }
+
+                        if (event.key === 'Escape') {
+                            event.preventDefault();
+                            setQuery(selected);
+                            setHasTyped(false);
+                            setOpen(false);
+                        }
+                    }}
+                />
+                <ChevronDownIcon
+                    className={cn(
+                        'pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground transition',
+                        open && 'rotate-180',
+                    )}
+                    aria-hidden
+                />
+                {open ? (
                 <div
+                    id={listboxId}
                     role="listbox"
                     aria-label={label}
-                    className="absolute top-full z-30 mt-1 w-full overflow-hidden rounded-md border border-border bg-background shadow-lg"
+                    className="absolute top-full z-30 mt-1 max-h-60 w-full overflow-auto rounded-md border border-border bg-background py-1 shadow-lg"
                 >
-                    <div className="max-h-52 overflow-auto py-1">
-                        {choices.map((choice) => {
-                            const isSelected =
-                                selected.toLowerCase() === choice.toLowerCase();
+                    {filtered.map((choice, index) => {
+                        const isSelected =
+                            selected.toLowerCase() === choice.toLowerCase();
 
-                            return (
-                                <button
-                                    key={choice}
-                                    type="button"
-                                    role="option"
-                                    aria-selected={isSelected}
-                                    onClick={() => choose(choice)}
-                                    className={cn(
-                                        'flex w-full px-3 py-2 text-left text-sm',
-                                        isSelected
-                                            ? 'bg-emerald-600 text-white'
-                                            : 'text-foreground hover:bg-emerald-50 dark:hover:bg-emerald-950/40',
-                                    )}
-                                >
-                                    {choice}
-                                </button>
-                            );
-                        })}
-                    </div>
-                    <div className="flex items-center gap-1.5 border-t border-border p-1.5">
-                        <input
-                            value={draft}
-                            aria-label={`Add ${label}`}
-                            placeholder="Add"
-                            className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring"
-                            onChange={(event) =>
-                                setDraft(normalize(event.target.value))
-                            }
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                    event.preventDefault();
-                                    addChoice();
-                                }
-
-                                if (event.key === 'Escape') {
-                                    event.preventDefault();
-                                    setOpen(false);
-                                }
-                            }}
-                        />
+                        return (
+                            <button
+                                key={choice}
+                                id={`${listboxId}-option-${index}`}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                onMouseEnter={() => setHighlighted(index)}
+                                onMouseDown={(event) => event.preventDefault()}
+                                onClick={() => choose(choice)}
+                                className={cn(
+                                    'flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-foreground',
+                                    highlighted === index &&
+                                        'bg-emerald-50 dark:bg-emerald-950/40',
+                                )}
+                            >
+                                <span className="min-w-0 truncate">{choice}</span>
+                                {isSelected ? (
+                                    <CheckIcon className="size-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                                ) : null}
+                            </button>
+                        );
+                    })}
+                    {filtered.length === 0 && !canAdd ? (
+                        <p className="px-3 py-2 text-sm text-muted-foreground">
+                            No matches found.
+                        </p>
+                    ) : null}
+                    {canAdd ? (
                         <button
+                            id={`${listboxId}-option-${filtered.length}`}
                             type="button"
+                            role="option"
+                            aria-selected={false}
+                            onMouseEnter={() => setHighlighted(filtered.length)}
+                            onMouseDown={(event) => event.preventDefault()}
                             onClick={addChoice}
-                            className="h-7 shrink-0 rounded-md border border-emerald-500 bg-background px-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                            className={cn(
+                                'flex w-full items-center gap-2 border-t border-border px-3 py-2 text-left text-sm text-red-700 dark:text-red-300',
+                                highlighted === filtered.length &&
+                                    'bg-red-50 dark:bg-red-950/40',
+                            )}
                         >
-                            Add
+                            <PlusIcon className="size-4 shrink-0" />
+                            <span className="min-w-0 truncate">
+                                Would you like to add: {typed}?
+                            </span>
                         </button>
-                    </div>
+                    ) : null}
                 </div>
-            ) : null}
+                ) : null}
+            </div>
             {hint ? (
                 <p className="text-sm text-muted-foreground">{hint}</p>
             ) : null}
