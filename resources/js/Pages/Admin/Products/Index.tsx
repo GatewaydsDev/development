@@ -879,6 +879,72 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                         product={product}
                                                     />
                                                 </div>
+                                            ) : isWindowProduct(product) ? (
+                                                <div className="grid min-w-0 gap-2 text-sm text-muted-foreground">
+                                                    <p>
+                                                        <span className="font-semibold text-foreground">
+                                                            STC{' '}
+                                                        </span>
+                                                        {(
+                                                            product.window_stc_ratings ??
+                                                            []
+                                                        )
+                                                            .map(
+                                                                (item) =>
+                                                                    item.name,
+                                                            )
+                                                            .join(', ') || '—'}
+                                                    </p>
+                                                    <p>
+                                                        <span className="font-semibold text-foreground">
+                                                            Thickness{' '}
+                                                        </span>
+                                                        {(
+                                                            product.window_thicknesses ??
+                                                            []
+                                                        )
+                                                            .map(
+                                                                (item) =>
+                                                                    item.name,
+                                                            )
+                                                            .join(', ') || '—'}
+                                                    </p>
+                                                    <p>
+                                                        <span className="font-semibold text-foreground">
+                                                            Weight{' '}
+                                                        </span>
+                                                        {(
+                                                            product.window_weights ??
+                                                            []
+                                                        )
+                                                            .map(
+                                                                (item) =>
+                                                                    item.name,
+                                                            )
+                                                            .join(', ') || '—'}
+                                                    </p>
+                                                    <p>
+                                                        <span className="font-semibold text-foreground">
+                                                            Area tested{' '}
+                                                        </span>
+                                                        {product.area_tested ||
+                                                            '—'}
+                                                    </p>
+                                                    <p>
+                                                        <span className="font-semibold text-foreground">
+                                                            Class type{' '}
+                                                        </span>
+                                                        {(
+                                                            product.window_class_types ??
+                                                            []
+                                                        )
+                                                            .map(
+                                                                (item) =>
+                                                                    item.name,
+                                                            )
+                                                            .join(', ') || '—'}
+                                                    </p>
+                                                </div>
                                             ) : (
                                                 <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
                                             <div className="min-w-0">

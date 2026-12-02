@@ -17,7 +17,11 @@ use App\Models\ProductCatalogImage;
 use App\Models\ProductCategory;
 use App\Models\ProductKind;
 use App\Models\ProductCamLiftHinge;
+use App\Models\ProductClassType;
 use App\Models\ProductSciStandard;
+use App\Models\ProductStcRating;
+use App\Models\ProductThickness;
+use App\Models\ProductWeight;
 use Illuminate\Support\Facades\Schema;
 use App\Models\ProductOperation;
 use App\Models\ProductSubcategory;
@@ -572,6 +576,102 @@ test('a window can be created after the door type with reusable parts', function
     expect($window->seal?->name)->toBe('NC3');
     expect($window->configurations)->toHaveCount(0);
     expect($window->handings)->toHaveCount(0);
+});
+
+test('a window stores many stc ratings, thicknesses, weights, and class types', function () {
+    $admin = productAdmin();
+    $manufacturer = Manufacturer::create(['name' => 'Gateway Window Systems']);
+    $windowType = ProductType::firstOrCreateForKind(Product::KIND_WINDOW);
+    $doorType = ProductType::firstOrCreateForKind(Product::KIND_DOOR);
+
+    $this->actingAs($admin)->post(route('admin.window-stc-ratings.store'), ['name' => '46'])->assertRedirect()->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post(route('admin.window-stc-ratings.store'), ['name' => '50'])->assertRedirect()->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post(route('admin.window-thicknesses.store'), ['name' => '2"'])->assertRedirect()->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post(route('admin.window-weights.store'), ['name' => '12 lb'])->assertRedirect()->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post(route('admin.window-weights.store'), ['name' => '18 lb'])->assertRedirect()->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post(route('admin.window-class-types.store'), ['name' => 'OTC'])->assertRedirect()->assertSessionHasNoErrors();
+
+    $stc46 = ProductStcRating::query()->where('name', 'STC 46')->firstOrFail();
+    $stc50 = ProductStcRating::query()->where('name', 'STC 50')->firstOrFail();
+    $thickness = ProductThickness::query()->where('name', '2"')->firstOrFail();
+    $light = ProductWeight::query()->where('name', '12 lb')->firstOrFail();
+    $heavy = ProductWeight::query()->where('name', '18 lb')->firstOrFail();
+    $classType = ProductClassType::query()->where('name', 'OTC')->firstOrFail();
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $windowType->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'Catalog Window',
+            'area_tested' => '18 SQ. FT.',
+            'window_stc_ratings' => [
+                ['stc_rating_id' => $stc46->id],
+                ['stc_rating_id' => $stc50->id],
+            ],
+            'window_thicknesses' => [
+                ['thickness_id' => $thickness->id],
+            ],
+            'window_weights' => [
+                ['weight_id' => $light->id],
+                ['weight_id' => $heavy->id],
+            ],
+            'window_class_types' => [
+                ['class_type_id' => $classType->id],
+            ],
+            'configurations' => [],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $window = Product::query()->where('name', 'Catalog Window')->firstOrFail();
+
+    expect($window->windowStcRatings->pluck('name')->all())->toEqualCanonicalizing(['STC 46', 'STC 50']);
+    expect($window->windowThicknesses->pluck('name')->all())->toEqual(['2"']);
+    expect($window->windowWeights->pluck('name')->all())->toEqualCanonicalizing(['12 lb', '18 lb']);
+    expect($window->windowClassTypes->pluck('name')->all())->toEqual(['OTC']);
+    expect($window->area_tested)->toBe('18 SQ. FT.');
+    expect($window->stc_rating)->toBeNull();
+    expect($window->weight)->toBeNull();
+    expect($window->configurations)->toHaveCount(0);
+
+    $this->actingAs($admin)
+        ->get(route('admin.products.edit', $window))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('product.area_tested', '18 SQ. FT.')
+            ->where('product.window_stc_ratings', function ($ratings) use ($stc46, $stc50): bool {
+                $ids = collect($ratings)->pluck('id')->all();
+
+                return in_array($stc46->id, $ids, true) && in_array($stc50->id, $ids, true);
+            })
+            ->where('options.windowClassTypes.0.name', 'OTC')
+        );
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $windowType->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'Second Catalog Window',
+            'window_stc_ratings' => [
+                ['stc_rating_id' => $stc46->id],
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(ProductStcRating::query()->where('name', 'STC 46')->count())->toBe(1);
+    expect(Product::query()->where('name', 'Second Catalog Window')->firstOrFail()->windowStcRatings)->toHaveCount(1);
+
+    $this->actingAs($admin)
+        ->post(route('admin.products.store'), [
+            'product_type_id' => $doorType->id,
+            'manufacturer_id' => $manufacturer->id,
+            'name' => 'Door Without Window Specs',
+            'window_class_types' => [
+                ['class_type_id' => $classType->id],
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(Product::query()->where('name', 'Door Without Window Specs')->firstOrFail()->windowClassTypes)->toHaveCount(0);
 });
 
 test('a door can be saved with a different price per state', function () {

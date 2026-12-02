@@ -180,6 +180,30 @@ class Product extends Model
         return $this->belongsTo(ProductThickness::class, 'thickness_id');
     }
 
+    public function windowStcRatings(): BelongsToMany
+    {
+        return $this->belongsToMany(ProductStcRating::class, 'product_window_stc')
+            ->orderBy('name');
+    }
+
+    public function windowThicknesses(): BelongsToMany
+    {
+        return $this->belongsToMany(ProductThickness::class, 'product_window_thickness')
+            ->orderBy('name');
+    }
+
+    public function windowWeights(): BelongsToMany
+    {
+        return $this->belongsToMany(ProductWeight::class, 'product_window_weight')
+            ->orderBy('name');
+    }
+
+    public function windowClassTypes(): BelongsToMany
+    {
+        return $this->belongsToMany(ProductClassType::class, 'product_window_class_type')
+            ->orderBy('name');
+    }
+
     public function parts(): BelongsToMany
     {
         return $this->belongsToMany(self::class, 'product_part', 'product_id', 'part_id')

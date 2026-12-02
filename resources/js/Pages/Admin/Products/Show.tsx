@@ -224,6 +224,42 @@ export default function Show({ product, options }: ShowProps) {
                                         </ul>
                                     </div>
                                 ) : null}
+                                {isWindowProduct(product) ? (
+                                    <>
+                                        <DetailItem
+                                            label="STC"
+                                            value={(product.window_stc_ratings ?? [])
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                        <DetailItem
+                                            label="Thickness"
+                                            value={(
+                                                product.window_thicknesses ?? []
+                                            )
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                        <DetailItem
+                                            label="Weight"
+                                            value={(product.window_weights ?? [])
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                        <DetailItem
+                                            label="Area Tested"
+                                            value={product.area_tested}
+                                        />
+                                        <DetailItem
+                                            label="Class Type"
+                                            value={(
+                                                product.window_class_types ?? []
+                                            )
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                    </>
+                                ) : null}
                                 {isDoor ? (
                                     <>
                                         <DetailItem label="SKU" value={product.sku} />

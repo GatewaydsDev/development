@@ -4,6 +4,7 @@ import { notesToHtml } from '@/lib/notesHtml';
 import { productCatalogImage } from '@/lib/productCatalogImage';
 import { isScifConfigurationDoor } from '@/lib/productSpecs';
 import DoorProductSections from '@/Pages/Admin/Products/Partials/DoorProductSections';
+import WindowProductSections from '@/Pages/Admin/Products/Partials/WindowProductSections';
 import ProductCatalogImage from '@/Pages/Admin/Products/Partials/ProductCatalogImage';
 import OneToOneSelect, {
     fireLabelChoices,
@@ -93,6 +94,26 @@ const schema = z.object({
     window_glass_type_id: z.string(),
     window_glazing_type_id: z.string(),
     window_seal_id: z.string(),
+    window_stc_ratings: z.array(
+        z.object({
+            stc_rating_id: z.string(),
+        }),
+    ),
+    window_thicknesses: z.array(
+        z.object({
+            thickness_id: z.string(),
+        }),
+    ),
+    window_weights: z.array(
+        z.object({
+            weight_id: z.string(),
+        }),
+    ),
+    window_class_types: z.array(
+        z.object({
+            class_type_id: z.string(),
+        }),
+    ),
     spec_pdf: z.union([z.instanceof(File), z.null()]),
     remove_spec_pdf: z.boolean(),
     state_prices: z.array(
@@ -605,18 +626,40 @@ export default function ProductForm({
                 spec_sections: isDoor ? values.spec_sections : [],
                 notes: values.notes,
                 parts: isWindow
-                    ? values.parts.filter((part) => part.part_id.trim() !== '')
+                    ? undefined
                     : isDoor
                       ? undefined
-                      : [],
+                      : values.parts.filter((part) => part.part_id.trim() !== ''),
+                window_stc_ratings: isWindow
+                    ? values.window_stc_ratings.filter(
+                          (item) => item.stc_rating_id.trim() !== '',
+                      )
+                    : undefined,
+                window_thicknesses: isWindow
+                    ? values.window_thicknesses.filter(
+                          (item) => item.thickness_id.trim() !== '',
+                      )
+                    : undefined,
+                window_weights: isWindow
+                    ? values.window_weights.filter(
+                          (item) => item.weight_id.trim() !== '',
+                      )
+                    : undefined,
+                window_class_types: isWindow
+                    ? values.window_class_types.filter(
+                          (item) => item.class_type_id.trim() !== '',
+                      )
+                    : undefined,
                 constructions: isDoor
                     ? undefined
                     : values.constructions.filter(
                           (item) => item.construction_id.trim() !== '',
                       ),
-                configurations: values.configurations.filter(
-                    (item) => item.configuration_id.trim() !== '',
-                ),
+                configurations: isWindow
+                    ? []
+                    : values.configurations.filter(
+                          (item) => item.configuration_id.trim() !== '',
+                      ),
                 frames: isDoor
                     ? values.frames.filter((item) => item.frame_id.trim() !== '')
                     : undefined,
@@ -927,7 +970,21 @@ export default function ProductForm({
                 />
             ) : null}
 
-            {selectedType && !isDoor ? (
+            {selectedType && isWindow ? (
+                <WindowProductSections
+                    data={data}
+                    options={options}
+                    inputClassName={inputClassName}
+                    errors={validationErrors}
+                    setData={setData}
+                    clearNameError={() => clearErrors('name')}
+                    onModelBlur={(value) => {
+                        checkModelName(value);
+                    }}
+                />
+            ) : null}
+
+            {selectedType && !isDoor && !isWindow ? (
                 <>
                     <Card className="overflow-visible shadow-sm border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
                         <CardHeader>

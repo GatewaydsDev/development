@@ -1117,6 +1117,14 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('product-categories.store');
         Route::post('/product-subcategories', [ProductController::class, 'storeSubcategory'])
             ->name('product-subcategories.store');
+        Route::post('/window-stc-ratings', [ProductController::class, 'storeWindowStc'])
+            ->name('window-stc-ratings.store');
+        Route::post('/window-thicknesses', [ProductController::class, 'storeWindowThickness'])
+            ->name('window-thicknesses.store');
+        Route::post('/window-weights', [ProductController::class, 'storeWindowWeight'])
+            ->name('window-weights.store');
+        Route::post('/window-class-types', [ProductController::class, 'storeWindowClassType'])
+            ->name('window-class-types.store');
         Route::post('/window-glass-types', [ProductController::class, 'storeGlassType'])
             ->name('window-glass-types.store');
         Route::post('/window-glazing-types', [ProductController::class, 'storeGlazingType'])

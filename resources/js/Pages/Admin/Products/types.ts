@@ -107,6 +107,10 @@ export type ProductOptions = {
     glassTypes?: WindowCatalogOption[];
     glazingTypes?: WindowCatalogOption[];
     seals?: WindowCatalogOption[];
+    windowStcRatings?: DoorConfigurationOption[];
+    windowThicknesses?: DoorConfigurationOption[];
+    windowWeights?: DoorConfigurationOption[];
+    windowClassTypes?: DoorConfigurationOption[];
     parts: ProductPartOption[];
     taxStates?: TaxStateOption[];
     catalogImages?: ProductCatalogImageOption[];
@@ -164,6 +168,10 @@ export type ProductPayload = {
     thickness?: string | null;
     area_tested?: string | null;
     weight?: string | null;
+    window_stc_ratings?: DoorConfigurationOption[];
+    window_thicknesses?: DoorConfigurationOption[];
+    window_weights?: DoorConfigurationOption[];
+    window_class_types?: DoorConfigurationOption[];
     window_glass_type_id?: number | null;
     window_glazing_type_id?: number | null;
     window_seal_id?: number | null;
@@ -225,6 +233,18 @@ export type ProductFormData = {
     window_glass_type_id: string;
     window_glazing_type_id: string;
     window_seal_id: string;
+    window_stc_ratings: Array<{
+        stc_rating_id: string;
+    }>;
+    window_thicknesses: Array<{
+        thickness_id: string;
+    }>;
+    window_weights: Array<{
+        weight_id: string;
+    }>;
+    window_class_types: Array<{
+        class_type_id: string;
+    }>;
     spec_pdf: File | null;
     remove_spec_pdf: boolean;
     state_prices: Array<{
@@ -458,6 +478,18 @@ export const productToFormData = (
         : product?.seal?.id
           ? String(product.seal.id)
           : '',
+    window_stc_ratings: (product?.window_stc_ratings ?? []).map((item) => ({
+        stc_rating_id: String(item.id),
+    })),
+    window_thicknesses: (product?.window_thicknesses ?? []).map((item) => ({
+        thickness_id: String(item.id),
+    })),
+    window_weights: (product?.window_weights ?? []).map((item) => ({
+        weight_id: String(item.id),
+    })),
+    window_class_types: (product?.window_class_types ?? []).map((item) => ({
+        class_type_id: String(item.id),
+    })),
     spec_pdf: null,
     remove_spec_pdf: false,
     state_prices:

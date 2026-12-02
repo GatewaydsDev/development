@@ -22,8 +22,10 @@ use App\Models\ProductFireLabel;
 use App\Models\ProductKind;
 use App\Models\ProductCamLiftHinge;
 use App\Models\ProductSciStandard;
+use App\Models\ProductClassType;
 use App\Models\ProductStcRating;
 use App\Models\ProductThickness;
+use App\Models\ProductWeight;
 use App\Models\ProductOperation;
 use App\Models\ProductSubcategory;
 use App\Models\ProductModel;
@@ -40,6 +42,7 @@ use App\Support\ProductActivity;
 use App\Support\ProductCatalogOptions;
 use App\Support\ProductViews;
 use App\Support\ProductCatalogDocument;
+use App\Support\ProductSpec;
 use App\Support\StateInitials;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -51,6 +54,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -94,6 +98,7 @@ class ProductController extends Controller
                 ProductViews::hydrate($product, $doorOverview[$product->id]);
             }
         });
+        $this->attachWindowSpecs($products->getCollection());
 
         return Inertia::render('Admin/Products/Index', [
             'filters' => [
@@ -629,6 +634,46 @@ class ProductController extends Controller
         return back()->with('success', 'Handing added successfully.');
     }
 
+    public function storeWindowStc(Request $request): RedirectResponse
+    {
+        $name = ProductSpec::stc($request->input('name'));
+
+        if ($name === null) {
+            throw ValidationException::withMessages([
+                'name' => 'Enter an STC rating, such as 46.',
+            ]);
+        }
+
+        $request->merge(['name' => $name]);
+
+        return $this->storeReusableCatalog($request, ProductStcRating::class, 'STC');
+    }
+
+    public function storeWindowThickness(Request $request): RedirectResponse
+    {
+        $name = ProductSpec::thickness($request->input('name'));
+
+        if ($name === null) {
+            throw ValidationException::withMessages([
+                'name' => 'Enter a thickness.',
+            ]);
+        }
+
+        $request->merge(['name' => $name]);
+
+        return $this->storeReusableCatalog($request, ProductThickness::class, 'Thickness');
+    }
+
+    public function storeWindowWeight(Request $request): RedirectResponse
+    {
+        return $this->storeReusableCatalog($request, ProductWeight::class, 'Weight');
+    }
+
+    public function storeWindowClassType(Request $request): RedirectResponse
+    {
+        return $this->storeReusableCatalog($request, ProductClassType::class, 'Class type');
+    }
+
     public function storeCategory(Request $request): RedirectResponse
     {
         abort_unless(
@@ -881,6 +926,14 @@ class ProductController extends Controller
             'thickness' => ['nullable', 'string', 'max:255'],
             'area_tested' => ['nullable', 'string', 'max:255'],
             'weight' => ['nullable', 'numeric', 'min:0', 'max:99999.99'],
+            'window_stc_ratings' => ['nullable', 'array'],
+            'window_stc_ratings.*.stc_rating_id' => ['nullable', 'integer', Rule::exists(ProductStcRating::class, 'id')],
+            'window_thicknesses' => ['nullable', 'array'],
+            'window_thicknesses.*.thickness_id' => ['nullable', 'integer', Rule::exists(ProductThickness::class, 'id')],
+            'window_weights' => ['nullable', 'array'],
+            'window_weights.*.weight_id' => ['nullable', 'integer', Rule::exists(ProductWeight::class, 'id')],
+            'window_class_types' => ['nullable', 'array'],
+            'window_class_types.*.class_type_id' => ['nullable', 'integer', Rule::exists(ProductClassType::class, 'id')],
             'window_glass_type_id' => [
                 'nullable',
                 'integer',
@@ -1097,12 +1150,18 @@ class ProductController extends Controller
             )
                 ? $this->nullableString($validated['cam_lift_hinge'] ?? null)
                 : null,
-            'stc_rating' => $isAssembly ? ($this->nullableString($validated['stc_rating'] ?? null)) : null,
+            'stc_rating' => $isWindow && array_key_exists('window_stc_ratings', $validated)
+                ? null
+                : ($isAssembly ? ($this->nullableString($validated['stc_rating'] ?? null)) : null),
             'ada' => $isDoor ? $this->nullableBoolean($validated['ada'] ?? null) : null,
             'fire_label' => $isDoor ? ($this->nullableString($validated['fire_label'] ?? null)) : null,
-            'thickness' => $isAssembly ? ($this->nullableString($validated['thickness'] ?? null)) : null,
+            'thickness' => $isWindow && array_key_exists('window_thicknesses', $validated)
+                ? null
+                : ($isAssembly ? ($this->nullableString($validated['thickness'] ?? null)) : null),
             'area_tested' => $isWindow ? ($this->nullableString($validated['area_tested'] ?? null)) : null,
-            'weight' => $isWindow ? ($validated['weight'] ?? null) : null,
+            'weight' => $isWindow && array_key_exists('window_weights', $validated)
+                ? null
+                : ($isWindow ? ($validated['weight'] ?? null) : null),
             'window_glass_type_id' => $isWindow ? $this->nullableId($validated['window_glass_type_id'] ?? null) : null,
             'window_glazing_type_id' => $isWindow ? $this->nullableId($validated['window_glazing_type_id'] ?? null) : null,
             'window_seal_id' => $isWindow ? $this->nullableId($validated['window_seal_id'] ?? null) : null,
@@ -1199,6 +1258,79 @@ class ProductController extends Controller
             ->all();
     }
 
+    /**
+     * @param  class-string<Model>  $modelClass
+     * @return list<array{id: int, name: string}>
+     */
+    private function windowCatalog(string $modelClass, string $table): array
+    {
+        if (! Schema::hasTable($table)) {
+            return [];
+        }
+
+        return $this->namedCatalogOptions($modelClass);
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    private function namedRelationList(Product $product, string $relation): array
+    {
+        if (! $product->relationLoaded($relation)) {
+            return [];
+        }
+
+        return $product->{$relation}
+            ->map(fn (Model $item): array => [
+                'id' => (int) $item->getKey(),
+                'name' => (string) $item->getAttribute('name'),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  iterable<Product>  $products
+     */
+    private function attachWindowSpecs(iterable $products): void
+    {
+        if (! Schema::hasTable('product_window_stc')) {
+            return;
+        }
+
+        $pending = collect($products)
+            ->filter(fn (Product $product): bool => ! $product->relationLoaded('windowStcRatings'))
+            ->values();
+
+        if ($pending->isEmpty()) {
+            return;
+        }
+
+        $loaded = Product::query()
+            ->whereIn('id', $pending->pluck('id')->all())
+            ->with([
+                'windowStcRatings:id,name',
+                'windowThicknesses:id,name',
+                'windowWeights:id,name',
+                'windowClassTypes:id,name',
+            ])
+            ->get()
+            ->keyBy('id');
+
+        foreach ($pending as $product) {
+            $source = $loaded->get($product->id);
+
+            if (! $source) {
+                continue;
+            }
+
+            $product->setRelation('windowStcRatings', $source->windowStcRatings);
+            $product->setRelation('windowThicknesses', $source->windowThicknesses);
+            $product->setRelation('windowWeights', $source->windowWeights);
+            $product->setRelation('windowClassTypes', $source->windowClassTypes);
+        }
+    }
+
     private function syncTaxState(?int $taxStateId): ?int
     {
         if (! $taxStateId) {
@@ -1266,9 +1398,60 @@ class ProductController extends Controller
             $this->syncHandings($product, $validated['handings'] ?? []);
         }
 
+        $this->syncWindowSpecifications($product, $validated);
+
         if (array_key_exists('state_prices', $validated)) {
             $this->syncStatePrices($product, $validated['state_prices'] ?? []);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function syncWindowSpecifications(Product $product, array $validated): void
+    {
+        if (! Schema::hasTable('product_window_stc')) {
+            return;
+        }
+
+        if (! $product->isWindow()) {
+            $product->windowStcRatings()->sync([]);
+            $product->windowThicknesses()->sync([]);
+            $product->windowWeights()->sync([]);
+            $product->windowClassTypes()->sync([]);
+
+            return;
+        }
+
+        $this->syncWindowIds($product, 'windowStcRatings', $validated, 'window_stc_ratings', 'stc_rating_id');
+        $this->syncWindowIds($product, 'windowThicknesses', $validated, 'window_thicknesses', 'thickness_id');
+        $this->syncWindowIds($product, 'windowWeights', $validated, 'window_weights', 'weight_id');
+        $this->syncWindowIds($product, 'windowClassTypes', $validated, 'window_class_types', 'class_type_id');
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function syncWindowIds(
+        Product $product,
+        string $relation,
+        array $validated,
+        string $key,
+        string $idKey,
+    ): void {
+        if (! array_key_exists($key, $validated)) {
+            return;
+        }
+
+        $ids = collect($validated[$key] ?? [])
+            ->pluck($idKey)
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $product->{$relation}()->sync($ids);
     }
 
     /**
@@ -1565,11 +1748,11 @@ class ProductController extends Controller
     {
         if ($overview !== null) {
             ProductViews::hydrate($product, $overview);
-
-            return;
+        } else {
+            $product->load($this->productPageRelations());
         }
 
-        $product->load($this->productPageRelations());
+        $this->attachWindowSpecs([$product]);
     }
 
     /**
@@ -1608,6 +1791,10 @@ class ProductController extends Controller
             'productStcRating:id,name',
             'productFireLabel:id,name',
             'productThickness:id,name',
+            'windowStcRatings:id,name',
+            'windowThicknesses:id,name',
+            'windowWeights:id,name',
+            'windowClassTypes:id,name',
         ];
     }
 
@@ -1759,6 +1946,7 @@ class ProductController extends Controller
                 ProductViews::hydrate($product, $overview[$product->id]);
             }
         });
+        $this->attachWindowSpecs($products);
 
         return new ProductCatalogDocument(
             products: $products,
@@ -1907,6 +2095,10 @@ class ProductController extends Controller
             'thickness' => $product->relationLoaded('productThickness') ? $product->thickness : null,
             'area_tested' => $product->area_tested,
             'weight' => $product->weight,
+            'window_stc_ratings' => $this->namedRelationList($product, 'windowStcRatings'),
+            'window_thicknesses' => $this->namedRelationList($product, 'windowThicknesses'),
+            'window_weights' => $this->namedRelationList($product, 'windowWeights'),
+            'window_class_types' => $this->namedRelationList($product, 'windowClassTypes'),
             'window_glass_type_id' => $product->window_glass_type_id,
             'window_glazing_type_id' => $product->window_glazing_type_id,
             'window_seal_id' => $product->window_seal_id,
@@ -2154,6 +2346,10 @@ class ProductController extends Controller
             'glassTypes' => $this->namedCatalogOptions(WindowGlassType::class),
             'glazingTypes' => $this->namedCatalogOptions(WindowGlazingType::class),
             'seals' => $this->namedCatalogOptions(WindowSeal::class),
+            'windowStcRatings' => $this->windowCatalog(ProductStcRating::class, 'product_stc_ratings'),
+            'windowThicknesses' => $this->windowCatalog(ProductThickness::class, 'product_thicknesses'),
+            'windowWeights' => $this->windowCatalog(ProductWeight::class, 'product_weights'),
+            'windowClassTypes' => $this->windowCatalog(ProductClassType::class, 'product_class_types'),
             'parts' => Product::query()
                 ->whereKind(Product::KIND_PART)
                 ->when($product, fn ($query) => $query->where('id', '!=', $product->id))
@@ -2201,6 +2397,10 @@ class ProductController extends Controller
             fn (array $part): bool => $currentId === null || (int) $part['id'] !== $currentId,
         ));
         $options['catalogImages'] = $this->catalogImages();
+        $options['windowStcRatings'] = $this->windowCatalog(ProductStcRating::class, 'product_stc_ratings');
+        $options['windowThicknesses'] = $this->windowCatalog(ProductThickness::class, 'product_thicknesses');
+        $options['windowWeights'] = $this->windowCatalog(ProductWeight::class, 'product_weights');
+        $options['windowClassTypes'] = $this->windowCatalog(ProductClassType::class, 'product_class_types');
         $options['can'] = $this->productAbilities($user);
 
         return $options;
