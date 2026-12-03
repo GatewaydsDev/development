@@ -33,7 +33,7 @@ class ClientTeamController extends Controller
                 'email' => $member->email,
                 'role' => $member->pivot->is_master
                     ? 'master'
-                    : ($member->level?->name === UserLevel::CLIENT_MANAGER ? 'manager' : 'viewer'),
+                    : (UserLevel::managesClientTeam($member->level?->name) ? 'manager' : 'viewer'),
                 'all_projects' => (bool) $member->pivot->all_projects,
                 'project_uuids' => $member->clientProjects
                     ->whereIn('id', $projects->pluck('id'))

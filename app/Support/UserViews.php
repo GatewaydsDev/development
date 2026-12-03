@@ -235,7 +235,7 @@ class UserViews
     }
 
     /**
-     * @return list<array{id: int, uuid: string, name: string}>|null
+     * @return list<array{id: int, uuid: string, name: string, parent_id: int|null, parent_name: string|null}>|null
      */
     public static function levelChoices(): ?array
     {
@@ -245,13 +245,122 @@ class UserViews
 
         return DB::table('user_level_options')
             ->orderBy('id')
-            ->get(['id', 'uuid', 'name'])
+            ->get(['id', 'uuid', 'name', 'parent_id', 'parent_name'])
             ->map(fn (object $level): array => [
                 'id' => (int) $level->id,
                 'uuid' => $level->uuid,
                 'name' => $level->name,
+                'parent_id' => $level->parent_id === null ? null : (int) $level->parent_id,
+                'parent_name' => $level->parent_name,
             ])
             ->all();
+    }
+
+    /**
+     * Categories for the user-level screens, with subcategories and users stored as JSON on the view.
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    public static function levelDirectory(): ?array
+    {
+        if (! self::levelDirectoryAvailable()) {
+            return null;
+        }
+
+        return DB::table('user_level_directory')
+            ->whereNull('parent_id')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (object $row): array => self::levelCard($row))
+            ->all();
+    }
+
+    public static function levelRecord(string $uuid): ?object
+    {
+        if (! self::levelDirectoryAvailable()) {
+            return null;
+        }
+
+        return DB::table('user_level_directory')->where('uuid', $uuid)->first();
+    }
+
+    /**
+     * @return list<array{uuid: string, name: string}>|null
+     */
+    public static function levelCategories(?string $ignoreUuid = null): ?array
+    {
+        if (! self::levelDirectoryAvailable()) {
+            return null;
+        }
+
+        return DB::table('user_level_directory')
+            ->whereNull('parent_id')
+            ->when($ignoreUuid, fn ($query) => $query->where('uuid', '!=', $ignoreUuid))
+            ->orderBy('name')
+            ->get(['uuid', 'name'])
+            ->reject(fn (object $row): bool => UserLevel::isSuperAdminName($row->name))
+            ->map(fn (object $row): array => [
+                'uuid' => $row->uuid,
+                'name' => $row->name,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function levelCard(object $row): array
+    {
+        $subcategories = collect(self::json($row->subcategories ?? null))
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values()
+            ->map(fn (array $child): array => [
+                'uuid' => $child['uuid'] ?? null,
+                'name' => $child['name'] ?? '',
+                'kind' => 'subcategory',
+                'locked' => UserLevel::isSuperAdminName($child['name'] ?? null),
+                'parent_name' => $row->name,
+                'users_count' => (int) ($child['users_count'] ?? 0),
+                'permission_mode' => $child['permission_mode'] ?? 'default',
+                'created_on' => $child['created_on'] ?? null,
+                'updated_on' => $child['updated_on'] ?? null,
+                'children' => [],
+            ])
+            ->all();
+
+        return [
+            'uuid' => $row->uuid,
+            'name' => $row->name,
+            'kind' => $row->parent_id === null ? 'category' : 'subcategory',
+            'locked' => UserLevel::isSuperAdminName($row->name),
+            'parent_name' => $row->parent_name,
+            'parent' => filled($row->parent_uuid ?? null) ? [
+                'uuid' => $row->parent_uuid,
+                'name' => $row->parent_name,
+            ] : null,
+            'users_count' => (int) $row->users_count,
+            'children_count' => (int) ($row->subcategories_count ?? count($subcategories)),
+            'permission_mode' => $row->permission_mode,
+            'created_on' => $row->created_on,
+            'updated_on' => $row->updated_on,
+            'users' => collect(self::json($row->users ?? null))
+                ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->map(fn (array $user): array => [
+                    'uuid' => $user['uuid'] ?? null,
+                    'name' => $user['name'] ?? '',
+                    'email' => $user['email'] ?? null,
+                    'created_on' => $user['created_on'] ?? null,
+                ])
+                ->all(),
+            'children' => $row->parent_id === null ? $subcategories : [],
+        ];
+    }
+
+    public static function levelDirectoryAvailable(): bool
+    {
+        return self::available() && self::viewExists('user_level_directory');
     }
 
     /**
@@ -672,7 +781,7 @@ class UserViews
                     'members' => $sorted->map(fn (object $member): array => self::listingRow($member, $actor, $canSeeHistory, $canManageMicrosoft) + [
                         'client_role' => $member->client_company_is_master
                             ? 'master'
-                            : ($member->level_name === UserLevel::CLIENT_MANAGER ? 'manager' : 'viewer'),
+                            : (UserLevel::managesClientTeam($member->level_name) ? 'manager' : 'viewer'),
                     ])->all(),
                 ];
             })

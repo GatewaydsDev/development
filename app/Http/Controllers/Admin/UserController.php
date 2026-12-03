@@ -274,7 +274,7 @@ class UserController extends Controller
                     ->map(fn (User $member): array => $row($member) + [
                         'client_role' => $member->pivot->is_master
                             ? 'master'
-                            : ($member->level?->name === UserLevel::CLIENT_MANAGER ? 'manager' : 'viewer'),
+                            : (UserLevel::managesClientTeam($member->level?->name) ? 'manager' : 'viewer'),
                     ])
                     ->values()
                     ->all(),
@@ -391,7 +391,7 @@ class UserController extends Controller
 
     private function isClientLevel(UserLevel $level): bool
     {
-        return in_array($level->name, [UserLevel::CLIENT, UserLevel::CLIENT_MANAGER], true);
+        return $level->isClientLevel();
     }
 
     /** @param array<string, mixed> $validated */
@@ -477,7 +477,7 @@ class UserController extends Controller
         ClientCompanyTeam::place(
             $company,
             $user,
-            $level->name === UserLevel::CLIENT_MANAGER && (bool) ($validated['client_company_master'] ?? false),
+            UserLevel::managesClientTeam($level->name) && (bool) ($validated['client_company_master'] ?? false),
             $request->user(),
         );
     }
@@ -1172,12 +1172,15 @@ class UserController extends Controller
         }
 
         return UserLevel::query()
+            ->with('parent:id,name')
             ->orderBy('id')
-            ->get(['id', 'uuid', 'name'])
+            ->get(['id', 'uuid', 'name', 'parent_id'])
             ->map(fn (UserLevel $level): array => [
                 'id' => $level->id,
                 'uuid' => $level->uuid,
                 'name' => $level->name,
+                'parent_id' => $level->parent_id,
+                'parent_name' => $level->parent?->name,
             ])
             ->all();
     }

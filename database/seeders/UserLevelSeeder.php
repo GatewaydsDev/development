@@ -23,7 +23,9 @@ class UserLevelSeeder extends Seeder
             'User',
             'Visitor',
             'Client',
+            'Client View',
             'Client Manager',
+            'Client Administrator',
         ])->each(function (string $name): void {
             $level = UserLevel::firstOrCreate([
                 'name' => $name,

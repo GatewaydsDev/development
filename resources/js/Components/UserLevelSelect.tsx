@@ -11,6 +11,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/Components/ui/alert-dialog";
+import { levelMenuEntries } from "@/lib/clientLevels";
 import { router } from "@inertiajs/react";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -19,6 +20,8 @@ import { createPortal } from "react-dom";
 export type UserLevelOption = {
     id: number;
     name: string;
+    parent_id?: number | null;
+    parent_name?: string | null;
 };
 
 export type AccessPermission = {
@@ -151,13 +154,7 @@ export default function UserLevelSelect({
         }));
     };
 
-    const normalizedQuery = query.trim().toLowerCase();
-    const matches =
-        !isEditing || normalizedQuery === ""
-            ? levels
-            : levels.filter((level) =>
-                  level.name.toLowerCase().includes(normalizedQuery),
-              );
+    const menuEntries = levelMenuEntries(levels, isEditing ? query : "");
     const typedName = query.trim();
     const canAddTyped =
         canCreate &&
@@ -167,7 +164,7 @@ export default function UserLevelSelect({
         !levels.some(
             (level) => level.name.toLowerCase() === typedName.toLowerCase(),
         );
-    const showMatches = open && (matches.length > 0 || canAddTyped);
+    const showMatches = open && (menuEntries.length > 0 || canAddTyped);
 
     useLayoutEffect(() => {
         if (!showMatches) {
@@ -208,7 +205,7 @@ export default function UserLevelSelect({
             window.removeEventListener("resize", update);
             window.removeEventListener("scroll", update, true);
         };
-    }, [showMatches, matches.length]);
+    }, [showMatches, menuEntries.length]);
 
     const chooseLevel = (level: UserLevelOption) => {
         cancelClose();
@@ -443,20 +440,31 @@ export default function UserLevelSelect({
                                     {emptyLabel}
                                 </button>
                             )}
-                            {matches.map((level) => (
+                            {menuEntries.map(({ item: level, nested, caption }) => (
                                 <button
                                     key={level.id}
                                     type="button"
                                     role="option"
                                     aria-selected={String(level.id) === value}
-                                    className={`block w-full px-3 py-2 text-left text-sm hover:bg-muted ${
+                                    className={`relative block w-full py-2 text-left text-sm hover:bg-muted ${
+                                        nested ? "pl-8 pr-3" : "px-3"
+                                    } ${
                                         String(level.id) === value
                                             ? "bg-muted font-medium text-foreground"
                                             : "text-foreground"
                                     }`}
                                     onClick={() => chooseLevel(level)}
                                 >
-                                    {level.name}
+                                    {nested && (
+                                        <>
+                                            <span className="absolute left-4 top-0 h-1/2 w-px bg-emerald-600/70" />
+                                            <span className="absolute left-4 top-1/2 h-px w-3 bg-emerald-600/70" />
+                                        </>
+                                    )}
+                                    <span className="block">{level.name}</span>
+                                    {caption && (
+                                        <span className="block text-xs text-muted-foreground">{caption}</span>
+                                    )}
                                 </button>
                             ))}
                             {canAddTyped && (

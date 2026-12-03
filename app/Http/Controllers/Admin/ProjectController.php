@@ -26,6 +26,7 @@ use App\Support\AddendumDocumentReader;
 use App\Support\BidAccess;
 use App\Support\BidApplicationText;
 use App\Support\PostalCode;
+use App\Support\ClientCompanyTeam;
 use App\Support\ProjectAccess;
 use App\Support\ProjectDocument;
 use App\Support\ProjectListDocument;
@@ -110,6 +111,7 @@ class ProjectController extends Controller
     public function printProject(Request $request, Project $project): HttpResponse
     {
         $this->authorizeProjectView($request);
+        $this->authorizeProjectOpen($request, $project);
 
         return ProjectDocument::for($project, $request->user())->printResponse('admin.projects.document');
     }
@@ -117,6 +119,7 @@ class ProjectController extends Controller
     public function exportProjectPdf(Request $request, Project $project): HttpResponse
     {
         $this->authorizeProjectView($request);
+        $this->authorizeProjectOpen($request, $project);
 
         return ProjectDocument::for($project, $request->user())->pdfResponse();
     }
@@ -124,6 +127,7 @@ class ProjectController extends Controller
     public function exportProjectWord(Request $request, Project $project): BinaryFileResponse
     {
         $this->authorizeProjectView($request);
+        $this->authorizeProjectOpen($request, $project);
 
         return ProjectDocument::for($project, $request->user())->wordResponse();
     }
@@ -159,6 +163,56 @@ class ProjectController extends Controller
         return response()->json([
             'available' => ! $this->projectNameExists($name, $validated['project_id'] ?? null),
         ]);
+    }
+
+    public function storeCompanyUser(Request $request, ContactCompany $company): RedirectResponse
+    {
+        abort_unless(
+            ProjectAccess::canCreate($request->user()) || ProjectAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255'],
+            'level' => ['required', 'string', Rule::in(UserLevel::clientNames())],
+        ]);
+
+        $client = ClientCompany::query()->firstOrCreate(
+            ['contact_company_id' => $company->id],
+            ['name' => $company->name],
+        );
+
+        $result = ClientCompanyTeam::add(
+            $client,
+            $validated['name'],
+            $validated['email'],
+            false,
+            false,
+            true,
+            [],
+            $request->user(),
+            UserLevel::clientLevel($validated['level']),
+        );
+
+        return back()->with('success', $result['created'] && ! $result['mailed']
+            ? 'User added, but the setup email could not be sent.'
+            : 'User added.');
+    }
+
+    public function destroyCompanyUser(Request $request, ContactCompany $company, User $user): RedirectResponse
+    {
+        abort_unless(
+            ProjectAccess::canCreate($request->user()) || ProjectAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $client = ClientCompany::query()->where('contact_company_id', $company->id)->first();
+        abort_unless($client && $client->users()->whereKey($user->id)->exists(), 404);
+
+        ClientCompanyTeam::remove($client, $user);
+
+        return back()->with('success', 'User removed.');
     }
 
     public function store(Request $request): RedirectResponse
@@ -266,9 +320,11 @@ class ProjectController extends Controller
     public function show(Request $request, Project $project): Response
     {
         $this->authorizeProjectView($request);
+        $this->authorizeProjectOpen($request, $project);
 
         $project->load([
             'assignee:id,name',
+            'accessUsers.level:id,name',
             'creator:id,name',
             'contractors.contacts',
             'contactCompanies.headquarters',
@@ -310,9 +366,11 @@ class ProjectController extends Controller
     public function edit(Request $request, Project $project): Response
     {
         abort_unless(ProjectAccess::canUpdate($request->user()), 403);
+        $this->authorizeProjectOpen($request, $project);
 
         $project->load([
             'assignee:id,name',
+            'accessUsers.level:id,name',
             'contractors.contacts',
             'contactCompanies.headquarters',
             'scopes.product',
@@ -334,6 +392,7 @@ class ProjectController extends Controller
     public function update(Request $request, Project $project): RedirectResponse
     {
         abort_unless(ProjectAccess::canUpdate($request->user()), 403);
+        $this->authorizeProjectOpen($request, $project);
 
         $validated = $this->validatedProject($request, $project);
 
@@ -353,6 +412,7 @@ class ProjectController extends Controller
     public function destroy(Request $request, Project $project): RedirectResponse
     {
         abort_unless(ProjectAccess::canDelete($request->user()), 403);
+        $this->authorizeProjectOpen($request, $project);
 
         $project->delete();
 
@@ -390,6 +450,7 @@ class ProjectController extends Controller
 
     public function addendumDocument(Request $request, Project $project, string $addendum): BinaryFileResponse|\Symfony\Component\HttpFoundation\StreamedResponse
     {
+        $this->authorizeProjectOpen($request, $project);
         abort_unless(ProjectAccess::canView($request->user()), 403);
 
         $record = $project->addendums()->where('uuid', $addendum)->firstOrFail();
@@ -480,12 +541,19 @@ class ProjectController extends Controller
         abort_unless(ProjectAccess::canView($request->user()), 403);
     }
 
+    private function authorizeProjectOpen(Request $request, Project $project): void
+    {
+        abort_unless($request->user() && ProjectAccess::canOpen($request->user(), $project), 403);
+    }
+
     public function projectListingQuery(Request $request): Builder
     {
         $search = (string) $request->query('search', '');
         $status = (int) $request->query('status', 0);
+        $user = $request->user();
 
         return Project::query()
+            ->when($user, fn (Builder $query) => ProjectAccess::limitToAccessible($query, $user))
             ->with([
                 'assignee:id,name',
                 'contractors.contacts',
@@ -718,6 +786,8 @@ class ProjectController extends Controller
             'status_id' => ['required', 'integer', Rule::exists(ProjectStatus::class, 'id')],
             'priority' => ['required', 'string', 'max:255', Rule::exists(ProjectPriority::class, 'slug')],
             'assigned_to' => ['sometimes', 'nullable', 'integer', Rule::exists(User::class, 'id')],
+            'access_user_ids' => ['sometimes', 'array'],
+            'access_user_ids.*' => ['integer', 'distinct', Rule::exists(User::class, 'id')],
             'estimated_start_date' => ['nullable', 'date'],
             'estimated_end_date' => ['nullable', 'date', 'after_or_equal:estimated_start_date'],
             'completed_at' => ['nullable', 'date'],
@@ -975,6 +1045,8 @@ class ProjectController extends Controller
      */
     public function syncProjectRelations(Request $request, Project $project, array $validated): void
     {
+        $this->syncAccessUsers($project, $validated);
+
         if ($request->user()->hasUserLevel(UserLevel::PROJECT_MANAGER)) {
             return;
         }
@@ -995,6 +1067,25 @@ class ProjectController extends Controller
         if (array_key_exists('addendums', $validated)) {
             $this->syncAddendums($project, $validated['addendums'], $request->user(), $request);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function syncAccessUsers(Project $project, array $validated): void
+    {
+        if (! array_key_exists('access_user_ids', $validated)) {
+            return;
+        }
+
+        $project->accessUsers()->sync(
+            collect($validated['access_user_ids'])
+                ->map(fn (mixed $id): int => (int) $id)
+                ->filter(fn (int $id): bool => $id > 0)
+                ->unique()
+                ->values()
+                ->all(),
+        );
     }
 
     /**
@@ -1570,6 +1661,15 @@ class ProjectController extends Controller
                         'name' => $project->creator->name,
                     ]
                     : null,
+                'access_users' => $project->loadMissing('accessUsers.level:id,name')->accessUsers
+                    ->map(fn (User $accessUser): array => [
+                        'id' => $accessUser->id,
+                        'name' => $accessUser->name,
+                        'email' => $accessUser->email,
+                        'level' => $accessUser->level?->name,
+                    ])
+                    ->values()
+                    ->all(),
             ];
         }
 
@@ -1718,7 +1818,46 @@ class ProjectController extends Controller
     /**
      * @return array<string, mixed>
      */
-    public function options(User $user, ?Project $project = null): array
+    /**
+     * @return list<array{uuid: string, name: string, users: list<array{uuid: string, name: string, email: string, level: ?string}>}>
+     */
+    private function projectCompanyOptions(): array
+    {
+        $companies = ContactCompany::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'uuid', 'name']);
+        $clients = ClientCompany::query()
+            ->whereIn('contact_company_id', $companies->pluck('id'))
+            ->with(['users.level:id,name'])
+            ->get()
+            ->keyBy('contact_company_id');
+
+        return $companies
+            ->map(function (ContactCompany $company) use ($clients): array {
+                $client = $clients->get($company->id);
+
+                return [
+                    'uuid' => $company->uuid,
+                    'name' => $company->name,
+                    'users' => $client
+                        ? $client->users
+                            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+                            ->map(fn (User $member): array => [
+                                'uuid' => $member->uuid,
+                                'name' => $member->name,
+                                'email' => $member->email,
+                                'level' => $member->level?->name,
+                            ])
+                            ->values()
+                            ->all()
+                        : [],
+                ];
+            })
+            ->all();
+    }
+
+    public function options(User $user, ?Project $project = null, bool $withAccessUsers = false): array
     {
         return [
             'statuses' => ProjectStatus::query()
@@ -1771,12 +1910,7 @@ class ProjectController extends Controller
                     'name' => $service->name,
                 ])
                 ->all(),
-            'companies' => ContactCompany::query()
-                ->where('is_active', true)
-                ->orderBy('name')
-                ->get(['uuid', 'name'])
-                ->map(fn (ContactCompany $company): array => ['uuid' => $company->uuid, 'name' => $company->name])
-                ->all(),
+            'companies' => $this->projectCompanyOptions(),
             'contractors' => Contractor::query()
                 ->with([
                     'contacts' => fn ($query) => $query->orderByDesc('is_primary')->orderBy('name'),
@@ -1792,6 +1926,7 @@ class ProjectController extends Controller
                     'phone_number' => $contractor->phone_number,
                 ])
                 ->all(),
+            'accessUsers' => $withAccessUsers ? $this->accessUserOptions($user, $project) : [],
             'assignees' => User::query()
                 ->whereHas('level', fn ($query) => $query->whereIn('name', [
                     UserLevel::SUPER_ADMIN,
@@ -1810,6 +1945,40 @@ class ProjectController extends Controller
             'can' => $this->capabilities($user),
             'nextProjectNumber' => Project::nextNumber(),
         ];
+    }
+
+    /**
+     * @return list<array{id: int, name: string, email: string|null, level: string|null}>
+     */
+    private function accessUserOptions(User $viewer, ?Project $project = null): array
+    {
+        $selectedIds = $project
+            ? $project->accessUsers()->pluck('users.id')
+            : collect();
+
+        return User::query()
+            ->with('level:id,name')
+            ->visibleTo($viewer)
+            ->where(function (Builder $query) use ($selectedIds): void {
+                $query->where(function (Builder $query): void {
+                    $query->whereDoesntHave('level', function (Builder $query): void {
+                        $query->whereIn('name', [UserLevel::CLIENT, UserLevel::CLIENT_MANAGER]);
+                    });
+                });
+
+                if ($selectedIds->isNotEmpty()) {
+                    $query->orWhereIn('users.id', $selectedIds);
+                }
+            })
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'level_id'])
+            ->map(fn (User $accessUser): array => [
+                'id' => $accessUser->id,
+                'name' => $accessUser->name,
+                'email' => $accessUser->email,
+                'level' => $accessUser->level?->name,
+            ])
+            ->all();
     }
 
     /**

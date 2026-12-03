@@ -3,7 +3,9 @@
 use App\Models\Bid;
 use App\Models\BidScopeTitle;
 use App\Models\BidStageType;
+use App\Models\ClientCompany;
 use App\Models\ContactDirectory\ContactCompany;
+use App\Models\User;
 use App\Models\Contractor;
 use App\Models\Project;
 use App\Models\ProjectPriority;
@@ -11,7 +13,6 @@ use App\Models\ProjectScopeType;
 use App\Models\ProjectStatus;
 use App\Models\Quotation;
 use App\Models\Takeoff;
-use App\Models\User;
 use App\Models\UserLevel;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -1286,6 +1287,52 @@ test('a new priority can be added and saved on a project', function () {
     expect(Project::query()->where('name', 'Rush dock project')->value('priority'))->toBe('rush');
 });
 
+test('a selected project company can gain and lose a user', function () {
+    $admin = projectAdmin();
+    $company = ContactCompany::create(['name' => 'Alpha Builders']);
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.companies.users.store', $company), [
+            'name' => 'Ada Builder',
+            'email' => 'ada@alpha.test',
+            'level' => UserLevel::CLIENT_MANAGER,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $member = User::query()->where('email', 'ada@alpha.test')->firstOrFail();
+    $client = ClientCompany::query()->where('contact_company_id', $company->id)->firstOrFail();
+
+    expect($client->users()->whereKey($member->id)->exists())->toBeTrue()
+        ->and($member->level->name)->toBe(UserLevel::CLIENT_MANAGER);
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.companies.users.store', $company), [
+            'name' => 'Bea Viewer',
+            'email' => 'bea@alpha.test',
+            'level' => UserLevel::CLIENT_VIEW,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(User::query()->where('email', 'bea@alpha.test')->firstOrFail()->level->name)->toBe(UserLevel::CLIENT_VIEW);
+
+    $this->actingAs($admin)
+        ->get(route('admin.projects.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where(
+            'options.companies',
+            fn ($companies) => collect(collect($companies)->firstWhere('uuid', $company->uuid)['users'])->pluck('level')->sort()->values()->all() === [UserLevel::CLIENT_MANAGER, UserLevel::CLIENT_VIEW],
+        ));
+
+    $this->actingAs($admin)
+        ->delete(route('admin.projects.companies.users.destroy', [$company, $member]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($client->users()->whereKey($member->id)->exists())->toBeFalse();
+});
+
 test('a project can be linked to more than one company and updated', function () {
     $admin = projectAdmin();
     $a = ContactCompany::create(['name' => 'Alpha Builders']);
@@ -1536,4 +1583,75 @@ TXT);
         ->assertJsonPath('bid_date', '2026-04-02')
         ->assertJsonPath('bid_time', '14:00')
         ->assertJsonPath('notes', '<p>Hardware specification revised</p>');
+});
+
+test('designated logins are the people who can open a project', function () {
+    $admin = projectAdmin();
+    $level = UserLevel::create([
+        'name' => 'Estimator',
+        'permissions' => [
+            'view-projects' => true,
+        ],
+    ]);
+    $granted = User::factory()->create([
+        'name' => 'Granted Login',
+        'email' => 'granted-login@example.com',
+        'level_id' => $level->id,
+    ]);
+    $other = User::factory()->create([
+        'name' => 'Other Login',
+        'email' => 'other-login@example.com',
+        'level_id' => $level->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.projects.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('options.accessUsers')
+            ->where('options.accessUsers', fn ($users) => collect($users)->contains(
+                fn (array $user): bool => $user['email'] === 'granted-login@example.com',
+            ))
+        );
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.store'), [
+            'name' => 'Restricted lab door',
+            'project_number' => '',
+            'assigned_to' => '',
+            'access_user_ids' => [$granted->id],
+            'status_id' => projectStatusId(),
+            'priority' => 'normal',
+            'estimated_start_date' => '',
+            'estimated_end_date' => '',
+            'completed_at' => '',
+            'public_notes' => '',
+        ])
+        ->assertRedirect();
+
+    $project = Project::query()->where('name', 'Restricted lab door')->firstOrFail();
+
+    expect($project->accessUsers()->pluck('users.id')->all())->toBe([$granted->id]);
+
+    $this->actingAs($granted)
+        ->get(route('admin.projects.index'))
+        ->assertOk()
+        ->assertSee('Restricted lab door');
+
+    $this->actingAs($granted)
+        ->get(route('admin.projects.show', $project))
+        ->assertOk();
+
+    $this->actingAs($other)
+        ->get(route('admin.projects.index'))
+        ->assertOk()
+        ->assertDontSee('Restricted lab door');
+
+    $this->actingAs($other)
+        ->get(route('admin.projects.show', $project))
+        ->assertForbidden();
+
+    $this->actingAs($admin)
+        ->get(route('admin.projects.show', $project))
+        ->assertOk();
 });

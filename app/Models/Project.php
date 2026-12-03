@@ -198,6 +198,11 @@ class Project extends Model
             ->withTimestamps();
     }
 
+    public function accessUsers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'project_access_users')->withTimestamps();
+    }
+
     public function workSchedules(): HasMany
     {
         return $this->hasMany(EmployeeWorkSchedule::class)->latest('id');

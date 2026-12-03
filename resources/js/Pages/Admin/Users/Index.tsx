@@ -860,6 +860,23 @@ const userColumnCell =
 const userColumnHead =
     'absolute inset-y-0 left-0 z-10 flex items-center bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)]';
 
+function ClientBranch({ index, count }: { index: number; count: number }) {
+    const last = index === count - 1;
+
+    return (
+        <span aria-hidden="true" className="relative w-6 shrink-0 self-stretch">
+            <span
+                className="absolute left-2 w-px bg-emerald-600/70 dark:bg-emerald-400/70"
+                style={{
+                    top: '-1rem',
+                    bottom: last ? '50%' : 'calc(-1rem - 1px)',
+                }}
+            />
+            <span className="absolute left-2 top-1/2 h-px w-3 bg-emerald-600/70 dark:bg-emerald-400/70" />
+        </span>
+    );
+}
+
 export default function Index({
     filters,
     canArchiveUsers,
@@ -893,6 +910,7 @@ export default function Index({
         scrollLeft: 0,
         userWidth: 240,
         contentWidth: 0,
+        viewWidth: 0,
         height: 44,
     });
 
@@ -924,6 +942,7 @@ export default function Index({
                     scrollLeft: body.scrollLeft,
                     userWidth,
                     contentWidth: body.scrollWidth,
+                    viewWidth: body.clientWidth,
                     height,
                 };
 
@@ -935,6 +954,7 @@ export default function Index({
                     && Math.abs(current.scrollLeft - next.scrollLeft) < 0.5
                     && Math.abs(current.userWidth - next.userWidth) < 0.5
                     && Math.abs(current.contentWidth - next.contentWidth) < 0.5
+                    && Math.abs(current.viewWidth - next.viewWidth) < 0.5
                     && Math.abs(current.height - next.height) < 0.5
                 ) {
                     return current;
@@ -982,12 +1002,13 @@ export default function Index({
         );
     };
 
-    const renderUser = (user: UserRow) => (
+    const renderUser = (user: UserRow, branch?: { index: number; count: number }) => (
                                         <div
                                             key={user.id}
                                             className={`group grid items-center gap-4 border-b border-border py-4 pr-4 transition-colors last:border-b-0 hover:bg-muted/40 ${userTableColumns}`}
                                         >
                                             <div className={userColumnCell} data-user-column>
+                                                {branch && <ClientBranch index={branch.index} count={branch.count} />}
                                                 <span
                                                     className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${avatarTone(user.id)}`}
                                                     aria-hidden="true"
@@ -1343,12 +1364,13 @@ export default function Index({
                                     const master = group.members.find((member) => member.client_role === 'master');
 
                                     return (
-                                        <div key={group.uuid} className="border-b border-border">
+                                        <div key={group.uuid} className="min-w-full border-b border-border">
                                             <button
                                                 type="button"
                                                 onClick={() => toggleGroup(group.uuid)}
                                                 aria-expanded={open}
-                                                className="flex w-full items-center justify-between gap-3 bg-muted/30 px-4 py-4 text-left transition-colors hover:bg-muted/50"
+                                                className="sticky left-0 z-20 flex items-center justify-between gap-3 bg-[color-mix(in_oklch,var(--muted)_30%,var(--card))] px-4 py-4 text-left transition-colors hover:bg-[color-mix(in_oklch,var(--muted)_50%,var(--card))]"
+                                                style={tableHeader.viewWidth > 0 ? { width: tableHeader.viewWidth } : undefined}
                                             >
                                                 <span className="flex min-w-0 items-center gap-3">
                                                     <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
@@ -1366,7 +1388,9 @@ export default function Index({
                                             </button>
                                             {open && (
                                                 <div className="border-t border-border bg-muted/10">
-                                                    {group.members.map((member) => renderUser(member))}
+                                                    {group.members.map((member, index) =>
+                                                        renderUser(member, { index, count: group.members.length }),
+                                                    )}
                                                 </div>
                                             )}
                                         </div>

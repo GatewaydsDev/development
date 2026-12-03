@@ -41,6 +41,7 @@ import {
     LandmarkIcon,
     LayoutDashboardIcon,
     KeyRoundIcon,
+    LayersIcon,
     LockKeyholeIcon,
     LogOutIcon,
     SendIcon,
@@ -186,6 +187,7 @@ export default function DashboardSidebar({
     const isClientOnly = canViewClientPortal && !canViewDashboard;
     const canViewUsers = Boolean(can.viewUsers);
     const canManageAccess = Boolean(can.manageAccess);
+    const canManageUserLevels = Boolean(can.manageUserLevels);
     const canViewUserActivity = Boolean(can.viewUserActivity);
     const canManageExpenses = Boolean(can.manageExpenses);
     const canManageProjectControl = Boolean(can.manageProjectControl);
@@ -588,6 +590,16 @@ export default function DashboardSidebar({
                               href: route('admin.access-control.index'),
                               icon: LockKeyholeIcon,
                               active: isRouteActive('admin.access-control.*'),
+                          },
+                      ]
+                    : []),
+                ...(canManageUserLevels
+                    ? [
+                          {
+                              title: 'User Levels',
+                              href: route('admin.user-levels.index'),
+                              icon: LayersIcon,
+                              active: isRouteActive('admin.user-levels.*'),
                           },
                       ]
                     : []),

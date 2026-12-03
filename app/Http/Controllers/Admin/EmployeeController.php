@@ -654,12 +654,15 @@ class EmployeeController extends Controller
     public function assignableUserLevels(): array
     {
         return UserLevel::query()
+            ->with('parent:id,name')
             ->orderBy('id')
             ->get()
             ->reject(fn (UserLevel $level): bool => $level->isSuperAdminLevel())
             ->map(fn (UserLevel $level): array => [
                 'id' => $level->id,
                 'name' => $level->name,
+                'parent_id' => $level->parent_id,
+                'parent_name' => $level->parent?->name,
             ])
             ->values()
             ->all();

@@ -29,6 +29,7 @@ class ClientCompanyTeam
         bool $allProjects,
         array $projectIds,
         ?User $by,
+        ?UserLevel $level = null,
     ): array {
         $email = Str::lower(trim($email));
         $user = User::withTrashed()->where('email', $email)->first();
@@ -37,8 +38,12 @@ class ClientCompanyTeam
             throw ValidationException::withMessages(['email' => 'This account has been removed. Ask an administrator.']);
         }
 
-        if ($user && ! in_array($user->level?->name, [UserLevel::CLIENT, UserLevel::CLIENT_MANAGER], true)) {
+        if ($user && ! $user->level?->isClientLevel()) {
             throw ValidationException::withMessages(['email' => 'This email already belongs to a team account and cannot be added as a client.']);
+        }
+
+        if ($level) {
+            $manager = UserLevel::managesClientTeam($level->name);
         }
 
         if ($user && $user->clientCompanies()->exists()) {
@@ -46,21 +51,22 @@ class ClientCompanyTeam
         }
 
         $manager = $manager || $master;
+        $assigned = $level ?? ClientPortalAccess::levelFor($manager);
         $created = false;
 
-        DB::transaction(function () use (&$user, &$created, $company, $name, $email, $manager, $master, $allProjects, $projectIds, $by): void {
+        DB::transaction(function () use (&$user, &$created, $company, $name, $email, $manager, $master, $allProjects, $projectIds, $by, $assigned): void {
             if (! $user) {
                 $user = User::create([
                     'name' => $name,
                     'email' => $email,
-                    'level_id' => ClientPortalAccess::levelFor($manager)->id,
+                    'level_id' => $assigned->id,
                     'role' => 'client',
                     'password' => Hash::make(Str::random(40)),
                 ]);
                 $user->forceFill(['email_verified_at' => now()])->save();
                 $created = true;
             } else {
-                $user->forceFill(['level_id' => ClientPortalAccess::levelFor($manager)->id])->save();
+                $user->forceFill(['level_id' => $assigned->id])->save();
             }
 
             if ($master) {

@@ -59,6 +59,18 @@ test('only the master account can sign in as another user', function () {
     $this->assertAuthenticatedAs($master);
 });
 
+test('impersonating a user without mailbox access opens a page they can use', function () {
+    $master = userWithLevel(UserLevel::SUPER_ADMIN);
+    $master->forceFill(['is_master' => true])->save();
+    $client = userWithLevel(UserLevel::CLIENT);
+
+    $this->actingAs($master)
+        ->post(route('admin.users.impersonate', $client))
+        ->assertRedirect(route('portal.index'));
+
+    $this->assertAuthenticatedAs($client);
+});
+
 test('the master flag cannot be changed from the user form', function () {
     $master = userWithLevel(UserLevel::SUPER_ADMIN);
     $master->forceFill(['is_master' => true, 'name' => 'Ricardo Scarpim'])->save();

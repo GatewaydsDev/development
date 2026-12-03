@@ -1,3 +1,4 @@
+import ClientLevelSelect from '@/Components/ClientLevelSelect';
 import DateMaskInput from '@/Components/DateMaskInput';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -45,6 +46,7 @@ import {
     NotebookPenIcon,
     TagsIcon,
     Trash2Icon,
+    UserPlusIcon,
     UsersIcon,
 } from 'lucide-react';
 import { FormEventHandler, useEffect, useMemo, useRef, useState } from 'react';
@@ -487,6 +489,135 @@ function errorMessage(
         'message' in fieldError
         ? String((fieldError as { message?: string }).message)
         : undefined;
+}
+
+function CompanyUsers({
+    company,
+}: {
+    company: ProjectOptions['companies'][number];
+}) {
+    const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
+    const [level, setLevel] = useState('Client');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const users = company.users ?? [];
+
+    const addUser: FormEventHandler = (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setError(null);
+        router.post(
+            route('admin.projects.companies.users.store', company.uuid),
+            { name, email, level },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                only: ['options'],
+                onSuccess: () => {
+                    setName('');
+                    setEmail('');
+                    setLevel('Client');
+                },
+                onError: (errors) => {
+                    setError(String(Object.values(errors)[0] ?? 'The user could not be added.'));
+                },
+                onFinish: () => setBusy(false),
+            },
+        );
+    };
+
+    const removeUser = (uuid: string, userName: string) => {
+        if (!window.confirm(`Remove ${userName} from ${company.name}?`)) {
+            return;
+        }
+
+        router.delete(route('admin.projects.companies.users.destroy', [company.uuid, uuid]), {
+            preserveScroll: true,
+            preserveState: true,
+            only: ['options'],
+        });
+    };
+
+    return (
+        <div className="flex flex-col gap-4 border-l-2 border-emerald-600/60 pl-4">
+            <div className="flex flex-col gap-2">
+                <p className="text-sm font-medium text-foreground">Users</p>
+                {users.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No users for this company yet.</p>
+                ) : (
+                    <ul className="overflow-hidden rounded-lg border border-border bg-background">
+                        {users.map((user) => (
+                            <li
+                                key={user.uuid}
+                                className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-2 last:border-b-0"
+                            >
+                                <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium text-foreground">{user.name}</p>
+                                    <p className="truncate text-xs text-muted-foreground">{user.email || 'No email'}</p>
+                                </div>
+                                <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-foreground">
+                                    {user.level || 'No level'}
+                                </span>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => removeUser(user.uuid, user.name)}
+                                >
+                                    <Trash2Icon className="size-4" />
+                                    Remove
+                                </Button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+            <form onSubmit={addUser} className="flex flex-col gap-4 rounded-lg border border-dashed border-border bg-background p-4">
+                <div>
+                    <p className="text-sm font-medium text-foreground">Add user</p>
+                    <p className="text-xs text-muted-foreground">
+                        A login for {company.name}. They receive an email to set a password.
+                    </p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                        Name
+                        <TextInput
+                            value={name}
+                            onChange={(event) => setName(event.target.value)}
+                            placeholder="Full name"
+                            aria-label={`User name for ${company.name}`}
+                            className="block h-10 w-full border-border bg-background px-3"
+                        />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                        Email
+                        <TextInput
+                            type="email"
+                            value={email}
+                            onChange={(event) => setEmail(event.target.value)}
+                            placeholder="name@company.com"
+                            aria-label={`User email for ${company.name}`}
+                            className="block h-10 w-full border-border bg-background px-3"
+                        />
+                    </label>
+                </div>
+                <ClientLevelSelect
+                    id={`company-user-level-${company.uuid}`}
+                    value={level}
+                    onChange={setLevel}
+                />
+                {error && <p className="text-sm text-destructive">{error}</p>}
+                <div className="flex justify-end">
+                    <Button type="submit" disabled={busy || name.trim() === '' || email.trim() === ''}>
+                        <UserPlusIcon className="size-4" />
+                        Add user
+                    </Button>
+                </div>
+            </form>
+        </div>
+    );
 }
 
 export default function ProjectForm({
@@ -1827,6 +1958,13 @@ export default function ProjectForm({
                                                         <Trash2Icon className="size-4" />
                                                     </Button>
                                                 </div>
+                                                {options.companies.find((company) => company.uuid === uuid) && (
+                                                    <div className="md:col-span-2">
+                                                        <CompanyUsers
+                                                            company={options.companies.find((company) => company.uuid === uuid)!}
+                                                        />
+                                                    </div>
+                                                )}
                                             </div>
                                         ))}
                                     </div>

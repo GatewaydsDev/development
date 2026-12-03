@@ -46,8 +46,23 @@ export type ProjectOptions = {
         id: number;
         name: string;
     }>;
+    accessUsers?: Array<{
+        id: number;
+        name: string;
+        email: string | null;
+        level: string | null;
+    }>;
     contractors: ContractorOption[];
-    companies: Array<{ uuid: string; name: string }>;
+    companies: Array<{
+        uuid: string;
+        name: string;
+        users?: Array<{
+            uuid: string;
+            name: string;
+            email: string | null;
+            level: string | null;
+        }>;
+    }>;
     can: ProjectCapabilities;
     nextProjectNumber?: string;
 };
@@ -223,6 +238,12 @@ export type ProjectPayload = {
         id: number;
         name: string;
     } | null;
+    access_users?: Array<{
+        id: number;
+        name: string;
+        email: string | null;
+        level: string | null;
+    }>;
     creator?: {
         id: number;
         name: string;

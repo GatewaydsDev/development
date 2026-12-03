@@ -27,7 +27,8 @@ import {
     PrinterIcon,
     SearchIcon,
 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
     bidDaysLeftLabel,
     formatBidTime,
@@ -99,6 +100,19 @@ export default function Index({
     const [search, setSearch] = useState(filters.search ?? '');
     const [status, setStatus] = useState(filters.status ?? '');
     const highlightedProjectUuid = filters.highlight ?? null;
+    const tableFrameRef = useRef<HTMLDivElement>(null);
+    const tableBodyRef = useRef<HTMLDivElement>(null);
+    const tableHeaderRef = useRef<HTMLDivElement>(null);
+    const [tableHeader, setTableHeader] = useState({
+        pinned: false,
+        top: 76,
+        left: 0,
+        width: 0,
+        scrollLeft: 0,
+        projectWidth: 240,
+        contentWidth: 0,
+        height: 52,
+    });
 
     useEffect(() => {
         if (!highlightedProjectUuid) {
@@ -111,6 +125,71 @@ export default function Index({
     }, [highlightedProjectUuid]);
 
     useProjectListRefresh(listVersion, ['projects', 'summary', 'listVersion']);
+
+    useEffect(() => {
+        const frame = tableFrameRef.current;
+        const body = tableBodyRef.current;
+
+        if (!frame || !body) {
+            return;
+        }
+
+        const update = () => {
+            const stickyTop = Number.parseFloat(
+                getComputedStyle(document.documentElement).getPropertyValue('--app-sticky-top'),
+            );
+            const top = Number.isFinite(stickyTop) ? stickyTop : 76;
+            const frameRect = frame.getBoundingClientRect();
+            const bodyRect = body.getBoundingClientRect();
+            const height = tableHeaderRef.current?.offsetHeight ?? 52;
+            const projectWidth = body.querySelector<HTMLElement>('[data-project-column]')?.getBoundingClientRect().width ?? 240;
+            const wide = window.matchMedia('(min-width: 80rem)').matches;
+            const pinned = wide && frameRect.top < top && frameRect.bottom > top + height;
+
+            setTableHeader((current) => {
+                const next = {
+                    pinned,
+                    top,
+                    left: bodyRect.left,
+                    width: bodyRect.width,
+                    scrollLeft: body.scrollLeft,
+                    projectWidth,
+                    contentWidth: body.scrollWidth,
+                    height,
+                };
+
+                if (
+                    current.pinned === next.pinned
+                    && Math.abs(current.top - next.top) < 0.5
+                    && Math.abs(current.left - next.left) < 0.5
+                    && Math.abs(current.width - next.width) < 0.5
+                    && Math.abs(current.scrollLeft - next.scrollLeft) < 0.5
+                    && Math.abs(current.projectWidth - next.projectWidth) < 0.5
+                    && Math.abs(current.contentWidth - next.contentWidth) < 0.5
+                    && Math.abs(current.height - next.height) < 0.5
+                ) {
+                    return current;
+                }
+
+                return next;
+            });
+        };
+
+        update();
+        window.addEventListener('scroll', update, { passive: true });
+        window.addEventListener('resize', update);
+        body.addEventListener('scroll', update, { passive: true });
+        const observer = new ResizeObserver(update);
+        observer.observe(frame);
+        observer.observe(body);
+
+        return () => {
+            window.removeEventListener('scroll', update);
+            window.removeEventListener('resize', update);
+            body.removeEventListener('scroll', update);
+            observer.disconnect();
+        };
+    }, [projects.current_page, projects.data.length]);
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
@@ -298,23 +377,55 @@ export default function Index({
                         </CardHeader>
 
                         <CardContent className="p-2 pt-0 sm:p-6 sm:pt-0">
-                            <div className="overflow-x-auto rounded-lg border border-emerald-200 bg-card max-xl:border-0 max-xl:bg-transparent dark:border-emerald-900">
-                                <div className="grid gap-3 xl:block xl:min-w-[112rem]">
-                                <div
-                                    className={cn(
-                                        'hidden items-center gap-6 border-b border-emerald-200 bg-emerald-50 px-5 py-4 text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 xl:grid',
-                                        projectRowGridClassName,
-                                    )}
-                                >
-                                    <div>Project</div>
-                                    <div>Contractors</div>
-                                    <div className="whitespace-nowrap tracking-normal">Quotation, bid, takeoff, schedule</div>
-                                    <div>Bid dates</div>
-                                    <div>Bid scope</div>
-                                    <div>Status</div>
-                                    <div>Priority</div>
-                                    <div className="text-right">Actions</div>
+                            <div ref={tableFrameRef} className="rounded-lg border border-emerald-200 bg-card max-xl:border-0 max-xl:bg-transparent dark:border-emerald-900">
+                                <div className="hidden xl:block" style={tableHeader.pinned ? { height: tableHeader.height } : undefined}>
+                                    {(() => {
+                                        const headerBar = (
+                                            <div
+                                                ref={tableHeaderRef}
+                                                className={`z-30 overflow-hidden border-b border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200 ${tableHeader.pinned ? 'shadow-md' : ''}`}
+                                                style={tableHeader.pinned ? {
+                                                    position: 'fixed',
+                                                    top: tableHeader.top,
+                                                    left: tableHeader.left,
+                                                    width: tableHeader.width,
+                                                } : undefined}
+                                            >
+                                                <div className="relative">
+                                                    <div
+                                                        className={cn(
+                                                            'grid items-center gap-6 py-4 pr-5 text-xs font-semibold uppercase tracking-wide',
+                                                            projectRowGridClassName,
+                                                        )}
+                                                        style={{
+                                                            marginLeft: -tableHeader.scrollLeft,
+                                                            width: tableHeader.contentWidth || undefined,
+                                                        }}
+                                                    >
+                                                        <div className="invisible pl-5">Project</div>
+                                                        <div>Contractors</div>
+                                                        <div className="whitespace-nowrap tracking-normal">Quotation, bid, takeoff, schedule</div>
+                                                        <div>Bid dates</div>
+                                                        <div>Bid scope</div>
+                                                        <div>Status</div>
+                                                        <div>Priority</div>
+                                                        <div className="text-right">Actions</div>
+                                                    </div>
+                                                    <div
+                                                        className="absolute inset-y-0 left-0 z-10 flex items-center bg-emerald-50 pl-5 text-xs font-semibold uppercase tracking-wide shadow-[1rem_0_0_0_#ecfdf5] dark:bg-emerald-950 dark:shadow-[1rem_0_0_0_#022c22]"
+                                                        style={{ width: tableHeader.projectWidth }}
+                                                    >
+                                                        Project
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+
+                                        return tableHeader.pinned ? createPortal(headerBar, document.body) : headerBar;
+                                    })()}
                                 </div>
+                                <div ref={tableBodyRef} className="overflow-x-auto overscroll-x-contain">
+                                <div className="grid gap-3 xl:block xl:min-w-[112rem]">
 
                                 {projects.data.length > 0 ? (
                                     projects.data.map((project) => (
@@ -322,7 +433,7 @@ export default function Index({
                                             id={`project-row-${project.uuid}`}
                                             key={project.id}
                                             className={cn(
-                                                'relative grid gap-4 rounded-xl border border-border bg-card p-4 shadow-sm md:grid-cols-2 xl:min-h-24 xl:rounded-none xl:border-x-0 xl:border-t-0 xl:border-b xl:px-5 xl:py-6 xl:shadow-none xl:last:border-b-0 xl:items-start xl:gap-6',
+                                                'group relative grid gap-4 rounded-xl border border-border bg-card p-4 shadow-sm md:grid-cols-2 xl:min-h-24 xl:items-start xl:gap-6 xl:rounded-none xl:border-x-0 xl:border-t-0 xl:border-b xl:py-6 xl:pr-5 xl:shadow-none xl:last:border-b-0',
                                                 projectRowGridClassName,
                                                 options.can.update &&
                                                     'cursor-pointer hover:bg-muted/40',
@@ -341,7 +452,23 @@ export default function Index({
                                                     className="absolute inset-0 rounded-[inherit]"
                                                 />
                                             )}
-                                            <div className="flex min-w-0 flex-col gap-1">
+                                            <div
+                                                data-project-column
+                                                className={cn(
+                                                    'relative flex min-w-0 flex-col gap-1 xl:sticky xl:left-0 xl:z-20 xl:self-stretch xl:pl-5',
+                                                    highlightedProjectUuid === project.uuid
+                                                        ? 'xl:bg-emerald-50 xl:shadow-[1rem_0_0_0_#ecfdf5] dark:xl:bg-emerald-950 dark:xl:shadow-[1rem_0_0_0_#022c22]'
+                                                        : 'xl:bg-card xl:shadow-[1rem_0_0_0_var(--card)] xl:group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] xl:group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_40%,var(--card))]',
+                                                )}
+                                            >
+                                                {options.can.update && (
+                                                    <Link
+                                                        href={route('admin.projects.edit', project.uuid)}
+                                                        tabIndex={-1}
+                                                        aria-hidden="true"
+                                                        className="absolute inset-0 z-30"
+                                                    />
+                                                )}
                                                 <DirectoryFieldLabel hideFrom="xl">
                                                     Project
                                                 </DirectoryFieldLabel>
@@ -696,6 +823,7 @@ export default function Index({
                                     </div>
                                 )}
                                 </div>
+                            </div>
                             </div>
 
                             <PaginationNav

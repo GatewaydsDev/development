@@ -1,0 +1,357 @@
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/Components/ui/alert-dialog';
+import { Badge } from '@/Components/ui/badge';
+import { Button } from '@/Components/ui/button';
+import { cn } from '@/lib/utils';
+import { LevelHeader } from '@/Pages/Admin/UserLevels/Partials/LevelChrome';
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { Head, Link, router } from '@inertiajs/react';
+import {
+    EyeIcon,
+    FolderTreeIcon,
+    LayersIcon,
+    LockIcon,
+    PencilIcon,
+    PlusIcon,
+    SearchIcon,
+    ShieldCheckIcon,
+    SlidersHorizontalIcon,
+    Trash2Icon,
+    UsersIcon,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+
+type LevelRow = {
+    uuid: string;
+    name: string;
+    kind: 'category' | 'subcategory';
+    locked: boolean;
+    parent_name: string | null;
+    users_count: number;
+    permission_mode: 'default' | 'override';
+    created_on?: string | null;
+    updated_on?: string | null;
+    children: LevelRow[];
+};
+
+type PermissionFilter = 'all' | 'default' | 'override';
+
+export default function Index({ levels }: { levels: LevelRow[] }) {
+    const [deleting, setDeleting] = useState<LevelRow | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [query, setQuery] = useState('');
+    const [permissionFilter, setPermissionFilter] = useState<PermissionFilter>('all');
+    const term = query.trim().toLowerCase();
+    const totals = useMemo(() => {
+        const subcategories = levels.reduce((count, level) => count + level.children.length, 0);
+        const rows = levels.flatMap((level) => [level, ...level.children]);
+
+        return {
+            categories: levels.length,
+            subcategories,
+            users: rows.reduce((count, level) => count + level.users_count, 0),
+            overrides: rows.filter((level) => level.permission_mode === 'override').length,
+        };
+    }, [levels]);
+    const visible = useMemo(
+        () =>
+            levels.flatMap((level) => {
+                const children = level.children.filter((child) => matches(child, term, permissionFilter));
+                const self = matches(level, term, permissionFilter);
+
+                if (!self && children.length === 0) {
+                    return [];
+                }
+
+                return [{ ...level, children }];
+            }),
+        [levels, permissionFilter, term],
+    );
+
+    const confirmDelete = () => {
+        if (!deleting) {
+            return;
+        }
+
+        setBusy(true);
+        router.delete(route('admin.user-levels.destroy', deleting.uuid), {
+            preserveScroll: true,
+            onFinish: () => {
+                setBusy(false);
+                setDeleting(null);
+            },
+        });
+    };
+
+    return (
+        <AuthenticatedLayout
+            header={
+                <LevelHeader
+                    title="User levels"
+                    description="Categories, the subcategories under them, and whether each level uses default permissions or an override."
+                    actions={
+                        <Button asChild>
+                            <Link href={route('admin.user-levels.create')}>
+                                <PlusIcon data-icon="inline-start" />
+                                Add user level
+                            </Link>
+                        </Button>
+                    }
+                />
+            }
+        >
+            <Head title="User Levels" />
+            <div className="py-6 sm:py-8">
+                <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        <Stat icon={LayersIcon} label="Categories" value={totals.categories} tone="emerald" />
+                        <Stat icon={FolderTreeIcon} label="Subcategories" value={totals.subcategories} tone="sky" />
+                        <Stat icon={UsersIcon} label="Assigned users" value={totals.users} tone="amber" />
+                        <Stat icon={SlidersHorizontalIcon} label="Overrides" value={totals.overrides} tone="violet" />
+                    </div>
+
+                    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                        <label className="relative min-w-0 flex-1">
+                            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <input
+                                value={query}
+                                onChange={(event) => setQuery(event.target.value)}
+                                placeholder="Search categories and subcategories"
+                                className="h-10 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm text-foreground"
+                            />
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                            {(
+                                [
+                                    ['all', 'All'],
+                                    ['default', 'Default'],
+                                    ['override', 'Override'],
+                                ] as const
+                            ).map(([value, label]) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    onClick={() => setPermissionFilter(value)}
+                                    className={cn(
+                                        'h-10 rounded-full border px-3 text-sm font-medium',
+                                        permissionFilter === value
+                                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                                            : 'border-border bg-background text-foreground hover:bg-muted',
+                                    )}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {levels.length === 0 ? (
+                        <EmptyState />
+                    ) : visible.length === 0 ? (
+                        <p className="rounded-xl border border-dashed border-border px-4 py-12 text-center text-sm text-muted-foreground">
+                            No levels match that search.
+                        </p>
+                    ) : (
+                        <div className="flex flex-col gap-4">
+                            {visible.map((level) => (
+                                <article key={level.uuid} className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                                    <LevelCard level={level} onDelete={setDeleting} />
+                                    {level.children.length > 0 && (
+                                        <div className="border-t border-border bg-muted/20">
+                                            {level.children.map((child, index) => (
+                                                <LevelCard
+                                                    key={child.uuid}
+                                                    level={child}
+                                                    nested
+                                                    last={index === level.children.length - 1}
+                                                    onDelete={setDeleting}
+                                                />
+                                            ))}
+                                        </div>
+                                    )}
+                                </article>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+            <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            This removes the user level. A category with subcategories, or a level assigned to users, stays in place.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+                        <AlertDialogAction disabled={busy} onClick={confirmDelete}>
+                            Delete level
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </AuthenticatedLayout>
+    );
+}
+
+function matches(level: LevelRow, term: string, permissionFilter: PermissionFilter) {
+    const text = term === '' || level.name.toLowerCase().includes(term) || (level.parent_name ?? '').toLowerCase().includes(term);
+
+    return text && (permissionFilter === 'all' || level.permission_mode === permissionFilter);
+}
+
+function Stat({
+    icon: Icon,
+    label,
+    value,
+    tone,
+}: {
+    icon: typeof LayersIcon;
+    label: string;
+    value: number;
+    tone: 'emerald' | 'sky' | 'amber' | 'violet';
+}) {
+    const tones = {
+        emerald: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+        sky: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+        amber: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+        violet: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+    };
+
+    return (
+        <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-sm">
+            <span className={cn('flex size-11 items-center justify-center rounded-lg', tones[tone])}>
+                <Icon className="size-5" />
+            </span>
+            <div>
+                <p className="text-2xl font-semibold leading-none text-foreground">{value.toLocaleString()}</p>
+                <p className="mt-1 text-xs font-medium text-muted-foreground">{label}</p>
+            </div>
+        </div>
+    );
+}
+
+function EmptyState() {
+    return (
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-4 py-16 text-center">
+            <span className="flex size-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                <LayersIcon className="size-6" />
+            </span>
+            <div>
+                <p className="font-medium text-foreground">No user levels yet</p>
+                <p className="mt-1 text-sm text-muted-foreground">Add a category, then place subcategories under it.</p>
+            </div>
+            <Button asChild>
+                <Link href={route('admin.user-levels.create')}>
+                    <PlusIcon data-icon="inline-start" />
+                    Add user level
+                </Link>
+            </Button>
+        </div>
+    );
+}
+
+function LevelCard({
+    level,
+    nested = false,
+    last = false,
+    onDelete,
+}: {
+    level: LevelRow;
+    nested?: boolean;
+    last?: boolean;
+    onDelete: (level: LevelRow) => void;
+}) {
+    return (
+        <div className={cn('flex flex-wrap items-center justify-between gap-3 px-4 py-4', nested && 'border-t border-border/70')}>
+            <div className={cn('relative flex min-w-0 items-center gap-3', nested && 'pl-8')}>
+                {nested && (
+                    <>
+                        <span
+                            className="absolute left-3 w-px bg-emerald-600/70"
+                            style={{ top: last ? '-1rem' : '-1rem', bottom: last ? '50%' : '-1rem' }}
+                        />
+                        <span className="absolute left-3 top-1/2 h-px w-4 bg-emerald-600/70" />
+                    </>
+                )}
+                <span
+                    className={cn(
+                        'flex size-10 shrink-0 items-center justify-center rounded-lg',
+                        nested
+                            ? 'bg-background text-emerald-700 ring-1 ring-emerald-600/30 dark:text-emerald-300'
+                            : 'bg-emerald-600 text-white',
+                    )}
+                >
+                    {nested ? <FolderTreeIcon className="size-4" /> : <LayersIcon className="size-4" />}
+                </span>
+                <div className="min-w-0">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-semibold text-foreground">{level.name}</p>
+                        <Badge variant={nested ? 'outline' : 'secondary'}>
+                            {level.kind === 'category' ? 'Category' : 'Subcategory'}
+                        </Badge>
+                        <Badge variant="outline" className="gap-1">
+                            {level.permission_mode === 'default' ? (
+                                <ShieldCheckIcon className="size-3" />
+                            ) : (
+                                <SlidersHorizontalIcon className="size-3" />
+                            )}
+                            {level.permission_mode === 'default' ? 'Default' : 'Override'}
+                        </Badge>
+                        {level.locked && (
+                            <Badge variant="secondary">
+                                <LockIcon className="size-3" />
+                                Locked
+                            </Badge>
+                        )}
+                    </div>
+                    <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <UsersIcon className="size-3.5" />
+                        {level.users_count.toLocaleString()} {level.users_count === 1 ? 'user' : 'users'}
+                        {!nested && level.children.length > 0
+                            ? ` · ${level.children.length} ${level.children.length === 1 ? 'subcategory' : 'subcategories'}`
+                            : ''}
+                        {level.parent_name ? ` · under ${level.parent_name}` : ''}
+                        {level.created_on ? ` · ${level.created_on}` : ''}
+                    </p>
+                </div>
+            </div>
+            <div className="flex shrink-0 gap-1">
+                <Button variant="outline" size="sm" asChild>
+                    <Link href={route('admin.user-levels.show', level.uuid)} aria-label={`View ${level.name}`}>
+                        <EyeIcon data-icon="inline-start" />
+                        View
+                    </Link>
+                </Button>
+                {!level.locked && (
+                    <>
+                        <Button variant="outline" size="sm" asChild>
+                            <Link href={route('admin.user-levels.edit', level.uuid)} aria-label={`Update ${level.name}`}>
+                                <PencilIcon data-icon="inline-start" />
+                                Update
+                            </Link>
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            aria-label={`Delete ${level.name}`}
+                            onClick={() => onDelete(level)}
+                        >
+                            <Trash2Icon className="size-4" />
+                        </Button>
+                    </>
+                )}
+            </div>
+        </div>
+    );
+}

@@ -164,6 +164,7 @@ class HandleInertiaRequests extends Middleware
                     'manageAccess' => $request->user()
                         ? Gate::forUser($request->user())->allows('manage-access')
                         : false,
+                    'manageUserLevels' => $request->user()?->isSuperAdmin() ?? false,
                     'viewContactsDirectory' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-contacts-directory')
                         : false,

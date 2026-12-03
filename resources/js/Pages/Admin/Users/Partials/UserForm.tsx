@@ -37,10 +37,21 @@ import {
 } from 'lucide-react';
 import {ChangeEvent, FormEventHandler, ReactNode, useEffect, useMemo, useRef, useState} from 'react';
 
+const clientLevelNames = ['Client', 'Client View', 'Client Manager', 'Client Administrator'];
+const clientLeadLevelNames = ['Client Manager', 'Client Administrator'];
+
+const levelIsClient = (level?: { name: string; parent_name?: string | null }) =>
+    Boolean(
+        level &&
+            (clientLevelNames.includes(level.name) ||
+                (level.parent_name != null && clientLevelNames.includes(level.parent_name))),
+    );
+
 type Level = {
     id: number;
     uuid: string;
     name: string;
+    parent_name?: string | null;
 };
 
 type Language = {
@@ -395,10 +406,10 @@ export default function UserForm({
         window.setTimeout(() => setPasswordCopied(false), 1500);
     };
 
-    const selectedLevelName =
-        levels.find((level) => String(level.id) === data.level_id)?.name ?? '';
+    const selectedLevel = levels.find((level) => String(level.id) === data.level_id);
+    const selectedLevelName = selectedLevel?.name ?? '';
     const editingSuperAdmin = superAdminLevelNames.includes(selectedLevelName);
-    const isClientLevel = ['Client', 'Client Manager'].includes(selectedLevelName);
+    const isClientLevel = levelIsClient(selectedLevel);
     const isEmployeeLevel = selectedLevelName === 'Employee';
     const selectedEmployee = employees.find((employee) => employee.uuid === data.employee_uuid) ?? null;
     const creatingCompany = data.client_company_uuid === NEW_COMPANY;
@@ -455,12 +466,11 @@ export default function UserForm({
         const payload = method === 'patch'
             ? {...formData, _method: 'PATCH'}
             : formData;
-        const levelName =
-            levels.find((level) => String(level.id) === formData.level_id)
-                ?.name ?? '';
+        const selected = levels.find((level) => String(level.id) === formData.level_id);
+        const levelName = selected?.name ?? '';
         const rest: Partial<typeof payload> = {...payload};
 
-        if (!['Client', 'Client Manager'].includes(levelName)) {
+        if (!levelIsClient(selected)) {
             rest.client_company_uuid = '';
             rest.client_company_name = '';
             rest.client_company_master = false;
@@ -1096,7 +1106,7 @@ export default function UserForm({
                                     }}
                                 />
                                 <InputError message={errors.client_company_uuid || errors.client_company_name} />
-                                {selectedLevelName === 'Client Manager' && (
+                                {clientLeadLevelNames.includes(selectedLevelName) && (
                                     <label className="flex items-center gap-2 text-sm text-muted-foreground">
                                         <input
                                             type="checkbox"

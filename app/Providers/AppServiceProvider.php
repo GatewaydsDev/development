@@ -82,6 +82,7 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Gate::define('correct-records', fn (User $user): bool => $user->canCorrectRecords());
+        Gate::define('manage-user-levels', fn (User $user): bool => $user->isSuperAdmin());
 
         foreach ([
             'view-takeoffs' => 'canView',

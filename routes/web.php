@@ -48,6 +48,7 @@ use App\Http\Controllers\Admin\TakeoffQuoteRequestController;
 use App\Http\Controllers\Admin\TakeoffWorkspaceController;
 use App\Http\Controllers\Admin\UserActivityController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Admin\UserLevelController;
 use App\Http\Controllers\Admin\UserDefaultsController;
 use App\Http\Controllers\ClientPortalController;
 use App\Http\Controllers\ClientTeamController;
@@ -1218,6 +1219,10 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('project-scope-types.store');
         Route::post('/projects/addendums/read', [ProjectController::class, 'readAddendum'])
             ->name('projects.addendums.read');
+        Route::post('/projects/companies/{company}/users', [ProjectController::class, 'storeCompanyUser'])
+            ->name('projects.companies.users.store');
+        Route::delete('/projects/companies/{company}/users/{user}', [ProjectController::class, 'destroyCompanyUser'])
+            ->name('projects.companies.users.destroy');
         Route::post('/projects', [ProjectController::class, 'store'])
             ->middleware('can:create-projects')
             ->name('projects.store');
@@ -1297,6 +1302,19 @@ Route::middleware(['auth', 'prevent-back-history', 'can:manage-access'])
             ->name('access-control.levels.store');
         Route::patch('/access-control', [AccessControlController::class, 'update'])
             ->name('access-control.update');
+    });
+
+Route::middleware(['auth', 'prevent-back-history', 'can:manage-user-levels'])
+    ->prefix('administration')
+    ->name('admin.')
+    ->group(function () {
+        Route::get('/user-levels', [UserLevelController::class, 'index'])->name('user-levels.index');
+        Route::get('/user-levels/create', [UserLevelController::class, 'create'])->name('user-levels.create');
+        Route::post('/user-levels', [UserLevelController::class, 'store'])->name('user-levels.store');
+        Route::get('/user-levels/{level}', [UserLevelController::class, 'show'])->name('user-levels.show');
+        Route::get('/user-levels/{level}/edit', [UserLevelController::class, 'edit'])->name('user-levels.edit');
+        Route::patch('/user-levels/{level}', [UserLevelController::class, 'update'])->name('user-levels.update');
+        Route::delete('/user-levels/{level}', [UserLevelController::class, 'destroy'])->name('user-levels.destroy');
     });
 
 Route::get('/send-sms', function (TwilioSmsService $sms) {

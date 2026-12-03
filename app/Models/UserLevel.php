@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
@@ -45,11 +46,56 @@ class UserLevel extends Model
 
     public const CLIENT = 'Client';
 
+    public const CLIENT_VIEW = 'Client View';
+
     public const CLIENT_MANAGER = 'Client Manager';
+
+    public const CLIENT_ADMINISTRATOR = 'Client Administrator';
+
+    /**
+     * @return list<string>
+     */
+    public static function clientNames(): array
+    {
+        return [
+            self::CLIENT,
+            self::CLIENT_VIEW,
+            self::CLIENT_MANAGER,
+            self::CLIENT_ADMINISTRATOR,
+        ];
+    }
+
+    public function isClientLevel(): bool
+    {
+        if (in_array($this->name, self::clientNames(), true)) {
+            return true;
+        }
+
+        $parent = $this->relationLoaded('parent') ? $this->parent : $this->parent()->first();
+
+        return $parent !== null && in_array($parent->name, self::clientNames(), true);
+    }
+
+    public static function managesClientTeam(?string $name): bool
+    {
+        return in_array($name, [self::CLIENT_MANAGER, self::CLIENT_ADMINISTRATOR], true);
+    }
+
+    public static function clientLevel(string $name): self
+    {
+        $level = static::firstOrCreate(['name' => $name]);
+
+        if ($level->permissions === null) {
+            $level->forceFill(['permissions' => $level->defaultPermissions()])->save();
+        }
+
+        return $level;
+    }
 
     protected $fillable = [
         'uuid',
         'name',
+        'parent_id',
         'permissions',
         'mobile_permissions',
     ];
@@ -72,6 +118,21 @@ class UserLevel extends Model
     public function users(): HasMany
     {
         return $this->hasMany(User::class, 'level_id');
+    }
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_id');
+    }
+
+    public function children(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id');
+    }
+
+    public function usesDefaultPermissions(): bool
+    {
+        return $this->permissions === null;
     }
 
     public static function isSuperAdminName(?string $name): bool
@@ -121,7 +182,7 @@ class UserLevel extends Model
                 return (bool) $this->permissions[$permission];
             }
 
-            return ! in_array($this->name, [self::CLIENT, self::CLIENT_MANAGER], true);
+            return ! $this->isClientLevel();
         }
 
         if (is_array($this->permissions) && array_key_exists($permission, $this->permissions)) {

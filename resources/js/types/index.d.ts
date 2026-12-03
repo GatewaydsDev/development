@@ -84,6 +84,7 @@ export type PageProps<
             useInternalChat?: boolean;
             viewCompany: boolean;
             manageAccess: boolean;
+            manageUserLevels?: boolean;
             manageNotifications: boolean;
             viewContactsDirectory: boolean;
             manageContactsDirectory: boolean;

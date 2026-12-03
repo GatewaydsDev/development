@@ -581,7 +581,16 @@ return [
             'manage-profile',
             'view-client-portal',
         ],
+        UserLevel::CLIENT_VIEW => [
+            'manage-profile',
+            'view-client-portal',
+        ],
         UserLevel::CLIENT_MANAGER => [
+            'manage-profile',
+            'view-client-portal',
+            'manage-client-team',
+        ],
+        UserLevel::CLIENT_ADMINISTRATOR => [
             'manage-profile',
             'view-client-portal',
             'manage-client-team',
