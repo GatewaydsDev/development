@@ -7,7 +7,10 @@ import {
     SmartphoneIcon,
     Undo2Icon,
 } from 'lucide-react';
-import { FormEventHandler, useMemo } from 'react';
+import { FormEventHandler, useEffect, useMemo, useRef, useState } from 'react';
+
+const sectionId = (group: string) =>
+    `user-permission-section-${group.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 
 export type UserAccessPermission = {
     key: string;
@@ -158,6 +161,159 @@ export default function UserPermissionOverrides({
             ),
         [permissions],
     );
+    const groupNames = useMemo(() => Object.keys(groups), [groups]);
+    const [activeSection, setActiveSection] = useState(groupNames[0] ?? '');
+    const [flashSection, setFlashSection] = useState<string | null>(null);
+    const formRef = useRef<HTMLFormElement>(null);
+    const barRef = useRef<HTMLDivElement>(null);
+    const sectionNavRef = useRef<HTMLElement>(null);
+    const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+    const [pin, setPin] = useState({
+        pinned: false,
+        top: 76,
+        left: 0,
+        width: 0,
+        height: 0,
+    });
+
+    useEffect(() => {
+        setActiveSection(groupNames[0] ?? '');
+    }, [groupNames]);
+
+    useEffect(() => {
+        const frame = formRef.current;
+
+        if (!frame) {
+            return;
+        }
+
+        const update = () => {
+            const stickyTop = Number.parseFloat(
+                getComputedStyle(document.documentElement).getPropertyValue('--app-sticky-top'),
+            );
+            const top = Number.isFinite(stickyTop) ? stickyTop : 76;
+            const rect = frame.getBoundingClientRect();
+            const height = barRef.current?.offsetHeight ?? 0;
+            const pinned = rect.top < top && rect.bottom > top + height;
+
+            frame.style.setProperty('--override-bar-height', `${height}px`);
+            setPin((current) => {
+                const next = {
+                    pinned,
+                    top,
+                    left: rect.left + frame.clientLeft,
+                    width: frame.clientWidth,
+                    height,
+                };
+
+                if (
+                    current.pinned === next.pinned
+                    && Math.abs(current.top - next.top) < 0.5
+                    && Math.abs(current.left - next.left) < 0.5
+                    && Math.abs(current.width - next.width) < 0.5
+                    && Math.abs(current.height - next.height) < 0.5
+                ) {
+                    return current;
+                }
+
+                return next;
+            });
+        };
+
+        update();
+        window.addEventListener('scroll', update, { passive: true });
+        window.addEventListener('resize', update);
+        const observer = new ResizeObserver(update);
+        observer.observe(frame);
+        if (barRef.current) {
+            observer.observe(barRef.current);
+        }
+
+        return () => {
+            window.removeEventListener('scroll', update);
+            window.removeEventListener('resize', update);
+            observer.disconnect();
+        };
+    }, [groupNames.length]);
+
+    useEffect(() => {
+        const nodes = groupNames
+            .map((group) => document.getElementById(sectionId(group)))
+            .filter((node): node is HTMLElement => node !== null);
+
+        if (nodes.length === 0) {
+            return;
+        }
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                const visible = entries
+                    .filter((entry) => entry.isIntersecting)
+                    .sort((left, right) => right.intersectionRatio - left.intersectionRatio)[0];
+
+                if (!visible) {
+                    return;
+                }
+
+                const group = groupNames.find(
+                    (name) => sectionId(name) === visible.target.id,
+                );
+
+                if (group) {
+                    setActiveSection(group);
+                }
+            },
+            {
+                rootMargin: '-30% 0px -55% 0px',
+                threshold: [0.15, 0.4, 0.75],
+            },
+        );
+
+        nodes.forEach((node) => observer.observe(node));
+
+        return () => observer.disconnect();
+    }, [groupNames]);
+
+    useEffect(() => {
+        const nav = sectionNavRef.current;
+        const chip = chipRefs.current[activeSection];
+
+        if (!nav || !chip) {
+            return;
+        }
+
+        const left = chip.offsetLeft;
+        const right = left + chip.offsetWidth;
+
+        if (left < nav.scrollLeft || right > nav.scrollLeft + nav.clientWidth) {
+            nav.scrollTo({
+                left: Math.max(left - 12, 0),
+                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                    ? 'auto'
+                    : 'smooth',
+            });
+        }
+    }, [activeSection]);
+
+    const scrollToSection = (group: string) => {
+        const node = document.getElementById(sectionId(group));
+
+        if (!node) {
+            return;
+        }
+
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        setActiveSection(group);
+        setFlashSection(group);
+        node.scrollIntoView({
+            behavior: reduceMotion ? 'auto' : 'smooth',
+            block: 'start',
+        });
+        window.setTimeout(() => {
+            setFlashSection((current) => (current === group ? null : current));
+        }, 1400);
+    };
 
     const compactOverrides = (overrides: Record<string, OverrideValue>) =>
         Object.fromEntries(
@@ -200,42 +356,100 @@ export default function UserPermissionOverrides({
 
     return (
         <form
+            id="user-permission-overrides"
+            ref={formRef}
             onSubmit={submit}
-            className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+            className="mt-6 rounded-xl border border-border bg-card shadow-sm"
         >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/30 p-4 sm:p-5">
-                <div className="flex items-start gap-3">
-                    <span className="mt-0.5 flex size-9 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                        <ShieldCheckIcon className="size-4.5" />
-                    </span>
-                    <div>
-                        <h3 className="font-semibold text-foreground">
-                            Individual permission overrides
-                        </h3>
-                        <p className="text-sm text-muted-foreground">
-                            {userName} inherits permissions from {levelName}.
-                            Override only the exceptions for this user. Changes
-                            save immediately.
-                        </p>
+            {pin.pinned ? (
+                <div aria-hidden="true" style={{ height: pin.height }} />
+            ) : null}
+            <div
+                ref={barRef}
+                className={cn(
+                    'border-b border-border bg-muted/30 p-4 sm:p-5',
+                    pin.pinned && 'fixed z-30 rounded-none border border-border bg-card shadow-md',
+                )}
+                style={
+                    pin.pinned
+                        ? { top: pin.top, left: pin.left, width: pin.width }
+                        : undefined
+                }
+            >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-3">
+                        <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                            <ShieldCheckIcon className="size-4.5" />
+                        </span>
+                        <div className="min-w-0">
+                            <h3 className="font-semibold text-foreground">
+                                Individual permission overrides
+                            </h3>
+                            <p className="text-sm text-muted-foreground">
+                                {userName} inherits permissions from {levelName}.
+                                Override only the exceptions for this user.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={resetToLevel}
+                        >
+                            <Undo2Icon className="size-4" />
+                            Reset to level
+                        </Button>
+                        <Button
+                            type="submit"
+                            form="user-permission-overrides"
+                            size="sm"
+                            disabled={processing}
+                        >
+                            {processing
+                                ? 'Saving…'
+                                : recentlySuccessful
+                                  ? 'Saved'
+                                  : 'Save overrides'}
+                        </Button>
                     </div>
                 </div>
-                <div className="flex items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={resetToLevel}
+                <div className="mt-3 flex items-center gap-3">
+                    <nav
+                        ref={sectionNavRef}
+                        aria-label="Permission sections"
+                        className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1"
                     >
-                        <Undo2Icon className="size-4" />
-                        Reset to level
-                    </Button>
-                    <Button type="submit" size="sm" disabled={processing}>
-                        {processing
-                            ? 'Saving…'
-                            : recentlySuccessful
-                              ? 'Saved'
-                              : 'Save overrides'}
-                    </Button>
+                        {groupNames.map((group) => (
+                            <button
+                                key={group}
+                                ref={(node) => {
+                                    chipRefs.current[group] = node;
+                                }}
+                                type="button"
+                                onClick={() => scrollToSection(group)}
+                                className={cn(
+                                    'shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition',
+                                    activeSection === group
+                                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                                        : 'border-border bg-card text-foreground hover:bg-muted',
+                                )}
+                            >
+                                {group}
+                            </button>
+                        ))}
+                    </nav>
+                    <div className="flex shrink-0 items-center gap-4 text-xs font-medium text-muted-foreground sm:gap-6">
+                        <span className="flex items-center gap-1.5">
+                            <GlobeIcon className="size-3.5" />
+                            Website
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                            <SmartphoneIcon className="size-3.5" />
+                            Mobile
+                        </span>
+                    </div>
                 </div>
             </div>
             {hasErrors && (
@@ -263,7 +477,12 @@ export default function UserPermissionOverrides({
                 return (
                     <section
                         key={group}
-                        className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+                        id={sectionId(group)}
+                        className={cn(
+                            'scroll-mt-[calc(var(--app-sticky-top,4rem)+var(--override-bar-height,8rem))] overflow-hidden rounded-lg border border-border bg-card shadow-sm transition duration-700',
+                            flashSection === group &&
+                                'ring-2 ring-emerald-500 ring-offset-2 ring-offset-background',
+                        )}
                     >
                         <div className="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-4 py-3">
                             <h4 className="font-semibold text-foreground">
