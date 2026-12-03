@@ -12,7 +12,7 @@ import {
     AlertDialogTitle,
 } from "@/Components/ui/alert-dialog";
 import { router } from "@inertiajs/react";
-import { ChevronDownIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
@@ -26,6 +26,7 @@ export type AccessPermission = {
     name: string;
     group: string;
     description: string;
+    locked?: boolean;
 };
 
 type UserLevelSelectProps = {
@@ -67,6 +68,8 @@ export default function UserLevelSelect({
     >({});
     const [nameError, setNameError] = useState<string | undefined>();
     const [saving, setSaving] = useState(false);
+    const [permissionQuery, setPermissionQuery] = useState("");
+    const permissionListRef = useRef<HTMLDivElement>(null);
     const blurTimer = useRef<number | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
@@ -108,6 +111,45 @@ export default function UserLevelSelect({
             ),
         [permissions],
     );
+    const permissionTerm = permissionQuery.trim().toLowerCase();
+    const visibleGroups = useMemo(
+        () =>
+            Object.entries(groupedPermissions)
+                .map(([group, groupPermissions]) => {
+                    const visible =
+                        permissionTerm === ""
+                            ? groupPermissions
+                            : groupPermissions.filter(
+                                  (permission) =>
+                                      group
+                                          .toLowerCase()
+                                          .includes(permissionTerm) ||
+                                      permission.name
+                                          .toLowerCase()
+                                          .includes(permissionTerm) ||
+                                      permission.description
+                                          .toLowerCase()
+                                          .includes(permissionTerm),
+                              );
+
+                    return [group, visible] as const;
+                })
+                .filter(([, groupPermissions]) => groupPermissions.length > 0),
+        [groupedPermissions, permissionTerm],
+    );
+    const selectablePermissions = permissions.filter(
+        (permission) => !permission.locked,
+    );
+    const selectedCount = selectablePermissions.filter(
+        (permission) => selectedPermissions[permission.key],
+    ).length;
+
+    const setPermissions = (keys: string[], checked: boolean) => {
+        setSelectedPermissions((current) => ({
+            ...current,
+            ...Object.fromEntries(keys.map((key) => [key, checked])),
+        }));
+    };
 
     const normalizedQuery = query.trim().toLowerCase();
     const matches =
@@ -199,6 +241,7 @@ export default function UserLevelSelect({
         setPendingName(name);
         setGrantMobile(true);
         setSelectedPermissions({});
+        setPermissionQuery("");
         setNameError(undefined);
         setDialogOpen(true);
     };
@@ -254,6 +297,16 @@ export default function UserLevelSelect({
         const existing = levels.find(
             (level) => level.name.toLowerCase() === levelName.toLowerCase(),
         );
+
+        if (levelName.length < 2) {
+            setNameError("Enter a level name with at least 2 characters.");
+            return;
+        }
+
+        if (reservedLevelNames.includes(levelName.toLowerCase())) {
+            setNameError("Super Admin already exists.");
+            return;
+        }
 
         if (existing) {
             chooseLevel(existing);
@@ -429,102 +482,167 @@ export default function UserLevelSelect({
                     }
                 }}
             >
-                <AlertDialogContent className="max-h-[85vh] overflow-y-auto border-emerald-200 dark:border-emerald-900/70">
-                    <AlertDialogHeader>
-                        <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 sm:mx-0">
-                            <SparklesIcon className="size-5" />
-                        </div>
-                        <AlertDialogTitle>Add {pendingName}?</AlertDialogTitle>
+                <AlertDialogContent className="flex max-h-[min(92dvh,52rem)] w-[calc(100%-1.5rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+                    <AlertDialogHeader className="gap-3 border-b border-border px-5 py-4 text-left">
+                        <AlertDialogTitle>Create a user level</AlertDialogTitle>
                         <AlertDialogDescription>
-                            This user level does not exist yet. Add it and
-                            choose its access now.
+                            Name the level, then check the access it should have. You can change these later in Access Control.
                         </AlertDialogDescription>
+                        <div className="flex flex-col gap-2">
+                            <InputLabel htmlFor={`${id}-new-level-name`} value="Level name" />
+                            <TextInput
+                                id={`${id}-new-level-name`}
+                                value={pendingName}
+                                className="h-11 border-border bg-background text-foreground"
+                                onChange={(event) => {
+                                    setPendingName(event.target.value);
+                                    setNameError(undefined);
+                                }}
+                            />
+                            <InputError message={nameError} />
+                        </div>
                     </AlertDialogHeader>
-                    <div className="flex flex-col gap-4">
-                        <label className="flex items-center gap-2 text-sm text-foreground">
+                    <div className="flex flex-col gap-3 border-b border-border px-5 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <TextInput
+                                value={permissionQuery}
+                                placeholder="Search permissions"
+                                className="h-9 min-w-48 flex-1 border-border bg-background text-sm"
+                                onChange={(event) => setPermissionQuery(event.target.value)}
+                            />
+                            <button
+                                type="button"
+                                className="h-9 rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
+                                onClick={() =>
+                                    setPermissions(
+                                        selectablePermissions.map((permission) => permission.key),
+                                        selectedCount !== selectablePermissions.length,
+                                    )
+                                }
+                            >
+                                {selectedCount === selectablePermissions.length && selectablePermissions.length > 0
+                                    ? "Clear all"
+                                    : "Select all"}
+                            </button>
+                            <span className="text-xs text-muted-foreground">
+                                {selectedCount} of {selectablePermissions.length} selected
+                            </span>
+                        </div>
+                        <label className="flex items-start gap-2 text-sm text-foreground">
                             <input
                                 type="checkbox"
+                                className="mt-1"
                                 checked={grantMobile}
-                                onChange={(event) =>
-                                    setGrantMobile(event.target.checked)
-                                }
+                                onChange={(event) => setGrantMobile(event.target.checked)}
                             />
-                            Grant these rights on the mobile app
+                            <span>
+                                <span className="block font-medium">Use the same access on the mobile app</span>
+                                <span className="block text-xs text-muted-foreground">
+                                    Leave this on to copy the checked permissions to the mobile app.
+                                </span>
+                            </span>
                         </label>
-                        <div className="grid max-h-64 gap-3 overflow-y-auto md:grid-cols-2">
-                            {Object.entries(groupedPermissions).map(
-                                ([group, groupPermissions]) => (
+                        <div className="flex gap-2 overflow-x-auto">
+                            {visibleGroups.map(([group]) => (
+                                <button
+                                    key={group}
+                                    type="button"
+                                    className="shrink-0 rounded-full border border-border px-3 py-1 text-xs font-medium text-foreground hover:bg-muted"
+                                    onClick={() => {
+                                        permissionListRef.current
+                                            ?.querySelector(`[data-permission-group="${CSS.escape(group)}"]`)
+                                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                                    }}
+                                >
+                                    {group}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <div ref={permissionListRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                        <div className="grid gap-3 md:grid-cols-2">
+                            {visibleGroups.map(([group, groupPermissions]) => {
+                                const choosable = groupPermissions.filter((permission) => !permission.locked);
+                                const chosen = choosable.filter(
+                                    (permission) => selectedPermissions[permission.key],
+                                ).length;
+
+                                return (
                                     <fieldset
                                         key={group}
+                                        data-permission-group={group}
                                         className="rounded-lg border border-border p-3"
                                     >
-                                        <legend className="px-1 text-sm font-semibold text-foreground">
+                                        <legend className="flex items-center gap-2 px-1 text-sm font-semibold text-foreground">
+                                            <input
+                                                type="checkbox"
+                                                checked={choosable.length > 0 && chosen === choosable.length}
+                                                ref={(input) => {
+                                                    if (input) {
+                                                        input.indeterminate = chosen > 0 && chosen < choosable.length;
+                                                    }
+                                                }}
+                                                disabled={choosable.length === 0}
+                                                onChange={(event) =>
+                                                    setPermissions(
+                                                        choosable.map((permission) => permission.key),
+                                                        event.target.checked,
+                                                    )
+                                                }
+                                            />
                                             {group}
                                         </legend>
                                         <div className="flex flex-col gap-2">
-                                            {groupPermissions.map(
-                                                (permission) => (
-                                                    <label
-                                                        key={permission.key}
-                                                        className="flex items-start gap-2 text-sm text-foreground"
-                                                    >
-                                                        <input
-                                                            type="checkbox"
-                                                            className="mt-1"
-                                                            checked={
-                                                                selectedPermissions[
-                                                                    permission
-                                                                        .key
-                                                                ] ?? false
-                                                            }
-                                                            onChange={(event) =>
-                                                                setSelectedPermissions(
-                                                                    (
-                                                                        current,
-                                                                    ) => ({
-                                                                        ...current,
-                                                                        [permission.key]:
-                                                                            event
-                                                                                .target
-                                                                                .checked,
-                                                                    }),
-                                                                )
-                                                            }
-                                                        />
-                                                        <span>
-                                                            <span className="block">
-                                                                {
-                                                                    permission.name
-                                                                }
-                                                            </span>
-                                                            <span className="block text-xs text-muted-foreground">
-                                                                {
-                                                                    permission.description
-                                                                }
-                                                            </span>
+                                            {groupPermissions.map((permission) => (
+                                                <label
+                                                    key={permission.key}
+                                                    className={`flex items-start gap-2 text-sm ${
+                                                        permission.locked
+                                                            ? "cursor-not-allowed text-muted-foreground"
+                                                            : "cursor-pointer text-foreground"
+                                                    }`}
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        className="mt-1"
+                                                        disabled={permission.locked}
+                                                        checked={
+                                                            !permission.locked &&
+                                                            (selectedPermissions[permission.key] ?? false)
+                                                        }
+                                                        onChange={(event) =>
+                                                            setPermissions([permission.key], event.target.checked)
+                                                        }
+                                                    />
+                                                    <span>
+                                                        <span className="block">{permission.name}</span>
+                                                        <span className="block text-xs text-muted-foreground">
+                                                            {permission.locked
+                                                                ? "Only Super Admin can use this."
+                                                                : permission.description}
                                                         </span>
-                                                    </label>
-                                                ),
-                                            )}
+                                                    </span>
+                                                </label>
+                                            ))}
                                         </div>
                                     </fieldset>
-                                ),
-                            )}
+                                );
+                            })}
                         </div>
-                        <InputError message={nameError} />
+                        {visibleGroups.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No permissions match that search.</p>
+                        ) : null}
                     </div>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={saving}>
-                            No, keep the current level
-                        </AlertDialogCancel>
+                    <AlertDialogFooter className="border-t border-border bg-background px-5 py-4">
+                        <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
                         <AlertDialogAction
-                            disabled={saving}
+                            disabled={saving || pendingName.trim().length < 2}
                             onClick={(event) => {
                                 event.preventDefault();
                                 createLevel();
                             }}
                         >
-                            {saving ? "Saving..." : "Yes, add this level"}
+                            {saving ? "Saving..." : "Add level"}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
