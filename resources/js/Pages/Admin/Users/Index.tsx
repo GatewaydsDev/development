@@ -99,6 +99,8 @@ type UserRow = {
     block_history?: BlockLog[];
     client_role?: 'master' | 'manager' | 'viewer';
     company_name?: string | null;
+    timezone_country?: string | null;
+    timezone_city?: string | null;
     activity?: UserActivityItem[] | null;
 };
 
@@ -193,7 +195,7 @@ function StatGroup({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
                 <p className="text-xs text-muted-foreground">{hint}</p>
             </div>
-            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
+            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 lg:grid-cols-3">
                 {items.map((item) => (
                     <div key={item.label} className="min-w-0">
                         <dt className="truncate text-[11px] text-muted-foreground">{item.label}</dt>
@@ -472,7 +474,7 @@ function BlockLogTable({
                     </p>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[820px] text-left text-sm">
+                        <table className="w-full min-w-[40rem] text-left text-sm sm:min-w-[48rem] md:min-w-[56rem] lg:min-w-full">
                             <thead className="text-xs uppercase text-muted-foreground">
                                 <tr className="border-b border-border">
                                     <th className="py-2 pr-3 font-medium">Blocked at</th>
@@ -846,7 +848,7 @@ function LoginDeviceBadge({ device }: { device?: UserRow['last_login_device'] })
 }
 
 const userTableColumns =
-    'grid-cols-[minmax(15rem,1.3fr)_minmax(15rem,1.25fr)_minmax(12rem,1fr)_minmax(13rem,0.95fr)_minmax(9rem,0.75fr)_minmax(9.5rem,0.8fr)_minmax(8rem,0.7fr)_minmax(16rem,1.15fr)_minmax(11rem,0.85fr)]';
+    'grid-cols-[minmax(9rem,1.3fr)_minmax(9rem,1.25fr)_minmax(8rem,1fr)_minmax(8rem,0.95fr)_minmax(6.5rem,0.75fr)_minmax(6.5rem,0.8fr)_minmax(6rem,0.7fr)_minmax(10rem,1.15fr)_minmax(8rem,0.85fr)] sm:grid-cols-[minmax(11rem,1.3fr)_minmax(11rem,1.25fr)_minmax(10rem,1fr)_minmax(10rem,0.95fr)_minmax(7.5rem,0.75fr)_minmax(7.5rem,0.8fr)_minmax(7rem,0.7fr)_minmax(12rem,1.15fr)_minmax(9rem,0.85fr)] md:grid-cols-[minmax(13rem,1.3fr)_minmax(13rem,1.25fr)_minmax(11rem,1fr)_minmax(11rem,0.95fr)_minmax(8.5rem,0.75fr)_minmax(8.5rem,0.8fr)_minmax(7.5rem,0.7fr)_minmax(14rem,1.15fr)_minmax(10rem,0.85fr)] lg:grid-cols-[minmax(15rem,1.3fr)_minmax(15rem,1.25fr)_minmax(12rem,1fr)_minmax(13rem,0.95fr)_minmax(9rem,0.75fr)_minmax(9.5rem,0.8fr)_minmax(8rem,0.7fr)_minmax(16rem,1.15fr)_minmax(11rem,0.85fr)]';
 const userColumnCell =
     'sticky left-0 z-10 flex min-w-0 items-center gap-3 self-stretch bg-card pl-4 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_40%,var(--card))]';
 const userColumnHead =
@@ -996,6 +998,11 @@ export default function Index({
                                                     {user.preferred_language && (
                                                         <p className="text-xs text-muted-foreground">
                                                             {user.preferred_language.name} ({user.preferred_language.abbreviation.toUpperCase()})
+                                                        </p>
+                                                    )}
+                                                    {user.timezone_country && (
+                                                        <p className="truncate text-xs text-muted-foreground">
+                                                            {user.timezone_country}{user.timezone_city ? ` · ${user.timezone_city}` : ''}
                                                         </p>
                                                     )}
                                                 </div>
@@ -1195,8 +1202,8 @@ export default function Index({
                         ];
 
                         return (
-                            <section className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
-                                <div className="grid divide-y md:grid-cols-3 md:divide-x md:divide-y-0">
+                            <section className="overflow-x-auto overscroll-x-contain rounded-xl bg-card ring-1 ring-foreground/10">
+                                <div className="grid min-w-[36rem] grid-cols-3 divide-x sm:min-w-[48rem] md:min-w-[60rem] lg:min-w-0">
                                     <StatGroup
                                         title="Accounts"
                                         hint={`${stats.total} ${stats.total === 1 ? 'person' : 'people'}`}
@@ -1290,7 +1297,7 @@ export default function Index({
                                             >
                                                 <div className="relative">
                                                     <div
-                                                        className={`grid min-w-[119rem] items-center gap-4 py-3 pr-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground ${userTableColumns}`}
+                                                        className={`grid min-w-[72rem] items-center gap-4 py-3 pr-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:min-w-[96rem] md:min-w-[108rem] lg:min-w-[119rem] ${userTableColumns}`}
                                                         style={{
                                                             marginLeft: -tableHeader.scrollLeft,
                                                             width: tableHeader.contentWidth || undefined,
@@ -1316,8 +1323,8 @@ export default function Index({
                                         return tableHeader.pinned ? createPortal(headerBar, document.body) : headerBar;
                                     })()}
                                 </div>
-                                <div ref={tableBodyRef} className="overflow-x-auto">
-                                <div className="w-full min-w-[119rem]">
+                                <div ref={tableBodyRef} className="overflow-x-auto overscroll-x-contain">
+                                <div className="w-full min-w-[72rem] sm:min-w-[96rem] md:min-w-[108rem] lg:min-w-[119rem]">
 
                                 {clientGroups.map((group) => {
                                     const open = openGroups.includes(group.uuid) || search.trim() !== '';

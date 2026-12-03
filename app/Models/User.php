@@ -66,6 +66,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         'dashboard_gradient',
         'dashboard_surface',
         'date_of_birth',
+        'timezone',
         'last_login_at',
         'last_login_device',
         'last_seen_at',

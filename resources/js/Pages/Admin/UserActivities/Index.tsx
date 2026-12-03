@@ -1,6 +1,5 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import PaginationNav from '@/Components/PaginationNav';
-import DirectoryFieldLabel from '@/Components/DirectoryFieldLabel';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -302,8 +301,9 @@ export default function Index({
                         </CardHeader>
 
                         <CardContent className="px-3 pb-3 sm:px-6 sm:pb-6">
-                            <div className="overflow-x-auto rounded-lg border border-border">
-                                <div className="hidden grid-cols-[1.1fr_1.3fr_1.2fr_1.3fr_1fr] gap-4 border-b border-border bg-muted/50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid">
+                            <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-border">
+                                <div className="min-w-[42rem] sm:min-w-[52rem] md:min-w-[60rem] lg:min-w-full">
+                                <div className="grid grid-cols-[1.1fr_1.3fr_1.2fr_1.3fr_1fr] gap-4 border-b border-border bg-muted/50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                     <div>User</div>
                                     <div>Activity</div>
                                     <div>Page / Route</div>
@@ -317,132 +317,8 @@ export default function Index({
                                             key={activity.id}
                                             className="border-b border-border last:border-b-0"
                                         >
-                                            <article className="space-y-3 p-3 sm:p-4 lg:hidden">
-                                                <div className="flex items-start justify-between gap-3">
-                                                    <div className="min-w-0">
-                                                        <p className="truncate font-semibold text-foreground">
-                                                            {activity.user
-                                                                ?.name ??
-                                                                'Deleted user'}
-                                                        </p>
-                                                        <p className="truncate text-xs text-muted-foreground">
-                                                            {activity.user
-                                                                ?.email ??
-                                                                'No email available'}
-                                                        </p>
-                                                    </div>
-                                                    <time className="max-w-28 shrink-0 text-right text-[11px] leading-4 text-muted-foreground">
-                                                        {activity.occurred_at ??
-                                                            'Not recorded'}
-                                                    </time>
-                                                </div>
-
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <Badge variant="outline">
-                                                        {eventLabels[
-                                                            activity.event_type
-                                                        ] ??
-                                                            activity.event_type}
-                                                    </Badge>
-                                                    <span className="text-sm font-medium text-foreground">
-                                                        {activity.action}
-                                                    </span>
-                                                </div>
-
-                                                <p className="break-words text-sm leading-5 text-muted-foreground">
-                                                    {activity.description ??
-                                                        'No description recorded.'}
-                                                </p>
-                                                {impersonatorName(activity.metadata) && (
-                                                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
-                                                        Impersonated by {impersonatorName(activity.metadata)}
-                                                    </p>
-                                                )}
-
-                                                {metadataSummary(
-                                                    activity.metadata,
-                                                ) && (
-                                                    <p className="break-words text-xs text-muted-foreground">
-                                                        {metadataSummary(
-                                                            activity.metadata,
-                                                        )}
-                                                    </p>
-                                                )}
-
-                                                <details className="group rounded-md border border-border bg-muted/30">
-                                                    <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-foreground">
-                                                        <span className="group-open:hidden">
-                                                            Show technical
-                                                            details
-                                                        </span>
-                                                        <span className="hidden group-open:inline">
-                                                            Hide technical
-                                                            details
-                                                        </span>
-                                                    </summary>
-                                                    <dl className="grid gap-3 border-t border-border px-3 py-3 text-xs">
-                                                        <div>
-                                                            <dt className="font-medium text-foreground">
-                                                                Page / Route
-                                                            </dt>
-                                                            <dd className="mt-0.5 break-words text-muted-foreground">
-                                                                {activity.page_name ??
-                                                                    'Not available'}
-                                                                <span className="block break-all">
-                                                                    {activity.route_name ??
-                                                                        'No route'}
-                                                                </span>
-                                                            </dd>
-                                                        </div>
-                                                        <div>
-                                                            <dt className="font-medium text-foreground">
-                                                                Record / Request
-                                                            </dt>
-                                                            <dd className="mt-0.5 text-muted-foreground">
-                                                                <span className="block">
-                                                                    {activity.subject_type
-                                                                        ? `${activity.subject_type} #${activity.subject_id}`
-                                                                        : 'No record linked'}
-                                                                </span>
-                                                                <span className="block break-all">
-                                                                    {activity.method
-                                                                        ? `${activity.method} ${activity.path}`
-                                                                        : (activity.path ??
-                                                                          'No request path')}
-                                                                </span>
-                                                            </dd>
-                                                        </div>
-                                                        <div className="grid grid-cols-2 gap-3">
-                                                            <div>
-                                                                <dt className="font-medium text-foreground">
-                                                                    IP address
-                                                                </dt>
-                                                                <dd className="mt-0.5 break-all text-muted-foreground">
-                                                                    {activity.ip_address ??
-                                                                        'Unknown'}
-                                                                </dd>
-                                                            </div>
-                                                            <div>
-                                                                <dt className="font-medium text-foreground">
-                                                                    Last login
-                                                                </dt>
-                                                                <dd className="mt-0.5 text-muted-foreground">
-                                                                    {activity
-                                                                        .user
-                                                                        ?.last_login_at ??
-                                                                        'Never'}
-                                                                </dd>
-                                                            </div>
-                                                        </div>
-                                                    </dl>
-                                                </details>
-                                            </article>
-
-                                            <div className="hidden gap-4 px-4 py-4 lg:grid lg:grid-cols-[1.1fr_1.3fr_1.2fr_1.3fr_1fr] lg:items-center">
+                                            <div className="grid grid-cols-[1.1fr_1.3fr_1.2fr_1.3fr_1fr] items-center gap-4 px-4 py-4">
                                                 <div className="min-w-0">
-                                                    <DirectoryFieldLabel>
-                                                        User
-                                                    </DirectoryFieldLabel>
                                                     <p className="truncate font-medium text-foreground">
                                                         {activity.user?.name ??
                                                             'Deleted user'}
@@ -460,9 +336,6 @@ export default function Index({
                                                 </div>
 
                                                 <div className="flex flex-col gap-2">
-                                                    <DirectoryFieldLabel>
-                                                        Activity
-                                                    </DirectoryFieldLabel>
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <Badge variant="outline">
                                                             {eventLabels[
@@ -496,9 +369,6 @@ export default function Index({
                                                 </div>
 
                                                 <div className="text-sm text-muted-foreground">
-                                                    <DirectoryFieldLabel>
-                                                        Page / Route
-                                                    </DirectoryFieldLabel>
                                                     <span className="block font-medium text-foreground">
                                                         {activity.page_name ??
                                                             'Not available'}
@@ -510,9 +380,6 @@ export default function Index({
                                                 </div>
 
                                                 <div className="text-sm text-muted-foreground">
-                                                    <DirectoryFieldLabel>
-                                                        Record / Request
-                                                    </DirectoryFieldLabel>
                                                     <span className="block">
                                                         {activity.subject_type
                                                             ? `${activity.subject_type} #${activity.subject_id}`
@@ -532,9 +399,6 @@ export default function Index({
                                                 </div>
 
                                                 <div className="text-sm text-muted-foreground">
-                                                    <DirectoryFieldLabel>
-                                                        Time
-                                                    </DirectoryFieldLabel>
                                                     {activity.occurred_at ??
                                                         'Not recorded'}
                                                 </div>
@@ -554,6 +418,7 @@ export default function Index({
                                         </p>
                                     </div>
                                 )}
+                                </div>
                             </div>
 
                             <PaginationNav

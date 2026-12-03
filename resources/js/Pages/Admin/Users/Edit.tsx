@@ -36,6 +36,7 @@ type ManagedUser = {
     avatar_url: string | null;
     initials: string;
     date_of_birth: string | null;
+    timezone?: string | null;
     language_id: number | null;
     preferred_language: Language | null;
     level_id: number | null;
@@ -67,6 +68,7 @@ type EditProps = {
     clientCompanies?: { uuid: string; name: string }[];
     clientCompany?: ClientCompanyTeamData | null;
     managedUser: ManagedUser;
+    timezones?: { id: string; country: string; city: string; label: string }[];
 };
 
 export default function Edit({
@@ -82,6 +84,7 @@ export default function Edit({
     clientCompanies = [],
     clientCompany = null,
     managedUser,
+    timezones = [],
 }: EditProps) {
     return (
         <AuthenticatedLayout
@@ -122,6 +125,7 @@ export default function Edit({
                         superAdminLevelNames={superAdminLevelNames}
                         canChangeStatus={managedUser.can_change_status ?? false}
                         positions={positions}
+                        timezones={timezones}
                         userDefaults={userDefaults}
                         clientCompanies={clientCompanies}
                         microsoftSecretSaved={
@@ -147,6 +151,7 @@ export default function Edit({
                             microsoft_client_secret_id:
                                 managedUser.microsoft_client_secret_id ?? '',
                             date_of_birth: managedUser.date_of_birth ?? '',
+                            timezone: managedUser.timezone ?? '',
                             language_id: managedUser.language_id
                                 ? String(managedUser.language_id)
                                 : '',

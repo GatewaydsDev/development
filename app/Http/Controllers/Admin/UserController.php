@@ -22,7 +22,9 @@ use App\Support\RegistrationApproval;
 use App\Support\UserContacts;
 use App\Support\UserDefaults;
 use App\Support\UserLevelAccess;
+use App\Support\UserTimezones;
 use App\Support\UserViews;
+use DateTimeZone;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -95,6 +97,7 @@ class UserController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'job_title' => $user->job_title,
+            ...$this->timezoneFields($user->timezone),
             'microsoft_mailbox' => $request->user()?->managesMicrosoft365()
                 ? $user->microsoft_mailbox
                 : null,
@@ -192,6 +195,7 @@ class UserController extends Controller
                             ->where('name', 'like', "%{$search}%")
                             ->orWhere('email', 'like', "%{$search}%")
                             ->orWhere('company_name', 'like', "%{$search}%")
+                            ->orWhere('timezone', 'like', "%{$search}%")
                             ->orWhereHas('emails', fn ($emails) => $emails->where('email', 'like', "%{$search}%"))
                             ->orWhereHas('phones', fn ($phones) => $phones->where('phone', 'like', "%{$search}%"));
                     });
@@ -213,6 +217,7 @@ class UserController extends Controller
             'canAssignMailbox' => (bool) $request->user()?->managesMicrosoft365(),
             'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
             'positions' => $this->positions(),
+            'timezones' => UserTimezones::choices(),
             'userDefaults' => $this->userDefaults($request),
             'clientCompanies' => $this->clientCompanies(),
         ]);
@@ -426,6 +431,7 @@ class UserController extends Controller
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
             'avatar' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
             'date_of_birth' => ['nullable', 'date_format:m/d/Y'],
+            'timezone' => ['nullable', 'string', Rule::in(DateTimeZone::listIdentifiers())],
             'language_id' => ['nullable', 'integer', Rule::exists(Language::class, 'id')],
             'level_id' => ['required', 'integer', Rule::exists(UserLevel::class, 'id')],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
@@ -455,6 +461,7 @@ class UserController extends Controller
                     ? $request->file('avatar')->store('avatars', 'public')
                     : null,
                 'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
+                'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
                 'language_id' => $validated['language_id'] ?? null,
                 'level_id' => $level->id,
                 'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
@@ -491,6 +498,7 @@ class UserController extends Controller
                     && ! $user->isSuperAdmin(),
                 'canAssignMailbox' => $canManageMicrosoft,
                 'positions' => $this->positions(),
+                'timezones' => UserTimezones::choices(),
                 'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
                 'clientCompanies' => $this->clientCompanies(),
                 'clientCompany' => $fromView['clientCompany'],
@@ -511,6 +519,7 @@ class UserController extends Controller
                 && ! $user->isSuperAdmin(),
             'canAssignMailbox' => $canManageMicrosoft,
             'positions' => $this->positions(),
+            'timezones' => UserTimezones::choices(),
             'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
             'clientCompanies' => $this->clientCompanies(),
             'clientCompany' => $this->clientCompanyPayload($user),
@@ -538,6 +547,7 @@ class UserController extends Controller
                 'avatar_url' => $user->avatar_url,
                 'initials' => $user->initials,
                 'date_of_birth' => $user->date_of_birth?->format('m/d/Y'),
+                'timezone' => $user->timezone,
                 'language_id' => $user->language_id,
                 'preferred_language' => $user->preferredLanguage
                     ? [
@@ -595,6 +605,7 @@ class UserController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'company_name' => ['nullable', 'string', 'max:255'],
             'job_title' => ['nullable', 'string', 'max:80'],
+            'timezone' => ['nullable', 'string', Rule::in(DateTimeZone::listIdentifiers())],
             'email' => [
                 'required',
                 'string',
@@ -632,6 +643,7 @@ class UserController extends Controller
             'job_title' => $this->position($validated['job_title'] ?? null),
             'email' => $validated['email'],
             'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
+            'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
             'language_id' => $validated['language_id'] ?? null,
             'level_id' => $level->id,
             'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
@@ -1148,6 +1160,20 @@ class UserController extends Controller
         Employee::query()->where('user_id', $user->id)->update([
             'job_title' => $user->job_title,
         ]);
+    }
+
+    /**
+     * @return array{timezone: string|null, timezone_country: string|null, timezone_city: string|null}
+     */
+    private function timezoneFields(mixed $timezone): array
+    {
+        $zone = UserTimezones::describe($timezone);
+
+        return [
+            'timezone' => $zone['id'],
+            'timezone_country' => $zone['country'],
+            'timezone_city' => $zone['city'],
+        ];
     }
 
     private function dateOfBirth(?string $dateOfBirth): ?string

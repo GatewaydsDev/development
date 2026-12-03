@@ -13,6 +13,7 @@ type Props = {
     createLabel?: string;
     placeholder?: string;
     selectedLabel?: string;
+    disabled?: boolean;
 };
 
 export default function SearchableSelect({
@@ -24,6 +25,7 @@ export default function SearchableSelect({
     createLabel = 'Create',
     placeholder = 'Select…',
     selectedLabel,
+    disabled = false,
 }: Props) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
@@ -61,9 +63,18 @@ export default function SearchableSelect({
                 id={id}
                 role="combobox"
                 aria-expanded={open}
+                aria-disabled={disabled || undefined}
+                disabled={disabled}
                 data-empty={selected || selectedLabel ? undefined : 'true'}
-                onClick={() => setOpen((current) => !current)}
-                className="flex h-10 w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 text-left text-sm text-foreground"
+                onClick={() => {
+                    if (!disabled) {
+                        setOpen((current) => !current);
+                    }
+                }}
+                className={cn(
+                    'flex h-10 w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 text-left text-sm text-foreground',
+                    disabled && 'cursor-not-allowed opacity-60',
+                )}
             >
                 <span className={cn('truncate', !selected && !selectedLabel && 'text-muted-foreground')}>
                     {selected?.label ?? selectedLabel ?? placeholder}

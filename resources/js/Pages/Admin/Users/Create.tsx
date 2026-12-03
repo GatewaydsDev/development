@@ -34,6 +34,7 @@ type CreateProps = {
     positions?: CreatableOption[];
     userDefaults?: UserDefaultsData | null;
     clientCompanies?: { uuid: string; name: string }[];
+    timezones?: { id: string; country: string; city: string; label: string }[];
 };
 
 export default function Create({
@@ -46,6 +47,7 @@ export default function Create({
     positions = [],
     userDefaults = null,
     clientCompanies = [],
+    timezones = [],
 }: CreateProps) {
     return (
         <AuthenticatedLayout
@@ -84,6 +86,7 @@ export default function Create({
                         canAssignMailbox={canAssignMailbox}
                         superAdminLevelNames={superAdminLevelNames}
                         positions={positions}
+                        timezones={timezones}
                         userDefaults={userDefaults}
                         clientCompanies={clientCompanies}
                         title="Create a team member"

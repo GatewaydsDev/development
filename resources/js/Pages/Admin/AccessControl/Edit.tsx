@@ -373,7 +373,7 @@ export default function Edit({
                                 className="sticky z-20 rounded-lg border border-border bg-background/95 px-4 py-3 shadow-sm backdrop-blur"
                                 style={{ top: "var(--app-sticky-top, 4rem)" }}
                             >
-                                <div className="flex items-center justify-between gap-4">
+                                <div className="flex items-center justify-between gap-4 max-md:flex-col max-md:items-stretch">
                                     <nav
                                         ref={sectionNavRef}
                                         aria-label="Permission sections"
@@ -466,6 +466,8 @@ export default function Edit({
                                                 "ring-2 ring-emerald-500 ring-offset-2 ring-offset-background",
                                         )}
                                     >
+                                        <div className="overflow-x-auto overscroll-x-contain">
+                                        <div className="min-w-[36rem] sm:min-w-[42rem] md:min-w-[48rem] lg:min-w-full">
                                         <div className="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-4 py-3">
                                             <h4 className="font-semibold text-foreground">
                                                 {group}
@@ -645,6 +647,8 @@ export default function Edit({
                                                 );
                                             })}
                                         </ul>
+                                        </div>
+                                        </div>
                                     </div>
                                 );
                             })}

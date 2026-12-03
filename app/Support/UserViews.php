@@ -179,6 +179,7 @@ class UserViews
                 'name' => $row->name,
                 'company_name' => $row->company_name,
                 'job_title' => $row->job_title,
+                'timezone' => $row->timezone ?? null,
                 'email' => $row->email,
                 'microsoft_mailbox' => $canManageMicrosoft ? $row->microsoft_mailbox : null,
                 'microsoft_tenant_id' => $canManageMicrosoft ? $row->microsoft_tenant_id : null,
@@ -572,6 +573,20 @@ class UserViews
     }
 
     /**
+     * @return array{timezone: string|null, timezone_country: string|null, timezone_city: string|null}
+     */
+    private static function timezoneFields(mixed $timezone): array
+    {
+        $zone = UserTimezones::describe($timezone);
+
+        return [
+            'timezone' => $zone['id'],
+            'timezone_country' => $zone['country'],
+            'timezone_city' => $zone['city'],
+        ];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private static function listingRow(object $row, ?User $actor, bool $canSeeHistory, bool $canManageMicrosoft): array
@@ -586,6 +601,7 @@ class UserViews
             'name' => $row->name,
             'email' => $row->email,
             'job_title' => $row->job_title,
+            ...self::timezoneFields($row->timezone ?? null),
             'microsoft_mailbox' => $canManageMicrosoft ? $row->microsoft_mailbox : null,
             'microsoft_app_ready' => $canManageMicrosoft && $superAdmin && (bool) $row->microsoft_secret_saved,
             'primary_email' => $row->primary_email,
@@ -733,6 +749,7 @@ class UserViews
             $query->where('name', 'like', "%{$search}%")
                 ->orWhere('email', 'like', "%{$search}%")
                 ->orWhere('company_name', 'like', "%{$search}%")
+                ->orWhere('timezone', 'like', "%{$search}%")
                 ->orWhere('emails_text', 'like', "%{$search}%")
                 ->orWhere('phones_text', 'like', "%{$search}%");
         });

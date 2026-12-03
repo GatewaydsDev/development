@@ -415,7 +415,7 @@ export default function UserPermissionOverrides({
                         </Button>
                     </div>
                 </div>
-                <div className="mt-3 flex items-center gap-3">
+                <div className="mt-3 flex items-center gap-3 max-md:flex-col max-md:items-stretch">
                     <nav
                         ref={sectionNavRef}
                         aria-label="Permission sections"
@@ -440,7 +440,7 @@ export default function UserPermissionOverrides({
                             </button>
                         ))}
                     </nav>
-                    <div className="flex shrink-0 items-center gap-4 text-xs font-medium text-muted-foreground sm:gap-6">
+                    <div className="flex shrink-0 items-center gap-4 text-xs font-medium text-muted-foreground max-md:justify-end sm:gap-6">
                         <span className="flex items-center gap-1.5">
                             <GlobeIcon className="size-3.5" />
                             Website
@@ -484,6 +484,8 @@ export default function UserPermissionOverrides({
                                 'ring-2 ring-emerald-500 ring-offset-2 ring-offset-background',
                         )}
                     >
+                        <div className="overflow-x-auto overscroll-x-contain">
+                        <div className="min-w-[36rem] sm:min-w-[42rem] md:min-w-[48rem] lg:min-w-full">
                         <div className="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-4 py-3">
                             <h4 className="font-semibold text-foreground">
                                 {group}
@@ -529,7 +531,7 @@ export default function UserPermissionOverrides({
                                     <li
                                         key={permission.key}
                                         className={cn(
-                                            'relative grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_9rem_9rem] sm:items-center',
+                                            'relative grid grid-cols-[minmax(12rem,1fr)_9rem_9rem] items-center gap-3 px-4 py-3',
                                             children.length > 0 && 'pl-10',
                                             isChild &&
                                                 'bg-muted/15 pl-12 sm:pl-14',
@@ -635,6 +637,8 @@ export default function UserPermissionOverrides({
                                 );
                             })}
                         </ul>
+                        </div>
+                        </div>
                     </section>
                 );
                 })}

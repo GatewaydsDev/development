@@ -160,8 +160,8 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
                     <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
+                        <div className="overflow-x-auto overscroll-x-contain">
+                            <table className="w-full min-w-[42rem] text-sm sm:min-w-[48rem] md:min-w-[56rem] lg:min-w-full">
                                 <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                                     <tr>
                                         <th className="px-4 py-3 font-medium">

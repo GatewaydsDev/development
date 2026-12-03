@@ -182,7 +182,7 @@ export default function Defaults({
                     <InputError message={errors.language_id} />
                 </Section>
 
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                     <Button variant="outline" asChild>
                         <Link href={route("admin.users.index")}>Back</Link>
                     </Button>

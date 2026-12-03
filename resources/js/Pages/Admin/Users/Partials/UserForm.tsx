@@ -62,6 +62,7 @@ type UserFormData = {
     email: string;
     avatar: File | null;
     date_of_birth: string;
+    timezone: string;
     language_id: string;
     level_id: string;
     client_company_uuid: string;
@@ -103,6 +104,16 @@ type UserFormProps = {
     passwordOptional?: boolean;
     userDefaults?: UserDefaultsData | null;
     clientCompanies?: { uuid: string; name: string }[];
+    timezones?: {
+        id: string;
+        country: string;
+        country_code?: string | null;
+        city: string;
+        label: string;
+        offset?: string | null;
+        coverage?: string | null;
+        aliases?: string[];
+    }[];
 };
 
 export type UserDefaultsData = {
@@ -301,6 +312,7 @@ export default function UserForm({
                                      passwordOptional = false,
                                      userDefaults = null,
                                      clientCompanies = [],
+                                     timezones = [],
                                  }: UserFormProps) {
     const applyDefaults = !passwordOptional && userDefaults !== null;
     const [addedPositions, setAddedPositions] = useState<CreatableOption[]>([]);
@@ -320,6 +332,7 @@ export default function UserForm({
             email: initialValues.email ?? '',
             avatar: null,
             date_of_birth: initialValues.date_of_birth ?? '',
+            timezone: initialValues.timezone ?? '',
             language_id:
                 initialValues.language_id ??
                 (applyDefaults && userDefaults?.language_id
@@ -396,6 +409,24 @@ export default function UserForm({
             left.name.localeCompare(right.name),
         );
     }, [addedPositions, data.job_title, positions]);
+    const countryOptions = useMemo(() => {
+        const names = new Set(timezones.map((zone) => zone.country).filter(Boolean));
+
+        return [...names]
+            .sort((left, right) => left.localeCompare(right))
+            .map((country) => ({value: country, label: country}));
+    }, [timezones]);
+    const defaultTimezoneCountry =
+        timezones.find((zone) => zone.country_code === 'US')?.country ?? 'United States';
+    const [timezoneCountry, setTimezoneCountry] = useState(() => {
+        const saved = (initialValues.timezone ?? '').trim();
+        const match = timezones.find(
+            (zone) => zone.id === saved || (zone.aliases ?? []).includes(saved),
+        );
+
+        return match?.country ?? defaultTimezoneCountry;
+    });
+    const timezoneRows = timezones.filter((zone) => zone.country === timezoneCountry);
     const selectedPosition = positionOptions.find(
         (position) =>
             position.name.toLowerCase() === data.job_title.trim().toLowerCase(),
@@ -676,7 +707,7 @@ export default function UserForm({
                             </div>
                         </div>
 
-                        <div className="grid gap-5 md:grid-cols-2">
+                        <div className="grid gap-5 md:grid-cols-2 max-md:overflow-x-auto max-md:overscroll-x-contain">
                             <div className="flex flex-col gap-2 md:col-span-2 md:max-w-md">
                                 <InputLabel
                                     htmlFor="language_id"
@@ -832,6 +863,110 @@ export default function UserForm({
                                         {dateOfBirthFeedback.message}
                                     </p>
                                 )}
+                            </div>
+
+                            <div className="flex flex-col gap-2 md:col-span-2 md:max-w-md">
+                                <InputLabel
+                                    htmlFor="timezone_country"
+                                    value="Country"
+                                    className="text-emerald-700 dark:text-emerald-300"
+                                />
+                                <SearchableSelect
+                                    id="timezone_country"
+                                    value={timezoneCountry}
+                                    options={countryOptions}
+                                    placeholder="Select a country"
+                                    onChange={(country) => {
+                                        setTimezoneCountry(country);
+
+                                        const stillValid = timezones.some(
+                                            (zone) =>
+                                                zone.country === country &&
+                                                (zone.id === data.timezone ||
+                                                    (zone.aliases ?? []).includes(data.timezone)),
+                                        );
+
+                                        if (!stillValid) {
+                                            setData('timezone', '');
+                                        }
+                                    }}
+                                />
+                            </div>
+
+                            <div className="flex flex-col gap-2 md:col-span-2">
+                                <div className="flex items-center justify-between gap-3">
+                                    <InputLabel
+                                        htmlFor="timezone"
+                                        value="Timezone"
+                                        className="text-emerald-700 dark:text-emerald-300"
+                                    />
+                                    {data.timezone !== '' ? (
+                                        <button
+                                            type="button"
+                                            className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                                            onClick={() => setData('timezone', '')}
+                                        >
+                                            Clear
+                                        </button>
+                                    ) : null}
+                                </div>
+                                <div className="overflow-x-auto overscroll-x-contain rounded-md border border-border">
+                                    <table className="w-full min-w-[42rem] text-left text-sm sm:min-w-[48rem]">
+                                        <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
+                                            <tr>
+                                                <th className="px-3 py-2 font-medium">Time Zone</th>
+                                                <th className="px-3 py-2 font-medium">Standard / Daylight Offset</th>
+                                                <th className="px-3 py-2 font-medium">Coverage</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {timezoneRows.map((zone) => {
+                                                const selected =
+                                                    zone.id === data.timezone ||
+                                                    (zone.aliases ?? []).includes(data.timezone);
+
+                                                return (
+                                                    <tr
+                                                        key={zone.id}
+                                                        className={
+                                                            selected
+                                                                ? 'bg-emerald-500/10'
+                                                                : 'cursor-pointer hover:bg-muted/30'
+                                                        }
+                                                        onClick={() => setData('timezone', zone.id)}
+                                                    >
+                                                        <td className="px-3 py-2 align-top">
+                                                            <label className="flex cursor-pointer items-start gap-2">
+                                                                <input
+                                                                    type="radio"
+                                                                    name="timezone_choice"
+                                                                    className="mt-1"
+                                                                    checked={selected}
+                                                                    onChange={() => setData('timezone', zone.id)}
+                                                                />
+                                                                <span className="font-medium text-foreground">
+                                                                    {zone.city}
+                                                                </span>
+                                                            </label>
+                                                        </td>
+                                                        <td className="px-3 py-2 align-top whitespace-nowrap text-foreground">
+                                                            {zone.offset}
+                                                        </td>
+                                                        <td className="px-3 py-2 align-top text-muted-foreground">
+                                                            {zone.coverage}
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                {timezoneRows.some((zone) => (zone.offset ?? '').includes('*')) ? (
+                                    <p className="text-xs text-muted-foreground">
+                                        Hawaii stays on UTC−10. The asterisk marks the Aleutian Islands, which move to UTC−9 during daylight time.
+                                    </p>
+                                ) : null}
+                                <InputError message={errors.timezone}/>
                             </div>
                         </div>
                     </FormSection>
@@ -1044,7 +1179,7 @@ export default function UserForm({
                             ) : null}
                             {showMicrosoftCredentials ? (
                                 <>
-                            <div className="grid gap-5 md:grid-cols-2">
+                            <div className="grid gap-5 md:grid-cols-2 max-md:overflow-x-auto max-md:overscroll-x-contain">
                                 <div className="md:col-span-2">
                                     <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
                                         Microsoft 365 application
@@ -1272,7 +1407,7 @@ export default function UserForm({
                                 </span>
                             </div>
                         ) : null}
-                        <div className="grid gap-5 md:grid-cols-2">
+                        <div className="grid gap-5 md:grid-cols-2 max-md:overflow-x-auto max-md:overscroll-x-contain">
                             <div className="flex flex-col gap-2">
                                 <InputLabel
                                     htmlFor="password"
