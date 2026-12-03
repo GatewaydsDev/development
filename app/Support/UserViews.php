@@ -388,17 +388,72 @@ class UserViews
             ],
             'archiveCount' => DB::table('user_activity_listing')->where('source', 'archive')->count(),
             'retentionMonths' => \App\Services\UserActivityArchiver::RETENTION_MONTHS,
-            'stats' => [
-                'total' => (clone $filtered)->count(),
-                'logins' => (clone $filtered)->where('event_type', UserActivity::TYPE_LOGIN)->count(),
-                'pageViews' => (clone $filtered)->where('event_type', UserActivity::TYPE_PAGE_VIEW)->count(),
-                'recordActions' => (clone $filtered)->whereIn('event_type', [
-                    UserActivity::TYPE_RECORD_CREATED,
-                    UserActivity::TYPE_RECORD_UPDATED,
-                    UserActivity::TYPE_RECORD_DELETED,
-                ])->count(),
-            ],
+            'stats' => self::activityStats($filtered),
             'activities' => self::activityGroups($request, $filtered),
+        ];
+    }
+
+    /**
+     * One pass over the activity view (or the activity table) so the counts add up.
+     *
+     * @param  \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder<UserActivity>  $query
+     * @return array<string, int>
+     */
+    public static function activityStats($query): array
+    {
+        $today = now()->startOfDay();
+        $week = now()->subDays(7)->startOfDay();
+        $impersonated = DB::getDriverName() === 'mysql'
+            ? "SUM(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.impersonator_name')) <> '')"
+            : "SUM(json_extract(metadata, '$.impersonator_name') <> '')";
+
+        $row = (clone $query)->reorder()->selectRaw(
+            "COUNT(*) as total,
+            SUM(event_type = ?) as logins,
+            SUM(event_type = ?) as page_views,
+            SUM(event_type = ?) as created,
+            SUM(event_type = ?) as updated,
+            SUM(event_type = ?) as deleted,
+            COUNT(DISTINCT user_id) as people,
+            SUM(user_id IS NULL) as removed_user_events,
+            {$impersonated} as impersonated,
+            SUM(occurred_at >= ?) as today,
+            SUM(occurred_at >= ? AND occurred_at < ?) as recent,
+            SUM(occurred_at < ? OR occurred_at IS NULL) as earlier",
+            [
+                UserActivity::TYPE_LOGIN,
+                UserActivity::TYPE_PAGE_VIEW,
+                UserActivity::TYPE_RECORD_CREATED,
+                UserActivity::TYPE_RECORD_UPDATED,
+                UserActivity::TYPE_RECORD_DELETED,
+                $today,
+                $week,
+                $today,
+                $week,
+            ],
+        )->first();
+
+        $total = (int) ($row->total ?? 0);
+        $logins = (int) ($row->logins ?? 0);
+        $pageViews = (int) ($row->page_views ?? 0);
+        $created = (int) ($row->created ?? 0);
+        $updated = (int) ($row->updated ?? 0);
+        $deleted = (int) ($row->deleted ?? 0);
+
+        return [
+            'total' => $total,
+            'logins' => $logins,
+            'page_views' => $pageViews,
+            'created' => $created,
+            'updated' => $updated,
+            'deleted' => $deleted,
+            'other' => max(0, $total - $logins - $pageViews - $created - $updated - $deleted),
+            'people' => (int) ($row->people ?? 0),
+            'removed_user_events' => (int) ($row->removed_user_events ?? 0),
+            'impersonated' => (int) ($row->impersonated ?? 0),
+            'today' => (int) ($row->today ?? 0),
+            'recent' => (int) ($row->recent ?? 0),
+            'earlier' => (int) ($row->earlier ?? 0),
         ];
     }
 

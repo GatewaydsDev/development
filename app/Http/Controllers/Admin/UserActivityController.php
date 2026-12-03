@@ -28,34 +28,10 @@ class UserActivityController extends Controller
 
         $search = (string) $request->query('search', '');
         $viewingArchive = $request->boolean('archive');
-        $query = $viewingArchive
+        $query = ($viewingArchive
             ? UserActivityArchive::query()
-            : UserActivity::query();
-
-        return Inertia::render('Admin/UserActivities/Index', [
-            'filters' => [
-                'search' => $search,
-                'archive' => $viewingArchive,
-            ],
-            'archiveCount' => UserActivityArchive::query()->count(),
-            'retentionMonths' => UserActivityArchiver::RETENTION_MONTHS,
-            'stats' => [
-                'total' => (clone $query)->count(),
-                'logins' => (clone $query)
-                    ->where('event_type', UserActivity::TYPE_LOGIN)
-                    ->count(),
-                'pageViews' => (clone $query)
-                    ->where('event_type', UserActivity::TYPE_PAGE_VIEW)
-                    ->count(),
-                'recordActions' => (clone $query)
-                    ->whereIn('event_type', [
-                        UserActivity::TYPE_RECORD_CREATED,
-                        UserActivity::TYPE_RECORD_UPDATED,
-                        UserActivity::TYPE_RECORD_DELETED,
-                    ])
-                    ->count(),
-            ],
-            'activities' => $this->activityGroups($request, $query->when($search !== '', function (Builder $query) use ($search): void {
+            : UserActivity::query())
+            ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
                     $query
                         ->where('event_type', 'like', "%{$search}%")
@@ -70,7 +46,17 @@ class UserActivityController extends Controller
                                 ->orWhere('email', 'like', "%{$search}%");
                         });
                 });
-            })),
+            });
+
+        return Inertia::render('Admin/UserActivities/Index', [
+            'filters' => [
+                'search' => $search,
+                'archive' => $viewingArchive,
+            ],
+            'archiveCount' => UserActivityArchive::query()->count(),
+            'retentionMonths' => UserActivityArchiver::RETENTION_MONTHS,
+            'stats' => UserViews::activityStats($query),
+            'activities' => $this->activityGroups($request, $query),
         ]);
     }
 
