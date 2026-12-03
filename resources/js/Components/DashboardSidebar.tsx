@@ -11,12 +11,25 @@ import LogoutConfirmDialog from '@/Components/LogoutConfirmDialog';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import {
     ActivityIcon,
+    BookUserIcon,
+    BoxesIcon,
     BriefcaseIcon,
     Building2Icon,
+    CalendarRangeIcon,
+    ChevronDownIcon,
+    ChevronsDownUpIcon,
+    ChevronsUpDownIcon,
+    CircleUserIcon,
     FileCodeIcon,
     CalendarClockIcon,
+    FlagIcon,
+    FolderKanbanIcon,
+    LayoutGridIcon,
+    MailIcon,
+    SettingsIcon,
     SparklesIcon,
     CalendarDaysIcon,
+    UserRoundCogIcon,
     ClipboardListIcon,
     ClockIcon,
     FileSpreadsheetIcon,
@@ -63,6 +76,7 @@ type NavItem = {
 
 type NavGroup = {
     label: string;
+    icon: LucideIcon;
     items: NavItem[];
 };
 
@@ -86,6 +100,31 @@ function SidebarLabel({
             {children}
         </span>
     );
+}
+
+const openGroupsKey = 'gateway-sidebar-open-groups';
+
+function readSavedOpenGroups(): string[] {
+    if (typeof window === 'undefined') {
+        return [];
+    }
+
+    try {
+        const saved = window.localStorage.getItem(openGroupsKey);
+        const parsed = saved ? JSON.parse(saved) : [];
+
+        return Array.isArray(parsed) ? parsed.filter((label) => typeof label === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeSavedOpenGroups(groups: string[]) {
+    try {
+        window.localStorage.setItem(openGroupsKey, JSON.stringify(groups));
+    } catch {
+        // The menu still opens and closes for this page view.
+    }
 }
 
 const formatLastLogin = (value?: string | null) => {
@@ -125,6 +164,7 @@ export default function DashboardSidebar({
     const systemUpdatesUnread = usePage<PageProps>().props.auth.systemUpdatesUnread ?? 0;
     const navRef = useRef<HTMLElement>(null);
     const [confirmLogout, setConfirmLogout] = useState(false);
+    const [openGroups, setOpenGroups] = useState<string[]>(['Overview']);
     const user = auth.user;
     const can = auth.can ?? {};
 
@@ -176,6 +216,7 @@ export default function DashboardSidebar({
     const navigationGroups: NavGroup[] = [
         {
             label: 'Overview',
+            icon: LayoutGridIcon,
             items: [
                 ...(canViewClientPortal
                     ? [
@@ -211,6 +252,7 @@ export default function DashboardSidebar({
         },
         {
             label: 'Email',
+            icon: MailIcon,
             items: [
                 ...(!isClientOnly
                     ? [
@@ -258,6 +300,7 @@ export default function DashboardSidebar({
         },
         {
             label: 'Work',
+            icon: FolderKanbanIcon,
             items: [
                 ...(canViewProjects
                     ? [
@@ -323,6 +366,7 @@ export default function DashboardSidebar({
         },
         {
             label: 'Government',
+            icon: FlagIcon,
             items: [
                 ...(canViewBids
                     ? [
@@ -338,6 +382,7 @@ export default function DashboardSidebar({
         },
         {
             label: 'Field operations',
+            icon: CalendarRangeIcon,
             items: [
                 ...(canViewWorkSchedule
                     ? [
@@ -403,6 +448,7 @@ export default function DashboardSidebar({
         },
         {
             label: 'Contacts & follow-ups',
+            icon: BookUserIcon,
             items: [
                 ...(canViewContactsDirectory
                     ? [
@@ -460,6 +506,7 @@ export default function DashboardSidebar({
         },
         {
             label: 'Catalog',
+            icon: BoxesIcon,
             items: [
                 ...(canViewProducts
                     ? [
@@ -485,6 +532,7 @@ export default function DashboardSidebar({
         },
         {
             label: 'People & team',
+            icon: UsersIcon,
             items: [
                 ...(canViewContractors
                     ? [
@@ -509,7 +557,8 @@ export default function DashboardSidebar({
             ],
         },
         {
-            label: 'Administration',
+            label: 'Users',
+            icon: UserRoundCogIcon,
             items: [
                 ...(canViewUsers
                     ? [
@@ -547,6 +596,12 @@ export default function DashboardSidebar({
                           },
                       ]
                     : []),
+            ],
+        },
+        {
+            label: 'Administration',
+            icon: SettingsIcon,
+            items: [
                 ...(canManageExpenses
                     ? [
                           {
@@ -610,6 +665,7 @@ export default function DashboardSidebar({
         },
         {
             label: 'Account',
+            icon: CircleUserIcon,
             items: [
                 {
                     title: 'Account & Profile',
@@ -626,6 +682,36 @@ export default function DashboardSidebar({
             ],
         },
     ].filter((group) => group.items.length > 0);
+
+    useEffect(() => {
+        const saved = readSavedOpenGroups();
+
+        setOpenGroups((current) => Array.from(new Set(['Overview', ...current, ...saved])));
+    }, []);
+
+    const toggleGroup = (label: string) => {
+        setOpenGroups((current) => {
+            const next = current.includes(label)
+                ? current.filter((item) => item !== label)
+                : [...current, label];
+
+            writeSavedOpenGroups(next);
+
+            return next;
+        });
+    };
+
+    const activeGroup = navigationGroups.find((group) => group.items.some((item) => item.active));
+    const allGroupsOpen = navigationGroups.every((group) => openGroups.includes(group.label));
+
+    const toggleAllGroups = () => {
+        const next = allGroupsOpen
+            ? [activeGroup?.label ?? openGroups[0]].filter((label): label is string => Boolean(label))
+            : navigationGroups.map((group) => group.label);
+
+        setOpenGroups(next);
+        writeSavedOpenGroups(next);
+    };
 
     useEffect(() => {
         const frame = window.requestAnimationFrame(() => {
@@ -647,7 +733,7 @@ export default function DashboardSidebar({
         });
 
         return () => window.cancelAnimationFrame(frame);
-    }, [page.url, collapsed]);
+    }, [page.url, collapsed, openGroups]);
 
     const displayLevel = user.level?.name ?? 'Standard Access';
 
@@ -756,8 +842,31 @@ export default function DashboardSidebar({
                 </div>
 
                 {/* Navigation Sections */}
-                <nav ref={navRef} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto">
-                    {navigationGroups.map((group, index) => (
+                <nav ref={navRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                    {!collapsed && (
+                        <div className="mb-2 flex justify-end">
+                            <button
+                                type="button"
+                                onClick={toggleAllGroups}
+                                aria-label={allGroupsOpen ? 'Close all menus' : 'Open all menus'}
+                                title={allGroupsOpen ? 'Close all menus' : 'Open all menus'}
+                                className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/70 hover:text-foreground dark:hover:bg-white/10"
+                            >
+                                {allGroupsOpen ? (
+                                    <ChevronsDownUpIcon className="size-4" />
+                                ) : (
+                                    <ChevronsUpDownIcon className="size-4" />
+                                )}
+                            </button>
+                        </div>
+                    )}
+                    <div className="flex flex-col gap-5">
+                    {navigationGroups.map((group, index) => {
+                        const GroupIcon = group.icon;
+                        const open = collapsed || openGroups.includes(group.label);
+                        const hasNewMail = group.items.some((item) => item.mailPreview) && unreadMail > 0;
+
+                        return (
                         <div
                             key={group.label}
                             className={cn(
@@ -766,15 +875,46 @@ export default function DashboardSidebar({
                                 index > 0 && collapsed && 'border-t border-border pt-3',
                             )}
                         >
-                            <p
+                            <button
+                                type="button"
+                                aria-expanded={open}
+                                onClick={() => toggleGroup(group.label)}
                                 className={cn(
-                                    'overflow-hidden px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 transition-all duration-500 ease-in-out motion-reduce:transition-none',
-                                    collapsed ? 'max-h-0 py-0 opacity-0' : 'max-h-6 opacity-100',
+                                    'flex w-full items-center gap-2 overflow-hidden rounded-lg px-1 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 transition-all duration-500 ease-in-out hover:bg-white/70 hover:text-foreground motion-reduce:transition-none dark:hover:bg-white/10',
+                                    collapsed ? 'hidden' : 'max-h-11 min-h-11 py-2 opacity-100',
                                 )}
                             >
-                                {group.label}
-                            </p>
-                            <div className="flex flex-col gap-1">
+                                <GroupIcon
+                                    className={cn(
+                                        'size-6 shrink-0',
+                                        hasNewMail
+                                            ? 'animate-mail-alert text-red-600 dark:text-red-400'
+                                            : 'text-emerald-700 dark:text-emerald-300',
+                                    )}
+                                />
+                                <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                                <ChevronDownIcon
+                                    className={cn(
+                                        'size-4 shrink-0 transition-transform duration-500 ease-in-out motion-reduce:transition-none',
+                                        open ? 'rotate-0' : '-rotate-90',
+                                    )}
+                                />
+                            </button>
+                            <div
+                                className={cn(
+                                    'grid transition-[grid-template-rows,opacity] duration-500 ease-in-out motion-reduce:transition-none',
+                                    collapsed && 'transition-none',
+                                    open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+                                )}
+                            >
+                            <div
+                                aria-hidden={open ? undefined : true}
+                                className={cn(
+                                    'flex min-h-0 flex-col gap-1 overflow-hidden',
+                                    !collapsed && 'pl-7',
+                                    !open && 'pointer-events-none',
+                                )}
+                            >
                                 {group.items.map((item) => {
                                     const Icon = item.icon;
                                     const isActive = item.active;
@@ -845,8 +985,11 @@ export default function DashboardSidebar({
                                     );
                                 })}
                             </div>
+                            </div>
                         </div>
-                    ))}
+                        );
+                    })}
+                    </div>
                 </nav>
             </div>
 
