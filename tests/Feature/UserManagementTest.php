@@ -106,7 +106,7 @@ test('super_admin role can view the users list', function () {
         ->assertOk();
 });
 
-test('custom user permissions cannot grant user crud access without super admin level', function () {
+test('granted user permissions open the user pages and denied permissions keep them closed', function () {
     $level = UserLevel::firstOrCreate(['name' => 'List Only']);
     $level->forceFill([
         'permissions' => [
@@ -116,7 +116,6 @@ test('custom user permissions cannot grant user crud access without super admin 
             'create-users' => true,
             'update-users' => true,
             'manage-access' => false,
-            'manage-projects' => false,
         ],
     ])->save();
 
@@ -125,14 +124,29 @@ test('custom user permissions cannot grant user crud access without super admin 
 
     $this->actingAs($user)
         ->get(route('admin.users.index'))
-        ->assertForbidden();
+        ->assertOk();
 
     $this->actingAs($user)
         ->get(route('admin.users.create'))
-        ->assertForbidden();
+        ->assertOk();
 
     $this->actingAs($user)
         ->get(route('admin.users.edit', $managedUser))
+        ->assertOk();
+
+    $level->forceFill([
+        'permissions' => [
+            'view-dashboard' => true,
+            'manage-profile' => true,
+            'view-users' => false,
+            'create-users' => false,
+            'update-users' => false,
+        ],
+    ])->save();
+    $user->unsetRelation('level');
+
+    $this->actingAs($user)
+        ->get(route('admin.users.index'))
         ->assertForbidden();
 });
 

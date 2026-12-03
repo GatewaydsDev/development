@@ -644,7 +644,7 @@ class EmployeeController extends Controller
             'payBasisOptions' => $this->payBasisOptions(),
             'userLevels' => $this->assignableUserLevels(),
             'accessPermissions' => UserLevelAccess::catalog(),
-            'canCreateUserLevel' => (bool) auth()->user()?->isSuperAdmin(),
+            'canCreateUserLevel' => (bool) auth()->user()?->hasPermission('manage-access'),
         ];
     }
 

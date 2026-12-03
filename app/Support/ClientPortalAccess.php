@@ -12,7 +12,7 @@ class ClientPortalAccess
 {
     public static function canOpen(User $user): bool
     {
-        return $user->hasPermission('view-client-portal') && ! $user->isSuperAdmin();
+        return $user->hasPermission('view-client-portal') && ! $user->hasFullAccess();
     }
 
     public static function company(User $user): ?ClientCompany

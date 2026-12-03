@@ -456,3 +456,33 @@ test('a user who cannot view bids cannot open sam.gov opportunities', function (
         ->get(route('admin.sam-gov.opportunities.index'))
         ->assertForbidden();
 });
+
+test('government opportunities stay limited to super administrators', function () {
+    $salesLevel = UserLevel::query()->firstOrCreate([
+        'name' => UserLevel::SUPER_SALES_MANAGER,
+    ]);
+    $salesLevel->forceFill([
+        'permissions' => $salesLevel->defaultPermissions(),
+    ])->save();
+    $salesManager = User::factory()->create([
+        'level_id' => $salesLevel->id,
+        'role' => 'super_sales_manager',
+    ]);
+    $administrator = User::factory()->create([
+        'level_id' => UserLevel::firstOrCreate(['name' => UserLevel::ADMINISTRATOR])->id,
+    ]);
+
+    expect($salesManager->isSuperAdmin())->toBeFalse()
+        ->and($salesManager->hasPermission('view-bids'))->toBeTrue()
+        ->and($salesManager->can('view-government-opportunities'))->toBeFalse()
+        ->and($administrator->can('view-government-opportunities'))->toBeFalse()
+        ->and(samGovAdmin()->can('view-government-opportunities'))->toBeTrue();
+
+    $this->actingAs($salesManager)
+        ->get(route('admin.sam-gov.opportunities.index'))
+        ->assertForbidden();
+
+    $this->actingAs($administrator)
+        ->get(route('admin.sam-gov.opportunities.index'))
+        ->assertForbidden();
+});

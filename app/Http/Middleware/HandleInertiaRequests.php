@@ -134,14 +134,30 @@ class HandleInertiaRequests extends Middleware
                     'updateUsers' => $request->user()
                         ? Gate::forUser($request->user())->allows('update-users')
                         : false,
-                    'viewUserActivity' => $request->user()?->isSuperAdmin() ?? false,
-                    'manageExpenses' => $request->user()?->isSuperAdmin() ?? false,
-                    'manageProjectControl' => $request->user()?->isSuperAdmin() ?? false,
+                    'viewUserActivity' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-user-activity')
+                        : false,
+                    'manageExpenses' => $request->user()
+                        ? Gate::forUser($request->user())->allows('manage-expenses')
+                        : false,
+                    'manageProjectControl' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-project-control')
+                        : false,
                     'openDailyTasks' => $request->user() instanceof User
                         && DailyTaskAccess::canOpen($request->user()),
                     'correctRecords' => $request->user()?->canCorrectRecords() ?? false,
-                    'manageDocumentColors' => $request->user()?->isSuperAdmin() ?? false,
-                    'useInternalChat' => $request->user()?->isSuperAdmin() ?? false,
+                    'manageDocumentColors' => $request->user()
+                        ? Gate::forUser($request->user())->allows('manage-print-layouts')
+                        : false,
+                    'useInternalChat' => $request->user()
+                        ? Gate::forUser($request->user())->allows('use-internal-chat')
+                        : false,
+                    'viewMailbox' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-mailbox')
+                        : false,
+                    'manageUserDefaults' => $request->user()
+                        ? Gate::forUser($request->user())->allows('manage-user-defaults')
+                        : false,
                     'viewCompany' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-company')
                         : false,
@@ -186,6 +202,9 @@ class HandleInertiaRequests extends Middleware
                         : false,
                     'viewBids' => $request->user()
                         ? BidAccess::canView($request->user())
+                        : false,
+                    'viewGovernmentOpportunities' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-government-opportunities')
                         : false,
                     'createBids' => $request->user()
                         ? BidAccess::canCreate($request->user())
@@ -245,7 +264,7 @@ class HandleInertiaRequests extends Middleware
                         ? ContractorAccess::canDelete($request->user())
                         : false,
                     'viewSystemUpdates' => $request->user()
-                        ? SystemUpdateAccess::canView($request->user())
+                        ? Gate::forUser($request->user())->allows('view-system-updates')
                         : false,
                     'viewDashboard' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-dashboard')

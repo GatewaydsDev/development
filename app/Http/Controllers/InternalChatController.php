@@ -238,7 +238,7 @@ class InternalChatController extends Controller
     private function superAdmin(Request $request): User
     {
         $user = $request->user();
-        abort_unless($user instanceof User && $user->isSuperAdmin(), 403);
+        abort_unless($user instanceof User && $user->hasPermission('use-internal-chat'), 403);
 
         return $user;
     }
@@ -356,7 +356,7 @@ class InternalChatController extends Controller
     private function peer(User $user, int $id): User
     {
         $peer = User::query()->find($id);
-        abort_unless($peer instanceof User && $peer->id !== $user->id && $peer->isSuperAdmin(), 422);
+        abort_unless($peer instanceof User && $peer->id !== $user->id && $peer->hasPermission('use-internal-chat'), 422);
 
         return $peer;
     }
@@ -375,15 +375,12 @@ class InternalChatController extends Controller
     private function participants(User $user): array
     {
         return User::query()
-            ->where(function ($query): void {
-                $query->where('is_master', true)
-                    ->orWhereRaw('LOWER(role) = ?', ['super_admin'])
-                    ->orWhereHas('level', fn ($level) => $level->whereIn('name', UserLevel::SUPER_ADMIN_ALIASES));
-            })
+            ->with('level')
             ->whereKeyNot($user->id)
             ->visibleTo($user)
             ->orderBy('name')
-            ->get(['id', 'name'])
+            ->get()
+            ->filter(fn (User $person): bool => $person->hasPermission('use-internal-chat'))
             ->map(fn (User $person): array => [
                 'id' => $person->id,
                 'name' => $person->name,

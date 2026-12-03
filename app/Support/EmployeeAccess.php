@@ -20,6 +20,7 @@ class EmployeeAccess
     {
         return [
             UserLevel::SUPER_ADMIN,
+            UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
             UserLevel::ADMIN,
         ];

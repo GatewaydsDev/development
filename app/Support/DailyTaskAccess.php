@@ -10,12 +10,12 @@ class DailyTaskAccess
 {
     public static function canManage(User $user): bool
     {
-        return $user->isSuperAdmin();
+        return $user->hasPermission('manage-daily-tasks');
     }
 
     public static function mustComplete(User $user): bool
     {
-        return ! $user->isSuperAdmin() && EmployeeAccess::isForeman($user) && $user->hasPermission('view-daily-tasks');
+        return ! $user->hasFullAccess() && EmployeeAccess::isForeman($user) && $user->hasPermission('view-daily-tasks');
     }
 
     public static function canOpen(User $user): bool

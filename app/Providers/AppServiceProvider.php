@@ -61,15 +61,27 @@ class AppServiceProvider extends ServiceProvider
         $this->registerActivityAuditing();
         $this->registerApiRateLimiter();
 
-        Gate::before(function (User $user): ?bool {
+        Gate::before(function (User $user, string $ability): ?bool {
+            if ($ability === 'view-government-opportunities') {
+                return $user->isSuperAdmin() ? true : false;
+            }
+
+            if ($ability === 'correct-records') {
+                return null;
+            }
+
             return $user->isSuperAdmin() ? true : null;
         });
+
+        Gate::define('view-government-opportunities', fn (User $user): bool => $user->isSuperAdmin());
 
         foreach (array_keys(config('access.permissions', [])) as $permission) {
             Gate::define($permission, function (User $user) use ($permission): bool {
                 return $user->hasPermission($permission);
             });
         }
+
+        Gate::define('correct-records', fn (User $user): bool => $user->canCorrectRecords());
 
         foreach ([
             'view-takeoffs' => 'canView',

@@ -9,7 +9,7 @@ class TakeoffAccess
 {
     public static function eligible(User $user): bool
     {
-        if ($user->isSuperAdmin()) {
+        if ($user->hasFullAccess()) {
             return true;
         }
 

@@ -79,6 +79,8 @@ export type PageProps<
             openDailyTasks?: boolean;
             correctRecords?: boolean;
             manageDocumentColors: boolean;
+            viewMailbox?: boolean;
+            manageUserDefaults?: boolean;
             useInternalChat?: boolean;
             viewCompany: boolean;
             manageAccess: boolean;
@@ -95,6 +97,7 @@ export type PageProps<
             deleteProjects: boolean;
             viewSensitiveProjectFields: boolean;
             viewBids: boolean;
+            viewGovernmentOpportunities?: boolean;
             createBids: boolean;
             updateBids: boolean;
             deleteBids: boolean;

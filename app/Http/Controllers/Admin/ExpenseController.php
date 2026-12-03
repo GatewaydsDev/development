@@ -291,7 +291,7 @@ class ExpenseController extends Controller
     private function authorizeExpenses(Request $request): User
     {
         $user = $request->user();
-        abort_unless($user instanceof User && $user->isSuperAdmin(), 403);
+        abort_unless($user instanceof User && $user->hasPermission('manage-expenses'), 403);
 
         return $user;
     }

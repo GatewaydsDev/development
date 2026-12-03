@@ -1,0 +1,750 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\RegistrationRequest;
+use App\Models\User;
+use App\Models\UserActivity;
+use App\Models\UserLevel;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * Reads the Users-category MySQL views. SQLite tests keep the Eloquent path.
+ */
+class UserViews
+{
+    private static ?bool $available = null;
+
+    public static function available(): bool
+    {
+        if (self::$available !== null) {
+            return self::$available;
+        }
+
+        if (DB::getDriverName() !== 'mysql') {
+            return self::$available = false;
+        }
+
+        $found = DB::select(
+            'select table_name from information_schema.views where table_schema = ? and table_name = ? limit 1',
+            [DB::getDatabaseName(), 'user_management_listing'],
+        );
+
+        return self::$available = $found !== [];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function managementIndex(\Illuminate\Http\Request $request): ?array
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        $actor = $request->user();
+        $search = (string) $request->query('search', '');
+        $canSeeHistory = (bool) $actor?->can('update-users');
+        $canReviewRegistrations = (bool) $actor?->hasPermission('review-registrations');
+        $canArchiveUsers = (bool) $actor?->hasPermission('archive-users');
+        $archived = $canArchiveUsers && $request->boolean('archived');
+        $canManageMicrosoft = (bool) $actor?->managesMicrosoft365();
+
+        $perPage = (int) $request->query('per_page', 10);
+        $perPage = in_array($perPage, [5, 10, 25, 50], true) ? $perPage : 10;
+
+        $users = self::visible(DB::table('user_management_listing'), $actor)
+            ->when($archived, fn ($query) => $query->whereNotNull('deleted_at'), fn ($query) => $query->whereNull('deleted_at'))
+            ->whereNull('client_company_id')
+            ->when($search !== '', fn ($query) => self::searchPeople($query, $search))
+            ->orderByDesc('created_at')
+            ->paginate($perPage)
+            ->withQueryString()
+            ->through(fn (object $row): array => self::listingRow($row, $actor, $canSeeHistory, $canManageMicrosoft));
+
+        return [
+            'registrationRequests' => $canReviewRegistrations ? self::registrations() : [],
+            'registrationLevels' => $canReviewRegistrations ? RegistrationApproval::levelOptions() : [],
+            'blockLogs' => $canSeeHistory ? self::recentBlockLogs($actor) : [],
+            'canArchiveUsers' => $canArchiveUsers,
+            'filters' => [
+                'search' => $search,
+                'archived' => $archived,
+            ],
+            'clientGroups' => $archived ? [] : self::clientGroups($actor, $search, $canSeeHistory, $canManageMicrosoft),
+            'canManageMicrosoft' => $canManageMicrosoft,
+            'users' => $users,
+        ];
+    }
+
+    /**
+     * @return array{managedUser: array<string, mixed>, clientCompany: array<string, mixed>|null}|null
+     */
+    public static function editForm(int $userId, ?User $actor): ?array
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        $row = DB::table('user_management_form')->where('id', $userId)->first();
+
+        if ($row === null) {
+            return null;
+        }
+
+        $level = self::levelFromRow($row);
+        $canManageMicrosoft = (bool) $actor?->managesMicrosoft365();
+        $superAdmin = self::rowIsSuperAdmin($row);
+
+        return [
+            'clientCompany' => filled($row->client_company_uuid) ? [
+                'uuid' => $row->client_company_uuid,
+                'name' => $row->client_company_name,
+                'is_master' => (bool) $row->client_company_is_master,
+                'members' => array_map(fn (array $member): array => [
+                    'uuid' => $member['uuid'] ?? null,
+                    'name' => $member['name'] ?? null,
+                    'email' => $member['email'] ?? null,
+                    'role' => $member['role'] ?? 'viewer',
+                    'last_login_at' => $member['last_login_on'] ?? null,
+                    'is_current' => (bool) ($member['is_current'] ?? false),
+                ], self::json($row->client_company_members)),
+            ] : null,
+            'managedUser' => [
+                'id' => (int) $row->id,
+                'uuid' => $row->uuid,
+                'name' => $row->name,
+                'company_name' => $row->company_name,
+                'job_title' => $row->job_title,
+                'email' => $row->email,
+                'microsoft_mailbox' => $canManageMicrosoft ? $row->microsoft_mailbox : null,
+                'microsoft_tenant_id' => $canManageMicrosoft ? $row->microsoft_tenant_id : null,
+                'microsoft_client_id' => $canManageMicrosoft ? $row->microsoft_client_id : null,
+                'microsoft_client_secret_id' => $canManageMicrosoft ? $row->microsoft_client_secret_id : null,
+                'microsoft_client_secret_saved' => $canManageMicrosoft && (bool) $row->microsoft_secret_saved,
+                'avatar_url' => self::avatarUrl($row->avatar),
+                'initials' => self::initials($row->name),
+                'date_of_birth' => $row->date_of_birth_on,
+                'language_id' => $row->language_id ? (int) $row->language_id : null,
+                'preferred_language' => $row->language_name ? [
+                    'id' => (int) $row->language_id,
+                    'name' => $row->language_name,
+                    'abbreviation' => $row->language_abbreviation,
+                ] : null,
+                'status' => $row->account_status,
+                'can_change_status' => $actor instanceof User
+                    && $actor->can('update-users')
+                    && $actor->id !== (int) $row->id
+                    && ! $superAdmin,
+                'level_id' => $row->level_id ? (int) $row->level_id : null,
+                'level' => $row->level_name ? [
+                    'id' => (int) $row->level_id,
+                    'uuid' => $row->level_uuid,
+                    'name' => $row->level_name,
+                ] : null,
+                'permission_overrides' => self::json($row->permission_overrides),
+                'mobile_permission_overrides' => self::json($row->mobile_permission_overrides),
+                'level_permissions' => collect(config('access.permissions', []))
+                    ->keys()
+                    ->mapWithKeys(fn (string $permission): array => [
+                        $permission => $level?->hasPermission($permission) ?? false,
+                    ]),
+                'level_mobile_permissions' => collect(config('access.permissions', []))
+                    ->keys()
+                    ->mapWithKeys(fn (string $permission): array => [
+                        $permission => $level?->hasMobilePermission($permission) ?? false,
+                    ]),
+                'emails' => array_map(fn (array $email): array => [
+                    'email' => $email['email'] ?? '',
+                    'is_primary' => (bool) ($email['is_primary'] ?? false),
+                ], self::json($row->contact_emails)),
+                'phones' => array_map(fn (array $phone): array => [
+                    'country' => $phone['country'] ?: 'US',
+                    'phone' => $phone['phone'] ?? '',
+                    'is_primary' => (bool) ($phone['is_primary'] ?? false),
+                ], self::json($row->contact_phones)),
+            ],
+        ];
+    }
+
+    /**
+     * @return list<array{id: int, uuid: string, name: string}>|null
+     */
+    public static function levelChoices(): ?array
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        return DB::table('user_level_options')
+            ->orderBy('id')
+            ->get(['id', 'uuid', 'name'])
+            ->map(fn (object $level): array => [
+                'id' => (int) $level->id,
+                'uuid' => $level->uuid,
+                'name' => $level->name,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return Collection<int, UserLevel>|null
+     */
+    public static function accessLevels(): ?Collection
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        return DB::table('user_level_options')
+            ->orderBy('id')
+            ->get()
+            ->map(function (object $row): UserLevel {
+                $level = new UserLevel;
+                $level->forceFill([
+                    'id' => (int) $row->id,
+                    'uuid' => $row->uuid,
+                    'name' => $row->name,
+                    'permissions' => self::json($row->permissions) ?: null,
+                    'mobile_permissions' => self::json($row->mobile_permissions) ?: null,
+                ]);
+                $level->exists = true;
+                $level->setAttribute('users_count', (int) $row->users_count);
+
+                return $level;
+            });
+    }
+
+    /**
+     * @return list<array{id: int, name: string, abbreviation: string}>|null
+     */
+    public static function languageChoices(): ?array
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        return DB::table('user_language_options')
+            ->orderBy('name')
+            ->get(['id', 'name', 'abbreviation'])
+            ->map(fn (object $language): array => [
+                'id' => (int) $language->id,
+                'name' => $language->name,
+                'abbreviation' => $language->abbreviation,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>|null
+     */
+    public static function positions(): ?array
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        $names = DB::table('user_position_options')
+            ->pluck('name')
+            ->map(fn (mixed $name): string => trim((string) $name))
+            ->filter(fn (string $name): bool => $name !== '')
+            ->unique(fn (string $name): string => mb_strtolower($name))
+            ->sort(fn (string $left, string $right): int => strcasecmp($left, $right))
+            ->values();
+
+        return $names
+            ->map(fn (string $name, int $index): array => [
+                'id' => $index + 1,
+                'name' => $name,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return list<array{uuid: string, name: string}>|null
+     */
+    public static function companyChoices(): ?array
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        return DB::table('user_company_options')
+            ->get(['uuid', 'name'])
+            ->map(fn (object $company): array => [
+                'uuid' => $company->uuid,
+                'name' => $company->name,
+            ])
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array{password: ?string, level_id: ?int, language_id: ?int}|null
+     */
+    public static function defaultChoices(): ?array
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        $row = DB::table('user_defaults_overview')->first();
+
+        return [
+            'password' => UserDefaults::password(),
+            'level_id' => $row && $row->level_id ? (int) $row->level_id : null,
+            'language_id' => $row && $row->language_id ? (int) $row->language_id : null,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function activityPage(\Illuminate\Http\Request $request): ?array
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        $search = (string) $request->query('search', '');
+        $viewingArchive = $request->boolean('archive');
+        $source = $viewingArchive ? 'archive' : 'live';
+
+        $base = DB::table('user_activity_listing')->where('source', $source);
+        $filtered = (clone $base)->when($search !== '', fn ($query) => self::searchActivities($query, $search));
+
+        return [
+            'filters' => [
+                'search' => $search,
+                'archive' => $viewingArchive,
+            ],
+            'archiveCount' => DB::table('user_activity_listing')->where('source', 'archive')->count(),
+            'retentionMonths' => \App\Services\UserActivityArchiver::RETENTION_MONTHS,
+            'stats' => [
+                'total' => (clone $filtered)->count(),
+                'logins' => (clone $filtered)->where('event_type', UserActivity::TYPE_LOGIN)->count(),
+                'pageViews' => (clone $filtered)->where('event_type', UserActivity::TYPE_PAGE_VIEW)->count(),
+                'recordActions' => (clone $filtered)->whereIn('event_type', [
+                    UserActivity::TYPE_RECORD_CREATED,
+                    UserActivity::TYPE_RECORD_UPDATED,
+                    UserActivity::TYPE_RECORD_DELETED,
+                ])->count(),
+            ],
+            'activities' => $filtered
+                ->orderByDesc('occurred_at')
+                ->paginate(15)
+                ->withQueryString()
+                ->through(fn (object $activity): array => [
+                    'id' => (int) $activity->id,
+                    'event_type' => $activity->event_type,
+                    'action' => $activity->action,
+                    'page_name' => $activity->page_name,
+                    'description' => $activity->description,
+                    'route_name' => $activity->route_name,
+                    'method' => $activity->method,
+                    'path' => $activity->path,
+                    'ip_address' => $activity->ip_address,
+                    'subject_type' => $activity->subject_name ?: null,
+                    'subject_id' => $activity->subject_id ? (int) $activity->subject_id : null,
+                    'occurred_at' => $activity->occurred_on,
+                    'metadata' => self::json($activity->metadata) ?: null,
+                    'user' => $activity->user_id ? [
+                        'id' => (int) $activity->user_id,
+                        'name' => $activity->user_name,
+                        'email' => $activity->user_email,
+                        'last_login_at' => $activity->user_last_login_on,
+                    ] : null,
+                ]),
+        ];
+    }
+
+    /**
+     * @return Collection<int, object>|null
+     */
+    public static function presenceRows(): ?Collection
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        return DB::table('user_presence_listing')->orderBy('name')->get();
+    }
+
+    /**
+     * @return Collection<int, object>|null
+     */
+    public static function presenceActivities(int $userId, Carbon $from, ?string $eventType): ?Collection
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        return DB::table('user_activity_listing')
+            ->where('source', 'live')
+            ->where('user_id', $userId)
+            ->where('occurred_at', '>=', $from)
+            ->when($eventType, fn ($query, string $eventType) => $query->where('event_type', $eventType))
+            ->orderByDesc('occurred_at')
+            ->limit(500)
+            ->get();
+    }
+
+    /**
+     * @return list<string>|null
+     */
+    public static function presenceEventTypes(int $userId, Carbon $from): ?array
+    {
+        if (! self::available()) {
+            return null;
+        }
+
+        return DB::table('user_activity_listing')
+            ->where('source', 'live')
+            ->where('user_id', $userId)
+            ->where('occurred_at', '>=', $from)
+            ->whereNotNull('event_type')
+            ->distinct()
+            ->orderBy('event_type')
+            ->pluck('event_type')
+            ->map(fn (mixed $type): string => (string) $type)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private static function registrations(): array
+    {
+        return DB::table('user_registration_listing')
+            ->orderByRaw("status = 'pending' desc")
+            ->orderByDesc('created_at')
+            ->limit(50)
+            ->get()
+            ->map(function (object $registration): array {
+                $expiresAt = $registration->expires_at ? Carbon::parse($registration->expires_at) : null;
+                $expired = $registration->status === RegistrationRequest::EXPIRED
+                    || ($registration->status === RegistrationRequest::APPROVED && $expiresAt?->isPast());
+
+                return [
+                    'id' => (int) $registration->id,
+                    'name' => $registration->name,
+                    'email' => $registration->email,
+                    'status' => $expired ? RegistrationRequest::EXPIRED : $registration->status,
+                    'level' => $registration->role ? RegistrationApproval::levelLabel($registration->role) : null,
+                    'role' => $registration->role,
+                    'ip_address' => $registration->ip_address,
+                    'requested_at' => $registration->requested_on,
+                    'approve_url' => route('register.approve', $registration->id),
+                    'deny_url' => route('register.deny', $registration->id),
+                    'reopen_url' => route('register.reopen', $registration->id),
+                ];
+            })
+            ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private static function recentBlockLogs(?User $actor): array
+    {
+        return DB::table('user_block_log_listing')
+            ->orderByDesc('blocked_sort')
+            ->limit(25)
+            ->get()
+            ->map(fn (object $log): array => self::blockLog($log) + [
+                'user_status' => $log->account_status,
+                'can_change_status' => $actor instanceof User
+                    && $actor->can('update-users')
+                    && $actor->id !== (int) $log->user_id
+                    && $log->deleted_at === null
+                    && ! self::rowIsSuperAdmin($log),
+            ])
+            ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private static function clientGroups(?User $actor, string $search, bool $canSeeHistory, bool $canManageMicrosoft): array
+    {
+        $rows = self::visible(DB::table('user_management_listing'), $actor)
+            ->whereNull('deleted_at')
+            ->whereNotNull('client_company_id')
+            ->orderBy('name')
+            ->get();
+
+        return $rows
+            ->groupBy('client_company_id')
+            ->filter(function (Collection $members) use ($search): bool {
+                if ($search === '') {
+                    return true;
+                }
+
+                $company = (string) $members->first()->client_company_name;
+                if (str_contains(mb_strtolower($company), mb_strtolower($search))) {
+                    return true;
+                }
+
+                return $members->contains(fn (object $member): bool => self::personMatches($member, $search));
+            })
+            ->map(function (Collection $members) use ($actor, $canSeeHistory, $canManageMicrosoft): array {
+                $company = $members->first();
+                $sorted = $members->sortByDesc(fn (object $member): int => (int) $member->client_company_is_master)->values();
+
+                return [
+                    'uuid' => $company->client_company_uuid,
+                    'name' => $company->client_company_name,
+                    'members' => $sorted->map(fn (object $member): array => self::listingRow($member, $actor, $canSeeHistory, $canManageMicrosoft) + [
+                        'client_role' => $member->client_company_is_master
+                            ? 'master'
+                            : ($member->level_name === UserLevel::CLIENT_MANAGER ? 'manager' : 'viewer'),
+                    ])->all(),
+                ];
+            })
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function listingRow(object $row, ?User $actor, bool $canSeeHistory, bool $canManageMicrosoft): array
+    {
+        $superAdmin = self::rowIsSuperAdmin($row);
+        $phone = trim(((UserContacts::COUNTRIES[$row->primary_phone_country]['name'] ?? '').' '.$row->primary_phone));
+
+        return [
+            'company_name' => $row->client_company_name ?: ($row->company_name ?? null),
+            'id' => (int) $row->id,
+            'uuid' => $row->uuid,
+            'name' => $row->name,
+            'email' => $row->email,
+            'job_title' => $superAdmin ? $row->job_title : null,
+            'microsoft_mailbox' => $canManageMicrosoft ? $row->microsoft_mailbox : null,
+            'microsoft_app_ready' => $canManageMicrosoft && $superAdmin && (bool) $row->microsoft_secret_saved,
+            'primary_email' => $row->primary_email,
+            'primary_phone' => $phone !== '' ? $phone : null,
+            'avatar_url' => self::avatarUrl($row->avatar),
+            'initials' => self::initials($row->name),
+            'date_of_birth' => $row->date_of_birth_on,
+            'preferred_language' => $row->language_name ? [
+                'id' => (int) $row->language_id,
+                'name' => $row->language_name,
+                'abbreviation' => $row->language_abbreviation,
+            ] : null,
+            'level' => $row->level_name ? [
+                'id' => (int) $row->level_id,
+                'uuid' => $row->level_uuid,
+                'name' => $row->level_name,
+            ] : null,
+            'status' => $row->account_status,
+            'can_change_status' => $actor instanceof User
+                && $actor->can('update-users')
+                && $actor->id !== (int) $row->id
+                && ! $superAdmin,
+            'can_archive' => $row->deleted_at === null
+                && $actor instanceof User
+                && $actor->hasPermission('archive-users')
+                && $actor->id !== (int) $row->id
+                && ! $superAdmin,
+            'archived' => $row->deleted_at !== null,
+            'block_history' => $canSeeHistory
+                ? collect(self::json($row->block_logs))
+                    ->sortByDesc(fn (array $log): int => (int) ($log['id'] ?? 0))
+                    ->map(fn (array $log): array => self::blockLog((object) $log))
+                    ->values()
+                    ->all()
+                : [],
+            'created_at' => $row->created_on,
+            'last_login_at' => $row->last_login_on,
+            'last_login_device' => $row->last_login_device,
+            'activity' => $actor?->hasPermission('view-user-activity')
+                ? self::activityItems($row->recent_activity ?? null)
+                : null,
+        ];
+    }
+
+    /**
+     * @return list<array{event: string, label: string, occurred_on: string}>
+     */
+    private static function activityItems(mixed $value): array
+    {
+        return collect(self::json($value))
+            ->filter(fn (mixed $item): bool => is_array($item))
+            ->sortByDesc(fn (array $item): string => (string) ($item['sort_at'] ?? ''))
+            ->take(6)
+            ->map(function (array $item): array {
+                $event = (string) ($item['event'] ?? '');
+                $label = trim((string) ($item['label'] ?? ''));
+
+                $text = match ($event) {
+                    'login' => 'Signed in',
+                    'record_created' => $label !== '' ? "Created {$label}" : 'Created a record',
+                    'record_updated' => $label !== '' ? "Updated {$label}" : 'Updated a record',
+                    'record_deleted' => $label !== '' ? "Deleted {$label}" : 'Deleted a record',
+                    default => $label !== '' ? $label : 'Opened a page',
+                };
+
+                return [
+                    'event' => $event,
+                    'label' => $text,
+                    'occurred_on' => (string) ($item['occurred_on'] ?? ''),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function blockLog(object $log): array
+    {
+        return [
+            'id' => (int) $log->id,
+            'user_id' => (int) $log->user_id,
+            'name' => $log->name,
+            'email' => $log->email,
+            'kind' => $log->kind,
+            'source' => $log->source,
+            'blocked_by' => $log->blocked_by,
+            'reason' => $log->reason,
+            'release_reason' => $log->release_reason,
+            'attempts' => (int) $log->attempts,
+            'ip_address' => $log->ip_address,
+            'user_agent' => $log->user_agent,
+            'emails_sent' => (int) $log->emails_sent,
+            'blocked_at' => $log->blocked_at,
+            'released_at' => $log->released_at,
+            'released_by' => $log->released_by,
+            'release_method' => $log->release_method,
+        ];
+    }
+
+    private static function levelFromRow(object $row): ?UserLevel
+    {
+        if (! $row->level_id) {
+            return null;
+        }
+
+        $level = new UserLevel;
+        $level->forceFill([
+            'id' => (int) $row->level_id,
+            'uuid' => $row->level_uuid,
+            'name' => $row->level_name,
+            'permissions' => self::json($row->level_permissions) ?: null,
+            'mobile_permissions' => self::json($row->level_mobile_permissions) ?: null,
+        ]);
+        $level->exists = true;
+
+        return $level;
+    }
+
+    private static function rowIsSuperAdmin(object $row): bool
+    {
+        if (strtolower((string) ($row->role ?? '')) === 'super_admin') {
+            return true;
+        }
+
+        return UserLevel::isSuperAdminName($row->level_name ?? null);
+    }
+
+    private static function visible(\Illuminate\Database\Query\Builder $query, ?User $actor): \Illuminate\Database\Query\Builder
+    {
+        if ($actor?->isPrivateAccountOwner()) {
+            return $query;
+        }
+
+        return $query->whereRaw('LOWER(COALESCE(email, "")) != ?', [User::PRIVATE_ACCOUNT_EMAIL]);
+    }
+
+    private static function searchPeople(\Illuminate\Database\Query\Builder $query, string $search): void
+    {
+        $query->where(function ($query) use ($search): void {
+            $query->where('name', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")
+                ->orWhere('company_name', 'like', "%{$search}%")
+                ->orWhere('emails_text', 'like', "%{$search}%")
+                ->orWhere('phones_text', 'like', "%{$search}%");
+        });
+    }
+
+    private static function personMatches(object $member, string $search): bool
+    {
+        $needle = mb_strtolower($search);
+
+        foreach ([$member->name, $member->email, $member->emails_text, $member->phones_text] as $value) {
+            if ($value !== null && str_contains(mb_strtolower((string) $value), $needle)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function searchActivities(\Illuminate\Database\Query\Builder $query, string $search): void
+    {
+        $query->where(function ($query) use ($search): void {
+            $query->where('event_type', 'like', "%{$search}%")
+                ->orWhere('action', 'like', "%{$search}%")
+                ->orWhere('page_name', 'like', "%{$search}%")
+                ->orWhere('description', 'like', "%{$search}%")
+                ->orWhere('route_name', 'like', "%{$search}%")
+                ->orWhere('path', 'like', "%{$search}%")
+                ->orWhere('user_name', 'like', "%{$search}%")
+                ->orWhere('user_email', 'like', "%{$search}%");
+        });
+    }
+
+    /**
+     * @return array<int|string, mixed>
+     */
+    public static function json(mixed $value): array
+    {
+        if (is_array($value)) {
+            return $value;
+        }
+
+        if (! is_string($value) || $value === '') {
+            return [];
+        }
+
+        $decoded = json_decode($value, true);
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private static function avatarUrl(?string $avatar): ?string
+    {
+        if (! $avatar) {
+            return null;
+        }
+
+        if (Str::startsWith($avatar, ['http://', 'https://'])) {
+            return $avatar;
+        }
+
+        return asset('storage/'.ltrim($avatar, '/'));
+    }
+
+    private static function initials(?string $name): string
+    {
+        $words = preg_split('/\s+/', trim((string) $name)) ?: [];
+        $words = array_values(array_filter($words));
+
+        if ($words === []) {
+            return '?';
+        }
+
+        $first = Str::substr($words[0], 0, 1);
+        $second = count($words) > 1 ? Str::substr($words[count($words) - 1], 0, 1) : '';
+
+        return Str::upper($first.$second);
+    }
+}

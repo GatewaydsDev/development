@@ -26,7 +26,7 @@ class AiDraftController extends Controller
         $allowed = match ($surface) {
             'quotation' => $user?->can('create-quotations') || $user?->can('update-quotations'),
             'bid' => $user?->can('create-bids') || $user?->can('update-bids'),
-            'print_layout' => (bool) $user?->isSuperAdmin(),
+            'print_layout' => (bool) $user?->hasPermission('manage-print-layouts'),
             'takeoff' => $user?->can('create-takeoffs') || $user?->can('update-takeoffs'),
             default => false,
         };

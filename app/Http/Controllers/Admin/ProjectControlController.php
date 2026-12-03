@@ -342,7 +342,7 @@ class ProjectControlController extends Controller
 
         $people = User::query()->with('level')->whereIn('id', $validated['user_ids'] ?? [])->get();
 
-        if ($popup && ($people->isEmpty() || $people->count() !== count($validated['user_ids'] ?? []) || $people->contains(fn (User $person): bool => ! $person->isSuperAdmin()))) {
+        if ($popup && ($people->isEmpty() || $people->count() !== count($validated['user_ids'] ?? []) || $people->contains(fn (User $person): bool => ! $person->hasPermission('view-project-control')))) {
             throw ValidationException::withMessages([
                 'user_ids' => 'Choose a super administrator.',
             ]);
@@ -450,7 +450,7 @@ class ProjectControlController extends Controller
             ->with(['level', 'emails'])
             ->orderBy('name')
             ->get()
-            ->filter(fn (User $user): bool => $user->isSuperAdmin())
+            ->filter(fn (User $user): bool => $user->hasPermission('view-project-control'))
             ->map(function (User $user): array {
                 $emails = $this->personalEmails($user);
 
@@ -755,7 +755,7 @@ class ProjectControlController extends Controller
     private function authorizeControl(Request $request): User
     {
         $user = $request->user();
-        abort_unless($user instanceof User && $user->isSuperAdmin(), 403);
+        abort_unless($user instanceof User && $user->hasPermission('view-project-control'), 403);
 
         return $user;
     }
@@ -1008,7 +1008,7 @@ class ProjectControlController extends Controller
         $people = User::query()
             ->whereIn('id', $data['reminder_user_ids'] ?? [])
             ->get()
-            ->filter(fn (User $person): bool => $person->isSuperAdmin());
+            ->filter(fn (User $person): bool => $person->hasPermission('view-project-control'));
 
         if ($popup && $people->isEmpty()) {
             throw ValidationException::withMessages([

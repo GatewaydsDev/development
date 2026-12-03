@@ -58,23 +58,27 @@ Route::get('login-unlock/{user}/allow', [LoginUnlockController::class, 'quick'])
 
 Route::middleware(['auth', 'prevent-back-history'])->group(function () {
     Route::get('login-unlock/{user}', [LoginUnlockController::class, 'show'])
-        ->middleware('signed')
+        ->middleware(['signed', 'can:unlock-accounts'])
         ->name('login.unlock.show');
 
     Route::post('login-unlock/{user}', [LoginUnlockController::class, 'store'])
+        ->middleware('can:unlock-accounts')
         ->name('login.unlock.store');
 
     Route::get('register-review/{registration}', [RegistrationReviewController::class, 'show'])
-        ->middleware('signed')
+        ->middleware(['signed', 'can:review-registrations'])
         ->name('register.review');
 
     Route::post('register-review/{registration}/approve', [RegistrationReviewController::class, 'approve'])
+        ->middleware('can:review-registrations')
         ->name('register.approve');
 
     Route::post('register-review/{registration}/deny', [RegistrationReviewController::class, 'deny'])
+        ->middleware('can:review-registrations')
         ->name('register.deny');
 
     Route::post('register-review/{registration}/reopen', [RegistrationReviewController::class, 'reopen'])
+        ->middleware('can:review-registrations')
         ->name('register.reopen');
 });
 

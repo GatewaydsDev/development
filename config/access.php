@@ -335,6 +335,84 @@ return [
             'parent' => 'view-takeoffs',
             'description' => 'Copy reviewed takeoff selling prices onto an existing quotation.',
         ],
+        'view-mailbox' => [
+            'name' => 'Use email',
+            'group' => 'Email',
+            'description' => 'Open the inbox, sent mail, archive, and compose screens.',
+        ],
+        'use-internal-chat' => [
+            'name' => 'Use internal chat',
+            'group' => 'Email',
+            'description' => 'Open internal chat and message other people who have this permission.',
+        ],
+        'view-project-control' => [
+            'name' => 'Open project control',
+            'group' => 'Projects',
+            'description' => 'Open the project control board.',
+        ],
+        'view-government-opportunities' => [
+            'name' => 'See government opportunities',
+            'group' => 'Government',
+            'locked' => true,
+            'description' => 'Open the government opportunities directory. Only Super Administrators can use this page.',
+        ],
+        'view-user-activity' => [
+            'name' => 'See activity audit',
+            'group' => 'Users',
+            'description' => 'Open the activity audit page.',
+        ],
+        'manage-user-defaults' => [
+            'name' => 'Manage user defaults',
+            'group' => 'Users',
+            'description' => 'Choose the default level, language, and password for new users.',
+        ],
+        'archive-users' => [
+            'name' => 'Archive and restore users',
+            'group' => 'Users',
+            'parent' => 'update-users',
+            'description' => 'Archive a user and restore an archived user.',
+        ],
+        'review-registrations' => [
+            'name' => 'Review sign-up requests',
+            'group' => 'Users',
+            'description' => 'Approve or deny requests for a new account.',
+        ],
+        'unlock-accounts' => [
+            'name' => 'Unlock accounts',
+            'group' => 'Users',
+            'description' => 'Release an account that was locked after failed sign-in attempts.',
+        ],
+        'view-presence' => [
+            'name' => 'See who is online',
+            'group' => 'Users',
+            'description' => 'See signed-in users and their recent activity.',
+        ],
+        'manage-daily-tasks' => [
+            'name' => 'Manage daily tasks',
+            'group' => 'Field operations',
+            'parent' => 'view-daily-tasks',
+            'description' => 'Open every daily task checklist, not only the tasks assigned to the signed-in foreman.',
+        ],
+        'manage-expenses' => [
+            'name' => 'Manage expenses',
+            'group' => 'Administration',
+            'description' => 'Open expenses and record, edit, or remove them.',
+        ],
+        'manage-print-layouts' => [
+            'name' => 'Manage print layouts',
+            'group' => 'Administration',
+            'description' => 'Open print layouts and change document colors and stationery.',
+        ],
+        'correct-records' => [
+            'name' => 'Correct records',
+            'group' => 'Administration',
+            'description' => 'Open record corrections and edit stored records directly.',
+        ],
+        'view-system-updates' => [
+            'name' => 'See system updates',
+            'group' => 'Administration',
+            'description' => 'Open the system updates page.',
+        ],
     ],
 
     'defaults' => [

@@ -16,6 +16,7 @@ class ProductAccess
     {
         return $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
+            UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
             UserLevel::ADMIN,
         ]) && $user->hasPermission('create-products');
@@ -25,6 +26,7 @@ class ProductAccess
     {
         return $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
+            UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
             UserLevel::ADMIN,
             UserLevel::PROJECT_MANAGER,
@@ -35,6 +37,7 @@ class ProductAccess
     {
         return $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
+            UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
         ]) && $user->hasPermission('delete-products');
     }

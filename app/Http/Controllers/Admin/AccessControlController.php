@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\UserLevel;
 use App\Support\UserLevelAccess;
+use App\Support\UserViews;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -17,10 +18,7 @@ class AccessControlController extends Controller
     {
         $total = count(config('access.permissions', []));
 
-        $levels = UserLevel::query()
-            ->withCount('users')
-            ->orderBy('id')
-            ->get()
+        $levels = (UserViews::accessLevels() ?? UserLevel::query()->withCount('users')->orderBy('id')->get())
             ->map(fn (UserLevel $level): array => [
                 'id' => $level->id,
                 'uuid' => $level->uuid,
@@ -105,9 +103,7 @@ class AccessControlController extends Controller
             ->values()
             ->all();
 
-        $levels = UserLevel::query()
-            ->orderBy('id')
-            ->get()
+        $levels = (UserViews::accessLevels() ?? UserLevel::query()->orderBy('id')->get())
             ->map(fn (UserLevel $level): array => [
                 'id' => $level->id,
                 'uuid' => $level->uuid,

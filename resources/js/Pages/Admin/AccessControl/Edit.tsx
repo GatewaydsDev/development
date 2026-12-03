@@ -10,7 +10,13 @@ import {
     ShieldCheckIcon,
     SmartphoneIcon,
 } from "lucide-react";
-import { FormEventHandler, useMemo, useState } from "react";
+import {
+    FormEventHandler,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 
 type Permission = {
     key: string;
@@ -18,6 +24,7 @@ type Permission = {
     group: string;
     description: string;
     parent_key?: string | null;
+    locked?: boolean;
 };
 
 type Level = {
@@ -39,6 +46,24 @@ type AccessControlForm = {
     levels: Record<string, Record<string, boolean>>;
     mobile_levels: Record<string, Record<string, boolean>>;
 };
+
+const sectionId = (group: string) =>
+    `permission-section-${group.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+
+function ScopeMark({
+    scope,
+}: {
+    scope: "website" | "mobile";
+}) {
+    const Icon = scope === "website" ? GlobeIcon : SmartphoneIcon;
+
+    return (
+        <span className="flex w-11 flex-col items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <Icon className="size-3.5" />
+            {scope === "website" ? "Web" : "Mobile"}
+        </span>
+    );
+}
 
 function Switch({
     checked,
@@ -108,16 +133,118 @@ export default function Edit({
             ),
         [permissions],
     );
+    const groupNames = useMemo(() => Object.keys(groups), [groups]);
+    const [activeSection, setActiveSection] = useState(groupNames[0] ?? "");
+    const [flashSection, setFlashSection] = useState<string | null>(null);
+    const sectionNavRef = useRef<HTMLElement>(null);
+    const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-    const website = (level: Level, key: string) =>
-        level.locked ? true : Boolean(data.levels[level.id]?.[key]);
-    const mobile = (level: Level, key: string) =>
-        level.locked
+    useEffect(() => {
+        setActiveSection(groupNames[0] ?? "");
+    }, [groupNames]);
+
+    useEffect(() => {
+        const nodes = groupNames
+            .map((group) => document.getElementById(sectionId(group)))
+            .filter((node): node is HTMLElement => node !== null);
+
+        if (nodes.length === 0) {
+            return;
+        }
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                const visible = entries
+                    .filter((entry) => entry.isIntersecting)
+                    .sort((left, right) => right.intersectionRatio - left.intersectionRatio)[0];
+
+                if (!visible) {
+                    return;
+                }
+
+                const group = groupNames.find(
+                    (name) => sectionId(name) === visible.target.id,
+                );
+
+                if (group) {
+                    setActiveSection(group);
+                }
+            },
+            {
+                rootMargin: "-30% 0px -55% 0px",
+                threshold: [0.15, 0.4, 0.75],
+            },
+        );
+
+        nodes.forEach((node) => observer.observe(node));
+
+        return () => observer.disconnect();
+    }, [groupNames]);
+
+    useEffect(() => {
+        const nav = sectionNavRef.current;
+        const chip = chipRefs.current[activeSection];
+
+        if (!nav || !chip) {
+            return;
+        }
+
+        const left = chip.offsetLeft;
+        const right = left + chip.offsetWidth;
+
+        if (left < nav.scrollLeft || right > nav.scrollLeft + nav.clientWidth) {
+            nav.scrollTo({
+                left: Math.max(left - 12, 0),
+                behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                    ? "auto"
+                    : "smooth",
+            });
+        }
+    }, [activeSection]);
+
+    const scrollToSection = (group: string) => {
+        const node = document.getElementById(sectionId(group));
+
+        if (!node) {
+            return;
+        }
+
+        const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        setActiveSection(group);
+        setFlashSection(group);
+        node.scrollIntoView({
+            behavior: reduceMotion ? "auto" : "smooth",
+            block: "start",
+        });
+        window.setTimeout(() => {
+            setFlashSection((current) => (current === group ? null : current));
+        }, 1400);
+    };
+
+    const website = (level: Level, key: string) => {
+        const permission = permissions.find((item) => item.key === key);
+
+        if (permission?.locked && !level.locked) {
+            return false;
+        }
+
+        return level.locked ? true : Boolean(data.levels[level.id]?.[key]);
+    };
+    const mobile = (level: Level, key: string) => {
+        const permission = permissions.find((item) => item.key === key);
+
+        if (permission?.locked && !level.locked) {
+            return false;
+        }
+
+        return level.locked
             ? true
             : Boolean(
                   data.levels[level.id]?.[key] &&
                   data.mobile_levels[level.id]?.[key],
               );
+    };
 
     const countFor = (level: Level, scope: "web" | "mobile") =>
         permissions.filter((permission) =>
@@ -242,6 +369,41 @@ export default function Edit({
 
                     {active ? (
                         <section className="flex min-w-0 flex-col gap-5">
+                            <div
+                                className="sticky z-20 rounded-lg border border-border bg-background/95 px-4 py-3 shadow-sm backdrop-blur"
+                                style={{ top: "var(--app-sticky-top, 4rem)" }}
+                            >
+                                <div className="flex items-center justify-between gap-4">
+                                    <nav
+                                        ref={sectionNavRef}
+                                        aria-label="Permission sections"
+                                        className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1"
+                                    >
+                                        {groupNames.map((group) => (
+                                            <button
+                                                key={group}
+                                                ref={(node) => {
+                                                    chipRefs.current[group] = node;
+                                                }}
+                                                type="button"
+                                                onClick={() => scrollToSection(group)}
+                                                className={cn(
+                                                    "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition",
+                                                    activeSection === group
+                                                        ? "border-emerald-600 bg-emerald-600 text-white"
+                                                        : "border-border bg-card text-foreground hover:bg-muted",
+                                                )}
+                                            >
+                                                {group}
+                                            </button>
+                                        ))}
+                                    </nav>
+                                    <div className="grid shrink-0 grid-cols-2 gap-5">
+                                        <ScopeMark scope="website" />
+                                        <ScopeMark scope="mobile" />
+                                    </div>
+                                </div>
+                            </div>
                             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4 shadow-sm">
                                 <div className="flex items-center gap-3">
                                     <span className="flex size-10 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
@@ -297,16 +459,22 @@ export default function Edit({
                                 return (
                                     <div
                                         key={group}
-                                        className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+                                        id={sectionId(group)}
+                                        className={cn(
+                                            "scroll-mt-[calc(var(--app-sticky-top,4rem)+5.5rem)] overflow-hidden rounded-lg border border-border bg-card shadow-sm transition duration-700",
+                                            flashSection === group &&
+                                                "ring-2 ring-emerald-500 ring-offset-2 ring-offset-background",
+                                        )}
                                     >
                                         <div className="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-4 py-3">
                                             <h4 className="font-semibold text-foreground">
                                                 {group}
                                             </h4>
-                                            <div className="flex items-center gap-5 text-xs font-medium text-muted-foreground">
-                                                <label className="flex items-center gap-2">
-                                                    <GlobeIcon className="size-3.5" />
-                                                    All
+                                            <div className="grid shrink-0 grid-cols-2 gap-5">
+                                                <div className="flex w-11 flex-col items-center gap-1">
+                                                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                                        All
+                                                    </span>
                                                     <Switch
                                                         label={`Toggle all ${group} on the website`}
                                                         checked={allWeb}
@@ -319,10 +487,11 @@ export default function Edit({
                                                             )
                                                         }
                                                     />
-                                                </label>
-                                                <label className="flex items-center gap-2">
-                                                    <SmartphoneIcon className="size-3.5" />
-                                                    All
+                                                </div>
+                                                <div className="flex w-11 flex-col items-center gap-1">
+                                                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                                        All
+                                                    </span>
                                                     <Switch
                                                         label={`Toggle all ${group} on mobile`}
                                                         checked={allMobile}
@@ -335,7 +504,7 @@ export default function Edit({
                                                             )
                                                         }
                                                     />
-                                                </label>
+                                                </div>
                                             </div>
                                         </div>
                                         <ul className="divide-y divide-border">
@@ -419,7 +588,8 @@ export default function Edit({
                                                             }
                                                         </p>
                                                         </div>
-                                                        <div className="flex shrink-0 items-center gap-5">
+                                                        <div className="grid shrink-0 grid-cols-2 gap-5">
+                                                        <div className="flex w-11 justify-center">
                                                         <Switch
                                                             label={`${permission.name} on the website`}
                                                             checked={website(
@@ -427,7 +597,8 @@ export default function Edit({
                                                                 permission.key,
                                                             )}
                                                             disabled={
-                                                                active.locked
+                                                                active.locked ||
+                                                                permission.locked
                                                             }
                                                             onChange={(
                                                                 checked,
@@ -441,6 +612,8 @@ export default function Edit({
                                                                 )
                                                             }
                                                         />
+                                                        </div>
+                                                        <div className="flex w-11 justify-center">
                                                         <Switch
                                                             label={`${permission.name} on mobile`}
                                                             checked={mobile(
@@ -466,6 +639,7 @@ export default function Edit({
                                                                 )
                                                             }
                                                         />
+                                                        </div>
                                                         </div>
                                                     </li>
                                                 );

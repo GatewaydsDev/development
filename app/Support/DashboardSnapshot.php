@@ -109,7 +109,7 @@ class DashboardSnapshot
                 'quotations' => $canViewQuotations ? self::quotationChart() : null,
                 'bids' => $canViewBids ? self::bidChart() : null,
                 'takeoffs' => $canViewTakeoffs ? self::takeoffChart() : null,
-                'projectControl' => $user->isSuperAdmin() ? self::projectControlChart() : null,
+                'projectControl' => $user->hasPermission('view-project-control') ? self::projectControlChart() : null,
             ],
             'listVersion' => $canViewProjects ? ProjectListVersion::current() : null,
             'bidListVersion' => $canViewBids ? BidListVersion::current() : null,

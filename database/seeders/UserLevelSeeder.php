@@ -14,6 +14,7 @@ class UserLevelSeeder extends Seeder
     {
         collect([
             'Super Admin',
+            'Super Sales Manager',
             'Administrator',
             'Admin',
             'Foreman',
@@ -28,7 +29,7 @@ class UserLevelSeeder extends Seeder
                 'name' => $name,
             ]);
 
-            if ($level->permissions === null || $level->name === UserLevel::ADMINISTRATOR) {
+            if ($level->permissions === null || in_array($level->name, [UserLevel::ADMINISTRATOR, UserLevel::SUPER_SALES_MANAGER], true)) {
                 $level->forceFill([
                     'permissions' => $level->defaultPermissions(),
                 ])->save();

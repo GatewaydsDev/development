@@ -58,6 +58,7 @@ type ContactValue = {
 
 type UserFormData = {
     name: string;
+    company_name: string;
     email: string;
     avatar: File | null;
     date_of_birth: string;
@@ -315,6 +316,7 @@ export default function UserForm({
     const {data, setData, errors, processing, post, transform} =
         useForm<UserFormData>({
             name: initialValues.name ?? '',
+            company_name: initialValues.company_name ?? '',
             email: initialValues.email ?? '',
             avatar: null,
             date_of_birth: initialValues.date_of_birth ?? '',
@@ -613,6 +615,27 @@ export default function UserForm({
                                 <InputError message={errors.name}/>
                             </div>
 
+                            <div className="flex flex-col gap-2">
+                                <InputLabel
+                                    htmlFor="company_name"
+                                    value="Company name"
+                                    className="text-emerald-700 dark:text-emerald-300"
+                                />
+                                <TextInput
+                                    id="company_name"
+                                    value={data.company_name}
+                                    className="h-11 w-full border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
+                                    placeholder="Company this person belongs to"
+                                    onChange={(event) =>
+                                        setData('company_name', event.target.value)
+                                    }
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    One company name for this user.
+                                </p>
+                                <InputError message={errors.company_name}/>
+                            </div>
+
                             {editingSuperAdmin ? (
                                 <div className="flex flex-col gap-2">
                                     <CreatableSelect
@@ -839,10 +862,15 @@ export default function UserForm({
                         />
 
                         {isClientLevel && (
-                            <div className="flex w-full flex-col gap-3 rounded-lg border border-dashed border-border p-4 md:w-1/2">
-                                <label htmlFor="client_company_uuid" className="text-sm font-medium">
-                                    Client company
-                                </label>
+                            <div className="flex w-full flex-col gap-3 rounded-lg border border-border bg-muted/20 p-4">
+                                <div>
+                                    <label htmlFor="client_company_uuid" className="text-sm font-medium">
+                                        Client company
+                                    </label>
+                                    <p className="text-xs text-muted-foreground">
+                                        Each client belongs to one company. Choose that company here, or create it by name.
+                                    </p>
+                                </div>
                                 <SearchableSelect
                                     id="client_company_uuid"
                                     value={data.client_company_uuid}
@@ -878,7 +906,7 @@ export default function UserForm({
                                     </label>
                                 )}
                                 <p className="text-xs text-muted-foreground">
-                                    Clients only see the projects of their company. Add the company's other users after saving.
+                                    This link is one user to one company. The company name above is the name shown on the user list.
                                 </p>
                             </div>
                         )}

@@ -171,6 +171,7 @@ export default function DashboardSidebar({
 
     const canViewProjects = Boolean(can.viewProjects);
     const canViewBids = Boolean(can.viewBids);
+    const canViewGovernment = Boolean(can.viewGovernmentOpportunities);
     const canViewQuotations = Boolean(can.viewQuotations);
     const canViewContactsDirectory = Boolean(can.viewContactsDirectory);
     const canViewTakeoffs = Boolean(can.viewTakeoffs);
@@ -254,7 +255,7 @@ export default function DashboardSidebar({
             label: 'Email',
             icon: MailIcon,
             items: [
-                ...(!isClientOnly
+                ...(!isClientOnly && Boolean(can.viewMailbox)
                     ? [
                           {
                               title: 'Inbox',
@@ -286,7 +287,7 @@ export default function DashboardSidebar({
                           },
                       ]
                     : []),
-                ...(canViewContactsDirectory
+                ...(Boolean(can.manageEmailTemplates)
                     ? [
                           {
                               title: 'Email templates',
@@ -368,7 +369,7 @@ export default function DashboardSidebar({
             label: 'Government',
             icon: FlagIcon,
             items: [
-                ...(canViewBids
+                ...(canViewGovernment
                     ? [
                           {
                               title: 'Opportunities',
@@ -570,7 +571,7 @@ export default function DashboardSidebar({
                           },
                       ]
                     : []),
-                ...(canManageAccess
+                ...(Boolean(can.manageUserDefaults)
                     ? [
                           {
                               title: 'User Defaults',
@@ -578,6 +579,10 @@ export default function DashboardSidebar({
                               icon: KeyRoundIcon,
                               active: isRouteActive('admin.user-defaults.*'),
                           },
+                      ]
+                    : []),
+                ...(canManageAccess
+                    ? [
                           {
                               title: 'Access Control',
                               href: route('admin.access-control.index'),
@@ -685,15 +690,15 @@ export default function DashboardSidebar({
 
     useEffect(() => {
         const saved = readSavedOpenGroups();
+        const active = navigationGroups.find((group) => group.items.some((item) => item.active));
 
-        setOpenGroups((current) => Array.from(new Set(['Overview', ...current, ...saved])));
+        setOpenGroups([active?.label ?? saved[0] ?? 'Overview']);
     }, []);
 
     const toggleGroup = (label: string) => {
         setOpenGroups((current) => {
-            const next = current.includes(label)
-                ? current.filter((item) => item !== label)
-                : [...current, label];
+            const onlyThisOne = current.length === 1 && current[0] === label;
+            const next = onlyThisOne ? [] : [label];
 
             writeSavedOpenGroups(next);
 
@@ -714,9 +719,26 @@ export default function DashboardSidebar({
     };
 
     useEffect(() => {
+        if (!activeGroup) {
+            return;
+        }
+
+        setOpenGroups((current) => {
+            if (current.length === 1 && current[0] === activeGroup.label) {
+                return current;
+            }
+
+            writeSavedOpenGroups([activeGroup.label]);
+
+            return [activeGroup.label];
+        });
+    }, [page.url]);
+
+    useEffect(() => {
         const frame = window.requestAnimationFrame(() => {
             const container = navRef.current;
-            const node = container?.querySelector<HTMLElement>('[aria-current="page"]');
+            const node = container?.querySelector<HTMLElement>('[data-sidebar-group-open="true"]')
+                ?? container?.querySelector<HTMLElement>('[aria-current="page"]');
 
             if (!node || !container) {
                 return;
@@ -724,11 +746,14 @@ export default function DashboardSidebar({
 
             const nodeRect = node.getBoundingClientRect();
             const containerRect = container.getBoundingClientRect();
+            const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const nextTop = nodeRect.top - containerRect.top + container.scrollTop - 8;
 
-            if (nodeRect.top < containerRect.top + 4) {
-                container.scrollTop -= containerRect.top - nodeRect.top + 12;
-            } else if (nodeRect.bottom > containerRect.bottom - 4) {
-                container.scrollTop += nodeRect.bottom - containerRect.bottom + 12;
+            if (nodeRect.top < containerRect.top + 4 || nodeRect.bottom > containerRect.bottom - 4) {
+                container.scrollTo({
+                    top: Math.max(nextTop, 0),
+                    behavior: reduceMotion ? 'auto' : 'smooth',
+                });
             }
         });
 
@@ -877,6 +902,7 @@ export default function DashboardSidebar({
                         >
                             <button
                                 type="button"
+                                data-sidebar-group-open={open ? 'true' : undefined}
                                 aria-expanded={open}
                                 onClick={() => toggleGroup(group.label)}
                                 className={cn(

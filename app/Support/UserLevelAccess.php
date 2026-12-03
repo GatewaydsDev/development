@@ -88,6 +88,7 @@ class UserLevelAccess
                 'group' => $permission['group'],
                 'description' => $permission['description'],
                 'parent_key' => $permission['parent'] ?? null,
+                'locked' => (bool) ($permission['locked'] ?? false),
             ])
             ->values()
             ->all();
@@ -122,7 +123,8 @@ class UserLevelAccess
         return collect(config('access.permissions', []))
             ->keys()
             ->mapWithKeys(fn (string $permission): array => [
-                $permission => filter_var($input[$permission] ?? false, FILTER_VALIDATE_BOOLEAN),
+                $permission => ! (bool) config("access.permissions.{$permission}.locked")
+                    && filter_var($input[$permission] ?? false, FILTER_VALIDATE_BOOLEAN),
             ])
             ->all();
     }

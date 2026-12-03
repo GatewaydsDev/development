@@ -201,7 +201,7 @@ export default function PaginationNav({
     const summary = (
         <p
             className={cn(
-                'min-w-0 text-sm leading-6 text-muted-foreground',
+                'shrink-0 text-sm leading-6 text-muted-foreground',
                 prominent &&
                     'w-full text-lg font-medium leading-8 text-foreground',
             )}
@@ -234,10 +234,10 @@ export default function PaginationNav({
                             pageSize.onChange(Number(event.target.value))
                         }
                         className={cn(
-                            'rounded-md border border-border bg-background px-2 text-foreground',
+                            'shrink-0 rounded-md border border-border bg-background text-foreground',
                             prominent
-                                ? 'h-12 min-w-44 px-3 text-lg font-medium leading-7'
-                                : 'h-10 text-sm leading-6',
+                                ? 'h-12 w-56 px-3 pr-10 text-lg font-medium leading-7'
+                                : 'h-10 w-44 px-3 pr-9 text-sm leading-6',
                         )}
                     >
                         {pageSize.options.map((option) => (

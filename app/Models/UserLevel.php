@@ -13,6 +13,8 @@ class UserLevel extends Model
 
     public const SUPER_ADMIN = 'Super Admin';
 
+    public const SUPER_SALES_MANAGER = 'Super Sales Manager';
+
     public const SUPER_ADMIN_ALIASES = [
         self::SUPER_ADMIN,
         'Super Administrator',
@@ -79,6 +81,36 @@ class UserLevel extends Model
             return true;
         }
 
+        if ($permission === 'view-government-opportunities') {
+            return false;
+        }
+
+        if ($this->name === self::SUPER_SALES_MANAGER) {
+            if (is_array($this->permissions) && array_key_exists($permission, $this->permissions)) {
+                return (bool) $this->permissions[$permission];
+            }
+
+            return $permission !== 'correct-records';
+        }
+
+        if ($permission === 'view-daily-tasks') {
+            $managesDailyTasks = is_array($this->permissions) && array_key_exists('manage-daily-tasks', $this->permissions)
+                ? (bool) $this->permissions['manage-daily-tasks']
+                : in_array('manage-daily-tasks', config("access.defaults.{$this->name}", []), true);
+
+            if ($managesDailyTasks) {
+                return true;
+            }
+        }
+
+        if ($permission === 'view-mailbox') {
+            if (is_array($this->permissions) && array_key_exists($permission, $this->permissions)) {
+                return (bool) $this->permissions[$permission];
+            }
+
+            return ! in_array($this->name, [self::CLIENT, self::CLIENT_MANAGER], true);
+        }
+
         if (is_array($this->permissions) && array_key_exists($permission, $this->permissions)) {
             return (bool) $this->permissions[$permission];
         }
@@ -116,6 +148,15 @@ class UserLevel extends Model
      */
     public function defaultPermissions(): array
     {
+        if ($this->name === self::SUPER_SALES_MANAGER) {
+            return collect(config('access.permissions', []))
+                ->keys()
+                ->mapWithKeys(fn (string $permission): array => [
+                    $permission => ! in_array($permission, ['view-government-opportunities', 'correct-records'], true),
+                ])
+                ->all();
+        }
+
         $defaults = config("access.defaults.{$this->name}", []);
 
         return collect(config('access.permissions', []))

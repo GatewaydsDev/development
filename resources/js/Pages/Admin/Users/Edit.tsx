@@ -25,6 +25,7 @@ type ManagedUser = {
     id: number;
     uuid: string;
     name: string;
+    company_name?: string | null;
     job_title?: string | null;
     email: string;
     microsoft_mailbox?: string | null;
@@ -155,6 +156,7 @@ export default function Edit({
                                 : '',
                             client_company_uuid: clientCompany?.uuid ?? '',
                             client_company_master: clientCompany?.is_master ?? false,
+                            company_name: managedUser.company_name ?? '',
                             emails: managedUser.emails ?? [],
                             phones: managedUser.phones ?? [],
                         }}

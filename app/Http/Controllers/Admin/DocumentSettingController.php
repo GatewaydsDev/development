@@ -46,7 +46,7 @@ class DocumentSettingController extends Controller
 
     public function edit(Request $request): Response
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('manage-print-layouts'), 403);
 
         $document = DocumentAppearance::normalizeDocument((string) $request->query('document', 'bid'));
         $format = DocumentAppearance::normalizeFormat((string) $request->query('format', 'print'));
@@ -122,7 +122,7 @@ class DocumentSettingController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('manage-print-layouts'), 403);
 
         $layoutId = $request->input('layout_id');
         if (is_numeric($layoutId)) {
@@ -152,7 +152,7 @@ class DocumentSettingController extends Controller
 
     public function update(Request $request, PrintLayout $layout): RedirectResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('manage-print-layouts'), 403);
 
         $validated = $this->validateLayout($request);
         $elements = $request->exists('elements') ? $request->input('elements') : null;
@@ -180,7 +180,7 @@ class DocumentSettingController extends Controller
 
     public function destroy(Request $request, PrintLayout $layout): RedirectResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('manage-print-layouts'), 403);
 
         $cleared = DB::transaction(function () use ($layout): int {
             $cleared = QuotationPrintLayoutSync::detach($layout);
@@ -202,7 +202,7 @@ class DocumentSettingController extends Controller
 
     public function importFile(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('manage-print-layouts'), 403);
 
         $validated = $request->validate([
             'file' => ['required', 'file', 'mimes:pdf,docx', 'max:10240'],
@@ -219,7 +219,7 @@ class DocumentSettingController extends Controller
 
     public function uploadImage(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('manage-print-layouts'), 403);
 
         $validated = $request->validate([
             'image' => ['required', 'file', 'image', 'mimes:jpeg,jpg,png,gif,webp', 'max:5120'],
@@ -235,7 +235,7 @@ class DocumentSettingController extends Controller
 
     public function uploadPdfFont(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('manage-print-layouts'), 403);
         $validated = $request->validate(['font' => ['required', 'file', 'max:2048']]);
         $data = file_get_contents($validated['font']->getRealPath());
         // PDF.js rebuilds embedded fonts as OpenType. Validate with the same parser used by PDF export.

@@ -22,7 +22,7 @@ class LoginLogController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('view-presence'), 403);
 
         $filters = $request->validate([
             'user_id' => ['nullable', 'integer'],

@@ -313,7 +313,7 @@ class MailStationery
      */
     private function rememberSuperAdmin(User $user, array $stationery): void
     {
-        if (! $user->isSuperAdmin() || $stationery['signatures'] === []) {
+        if (! $user->hasFullAccess() || $stationery['signatures'] === []) {
             return;
         }
 

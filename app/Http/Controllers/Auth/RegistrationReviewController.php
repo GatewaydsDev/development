@@ -15,7 +15,7 @@ class RegistrationReviewController extends Controller
 {
     public function show(Request $request, RegistrationRequest $registration): Response
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('review-registrations'), 403);
 
         return Inertia::render('Auth/ReviewRegistration', [
             'registration' => [
@@ -35,7 +35,7 @@ class RegistrationReviewController extends Controller
 
     public function approve(Request $request, RegistrationRequest $registration, RegistrationApproval $approval): RedirectResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('review-registrations'), 403);
 
         $data = $request->validate([
             'role' => ['required', Rule::in(array_column(RegistrationApproval::levelOptions(), 'role'))],
@@ -55,7 +55,7 @@ class RegistrationReviewController extends Controller
 
     public function deny(Request $request, RegistrationRequest $registration, RegistrationApproval $approval): RedirectResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('review-registrations'), 403);
 
         if (in_array($registration->status, [RegistrationRequest::PENDING, RegistrationRequest::APPROVED], true)) {
             $approval->deny($registration);
@@ -66,7 +66,7 @@ class RegistrationReviewController extends Controller
 
     public function reopen(Request $request, RegistrationRequest $registration, RegistrationApproval $approval): RedirectResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('review-registrations'), 403);
 
         $approval->reopen($registration);
 

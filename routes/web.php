@@ -136,10 +136,10 @@ Route::post('/presence/ping', [PresenceController::class, 'ping'])
     ->middleware('auth')
     ->name('presence.ping');
 Route::get('/presence', [PresenceController::class, 'index'])
-    ->middleware(['auth', 'verified'])
+    ->middleware(['auth', 'verified', 'can:view-presence'])
     ->name('presence.index');
 Route::get('/presence/{user}/activities', [PresenceController::class, 'activities'])
-    ->middleware(['auth', 'verified'])
+    ->middleware(['auth', 'verified', 'can:view-presence'])
     ->name('presence.activities');
 
 Route::get('/dashboard', DashboardController::class)
@@ -162,7 +162,7 @@ Route::middleware(['auth', 'verified', 'prevent-back-history', 'can:view-client-
         });
     });
 
-Route::middleware(['auth', 'verified', 'prevent-back-history'])->group(function () {
+Route::middleware(['auth', 'verified', 'prevent-back-history', 'can:manage-profile'])->group(function () {
     Route::get('/appearance', [DashboardThemeController::class, 'edit'])->name('appearance.edit');
     Route::patch('/appearance', [DashboardThemeController::class, 'update'])->name('appearance.update');
 });
@@ -170,6 +170,7 @@ Route::middleware(['auth', 'verified', 'prevent-back-history'])->group(function 
 Route::middleware(['auth', 'prevent-back-history'])->group(function () {
     Route::delete('/impersonation', [ImpersonationController::class, 'destroy'])
         ->name('impersonation.destroy');
+    Route::middleware('can:view-mailbox')->group(function () {
     Route::get('/email', [MailboxController::class, 'index'])->name('mailbox.index');
     Route::get('/email/unread', [MailboxController::class, 'unread'])
         ->middleware('throttle:60,1,mailbox-unread')
@@ -209,6 +210,8 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
         ->name('mailbox.recipients.store');
     Route::delete('/email/recipients/{recipient}', [MailboxController::class, 'destroyRecipient'])
         ->name('mailbox.recipients.destroy');
+    });
+    Route::middleware('can:use-internal-chat')->group(function () {
     Route::get('/internal-chat', [InternalChatController::class, 'index'])
         ->middleware('throttle:60,1,internal-chat-read')
         ->name('internal-chat.index');
@@ -233,6 +236,7 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
     Route::get('/internal-chat/files/{attachment}', [InternalChatController::class, 'file'])
         ->middleware('throttle:60,1,internal-chat-file')
         ->name('internal-chat.file');
+    });
 });
 
 Route::middleware(['auth', 'prevent-back-history', 'can:manage-profile'])->group(function () {
@@ -405,8 +409,10 @@ Route::middleware(['auth', 'prevent-back-history'])
     ->group(function () {
         Route::get('/search', QuickSearchController::class)->name('quick-search');
         Route::get('/record-corrections', [RecordCorrectionController::class, 'index'])
+            ->middleware('can:correct-records')
             ->name('record-corrections.index');
         Route::patch('/record-corrections/{table}/{record}', [RecordCorrectionController::class, 'update'])
+            ->middleware('can:correct-records')
             ->where('table', '[a-z_]+')
             ->whereNumber('record')
             ->name('record-corrections.update');
@@ -442,11 +448,11 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->middleware('can:update-users')
             ->name('users.update');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])
-            ->middleware('can:update-users')
+            ->middleware('can:archive-users')
             ->name('users.destroy');
         Route::patch('/users/{user}/restore', [UserController::class, 'restore'])
             ->withTrashed()
-            ->middleware('can:update-users')
+            ->middleware('can:archive-users')
             ->name('users.restore');
         Route::post('/users/block-logs/{log}/notify', [UserController::class, 'notifyBlockLog'])
             ->middleware('can:update-users')
@@ -457,17 +463,18 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/users/{user}/impersonate', [ImpersonationController::class, 'store'])
             ->name('users.impersonate');
         Route::get('/user-activities', [UserActivityController::class, 'index'])
+            ->middleware('can:view-user-activity')
             ->name('user-activities.index');
-        Route::get('/daily-tasks', [DailyTaskController::class, 'index'])->name('daily-tasks.index');
-        Route::post('/daily-task-titles', [DailyTaskTitleController::class, 'store'])->name('daily-task-titles.store');
-        Route::post('/daily-tasks', [DailyTaskController::class, 'store'])->name('daily-tasks.store');
-        Route::patch('/daily-tasks/{dailyTask}', [DailyTaskController::class, 'update'])->name('daily-tasks.update');
-        Route::delete('/daily-tasks/{dailyTask}', [DailyTaskController::class, 'destroy'])->name('daily-tasks.destroy');
-        Route::post('/daily-tasks/attendance/{schedule}', [DailyTaskController::class, 'attendance'])->name('daily-tasks.attendance');
-        Route::post('/daily-tasks/{dailyTask}/complete', [DailyTaskController::class, 'complete'])->name('daily-tasks.complete');
-        Route::post('/daily-tasks/{dailyTask}/progress', [DailyTaskController::class, 'progress'])->name('daily-tasks.progress');
-        Route::get('/daily-task-photos/{photo}', [DailyTaskController::class, 'photo'])->name('daily-task-photos.show');
-        Route::delete('/daily-task-photos/{photo}', [DailyTaskController::class, 'destroyPhoto'])->name('daily-task-photos.destroy');
+        Route::get('/daily-tasks', [DailyTaskController::class, 'index'])->middleware('can:view-daily-tasks')->name('daily-tasks.index');
+        Route::post('/daily-task-titles', [DailyTaskTitleController::class, 'store'])->middleware('can:view-daily-tasks')->name('daily-task-titles.store');
+        Route::post('/daily-tasks', [DailyTaskController::class, 'store'])->middleware('can:view-daily-tasks')->name('daily-tasks.store');
+        Route::patch('/daily-tasks/{dailyTask}', [DailyTaskController::class, 'update'])->middleware('can:view-daily-tasks')->name('daily-tasks.update');
+        Route::delete('/daily-tasks/{dailyTask}', [DailyTaskController::class, 'destroy'])->middleware('can:view-daily-tasks')->name('daily-tasks.destroy');
+        Route::post('/daily-tasks/attendance/{schedule}', [DailyTaskController::class, 'attendance'])->middleware('can:view-daily-tasks')->name('daily-tasks.attendance');
+        Route::post('/daily-tasks/{dailyTask}/complete', [DailyTaskController::class, 'complete'])->middleware('can:view-daily-tasks')->name('daily-tasks.complete');
+        Route::post('/daily-tasks/{dailyTask}/progress', [DailyTaskController::class, 'progress'])->middleware('can:view-daily-tasks')->name('daily-tasks.progress');
+        Route::get('/daily-task-photos/{photo}', [DailyTaskController::class, 'photo'])->middleware('can:view-daily-tasks')->name('daily-task-photos.show');
+        Route::delete('/daily-task-photos/{photo}', [DailyTaskController::class, 'destroyPhoto'])->middleware('can:view-daily-tasks')->name('daily-task-photos.destroy');
         Route::get('/job-progress', [JobProgressController::class, 'index'])->name('job-progress.index');
         Route::get('/job-progress/quality-reports/{report}', [JobProgressController::class, 'report'])->name('job-progress.report');
         Route::post('/job-progress/quality-reports/{report}/assign', [JobProgressController::class, 'assignReport'])->name('job-progress.reports.assign');
@@ -476,54 +483,54 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/job-progress/{schedule}/crew/{employee}', [JobProgressController::class, 'updateCrew'])->name('job-progress.crew.update');
         Route::post('/job-progress/{schedule}/tasks/{dailyTask}/progress', [JobProgressController::class, 'updateTask'])->name('job-progress.tasks.update');
         Route::post('/job-progress/{schedule}/tasks/{dailyTask}/quality-reports', [JobProgressController::class, 'storeReport'])->name('job-progress.reports.store');
-        Route::get('/project-control', [ProjectControlController::class, 'index'])->name('project-control.index');
-        Route::get('/project-control/export', [ProjectControlController::class, 'export'])->name('project-control.export');
-        Route::post('/project-control/import', [ProjectControlController::class, 'import'])->name('project-control.import');
-        Route::get('/project-control/reminders/due', [ProjectControlController::class, 'dueReminders'])->name('project-control.reminders.due');
-        Route::post('/project-control/reminders', [ProjectControlController::class, 'storeReminder'])->name('project-control.reminders.store');
-        Route::delete('/project-control/reminders/{reminder}', [ProjectControlController::class, 'destroyReminder'])->name('project-control.reminders.destroy');
-        Route::post('/project-control/reminders/{reminder}/dismiss', [ProjectControlController::class, 'dismissReminder'])->name('project-control.reminders.dismiss');
-        Route::post('/project-control/terms', [ProjectControlController::class, 'storeTerm'])->name('project-control.terms.store');
-        Route::get('/project-control/create', [ProjectControlController::class, 'create'])->name('project-control.create');
-        Route::post('/project-control', [ProjectControlController::class, 'store'])->name('project-control.store');
+        Route::get('/project-control', [ProjectControlController::class, 'index'])->middleware('can:view-project-control')->name('project-control.index');
+        Route::get('/project-control/export', [ProjectControlController::class, 'export'])->middleware('can:view-project-control')->name('project-control.export');
+        Route::post('/project-control/import', [ProjectControlController::class, 'import'])->middleware('can:view-project-control')->name('project-control.import');
+        Route::get('/project-control/reminders/due', [ProjectControlController::class, 'dueReminders'])->middleware('can:view-project-control')->name('project-control.reminders.due');
+        Route::post('/project-control/reminders', [ProjectControlController::class, 'storeReminder'])->middleware('can:view-project-control')->name('project-control.reminders.store');
+        Route::delete('/project-control/reminders/{reminder}', [ProjectControlController::class, 'destroyReminder'])->middleware('can:view-project-control')->name('project-control.reminders.destroy');
+        Route::post('/project-control/reminders/{reminder}/dismiss', [ProjectControlController::class, 'dismissReminder'])->middleware('can:view-project-control')->name('project-control.reminders.dismiss');
+        Route::post('/project-control/terms', [ProjectControlController::class, 'storeTerm'])->middleware('can:view-project-control')->name('project-control.terms.store');
+        Route::get('/project-control/create', [ProjectControlController::class, 'create'])->middleware('can:view-project-control')->name('project-control.create');
+        Route::post('/project-control', [ProjectControlController::class, 'store'])->middleware('can:view-project-control')->name('project-control.store');
         Route::get('/project-control/{projectControl}/openings/{opening}/takeoff', [ProjectControlController::class, 'openingTakeoff'])
             ->whereNumber('opening')
-            ->name('project-control.openings.takeoff');
-        Route::get('/project-control/{projectControl}/edit', [ProjectControlController::class, 'edit'])->name('project-control.edit');
-        Route::patch('/project-control/{projectControl}', [ProjectControlController::class, 'update'])->name('project-control.update');
-        Route::post('/project-control/{projectControl}/create-project', [ProjectControlController::class, 'createProject'])->name('project-control.create-project');
-        Route::post('/project-control/{projectControl}/create-takeoff', [ProjectControlController::class, 'createTakeoff'])->name('project-control.create-takeoff');
-        Route::delete('/project-control/{projectControl}', [ProjectControlController::class, 'destroy'])->name('project-control.destroy');
+            ->middleware('can:view-project-control')->name('project-control.openings.takeoff');
+        Route::get('/project-control/{projectControl}/edit', [ProjectControlController::class, 'edit'])->middleware('can:view-project-control')->name('project-control.edit');
+        Route::patch('/project-control/{projectControl}', [ProjectControlController::class, 'update'])->middleware('can:view-project-control')->name('project-control.update');
+        Route::post('/project-control/{projectControl}/create-project', [ProjectControlController::class, 'createProject'])->middleware('can:view-project-control')->name('project-control.create-project');
+        Route::post('/project-control/{projectControl}/create-takeoff', [ProjectControlController::class, 'createTakeoff'])->middleware('can:view-project-control')->name('project-control.create-takeoff');
+        Route::delete('/project-control/{projectControl}', [ProjectControlController::class, 'destroy'])->middleware('can:view-project-control')->name('project-control.destroy');
 
-        Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
-        Route::get('/expenses/share', [ExpenseController::class, 'shareGroup'])->name('expenses.share');
-        Route::post('/expenses/share', [ExpenseController::class, 'share'])->name('expenses.share.store');
-        Route::get('/expenses/create', [ExpenseController::class, 'create'])->name('expenses.create');
-        Route::post('/expenses/scan', [ExpenseController::class, 'scan'])->name('expenses.scan');
-        Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
-        Route::get('/expenses/{expense}/edit', [ExpenseController::class, 'edit'])->name('expenses.edit');
-        Route::post('/expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
-        Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
-        Route::get('/expenses/{expense}/receipt', [ExpenseController::class, 'receipt'])->name('expenses.receipt');
+        Route::get('/expenses', [ExpenseController::class, 'index'])->middleware('can:manage-expenses')->name('expenses.index');
+        Route::get('/expenses/share', [ExpenseController::class, 'shareGroup'])->middleware('can:manage-expenses')->name('expenses.share');
+        Route::post('/expenses/share', [ExpenseController::class, 'share'])->middleware('can:manage-expenses')->name('expenses.share.store');
+        Route::get('/expenses/create', [ExpenseController::class, 'create'])->middleware('can:manage-expenses')->name('expenses.create');
+        Route::post('/expenses/scan', [ExpenseController::class, 'scan'])->middleware('can:manage-expenses')->name('expenses.scan');
+        Route::post('/expenses', [ExpenseController::class, 'store'])->middleware('can:manage-expenses')->name('expenses.store');
+        Route::get('/expenses/{expense}/edit', [ExpenseController::class, 'edit'])->middleware('can:manage-expenses')->name('expenses.edit');
+        Route::post('/expenses/{expense}', [ExpenseController::class, 'update'])->middleware('can:manage-expenses')->name('expenses.update');
+        Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->middleware('can:manage-expenses')->name('expenses.destroy');
+        Route::get('/expenses/{expense}/receipt', [ExpenseController::class, 'receipt'])->middleware('can:manage-expenses')->name('expenses.receipt');
         Route::post('/ai/draft', [AiDraftController::class, 'store'])
             ->middleware('throttle:12,1,ai-draft')
             ->name('ai.draft');
         Route::get('/document-settings', [DocumentSettingController::class, 'edit'])
-            ->name('document-settings.edit');
+            ->middleware('can:manage-print-layouts')->name('document-settings.edit');
         Route::get('/document-layouts/{document}', [DocumentSettingController::class, 'catalog'])
             ->name('document-layouts.catalog');
         Route::match(['post', 'patch'], '/document-settings', [DocumentSettingController::class, 'store'])
-            ->name('document-settings.store');
+            ->middleware('can:manage-print-layouts')->name('document-settings.store');
         Route::post('/document-settings/import', [DocumentSettingController::class, 'importFile'])
-            ->name('document-settings.import');
+            ->middleware('can:manage-print-layouts')->name('document-settings.import');
         Route::post('/document-settings/images', [DocumentSettingController::class, 'uploadImage'])
-            ->name('document-settings.images');
+            ->middleware('can:manage-print-layouts')->name('document-settings.images');
         Route::post('/document-settings/pdf-fonts', [DocumentSettingController::class, 'uploadPdfFont'])
-            ->name('document-settings.pdf-fonts');
+            ->middleware('can:manage-print-layouts')->name('document-settings.pdf-fonts');
         Route::match(['post', 'patch'], '/document-settings/{layout}', [DocumentSettingController::class, 'update'])
-            ->name('document-settings.update');
+            ->middleware('can:manage-print-layouts')->name('document-settings.update');
         Route::delete('/document-settings/{layout}', [DocumentSettingController::class, 'destroy'])
-            ->name('document-settings.destroy');
+            ->middleware('can:manage-print-layouts')->name('document-settings.destroy');
 
         Route::get('/account', [AccountController::class, 'edit'])
             ->name('account.edit');
@@ -559,10 +566,10 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/contractor-contacts/availability', [ContractorController::class, 'contactAvailability'])
             ->name('contractor-contacts.availability');
 
-        Route::get('/system-updates', [SystemUpdateController::class, 'index'])->name('system-updates.index');
-        Route::post('/system-updates', [SystemUpdateController::class, 'store'])->name('system-updates.store');
-        Route::post('/system-updates/share', [SystemUpdateController::class, 'share'])->name('system-updates.share');
-        Route::delete('/system-updates/{systemUpdate}', [SystemUpdateController::class, 'destroy'])->name('system-updates.destroy');
+        Route::get('/system-updates', [SystemUpdateController::class, 'index'])->middleware('can:view-system-updates')->name('system-updates.index');
+        Route::post('/system-updates', [SystemUpdateController::class, 'store'])->middleware('can:view-system-updates')->name('system-updates.store');
+        Route::post('/system-updates/share', [SystemUpdateController::class, 'share'])->middleware('can:view-system-updates')->name('system-updates.share');
+        Route::delete('/system-updates/{systemUpdate}', [SystemUpdateController::class, 'destroy'])->middleware('can:view-system-updates')->name('system-updates.destroy');
 
         Route::get('/my-schedule', [MyScheduleController::class, 'index'])
             ->middleware('can:view-my-schedule')
@@ -1070,16 +1077,16 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('supplier-quotations.file');
 
         Route::get('/sam-gov/opportunities', [SamGovOpportunityController::class, 'index'])
-            ->middleware('can:view-bids')
+            ->middleware('can:view-government-opportunities')
             ->name('sam-gov.opportunities.index');
         Route::get('/sam-gov/opportunities/search', [SamGovOpportunityController::class, 'search'])
-            ->middleware('can:view-bids')
+            ->middleware('can:view-government-opportunities')
             ->name('sam-gov.opportunities.search');
         Route::post('/sam-gov/opportunities/sync', [SamGovOpportunityController::class, 'sync'])
-            ->middleware('can:view-bids')
+            ->middleware('can:view-government-opportunities')
             ->name('sam-gov.opportunities.sync');
         Route::get('/sam-gov/opportunities/{samGovOpportunity}', [SamGovOpportunityController::class, 'show'])
-            ->middleware('can:view-bids')
+            ->middleware('can:view-government-opportunities')
             ->name('sam-gov.opportunities.show');
 
         Route::get('/products', [ProductController::class, 'index'])
@@ -1264,7 +1271,7 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('editor-images.store');
     });
 
-Route::middleware(['auth', 'prevent-back-history', 'can:manage-access'])
+Route::middleware(['auth', 'prevent-back-history', 'can:manage-user-defaults'])
     ->prefix('administration')
     ->name('admin.')
     ->group(function () {
@@ -1272,6 +1279,12 @@ Route::middleware(['auth', 'prevent-back-history', 'can:manage-access'])
             ->name('user-defaults.edit');
         Route::patch('/user-defaults', [UserDefaultsController::class, 'update'])
             ->name('user-defaults.update');
+    });
+
+Route::middleware(['auth', 'prevent-back-history', 'can:manage-access'])
+    ->prefix('administration')
+    ->name('admin.')
+    ->group(function () {
         Route::get('/access-control', [AccessControlController::class, 'index'])
             ->name('access-control.index');
         Route::get('/access-control/permissions', [AccessControlController::class, 'edit'])

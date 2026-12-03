@@ -47,8 +47,29 @@ export const RELEASE_METHODS: Record<string, string> = {
     login: 'Login',
 };
 
-export const fmt = (value: string | null) =>
-    value ? new Date(value).toLocaleString() : '—';
+export const fmt = (value: string | null) => {
+    if (!value) {
+        return '—';
+    }
+
+    if (/^\d{2}\/\d{2}\/\d{4}/.test(value)) {
+        return value;
+    }
+
+    const parsed = new Date(value);
+
+    if (Number.isNaN(parsed.getTime())) {
+        return value;
+    }
+
+    return new Intl.DateTimeFormat('en-US', {
+        month: '2-digit',
+        day: '2-digit',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    }).format(parsed);
+};
 
 const kindLabel = (log: BlockLog) =>
     log.kind === 'deactivated' ? 'Deactivated' : 'Blocked';

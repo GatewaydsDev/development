@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\UserActivity;
 use App\Models\UserActivityArchive;
 use App\Services\UserActivityArchiver;
+use App\Support\UserViews;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -15,9 +16,13 @@ class UserActivityController extends Controller
 {
     public function index(Request $request, UserActivityArchiver $archiver): Response
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('view-user-activity'), 403);
 
         $archiver->archive();
+
+        if ($fromView = UserViews::activityPage($request)) {
+            return Inertia::render('Admin/UserActivities/Index', $fromView);
+        }
 
         $search = (string) $request->query('search', '');
         $viewingArchive = $request->boolean('archive');
@@ -83,14 +88,14 @@ class UserActivityController extends Controller
                         ? class_basename($activity->subject_type)
                         : null,
                     'subject_id' => $activity->subject_id,
-                    'occurred_at' => $activity->occurred_at?->format('M j, Y g:i A'),
+                    'occurred_at' => $activity->occurred_at?->format('m/d/Y g:i A'),
                     'metadata' => $activity->metadata,
                     'user' => $activity->user
                         ? [
                             'id' => $activity->user->id,
                             'name' => $activity->user->name,
                             'email' => $activity->user->email,
-                            'last_login_at' => $activity->user->last_login_at?->format('M j, Y g:i A'),
+                            'last_login_at' => $activity->user->last_login_at?->format('m/d/Y g:i A'),
                         ]
                         : null,
                 ]),

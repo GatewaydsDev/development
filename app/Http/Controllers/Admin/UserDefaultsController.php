@@ -7,6 +7,7 @@ use App\Models\AppSetting;
 use App\Models\Language;
 use App\Models\UserLevel;
 use App\Support\UserDefaults;
+use App\Support\UserViews;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -19,9 +20,9 @@ class UserDefaultsController extends Controller
     public function edit(): Response
     {
         return Inertia::render('Admin/Users/Defaults', [
-            'defaults' => UserDefaults::all(),
-            'levels' => UserLevel::query()->orderBy('id')->get(['id', 'name']),
-            'languages' => Language::query()->orderBy('name')->get(['id', 'name']),
+            'defaults' => UserViews::defaultChoices() ?? UserDefaults::all(),
+            'levels' => UserViews::levelChoices() ?? UserLevel::query()->orderBy('id')->get(['id', 'name']),
+            'languages' => UserViews::languageChoices() ?? Language::query()->orderBy('name')->get(['id', 'name']),
         ]);
     }
 

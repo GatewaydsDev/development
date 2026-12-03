@@ -24,7 +24,7 @@ class LoginLockout
     // Super administrators are never locked out, so someone can always release others.
     public function applies(?User $user): bool
     {
-        return $user instanceof User && ! $user->isSuperAdmin();
+        return $user instanceof User && ! $user->hasFullAccess();
     }
 
     public function isLocked(?User $user): bool

@@ -58,6 +58,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
     protected $fillable = [
         'name',
         'job_title',
+        'company_name',
         'email',
         'avatar',
         'signature_path',
@@ -336,7 +337,15 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
 
     public function canCorrectRecords(): bool
     {
-        return $this->isMaster();
+        if ($this->isMaster()) {
+            return true;
+        }
+
+        if ($this->isSuperAdmin()) {
+            return false;
+        }
+
+        return $this->hasPermission('correct-records');
     }
 
     public function isPrivateAccountOwner(): bool
@@ -389,6 +398,18 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         return $this->hasUserLevel(UserLevel::SUPER_ADMIN_ALIASES);
     }
 
+    public function isSuperSalesManager(): bool
+    {
+        $this->loadMissing('level');
+
+        return $this->level?->name === UserLevel::SUPER_SALES_MANAGER;
+    }
+
+    public function hasFullAccess(): bool
+    {
+        return $this->isSuperAdmin() || $this->isSuperSalesManager();
+    }
+
     public function canManageOwnAccount(): bool
     {
         return ! $this->isSuperAdmin();
@@ -400,7 +421,11 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return true;
         }
 
-        if ($permission === 'manage-access') {
+        if ($permission === 'view-government-opportunities') {
+            return false;
+        }
+
+        if ($permission === 'manage-access' && ! $this->isSuperSalesManager()) {
             return false;
         }
 
