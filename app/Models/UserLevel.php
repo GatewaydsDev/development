@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Support\UserLevelAccess;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -133,6 +134,59 @@ class UserLevel extends Model
     public function usesDefaultPermissions(): bool
     {
         return $this->permissions === null;
+    }
+
+    /**
+     * Default means the built-in access for this name. Override means at least
+     * one selected permission differs from that access. None means nothing is granted.
+     */
+    public function grantedPermissionCount(): int
+    {
+        return collect(array_keys(config('access.permissions', [])))
+            ->filter(fn (string $permission): bool => $this->hasPermission($permission))
+            ->count();
+    }
+
+    public function permissionMode(): string
+    {
+        if ($this->isSuperAdminLevel()) {
+            return 'default';
+        }
+
+        $builtin = $this->builtInPermissions();
+        $hasBuiltin = collect($builtin)->contains(true);
+
+        if (! is_array($this->permissions)) {
+            return $hasBuiltin ? 'default' : 'none';
+        }
+
+        $stored = UserLevelAccess::normalize($this->permissions);
+
+        if ($stored === $builtin) {
+            return $hasBuiltin ? 'default' : 'none';
+        }
+
+        return collect($stored)->contains(true) ? 'override' : 'none';
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    public function builtInPermissions(): array
+    {
+        $permissions = $this->permissions;
+        $mobile = $this->mobile_permissions;
+        $this->permissions = null;
+        $this->mobile_permissions = null;
+
+        $map = collect(array_keys(config('access.permissions', [])))
+            ->mapWithKeys(fn (string $permission): array => [$permission => $this->hasPermission($permission)])
+            ->all();
+
+        $this->permissions = $permissions;
+        $this->mobile_permissions = $mobile;
+
+        return $map;
     }
 
     public static function isSuperAdminName(?string $name): bool

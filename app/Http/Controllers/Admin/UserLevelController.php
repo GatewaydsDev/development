@@ -21,7 +21,7 @@ class UserLevelController extends Controller
         $this->authorizeSuperAdmin($request);
 
         return Inertia::render('Admin/UserLevels/Index', [
-            'levels' => UserViews::levelDirectory() ?? $this->eloquentDirectory(),
+            'levels' => $this->applyModes(UserViews::levelDirectory() ?? $this->eloquentDirectory()),
         ]);
     }
 
@@ -40,9 +40,13 @@ class UserLevelController extends Controller
         $attributes = $this->validatedLevel($request, $level);
         $level->fill($attributes)->save();
 
+        $message = $level->parent_id !== null && $request->input('return_to') === $level->parent?->uuid
+            ? 'Subcategory added.'
+            : 'User level created.';
+
         return redirect()
-            ->route('admin.user-levels.show', $level)
-            ->with('success', 'User level created.');
+            ->route('admin.user-levels.index')
+            ->with('success', $message);
     }
 
     public function show(Request $request, UserLevel $level): Response
@@ -53,11 +57,11 @@ class UserLevelController extends Controller
         $card = $row ? UserViews::levelCard($row) : $this->summary($level);
 
         return Inertia::render('Admin/UserLevels/Show', [
-            'level' => [
+            'level' => $this->applyMode([
                 ...$card,
                 'users' => $row ? $card['users'] : $this->usersPayload($level),
                 'permission_groups' => $this->permissionGroups($source),
-            ],
+            ], $this->permissionFacts()),
         ]);
     }
 
@@ -79,12 +83,13 @@ class UserLevelController extends Controller
 
         return Inertia::render('Admin/UserLevels/Edit', [
             ...$this->formOptions($level),
+            'children' => $source->parent_id ? [] : $this->childLevels($level, $row),
             'level' => [
                 'uuid' => $source->uuid,
                 'name' => $source->name,
                 'kind' => $source->parent_id ? 'subcategory' : 'category',
                 'parent_uuid' => $row?->parent_uuid ?? $level->parent?->uuid ?? '',
-                'permission_mode' => $row?->permission_mode ?? ($source->usesDefaultPermissions() ? 'default' : 'override'),
+                'permission_mode' => $source->permissionMode() === 'default' ? 'default' : 'override',
                 'grant_mobile' => $website === $mobile,
                 'permissions' => $website,
                 'created_on' => $row?->created_on ?? $level->created_at?->format('m/d/Y'),
@@ -101,7 +106,7 @@ class UserLevelController extends Controller
         $level->fill($this->validatedLevel($request, $level))->save();
 
         return redirect()
-            ->route('admin.user-levels.show', $level)
+            ->route('admin.user-levels.index')
             ->with('success', 'User level updated.');
     }
 
@@ -131,6 +136,53 @@ class UserLevelController extends Controller
     private function authorizeSuperAdmin(Request $request): void
     {
         abort_unless($request->user()?->isSuperAdmin(), 403);
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<string, array{mode: string, granted: int}>
+     */
+    private function permissionFacts(): \Illuminate\Support\Collection
+    {
+        return UserLevel::query()->get()->mapWithKeys(
+            fn (UserLevel $level): array => [$level->uuid => [
+                'mode' => $level->permissionMode(),
+                'granted' => $level->grantedPermissionCount(),
+            ]]
+        );
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $levels
+     * @return list<array<string, mixed>>
+     */
+    private function applyModes(array $levels): array
+    {
+        $facts = $this->permissionFacts();
+
+        return collect($levels)
+            ->map(fn (array $level): array => $this->applyMode($level, $facts))
+            ->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $level
+     * @param  \Illuminate\Support\Collection<string, array{mode: string, granted: int}>  $facts
+     * @return array<string, mixed>
+     */
+    private function applyMode(array $level, \Illuminate\Support\Collection $facts): array
+    {
+        $level['permission_mode'] = $facts[$level['uuid']]['mode'] ?? $level['permission_mode'];
+        $level['granted_count'] = $facts[$level['uuid']]['granted'] ?? 0;
+        $level['children'] = collect($level['children'] ?? [])
+            ->map(function (array $child) use ($facts): array {
+                $child['permission_mode'] = $facts[$child['uuid']]['mode'] ?? $child['permission_mode'];
+                $child['granted_count'] = $facts[$child['uuid']]['granted'] ?? 0;
+
+                return $child;
+            })
+            ->all();
+
+        return $level;
     }
 
     /**
@@ -196,6 +248,14 @@ class UserLevelController extends Controller
         ];
 
         if ($validated['permission_mode'] === 'default') {
+            $builtin = (new UserLevel(['name' => $name]))->builtInPermissions();
+
+            if (! collect($builtin)->contains(true)) {
+                throw ValidationException::withMessages([
+                    'permission_mode' => 'This name has no built-in permissions. Choose override and select at least one.',
+                ]);
+            }
+
             $attributes['permissions'] = null;
             $attributes['mobile_permissions'] = null;
 
@@ -203,12 +263,54 @@ class UserLevelController extends Controller
         }
 
         $website = UserLevelAccess::normalize($validated['permissions'] ?? []);
+
+        if (! collect($website)->contains(true)) {
+            throw ValidationException::withMessages([
+                'permissions' => 'Select at least one permission.',
+            ]);
+        }
+
         $grantMobile = $request->boolean('grant_mobile');
 
         $attributes['permissions'] = $website;
         $attributes['mobile_permissions'] = UserLevelAccess::normalizeMobile($website, $grantMobile ? null : []);
 
         return $attributes;
+    }
+
+    /**
+     * @return list<array{uuid: string, name: string, users_count: int, permission_mode: string, created_on: string|null}>
+     */
+    private function childLevels(UserLevel $level, ?object $row): array
+    {
+        $facts = $this->permissionFacts();
+
+        if ($row) {
+            return collect(UserViews::levelCard($row)['children'])
+                ->map(fn (array $child): array => [
+                    'uuid' => (string) $child['uuid'],
+                    'name' => (string) $child['name'],
+                    'users_count' => (int) $child['users_count'],
+                    'permission_mode' => $facts[$child['uuid']]['mode'] ?? (string) $child['permission_mode'],
+                    'granted_count' => $facts[$child['uuid']]['granted'] ?? 0,
+                    'created_on' => $child['created_on'],
+                ])
+                ->all();
+        }
+
+        return $level->children()
+            ->withCount('users')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (UserLevel $child): array => [
+                'uuid' => $child->uuid,
+                'name' => $child->name,
+                'users_count' => (int) $child->users_count,
+                'permission_mode' => $child->permissionMode(),
+                'granted_count' => $child->grantedPermissionCount(),
+                'created_on' => $child->created_at?->format('m/d/Y'),
+            ])
+            ->all();
     }
 
     /**
@@ -226,7 +328,7 @@ class UserLevelController extends Controller
             'parent_name' => $level->parent?->name,
             'users_count' => (int) ($level->users_count ?? $level->users()->count()),
             'children_count' => (int) ($level->children_count ?? $level->children()->count()),
-            'permission_mode' => $level->usesDefaultPermissions() ? 'default' : 'override',
+            'permission_mode' => $level->permissionMode(),
             'created_on' => $level->created_at?->format('m/d/Y'),
             'updated_on' => $level->updated_at?->format('m/d/Y'),
             'parent' => $level->parent ? [

@@ -28,8 +28,9 @@ test('a super administrator can add update and remove categories and subcategori
         ->post(route('admin.user-levels.store'), [
             'name' => 'Field Lead',
             'kind' => 'category',
-            'permission_mode' => 'default',
+            'permission_mode' => 'override',
             'grant_mobile' => true,
+            'permissions' => ['view-dashboard' => true],
         ])
         ->assertRedirect()
         ->assertSessionHasNoErrors();
@@ -37,8 +38,8 @@ test('a super administrator can add update and remove categories and subcategori
     $category = UserLevel::query()->where('name', 'Field Lead')->firstOrFail();
 
     expect($category->parent_id)->toBeNull()
-        ->and($category->permissions)->toBeNull()
-        ->and($category->usesDefaultPermissions())->toBeTrue();
+        ->and($category->permissionMode())->toBe('override')
+        ->and($category->hasPermission('view-dashboard'))->toBeTrue();
 
     $this->actingAs($superAdmin)
         ->post(route('admin.user-levels.store'), [
@@ -79,12 +80,53 @@ test('a super administrator can add update and remove categories and subcategori
             'name' => 'Field Viewer',
             'kind' => 'subcategory',
             'parent_uuid' => $category->uuid,
+            'permission_mode' => 'override',
+            'permissions' => ['view-dashboard' => false],
+        ])
+        ->assertSessionHasErrors('permissions');
+
+    expect($subcategory->fresh()->hasPermission('view-dashboard'))->toBeTrue();
+
+    $this->actingAs($superAdmin)
+        ->post(route('admin.user-levels.store'), [
+            'name' => UserLevel::EMPLOYEE,
+            'kind' => 'category',
             'permission_mode' => 'default',
         ])
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
-    expect($subcategory->fresh()->usesDefaultPermissions())->toBeTrue();
+    expect(UserLevel::query()->where('name', UserLevel::EMPLOYEE)->firstOrFail()->permissionMode())->toBe('default');
+
+    $this->actingAs($superAdmin)
+        ->post(route('admin.user-levels.store'), [
+            'name' => 'Field Helper',
+            'kind' => 'subcategory',
+            'parent_uuid' => $category->uuid,
+            'permission_mode' => 'override',
+            'grant_mobile' => true,
+            'permissions' => [
+                'view-dashboard' => true,
+                'view-projects' => true,
+            ],
+            'return_to' => $category->uuid,
+        ])
+        ->assertRedirect(route('admin.user-levels.index'))
+        ->assertSessionHas('success');
+
+    $helper = UserLevel::query()->where('name', 'Field Helper')->firstOrFail();
+
+    expect($helper->parent_id)->toBe($category->id)
+        ->and($helper->hasPermission('view-dashboard'))->toBeTrue()
+        ->and($helper->hasPermission('view-projects'))->toBeTrue()
+        ->and($helper->hasPermission('view-bids'))->toBeFalse()
+        ->and($helper->hasMobilePermission('view-projects'))->toBeTrue();
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.user-levels.edit', $category))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('children', fn ($children) => collect($children)->pluck('name')->sort()->values()->all() === ['Field Helper', 'Field Viewer']));
 
     $this->actingAs($superAdmin)
         ->delete(route('admin.user-levels.destroy', $category))
@@ -95,6 +137,13 @@ test('a super administrator can add update and remove categories and subcategori
 
     $this->actingAs($superAdmin)
         ->delete(route('admin.user-levels.destroy', $subcategory))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    $helper = UserLevel::query()->where('name', 'Field Helper')->firstOrFail();
+
+    $this->actingAs($superAdmin)
+        ->delete(route('admin.user-levels.destroy', $helper))
         ->assertRedirect()
         ->assertSessionHas('success');
 

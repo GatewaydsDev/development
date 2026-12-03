@@ -18,24 +18,39 @@ type LevelInput = {
     permissions: Record<string, boolean>;
 };
 
+type ChildLevel = {
+    uuid: string;
+    name: string;
+    users_count: number;
+    permission_mode: 'default' | 'override' | 'none';
+    created_on?: string | null;
+};
+
 export default function Edit({
     level,
     categories,
     permissions,
+    children = [],
 }: {
     level: LevelInput;
     categories: Array<{ uuid: string; name: string }>;
     permissions: Permission[];
+    children?: ChildLevel[];
 }) {
     return (
         <LevelForm
             title={`Update ${level.name}`}
-            description="Change the category, move a subcategory, or switch between default permissions and an override."
+            description={
+                level.kind === 'category'
+                    ? 'Change this category, add a subcategory under it, or switch between default permissions and an override.'
+                    : 'Move this subcategory, or switch between default permissions and an override.'
+            }
             action={route('admin.user-levels.update', level.uuid)}
             method="patch"
             level={level}
             categories={categories}
             permissions={permissions}
+            children={children}
         />
     );
 }

@@ -36,7 +36,8 @@ type LevelRow = {
     locked: boolean;
     parent_name: string | null;
     users_count: number;
-    permission_mode: 'default' | 'override';
+    permission_mode: 'default' | 'override' | 'none';
+    granted_count?: number;
     created_on?: string | null;
     updated_on?: string | null;
     children: LevelRow[];
@@ -58,7 +59,12 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
             categories: levels.length,
             subcategories,
             users: rows.reduce((count, level) => count + level.users_count, 0),
-            overrides: rows.filter((level) => level.permission_mode === 'override').length,
+            defaults: rows
+                .filter((level) => level.permission_mode === 'default')
+                .reduce((count, level) => count + (level.granted_count ?? 0), 0),
+            overrides: rows
+                .filter((level) => level.permission_mode === 'override')
+                .reduce((count, level) => count + (level.granted_count ?? 0), 0),
         };
     }, [levels]);
     const visible = useMemo(
@@ -111,11 +117,12 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
             <Head title="User Levels" />
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                         <Stat icon={LayersIcon} label="Categories" value={totals.categories} tone="emerald" />
                         <Stat icon={FolderTreeIcon} label="Subcategories" value={totals.subcategories} tone="sky" />
                         <Stat icon={UsersIcon} label="Assigned users" value={totals.users} tone="amber" />
-                        <Stat icon={SlidersHorizontalIcon} label="Overrides" value={totals.overrides} tone="violet" />
+                        <Stat icon={ShieldCheckIcon} label="Default permissions" value={totals.defaults} tone="emerald" />
+                        <Stat icon={SlidersHorizontalIcon} label="Override permissions" value={totals.overrides} tone="violet" />
                     </div>
 
                     <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -141,13 +148,15 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
                                     type="button"
                                     onClick={() => setPermissionFilter(value)}
                                     className={cn(
-                                        'h-10 rounded-full border px-3 text-sm font-medium',
+                                        'inline-flex h-10 items-center gap-2 rounded-full border px-3 text-sm font-medium',
                                         permissionFilter === value
                                             ? 'border-emerald-600 bg-emerald-600 text-white'
                                             : 'border-border bg-background text-foreground hover:bg-muted',
                                     )}
                                 >
                                     {label}
+                                    {value === 'default' && <span className="tabular-nums">{totals.defaults.toLocaleString()}</span>}
+                                    {value === 'override' && <span className="tabular-nums">{totals.overrides.toLocaleString()}</span>}
                                 </button>
                             ))}
                         </div>
@@ -271,8 +280,11 @@ function LevelCard({
     last?: boolean;
     onDelete: (level: LevelRow) => void;
 }) {
+    const granted = level.granted_count ?? 0;
+    const permissionLabel = level.permission_mode === 'default' ? 'Default' : level.permission_mode === 'override' ? 'Override' : 'No permissions';
+
     return (
-        <div className={cn('flex flex-wrap items-center justify-between gap-3 px-4 py-4', nested && 'border-t border-border/70')}>
+        <div className={cn('grid items-center gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_8.5rem_11rem_14.5rem]', nested && 'border-t border-border/70')}>
             <div className={cn('relative flex min-w-0 items-center gap-3', nested && 'pl-8')}>
                 {nested && (
                     <>
@@ -294,19 +306,8 @@ function LevelCard({
                     {nested ? <FolderTreeIcon className="size-4" /> : <LayersIcon className="size-4" />}
                 </span>
                 <div className="min-w-0">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
                         <p className="truncate text-sm font-semibold text-foreground">{level.name}</p>
-                        <Badge variant={nested ? 'outline' : 'secondary'}>
-                            {level.kind === 'category' ? 'Category' : 'Subcategory'}
-                        </Badge>
-                        <Badge variant="outline" className="gap-1">
-                            {level.permission_mode === 'default' ? (
-                                <ShieldCheckIcon className="size-3" />
-                            ) : (
-                                <SlidersHorizontalIcon className="size-3" />
-                            )}
-                            {level.permission_mode === 'default' ? 'Default' : 'Override'}
-                        </Badge>
                         {level.locked && (
                             <Badge variant="secondary">
                                 <LockIcon className="size-3" />
@@ -325,7 +326,23 @@ function LevelCard({
                     </p>
                 </div>
             </div>
-            <div className="flex shrink-0 gap-1">
+            <Badge variant={nested ? 'outline' : 'secondary'} className="w-full justify-center">
+                {level.kind === 'category' ? 'Category' : 'Subcategory'}
+            </Badge>
+            <Badge variant="outline" className="w-full justify-center gap-1">
+                {level.permission_mode === 'override' ? (
+                    <SlidersHorizontalIcon className="size-3" />
+                ) : (
+                    <ShieldCheckIcon className="size-3" />
+                )}
+                {permissionLabel}
+                {level.permission_mode !== 'none' && (
+                    <span className="tabular-nums" title={`${granted.toLocaleString()} granted permissions`}>
+                        {granted.toLocaleString()}
+                    </span>
+                )}
+            </Badge>
+            <div className="flex shrink-0 justify-end gap-1">
                 <Button variant="outline" size="sm" asChild>
                     <Link href={route('admin.user-levels.show', level.uuid)} aria-label={`View ${level.name}`}>
                         <EyeIcon data-icon="inline-start" />

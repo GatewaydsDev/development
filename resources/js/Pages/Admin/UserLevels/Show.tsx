@@ -14,7 +14,8 @@ type Level = {
     parent: { uuid: string; name: string } | null;
     users_count: number;
     children_count: number;
-    permission_mode: 'default' | 'override';
+    permission_mode: 'default' | 'override' | 'none';
+    granted_count?: number;
     created_on?: string | null;
     updated_on?: string | null;
     users?: Array<{ uuid: string; name: string; email: string | null; created_on: string | null }>;
@@ -22,7 +23,8 @@ type Level = {
         uuid: string;
         name: string;
         users_count: number;
-        permission_mode: 'default' | 'override';
+        permission_mode: 'default' | 'override' | 'none';
+        granted_count?: number;
         created_on?: string | null;
     }>;
     permission_groups: Array<{
@@ -67,7 +69,12 @@ export default function Show({ level }: { level: Level }) {
                                     <h3 className="text-lg font-semibold text-foreground">{level.name}</h3>
                                     <Badge variant="secondary">{level.kind === 'category' ? 'Category' : 'Subcategory'}</Badge>
                                     <Badge variant="outline">
-                                        {level.permission_mode === 'default' ? 'Default permissions' : 'Permission override'}
+                                        {level.permission_mode === 'default'
+                                            ? 'Default'
+                                            : level.permission_mode === 'override'
+                                              ? 'Override'
+                                              : 'No permissions'}
+                                        {level.permission_mode !== 'none' && ` ${(level.granted_count ?? 0).toLocaleString()}`}
                                     </Badge>
                                     {level.locked && (
                                         <Badge variant="secondary">
@@ -141,7 +148,14 @@ export default function Show({ level }: { level: Level }) {
                                                         {child.created_on ? ` · ${child.created_on}` : ''}
                                                     </span>
                                                 </span>
-                                                <Badge variant="outline">{child.permission_mode === 'default' ? 'Default' : 'Override'}</Badge>
+                                                <Badge variant="outline">
+                                                    {child.permission_mode === 'default'
+                                                        ? 'Default'
+                                                        : child.permission_mode === 'override'
+                                                          ? 'Override'
+                                                          : 'No permissions'}
+                                                    {child.permission_mode !== 'none' && ` ${(child.granted_count ?? 0).toLocaleString()}`}
+                                                </Badge>
                                             </Link>
                                         </li>
                                     ))}
@@ -189,7 +203,9 @@ export default function Show({ level }: { level: Level }) {
                                 <p className="mt-1 text-sm text-muted-foreground">
                                     {level.permission_mode === 'default'
                                         ? 'These come from the built-in default for this level.'
-                                        : 'These are the saved override for this level.'}
+                                        : level.permission_mode === 'override'
+                                          ? 'These are the saved override for this level.'
+                                          : 'No permissions are selected for this level.'}
                                 </p>
                             </div>
                             <Badge variant="outline">{level.permission_groups.length} groups</Badge>
