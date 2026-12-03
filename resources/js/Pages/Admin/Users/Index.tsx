@@ -101,6 +101,12 @@ type UserRow = {
     company_name?: string | null;
     timezone_country?: string | null;
     timezone_city?: string | null;
+    employee?: {
+        uuid: string;
+        name: string;
+        job_title?: string | null;
+        status_label?: string | null;
+    } | null;
     activity?: UserActivityItem[] | null;
 };
 
@@ -1003,6 +1009,12 @@ export default function Index({
                                                     {user.timezone_country && (
                                                         <p className="truncate text-xs text-muted-foreground">
                                                             {user.timezone_country}{user.timezone_city ? ` · ${user.timezone_city}` : ''}
+                                                        </p>
+                                                    )}
+                                                    {user.employee?.name && (
+                                                        <p className="truncate text-xs text-muted-foreground">
+                                                            Employee · {user.employee.name}
+                                                            {user.employee.job_title ? ` · ${user.employee.job_title}` : ''}
                                                         </p>
                                                     )}
                                                 </div>

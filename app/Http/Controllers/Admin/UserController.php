@@ -98,6 +98,13 @@ class UserController extends Controller
             'email' => $user->email,
             'job_title' => $user->job_title,
             ...$this->timezoneFields($user->timezone),
+            'employee' => $user->employee ? [
+                'uuid' => $user->employee->uuid,
+                'name' => $user->employee->fullName(),
+                'job_title' => $user->employee->job_title,
+                'status' => $user->employee->employment_status,
+                'status_label' => Employee::statusLabel($user->employee->employment_status),
+            ] : null,
             'microsoft_mailbox' => $request->user()?->managesMicrosoft365()
                 ? $user->microsoft_mailbox
                 : null,
@@ -188,6 +195,7 @@ class UserController extends Controller
                     'preferredLanguage:id,name,abbreviation',
                     'emails' => fn ($query) => $query->where('is_primary', true),
                     'phones' => fn ($query) => $query->where('is_primary', true),
+                    'employee:id,uuid,user_id,first_name,last_name,job_title,employment_status,email',
                 ])
                 ->when($search !== '', function ($query) use ($search): void {
                     $query->where(function ($query) use ($search): void {
@@ -196,6 +204,11 @@ class UserController extends Controller
                             ->orWhere('email', 'like', "%{$search}%")
                             ->orWhere('company_name', 'like', "%{$search}%")
                             ->orWhere('timezone', 'like', "%{$search}%")
+                            ->orWhereHas('employee', function ($employee) use ($search): void {
+                                $employee->where('first_name', 'like', "%{$search}%")
+                                    ->orWhere('last_name', 'like', "%{$search}%")
+                                    ->orWhere('email', 'like', "%{$search}%");
+                            })
                             ->orWhereHas('emails', fn ($emails) => $emails->where('email', 'like', "%{$search}%"))
                             ->orWhereHas('phones', fn ($phones) => $phones->where('phone', 'like', "%{$search}%"));
                     });
@@ -220,6 +233,7 @@ class UserController extends Controller
             'timezones' => UserTimezones::choices(),
             'userDefaults' => $this->userDefaults($request),
             'clientCompanies' => $this->clientCompanies(),
+            'employees' => $this->employeeChoices(),
         ]);
     }
 
@@ -291,6 +305,40 @@ class UserController extends Controller
             ->all();
     }
 
+    /**
+     * Employees free to connect, plus the employee already connected to this user.
+     *
+     * @return list<array{uuid: string, name: string, email: string|null, job_title: string|null, department: string|null, status: string|null, status_label: string}>
+     */
+    private function employeeChoices(?User $user = null): array
+    {
+        if ($choices = UserViews::employeeChoices($user?->id)) {
+            return $choices;
+        }
+
+        return Employee::query()
+            ->where(function ($query) use ($user): void {
+                $query->whereNull('user_id');
+
+                if ($user !== null) {
+                    $query->orWhere('user_id', $user->id);
+                }
+            })
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get(['uuid', 'first_name', 'last_name', 'email', 'job_title', 'department', 'employment_status'])
+            ->map(fn (Employee $employee): array => [
+                'uuid' => $employee->uuid,
+                'name' => $employee->fullName(),
+                'email' => $employee->email,
+                'job_title' => $employee->job_title,
+                'department' => $employee->department,
+                'status' => $employee->employment_status,
+                'status_label' => Employee::statusLabel($employee->employment_status),
+            ])
+            ->all();
+    }
+
     /** @return array<string, mixed>|null */
     private function clientCompanyPayload(User $user): ?array
     {
@@ -337,6 +385,7 @@ class UserController extends Controller
             }],
             'client_company_name' => ['nullable', 'string', 'max:255'],
             'client_company_master' => ['sometimes', 'boolean'],
+            'employee_uuid' => ['nullable', 'string', Rule::exists('employees', 'uuid')],
         ];
     }
 
@@ -354,6 +403,51 @@ class UserController extends Controller
             throw ValidationException::withMessages([
                 'client_company_uuid' => 'Choose the company this client belongs to, or create a new one.',
             ]);
+        }
+    }
+
+    /** @param array<string, mixed> $validated */
+    private function assertEmployeeLink(?User $user, UserLevel $level, array $validated): void
+    {
+        if ($level->name !== UserLevel::EMPLOYEE) {
+            return;
+        }
+
+        $uuid = $validated['employee_uuid'] ?? null;
+
+        if (blank($uuid)) {
+            throw ValidationException::withMessages([
+                'employee_uuid' => 'Choose the employee this account connects to.',
+            ]);
+        }
+
+        $employee = Employee::query()->where('uuid', $uuid)->first();
+
+        if ($employee !== null && $employee->user_id !== null && $employee->user_id !== $user?->id) {
+            throw ValidationException::withMessages([
+                'employee_uuid' => 'This employee is already connected to another user.',
+            ]);
+        }
+    }
+
+    /** @param array<string, mixed> $validated */
+    private function syncEmployeeLink(User $user, UserLevel $level, array $validated): void
+    {
+        if ($level->name !== UserLevel::EMPLOYEE) {
+            Employee::query()->where('user_id', $user->id)->update(['user_id' => null]);
+
+            return;
+        }
+
+        $uuid = $validated['employee_uuid'] ?? null;
+
+        Employee::query()
+            ->where('user_id', $user->id)
+            ->when(filled($uuid), fn ($query) => $query->where('uuid', '!=', $uuid))
+            ->update(['user_id' => null]);
+
+        if (filled($uuid)) {
+            Employee::query()->where('uuid', $uuid)->update(['user_id' => $user->id]);
         }
     }
 
@@ -450,6 +544,7 @@ class UserController extends Controller
         $level = UserLevel::findOrFail($validated['level_id']);
         $this->assertActorCanAssignLevel($request->user(), $level);
         $this->assertClientCompany($level, $validated);
+        $this->assertEmployeeLink(null, $level, $validated);
 
         DB::transaction(function () use ($request, $validated, $level, $emails, $phones): void {
             $user = User::create([
@@ -474,6 +569,7 @@ class UserController extends Controller
             $this->assignMailbox($request, $user, $validated);
             $this->assignMicrosoftCredentials($request, $user, $validated, $level);
             $this->syncClientCompany($request, $user, $level, $validated);
+            $this->syncEmployeeLink($user, $level, $validated);
         });
 
         return redirect()
@@ -501,6 +597,7 @@ class UserController extends Controller
                 'timezones' => UserTimezones::choices(),
                 'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
                 'clientCompanies' => $this->clientCompanies(),
+                'employees' => $this->employeeChoices($user),
                 'clientCompany' => $fromView['clientCompany'],
                 'managedUser' => $fromView['managedUser'],
             ]);
@@ -522,6 +619,7 @@ class UserController extends Controller
             'timezones' => UserTimezones::choices(),
             'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
             'clientCompanies' => $this->clientCompanies(),
+            'employees' => $this->employeeChoices($user),
             'clientCompany' => $this->clientCompanyPayload($user),
             'managedUser' => [
                 'id' => $user->id,
@@ -548,6 +646,7 @@ class UserController extends Controller
                 'initials' => $user->initials,
                 'date_of_birth' => $user->date_of_birth?->format('m/d/Y'),
                 'timezone' => $user->timezone,
+                'employee_uuid' => $user->employee?->uuid,
                 'language_id' => $user->language_id,
                 'preferred_language' => $user->preferredLanguage
                     ? [
@@ -636,6 +735,7 @@ class UserController extends Controller
         $level = UserLevel::findOrFail($validated['level_id']);
         $this->assertActorCanAssignLevel($request->user(), $level);
         $this->assertClientCompany($level, $validated);
+        $this->assertEmployeeLink($user, $level, $validated);
 
         $user->fill([
             'name' => $validated['name'],
@@ -677,6 +777,7 @@ class UserController extends Controller
             $this->assignMailbox($request, $user, $validated);
             $this->assignMicrosoftCredentials($request, $user, $validated, $level);
             $this->syncClientCompany($request, $user, $level, $validated);
+            $this->syncEmployeeLink($user, $level, $validated);
         });
 
         return redirect()

@@ -37,6 +37,7 @@ type ManagedUser = {
     initials: string;
     date_of_birth: string | null;
     timezone?: string | null;
+    employee_uuid?: string | null;
     language_id: number | null;
     preferred_language: Language | null;
     level_id: number | null;
@@ -66,6 +67,13 @@ type EditProps = {
     positions?: CreatableOption[];
     userDefaults?: UserDefaultsData | null;
     clientCompanies?: { uuid: string; name: string }[];
+    employees?: {
+        uuid: string;
+        name: string;
+        email?: string | null;
+        job_title?: string | null;
+        status_label: string;
+    }[];
     clientCompany?: ClientCompanyTeamData | null;
     managedUser: ManagedUser;
     timezones?: { id: string; country: string; city: string; label: string }[];
@@ -82,6 +90,7 @@ export default function Edit({
     positions = [],
     userDefaults = null,
     clientCompanies = [],
+    employees = [],
     clientCompany = null,
     managedUser,
     timezones = [],
@@ -128,6 +137,7 @@ export default function Edit({
                         timezones={timezones}
                         userDefaults={userDefaults}
                         clientCompanies={clientCompanies}
+                        employees={employees}
                         microsoftSecretSaved={
                             managedUser.microsoft_client_secret_saved ?? false
                         }
@@ -152,6 +162,7 @@ export default function Edit({
                                 managedUser.microsoft_client_secret_id ?? '',
                             date_of_birth: managedUser.date_of_birth ?? '',
                             timezone: managedUser.timezone ?? '',
+                            employee_uuid: managedUser.employee_uuid ?? '',
                             language_id: managedUser.language_id
                                 ? String(managedUser.language_id)
                                 : '',

@@ -77,6 +77,17 @@ class Employee extends Model
         return trim("{$this->first_name} {$this->last_name}");
     }
 
+    public static function statusLabel(?string $status): string
+    {
+        return match ($status) {
+            self::STATUS_ON_LEAVE => 'On leave',
+            self::STATUS_INACTIVE => 'Inactive',
+            self::STATUS_TERMINATED => 'Terminated',
+            self::STATUS_ACTIVE => 'Active',
+            default => $status ? ucfirst(str_replace('_', ' ', $status)) : 'Active',
+        };
+    }
+
     public function jobTitle(): BelongsTo
     {
         return $this->belongsTo(JobTitle::class);

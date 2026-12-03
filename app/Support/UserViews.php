@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Employee;
 use App\Models\RegistrationRequest;
 use App\Models\User;
 use App\Models\UserActivity;
@@ -180,6 +181,7 @@ class UserViews
                 'company_name' => $row->company_name,
                 'job_title' => $row->job_title,
                 'timezone' => $row->timezone ?? null,
+                'employee_uuid' => $row->employee_uuid ?? null,
                 'email' => $row->email,
                 'microsoft_mailbox' => $canManageMicrosoft ? $row->microsoft_mailbox : null,
                 'microsoft_tenant_id' => $canManageMicrosoft ? $row->microsoft_tenant_id : null,
@@ -573,6 +575,67 @@ class UserViews
     }
 
     /**
+     * Employees that can be connected to a user. An employee already connected to someone else is left out.
+     *
+     * @return list<array{uuid: string, name: string, email: string|null, job_title: string|null, department: string|null, status: string|null, status_label: string}>|null
+     */
+    public static function employeeChoices(?int $userId = null): ?array
+    {
+        if (! self::available() || ! self::viewExists('user_employee_options')) {
+            return null;
+        }
+
+        return DB::table('user_employee_options')
+            ->where(function ($query) use ($userId): void {
+                $query->whereNull('user_id');
+
+                if ($userId !== null) {
+                    $query->orWhere('user_id', $userId);
+                }
+            })
+            ->orderBy('name')
+            ->get()
+            ->map(fn (object $employee): array => [
+                'uuid' => $employee->uuid,
+                'name' => $employee->name,
+                'email' => $employee->email,
+                'job_title' => $employee->job_title,
+                'department' => $employee->department,
+                'status' => $employee->employment_status,
+                'status_label' => Employee::statusLabel($employee->employment_status),
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array{uuid: string, name: string, job_title: string|null, status: string|null, status_label: string}|null
+     */
+    private static function employeeLink(object $row): ?array
+    {
+        if (! filled($row->employee_uuid ?? null)) {
+            return null;
+        }
+
+        return [
+            'uuid' => $row->employee_uuid,
+            'name' => trim((string) ($row->employee_name ?? '')),
+            'job_title' => $row->employee_job_title ?? null,
+            'status' => $row->employee_status ?? null,
+            'status_label' => Employee::statusLabel($row->employee_status ?? null),
+        ];
+    }
+
+    private static function viewExists(string $name): bool
+    {
+        $found = DB::select(
+            'select table_name from information_schema.views where table_schema = ? and table_name = ? limit 1',
+            [DB::getDatabaseName(), $name],
+        );
+
+        return $found !== [];
+    }
+
+    /**
      * @return array{timezone: string|null, timezone_country: string|null, timezone_city: string|null}
      */
     private static function timezoneFields(mixed $timezone): array
@@ -602,6 +665,7 @@ class UserViews
             'email' => $row->email,
             'job_title' => $row->job_title,
             ...self::timezoneFields($row->timezone ?? null),
+            'employee' => self::employeeLink($row),
             'microsoft_mailbox' => $canManageMicrosoft ? $row->microsoft_mailbox : null,
             'microsoft_app_ready' => $canManageMicrosoft && $superAdmin && (bool) $row->microsoft_secret_saved,
             'primary_email' => $row->primary_email,
@@ -750,6 +814,8 @@ class UserViews
                 ->orWhere('email', 'like', "%{$search}%")
                 ->orWhere('company_name', 'like', "%{$search}%")
                 ->orWhere('timezone', 'like', "%{$search}%")
+                ->orWhere('employee_name', 'like', "%{$search}%")
+                ->orWhere('employee_email', 'like', "%{$search}%")
                 ->orWhere('emails_text', 'like', "%{$search}%")
                 ->orWhere('phones_text', 'like', "%{$search}%");
         });
