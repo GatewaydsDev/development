@@ -10,16 +10,19 @@ import {
     CardHeader,
     CardTitle,
 } from '@/Components/ui/card';
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
+import { createPortal } from 'react-dom';
 import {
     ActivityIcon,
     ArchiveIcon,
+    ChevronDownIcon,
+    ChevronRightIcon,
     DatabaseIcon,
     LogInIcon,
     MousePointerClickIcon,
     SearchIcon,
 } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 
 type ActivityUser = {
     id: number;
@@ -37,12 +40,23 @@ type UserActivityRow = {
     route_name: string | null;
     method: string | null;
     path: string | null;
+    url: string | null;
     ip_address: string | null;
+    user_agent: string | null;
     subject_type: string | null;
     subject_id: number | null;
     occurred_at: string | null;
     metadata: Record<string, unknown> | null;
+};
+
+type ActivityGroup = {
+    key: string;
     user: ActivityUser | null;
+    events_count: number;
+    latest_at: string | null;
+    latest_action: string | null;
+    latest_page: string | null;
+    activities: UserActivityRow[];
 };
 
 type PaginationLink = {
@@ -52,7 +66,7 @@ type PaginationLink = {
 };
 
 type UserActivitiesPaginator = {
-    data: UserActivityRow[];
+    data: ActivityGroup[];
     current_page: number;
     from: number | null;
     last_page: number;
@@ -86,6 +100,37 @@ const eventLabels: Record<string, string> = {
     record_deleted: 'Deleted',
 };
 
+const groupColumns =
+    'grid-cols-[minmax(14rem,1.4fr)_minmax(6rem,0.5fr)_minmax(12rem,1fr)_minmax(12rem,1fr)_minmax(11rem,0.9fr)]';
+const userColumnCell =
+    'sticky left-0 z-10 flex min-w-0 items-center gap-2 self-stretch bg-card pl-4 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_30%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_30%,var(--card))]';
+const userColumnHead =
+    'absolute inset-y-0 left-0 z-10 flex items-center bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)]';
+
+const browserLabel = (agent: string | null) => {
+    if (!agent) {
+        return 'Unknown';
+    }
+
+    if (agent.includes('Edg/')) {
+        return 'Edge';
+    }
+
+    if (agent.includes('Chrome/')) {
+        return 'Chrome';
+    }
+
+    if (agent.includes('Firefox/')) {
+        return 'Firefox';
+    }
+
+    if (agent.includes('Safari/')) {
+        return 'Safari';
+    }
+
+    return agent.length > 42 ? `${agent.slice(0, 42)}…` : agent;
+};
+
 export default function Index({
     filters,
     archiveCount,
@@ -95,6 +140,84 @@ export default function Index({
 }: IndexProps) {
     const viewingArchive = Boolean(filters.archive);
     const [search, setSearch] = useState(filters.search ?? '');
+    const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+    const tableFrameRef = useRef<HTMLDivElement>(null);
+    const tableBodyRef = useRef<HTMLDivElement>(null);
+    const tableHeaderRef = useRef<HTMLDivElement>(null);
+    const [tableHeader, setTableHeader] = useState({
+        pinned: false,
+        top: 76,
+        left: 0,
+        width: 0,
+        scrollLeft: 0,
+        userWidth: 220,
+        contentWidth: 0,
+        height: 44,
+    });
+
+    useEffect(() => {
+        const frame = tableFrameRef.current;
+        const body = tableBodyRef.current;
+
+        if (!frame || !body) {
+            return;
+        }
+
+        const update = () => {
+            const stickyTop = Number.parseFloat(
+                getComputedStyle(document.documentElement).getPropertyValue('--app-sticky-top'),
+            );
+            const top = Number.isFinite(stickyTop) ? stickyTop : 76;
+            const frameRect = frame.getBoundingClientRect();
+            const bodyRect = body.getBoundingClientRect();
+            const height = tableHeaderRef.current?.offsetHeight ?? 44;
+            const userWidth = body.querySelector<HTMLElement>('[data-user-column]')?.getBoundingClientRect().width ?? 220;
+            const pinned = frameRect.top < top && frameRect.bottom > top + height;
+
+            setTableHeader((current) => {
+                const next = {
+                    pinned,
+                    top,
+                    left: bodyRect.left,
+                    width: bodyRect.width,
+                    scrollLeft: body.scrollLeft,
+                    userWidth,
+                    contentWidth: body.scrollWidth,
+                    height,
+                };
+
+                if (
+                    current.pinned === next.pinned
+                    && Math.abs(current.top - next.top) < 0.5
+                    && Math.abs(current.left - next.left) < 0.5
+                    && Math.abs(current.width - next.width) < 0.5
+                    && Math.abs(current.scrollLeft - next.scrollLeft) < 0.5
+                    && Math.abs(current.userWidth - next.userWidth) < 0.5
+                    && Math.abs(current.contentWidth - next.contentWidth) < 0.5
+                    && Math.abs(current.height - next.height) < 0.5
+                ) {
+                    return current;
+                }
+
+                return next;
+            });
+        };
+
+        update();
+        window.addEventListener('scroll', update, { passive: true });
+        window.addEventListener('resize', update);
+        body.addEventListener('scroll', update, { passive: true });
+        const observer = new ResizeObserver(update);
+        observer.observe(frame);
+        observer.observe(body);
+
+        return () => {
+            window.removeEventListener('scroll', update);
+            window.removeEventListener('resize', update);
+            body.removeEventListener('scroll', update);
+            observer.disconnect();
+        };
+    }, [activities.current_page, activities.data.length]);
 
     const visit = (archive: boolean, nextSearch = search) => {
         router.get(
@@ -301,129 +424,185 @@ export default function Index({
                         </CardHeader>
 
                         <CardContent className="px-3 pb-3 sm:px-6 sm:pb-6">
-                            <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-border">
-                                <div className="min-w-[42rem] sm:min-w-[52rem] md:min-w-[60rem] lg:min-w-full">
-                                <div className="grid grid-cols-[1.1fr_1.3fr_1.2fr_1.3fr_1fr] gap-4 border-b border-border bg-muted/50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                    <div>User</div>
-                                    <div>Activity</div>
-                                    <div>Page / Route</div>
-                                    <div>Record / Request</div>
-                                    <div>Time</div>
-                                </div>
-
-                                {activities.data.length > 0 ? (
-                                    activities.data.map((activity) => (
-                                        <div
-                                            key={activity.id}
-                                            className="border-b border-border last:border-b-0"
-                                        >
-                                            <div className="grid grid-cols-[1.1fr_1.3fr_1.2fr_1.3fr_1fr] items-center gap-4 px-4 py-4">
-                                                <div className="min-w-0">
-                                                    <p className="truncate font-medium text-foreground">
-                                                        {activity.user?.name ??
-                                                            'Deleted user'}
-                                                    </p>
-                                                    <p className="truncate text-sm text-muted-foreground">
-                                                        {activity.user?.email ??
-                                                            'No email available'}
-                                                    </p>
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Last login:{' '}
-                                                        {activity.user
-                                                            ?.last_login_at ??
-                                                            'Never'}
-                                                    </p>
-                                                </div>
-
-                                                <div className="flex flex-col gap-2">
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <Badge variant="outline">
-                                                            {eventLabels[
-                                                                activity
-                                                                    .event_type
-                                                            ] ??
-                                                                activity.event_type}
-                                                        </Badge>
-                                                        <span className="text-sm font-medium text-foreground">
-                                                            {activity.action}
-                                                        </span>
+                            <div ref={tableFrameRef} className="overflow-hidden rounded-lg border border-border">
+                                <div style={tableHeader.pinned ? { height: tableHeader.height } : undefined}>
+                                    {(() => {
+                                        const headerBar = (
+                                            <div
+                                                ref={tableHeaderRef}
+                                                className={`z-30 overflow-hidden border-b border-border bg-muted ${tableHeader.pinned ? 'shadow-md' : ''}`}
+                                                style={tableHeader.pinned ? {
+                                                    position: 'fixed',
+                                                    top: tableHeader.top,
+                                                    left: tableHeader.left,
+                                                    width: tableHeader.width,
+                                                } : undefined}
+                                            >
+                                                <div className="relative">
+                                                    <div
+                                                        className={`grid min-w-[55rem] items-center gap-4 py-3 pr-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground ${groupColumns}`}
+                                                        style={{
+                                                            marginLeft: -tableHeader.scrollLeft,
+                                                            width: tableHeader.contentWidth || undefined,
+                                                        }}
+                                                    >
+                                                        <div className="invisible pl-4">User</div>
+                                                        <div>Events</div>
+                                                        <div>Last activity</div>
+                                                        <div>Last page</div>
+                                                        <div>Last login</div>
                                                     </div>
-                                                    <p className="text-sm text-muted-foreground">
-                                                        {activity.description ??
-                                                            'No description recorded.'}
-                                                    </p>
-                                                    {impersonatorName(activity.metadata) && (
-                                                        <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
-                                                            Impersonated by {impersonatorName(activity.metadata)}
-                                                        </p>
-                                                    )}
-                                                    {metadataSummary(
-                                                        activity.metadata,
-                                                    ) && (
-                                                        <p className="text-xs text-muted-foreground">
-                                                            {metadataSummary(
-                                                                activity.metadata,
-                                                            )}
-                                                        </p>
-                                                    )}
-                                                </div>
-
-                                                <div className="text-sm text-muted-foreground">
-                                                    <span className="block font-medium text-foreground">
-                                                        {activity.page_name ??
-                                                            'Not available'}
-                                                    </span>
-                                                    <span className="block">
-                                                        {activity.route_name ??
-                                                            'No route'}
-                                                    </span>
-                                                </div>
-
-                                                <div className="text-sm text-muted-foreground">
-                                                    <span className="block">
-                                                        {activity.subject_type
-                                                            ? `${activity.subject_type} #${activity.subject_id}`
-                                                            : 'No record linked'}
-                                                    </span>
-                                                    <span className="block">
-                                                        {activity.method
-                                                            ? `${activity.method} ${activity.path}`
-                                                            : (activity.path ??
-                                                              'No request path')}
-                                                    </span>
-                                                    <span className="block">
-                                                        IP:{' '}
-                                                        {activity.ip_address ??
-                                                            'Unknown'}
-                                                    </span>
-                                                </div>
-
-                                                <div className="text-sm text-muted-foreground">
-                                                    {activity.occurred_at ??
-                                                        'Not recorded'}
+                                                    <div className={userColumnHead} style={{ width: tableHeader.userWidth }}>
+                                                        User
+                                                    </div>
                                                 </div>
                                             </div>
+                                        );
+
+                                        return tableHeader.pinned ? createPortal(headerBar, document.body) : headerBar;
+                                    })()}
+                                </div>
+                                <div ref={tableBodyRef} className="overflow-x-auto overscroll-x-contain">
+                                    {activities.data.length > 0 ? (
+                                        activities.data.map((group) => {
+                                            const open = Boolean(openGroups[group.key]);
+
+                                            return (
+                                                <div key={group.key} className="border-b border-border last:border-b-0">
+                                                    <div className="min-w-[55rem]">
+                                                        <div className={`group grid items-center gap-4 py-3 pr-4 ${groupColumns}`}>
+                                                            <div className={userColumnCell} data-user-column>
+                                                                <button
+                                                                    type="button"
+                                                                    className="flex min-w-0 items-center gap-2 text-left"
+                                                                    aria-expanded={open}
+                                                                    onClick={() =>
+                                                                        setOpenGroups((current) => ({
+                                                                            ...current,
+                                                                            [group.key]: !current[group.key],
+                                                                        }))
+                                                                    }
+                                                                >
+                                                                    {open ? (
+                                                                        <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+                                                                    ) : (
+                                                                        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                                                                    )}
+                                                                    <span className="min-w-0">
+                                                                        <span className="block truncate font-medium text-foreground">
+                                                                            {group.user?.name ?? 'Deleted user'}
+                                                                        </span>
+                                                                        <span className="block truncate text-sm text-muted-foreground">
+                                                                            {group.user?.email ?? 'No email available'}
+                                                                        </span>
+                                                                    </span>
+                                                                </button>
+                                                            </div>
+                                                            <div className="text-sm text-foreground">{group.events_count}</div>
+                                                            <div className="min-w-0 text-sm">
+                                                                <p className="truncate font-medium text-foreground">
+                                                                    {group.latest_action ?? 'No action'}
+                                                                </p>
+                                                                <p className="truncate text-muted-foreground">
+                                                                    {group.latest_at ?? 'Not recorded'}
+                                                                </p>
+                                                            </div>
+                                                            <div className="truncate text-sm text-muted-foreground">
+                                                                {group.latest_page ?? 'Not available'}
+                                                            </div>
+                                                            <div className="text-sm text-muted-foreground">
+                                                                {group.user?.last_login_at ?? 'Never'}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    {open && (
+                                                        <div
+                                                            className="sticky left-0 border-t border-border bg-muted/20 p-3"
+                                                            style={{ width: tableHeader.width > 0 ? tableHeader.width : '100%' }}
+                                                        >
+                                                            <p className="mb-2 text-xs text-muted-foreground">
+                                                                Showing {group.activities.length} of {group.events_count} events
+                                                                {group.activities.length < group.events_count
+                                                                    ? ', newest first.'
+                                                                    : '.'}
+                                                            </p>
+                                                            <div className="max-h-[28rem] overflow-auto overscroll-x-contain rounded-md border border-border bg-card">
+                                                                <table className="w-full min-w-[112rem] text-left text-sm">
+                                                                    <thead className="sticky top-0 z-20 bg-muted text-xs uppercase tracking-wide text-muted-foreground">
+                                                                        <tr>
+                                                                            <th className="sticky left-0 z-30 bg-muted px-3 py-2 font-medium">Time</th>
+                                                                            <th className="px-3 py-2 font-medium">Event</th>
+                                                                            <th className="px-3 py-2 font-medium">Action</th>
+                                                                            <th className="min-w-[36rem] px-3 py-2 font-medium">Description</th>
+                                                                            <th className="px-3 py-2 font-medium">Page</th>
+                                                                            <th className="px-3 py-2 font-medium">Route</th>
+                                                                            <th className="px-3 py-2 font-medium">Request</th>
+                                                                            <th className="px-3 py-2 font-medium">URL</th>
+                                                                            <th className="px-3 py-2 font-medium">Record</th>
+                                                                            <th className="px-3 py-2 font-medium">IP</th>
+                                                                            <th className="px-3 py-2 font-medium">Browser</th>
+                                                                            <th className="px-3 py-2 font-medium">Changes</th>
+                                                                        </tr>
+                                                                    </thead>
+                                                                    <tbody>
+                                                                        {group.activities.map((activity) => (
+                                                                            <tr key={activity.id} className="border-t border-border align-top">
+                                                                                <td className="sticky left-0 z-10 whitespace-nowrap bg-card px-3 py-2 text-muted-foreground">
+                                                                                    {activity.occurred_at ?? 'Not recorded'}
+                                                                                </td>
+                                                                                <td className="px-3 py-2">
+                                                                                    <Badge variant="outline">
+                                                                                        {eventLabels[activity.event_type] ?? activity.event_type}
+                                                                                    </Badge>
+                                                                                </td>
+                                                                                <td className="px-3 py-2 font-medium text-foreground">{activity.action}</td>
+                                                                                <td className="min-w-[36rem] whitespace-normal px-3 py-2 leading-relaxed text-muted-foreground">
+                                                                                    {activity.description ?? 'No description recorded.'}
+                                                                                    {impersonatorName(activity.metadata) && (
+                                                                                        <span className="mt-1 block font-medium text-amber-700 dark:text-amber-300">
+                                                                                            Impersonated by {impersonatorName(activity.metadata)}
+                                                                                        </span>
+                                                                                    )}
+                                                                                </td>
+                                                                                <td className="px-3 py-2 text-muted-foreground">{activity.page_name ?? 'Not available'}</td>
+                                                                                <td className="px-3 py-2 text-muted-foreground">{activity.route_name ?? 'No route'}</td>
+                                                                                <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                                                                                    {activity.method ? `${activity.method} ${activity.path ?? ''}` : (activity.path ?? 'No request path')}
+                                                                                </td>
+                                                                                <td className="max-w-xs truncate px-3 py-2 text-muted-foreground">{activity.url ?? 'No URL'}</td>
+                                                                                <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                                                                                    {activity.subject_type ? `${activity.subject_type} #${activity.subject_id}` : 'No record linked'}
+                                                                                </td>
+                                                                                <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{activity.ip_address ?? 'Unknown'}</td>
+                                                                                <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{browserLabel(activity.user_agent)}</td>
+                                                                                <td className="px-3 py-2 text-muted-foreground">{metadataSummary(activity.metadata) ?? 'None'}</td>
+                                                                            </tr>
+                                                                        ))}
+                                                                    </tbody>
+                                                                </table>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })
+                                    ) : (
+                                        <div className="px-4 py-12 text-center">
+                                            <ActivityIcon className="mx-auto size-10 text-muted-foreground" />
+                                            <p className="mt-3 font-medium">No activity found</p>
+                                            <p className="mt-1 text-sm text-muted-foreground">
+                                                {viewingArchive
+                                                    ? 'Nothing in the archive matches this search.'
+                                                    : 'Try another search or wait for new user activity.'}
+                                            </p>
                                         </div>
-                                    ))
-                                ) : (
-                                    <div className="px-4 py-12 text-center">
-                                        <ActivityIcon className="mx-auto size-10 text-muted-foreground" />
-                                        <p className="mt-3 font-medium">
-                                            No activity found
-                                        </p>
-                                        <p className="mt-1 text-sm text-muted-foreground">
-                                            {viewingArchive
-                                                ? 'Nothing in the archive matches this search.'
-                                                : 'Try another search or wait for new user activity.'}
-                                        </p>
-                                    </div>
-                                )}
+                                    )}
                                 </div>
                             </div>
 
                             <PaginationNav
                                 paginator={activities}
-                                itemLabel="events"
+                                itemLabel="users"
                             />
                         </CardContent>
                     </Card>

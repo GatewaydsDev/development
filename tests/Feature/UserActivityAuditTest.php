@@ -111,7 +111,8 @@ test('only super admins can view the user activity audit page', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Admin/UserActivities/Index')
-            ->where('activities.data.0.page_name', 'Dashboard')
+            ->where('activities.data.0.user.name', $admin->name)
+            ->where('activities.data.0.activities.0.page_name', 'Dashboard')
         );
 });
 
@@ -157,7 +158,7 @@ test('activity older than three months is archived and can be viewed separately'
         ->assertInertia(fn (Assert $page) => $page
             ->where('filters.archive', false)
             ->where('archiveCount', 1)
-            ->where('activities.data', fn ($rows) => collect($rows)->pluck('page_name')->contains('Current dashboard')
+            ->where('activities.data.0.activities', fn ($rows) => collect($rows)->pluck('page_name')->contains('Current dashboard')
                 && collect($rows)->pluck('page_name')->doesntContain('Old dashboard'))
         );
 
@@ -166,7 +167,7 @@ test('activity older than three months is archived and can be viewed separately'
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('filters.archive', true)
-            ->where('activities.data.0.page_name', 'Old dashboard')
+            ->where('activities.data.0.activities.0.page_name', 'Old dashboard')
             ->where('activities.total', 1)
         );
 });

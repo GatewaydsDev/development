@@ -7,6 +7,7 @@ use App\Models\RegistrationRequest;
 use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -397,31 +398,82 @@ class UserViews
                     UserActivity::TYPE_RECORD_DELETED,
                 ])->count(),
             ],
-            'activities' => $filtered
+            'activities' => self::activityGroups($request, $filtered),
+        ];
+    }
+
+    /**
+     * @param  \Illuminate\Database\Query\Builder  $filtered
+     */
+    private static function activityGroups(\Illuminate\Http\Request $request, $filtered): LengthAwarePaginator
+    {
+        $perPage = 10;
+        $page = max(1, (int) $request->query('page', 1));
+        $summaries = (clone $filtered)
+            ->selectRaw('user_id, MAX(user_name) as user_name, MAX(user_email) as user_email, MAX(user_last_login_on) as user_last_login_on, COUNT(*) as events_count, MAX(occurred_at) as latest_at')
+            ->groupBy('user_id')
+            ->orderByDesc('latest_at')
+            ->get();
+
+        $groups = $summaries->forPage($page, $perPage)->values()->map(function (object $summary) use ($filtered): array {
+            $events = (clone $filtered)
+                ->when(
+                    $summary->user_id === null,
+                    fn ($query) => $query->whereNull('user_id'),
+                    fn ($query) => $query->where('user_id', $summary->user_id),
+                )
                 ->orderByDesc('occurred_at')
-                ->paginate(15)
-                ->withQueryString()
-                ->through(fn (object $activity): array => [
-                    'id' => (int) $activity->id,
-                    'event_type' => $activity->event_type,
-                    'action' => $activity->action,
-                    'page_name' => $activity->page_name,
-                    'description' => $activity->description,
-                    'route_name' => $activity->route_name,
-                    'method' => $activity->method,
-                    'path' => $activity->path,
-                    'ip_address' => $activity->ip_address,
-                    'subject_type' => $activity->subject_name ?: null,
-                    'subject_id' => $activity->subject_id ? (int) $activity->subject_id : null,
-                    'occurred_at' => $activity->occurred_on,
-                    'metadata' => self::json($activity->metadata) ?: null,
-                    'user' => $activity->user_id ? [
-                        'id' => (int) $activity->user_id,
-                        'name' => $activity->user_name,
-                        'email' => $activity->user_email,
-                        'last_login_at' => $activity->user_last_login_on,
-                    ] : null,
-                ]),
+                ->limit(40)
+                ->get()
+                ->map(fn (object $activity): array => self::activityEvent($activity));
+            $latest = $events->first();
+
+            return [
+                'key' => $summary->user_id === null ? 'deleted' : (string) $summary->user_id,
+                'user' => $summary->user_id ? [
+                    'id' => (int) $summary->user_id,
+                    'name' => $summary->user_name,
+                    'email' => $summary->user_email,
+                    'last_login_at' => $summary->user_last_login_on,
+                ] : null,
+                'events_count' => (int) $summary->events_count,
+                'latest_at' => $latest['occurred_at'] ?? null,
+                'latest_action' => $latest['action'] ?? null,
+                'latest_page' => $latest['page_name'] ?? null,
+                'activities' => $events->all(),
+            ];
+        });
+
+        return new LengthAwarePaginator(
+            $groups->all(),
+            $summaries->count(),
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()],
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function activityEvent(object $activity): array
+    {
+        return [
+            'id' => (int) $activity->id,
+            'event_type' => $activity->event_type,
+            'action' => $activity->action,
+            'page_name' => $activity->page_name,
+            'description' => $activity->description,
+            'route_name' => $activity->route_name,
+            'method' => $activity->method,
+            'path' => $activity->path,
+            'url' => $activity->url ?? null,
+            'ip_address' => $activity->ip_address,
+            'user_agent' => $activity->user_agent ?? null,
+            'subject_type' => $activity->subject_name ?: null,
+            'subject_id' => $activity->subject_id ? (int) $activity->subject_id : null,
+            'occurred_at' => $activity->occurred_on,
+            'metadata' => self::json($activity->metadata) ?: null,
         ];
     }
 
