@@ -76,7 +76,67 @@ class UserViews
             ],
             'clientGroups' => $archived ? [] : self::clientGroups($actor, $search, $canSeeHistory, $canManageMicrosoft),
             'canManageMicrosoft' => $canManageMicrosoft,
+            'statistics' => self::directoryStats($actor),
             'users' => $users,
+        ];
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public static function directoryStats(?User $actor): array
+    {
+        $row = self::visible(DB::table('user_management_listing'), $actor)
+            ->selectRaw(self::directoryStatsSelect().",
+                COUNT(DISTINCT CASE WHEN deleted_at IS NULL AND client_company_id IS NOT NULL THEN client_company_id END) AS client_companies
+            ")
+            ->first();
+
+        return self::directoryStatsPayload($row, (int) ($row->client_companies ?? 0));
+    }
+
+    public static function directoryStatsSelect(): string
+    {
+        return "
+            SUM(CASE WHEN deleted_at IS NULL AND account_status = 'active' THEN 1 ELSE 0 END) AS active,
+            SUM(CASE WHEN deleted_at IS NULL AND account_status = 'blocked' THEN 1 ELSE 0 END) AS blocked,
+            SUM(CASE WHEN deleted_at IS NULL AND account_status = 'deactivated' THEN 1 ELSE 0 END) AS deactivated,
+            SUM(CASE WHEN deleted_at IS NULL AND account_status NOT IN ('active', 'blocked', 'deactivated') THEN 1 ELSE 0 END) AS other_status,
+            SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS archived,
+            SUM(CASE WHEN deleted_at IS NULL AND last_login_at IS NULL THEN 1 ELSE 0 END) AS never_signed_in,
+            SUM(CASE WHEN deleted_at IS NULL AND last_login_device = 'website' THEN 1 ELSE 0 END) AS website,
+            SUM(CASE WHEN deleted_at IS NULL AND last_login_device = 'mobile' THEN 1 ELSE 0 END) AS mobile,
+            SUM(CASE WHEN deleted_at IS NULL AND last_login_device = 'tablet' THEN 1 ELSE 0 END) AS tablet,
+            SUM(CASE WHEN deleted_at IS NULL AND last_login_at IS NOT NULL AND (last_login_device IS NULL OR last_login_device NOT IN ('website', 'mobile', 'tablet')) THEN 1 ELSE 0 END) AS no_device
+        ";
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public static function directoryStatsPayload(?object $row, int $clientCompanies): array
+    {
+        $active = (int) ($row->active ?? 0);
+        $blocked = (int) ($row->blocked ?? 0);
+        $deactivated = (int) ($row->deactivated ?? 0);
+        $other = (int) ($row->other_status ?? 0);
+        $archived = (int) ($row->archived ?? 0);
+
+        return [
+            'active' => $active,
+            'blocked' => $blocked,
+            'deactivated' => $deactivated,
+            'other_status' => $other,
+            'archived' => $archived,
+            'total' => $active + $blocked + $deactivated + $other + $archived,
+            'current' => $active + $blocked + $deactivated + $other,
+            'never_signed_in' => (int) ($row->never_signed_in ?? 0),
+            'website' => (int) ($row->website ?? 0),
+            'mobile' => (int) ($row->mobile ?? 0),
+            'tablet' => (int) ($row->tablet ?? 0),
+            'no_device' => (int) ($row->no_device ?? 0),
+            'client_companies' => $clientCompanies,
+            'pending_signups' => (int) DB::table('registration_requests')->where('status', 'pending')->count(),
         ];
     }
 
@@ -525,7 +585,7 @@ class UserViews
             'uuid' => $row->uuid,
             'name' => $row->name,
             'email' => $row->email,
-            'job_title' => $superAdmin ? $row->job_title : null,
+            'job_title' => $row->job_title,
             'microsoft_mailbox' => $canManageMicrosoft ? $row->microsoft_mailbox : null,
             'microsoft_app_ready' => $canManageMicrosoft && $superAdmin && (bool) $row->microsoft_secret_saved,
             'primary_email' => $row->primary_email,
@@ -571,7 +631,7 @@ class UserViews
     }
 
     /**
-     * @return list<array{event: string, label: string, occurred_on: string}>
+     * @return list<array{event: string, label: string, occurred_on: string, impersonator: string|null}>
      */
     private static function activityItems(mixed $value): array
     {
@@ -591,10 +651,13 @@ class UserViews
                     default => $label !== '' ? $label : 'Opened a page',
                 };
 
+                $impersonator = trim((string) ($item['impersonator'] ?? ''));
+
                 return [
                     'event' => $event,
                     'label' => $text,
                     'occurred_on' => (string) ($item['occurred_on'] ?? ''),
+                    'impersonator' => $impersonator !== '' ? $impersonator : null,
                 ];
             })
             ->values()

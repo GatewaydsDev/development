@@ -425,7 +425,11 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return false;
         }
 
-        if ($permission === 'manage-access' && ! $this->isSuperSalesManager()) {
+        if ($this->isSuperSalesManager() && in_array($permission, UserLevel::SALES_MANAGER_DENIED, true)) {
+            return false;
+        }
+
+        if ($permission === 'manage-access') {
             return false;
         }
 

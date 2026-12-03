@@ -106,6 +106,7 @@ type UserActivityItem = {
     event: string;
     label: string;
     occurred_on: string;
+    impersonator?: string | null;
 };
 
 type ClientGroup = { uuid: string; name: string; members: UserRow[] };
@@ -140,7 +141,69 @@ type IndexProps = {
     blockLogs?: BlockLogRow[];
     registrationRequests?: RegistrationRequestRow[];
     registrationLevels?: { role: string; label: string }[];
+    statistics?: UserDirectoryStats;
 };
+
+type UserDirectoryStats = {
+    active: number;
+    blocked: number;
+    deactivated: number;
+    other_status: number;
+    archived: number;
+    total: number;
+    current: number;
+    never_signed_in: number;
+    website: number;
+    mobile: number;
+    tablet: number;
+    no_device: number;
+    client_companies: number;
+    pending_signups: number;
+};
+
+const emptyStats: UserDirectoryStats = {
+    active: 0,
+    blocked: 0,
+    deactivated: 0,
+    other_status: 0,
+    archived: 0,
+    total: 0,
+    current: 0,
+    never_signed_in: 0,
+    website: 0,
+    mobile: 0,
+    tablet: 0,
+    no_device: 0,
+    client_companies: 0,
+    pending_signups: 0,
+};
+
+function StatGroup({
+    title,
+    hint,
+    items,
+}: {
+    title: string;
+    hint: string;
+    items: { label: string; value: number }[];
+}) {
+    return (
+        <div className="min-w-0 px-4 py-3">
+            <div className="flex items-baseline justify-between gap-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+                <p className="text-xs text-muted-foreground">{hint}</p>
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
+                {items.map((item) => (
+                    <div key={item.label} className="min-w-0">
+                        <dt className="truncate text-[11px] text-muted-foreground">{item.label}</dt>
+                        <dd className="text-lg font-semibold tabular-nums text-foreground">{item.value}</dd>
+                    </div>
+                ))}
+            </dl>
+        </div>
+    );
+}
 
 type RegistrationRequestRow = {
     id: number;
@@ -726,6 +789,9 @@ function UserActivityCell({
                 {preview.map((item, index) => (
                     <li key={`${item.occurred_on}-${index}`} className="min-w-0">
                         <p className="truncate text-sm text-foreground">{item.label}</p>
+                        {item.impersonator ? (
+                            <p className="truncate text-xs font-medium text-amber-700 dark:text-amber-300">Impersonated by {item.impersonator}</p>
+                        ) : null}
                         <p className="truncate text-xs text-muted-foreground">{item.occurred_on}</p>
                     </li>
                 ))}
@@ -751,6 +817,9 @@ function UserActivityCell({
                         {activity.map((item, index) => (
                             <li key={`${item.occurred_on}-${index}`} className="border-b border-border pb-3 last:border-b-0">
                                 <p className="text-sm font-medium text-foreground">{item.label}</p>
+                                {item.impersonator ? (
+                                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Impersonated by {item.impersonator}</p>
+                                ) : null}
                                 <p className="text-xs text-muted-foreground">{item.occurred_on}</p>
                             </li>
                         ))}
@@ -791,6 +860,7 @@ export default function Index({
     blockLogs,
     registrationRequests = [],
     registrationLevels = [],
+    statistics,
 }: IndexProps) {
     const { auth } = usePage<PageProps>().props;
     const canCreateUsers = Boolean(auth.can?.createUsers);
@@ -1107,56 +1177,48 @@ export default function Index({
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div className="grid gap-4 sm:grid-cols-3">
-                        <Card size="sm" className="border-l-4 border-l-emerald-500">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <UsersIcon className="size-4 text-muted-foreground" />
-                                    Total users
-                                </CardTitle>
-                                <CardDescription>
-                                    Current records in the system.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-3xl font-semibold">
-                                    {users.total}
-                                </p>
-                            </CardContent>
-                        </Card>
+                    {(() => {
+                        const stats = { ...emptyStats, ...statistics };
+                        const accounts = [
+                            { label: 'Active', value: stats.active },
+                            { label: 'Blocked', value: stats.blocked },
+                            { label: 'Deactivated', value: stats.deactivated },
+                            ...(stats.other_status > 0 ? [{ label: 'Other', value: stats.other_status }] : []),
+                            { label: 'Archived', value: stats.archived },
+                        ];
+                        const signIns = [
+                            { label: 'Never', value: stats.never_signed_in },
+                            { label: 'Website', value: stats.website },
+                            { label: 'Mobile', value: stats.mobile },
+                            { label: 'Tablet', value: stats.tablet },
+                            { label: 'No device', value: stats.no_device },
+                        ];
 
-                        <Card size="sm" className="border-l-4 border-l-sky-500">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <ShieldIcon className="size-4 text-muted-foreground" />
-                                    Access levels
-                                </CardTitle>
-                                <CardDescription>
-                                    Role-based control is applied by Laravel
-                                    Gates.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <Badge variant="outline">
-                                    Super Admin protected
-                                </Badge>
-                            </CardContent>
-                        </Card>
-
-                        <Card size="sm" className="border-l-4 border-l-amber-500">
-                            <CardHeader>
-                                <CardTitle>Directory range</CardTitle>
-                                <CardDescription>
-                                    Showing the current page of users.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-3xl font-semibold">
-                                    {users.from ?? 0}-{users.to ?? 0}
-                                </p>
-                            </CardContent>
-                        </Card>
-                    </div>
+                        return (
+                            <section className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+                                <div className="grid divide-y md:grid-cols-3 md:divide-x md:divide-y-0">
+                                    <StatGroup
+                                        title="Accounts"
+                                        hint={`${stats.total} ${stats.total === 1 ? 'person' : 'people'}`}
+                                        items={accounts}
+                                    />
+                                    <StatGroup
+                                        title="Last sign-in"
+                                        hint={`${stats.current} current`}
+                                        items={signIns}
+                                    />
+                                    <StatGroup
+                                        title="Directory"
+                                        hint="Outside the account totals"
+                                        items={[
+                                            { label: 'Client companies', value: stats.client_companies },
+                                            { label: 'Pending sign-ups', value: stats.pending_signups },
+                                        ]}
+                                    />
+                                </div>
+                            </section>
+                        );
+                    })()}
 
                     <Card className="shadow-sm">
                         <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">

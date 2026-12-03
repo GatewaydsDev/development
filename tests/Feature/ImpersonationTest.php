@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Models\UserActivity;
 use App\Models\UserLevel;
 use Illuminate\Support\Facades\Http;
 
@@ -18,6 +19,10 @@ test('only the master account can sign in as another user', function () {
     $this->actingAs($master)
         ->post(route('admin.users.impersonate', $master))
         ->assertForbidden();
+
+    $larry->level?->forceFill([
+        'permissions' => array_merge($larry->level->permissions ?? [], ['view-mailbox' => true]),
+    ])->save();
 
     $this->actingAs($master)
         ->post(route('admin.users.impersonate', $larry))
@@ -39,6 +44,14 @@ test('only the master account can sign in as another user', function () {
             ->where('mailbox', 'larryd@gateway-ds.com')
             ->where('impersonation.email', $larry->email)
             ->where('auth.can.impersonateUsers', false));
+
+    $activity = UserActivity::query()->where('user_id', $larry->id)->latest('id')->first();
+
+    expect($activity)->not->toBeNull()
+        ->and($activity->metadata['impersonated'] ?? false)->toBeTrue()
+        ->and($activity->metadata['impersonator_id'] ?? null)->toBe($master->id)
+        ->and($activity->metadata['impersonator_name'] ?? null)->toBe($master->name)
+        ->and($activity->description)->toContain('Impersonated by '.$master->name);
 
     $this->delete(route('impersonation.destroy'))
         ->assertRedirect(route('admin.users.index'));

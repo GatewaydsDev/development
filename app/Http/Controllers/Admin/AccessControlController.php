@@ -188,10 +188,12 @@ class AccessControlController extends Controller
 
                 $permissions = $permissionKeys
                     ->mapWithKeys(fn (string $permission): array => [
-                        $permission => filter_var(
-                            $submittedPermissions[$permission] ?? false,
-                            FILTER_VALIDATE_BOOLEAN,
-                        ),
+                        $permission => $level->name === UserLevel::SUPER_SALES_MANAGER && in_array($permission, UserLevel::SALES_MANAGER_DENIED, true)
+                            ? false
+                            : filter_var(
+                                $submittedPermissions[$permission] ?? false,
+                                FILTER_VALIDATE_BOOLEAN,
+                            ),
                     ])
                     ->all();
 

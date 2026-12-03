@@ -35,7 +35,7 @@ import {
     UserRoundIcon,
     type LucideIcon,
 } from 'lucide-react';
-import {ChangeEvent, FormEventHandler, ReactNode, useEffect, useMemo, useState} from 'react';
+import {ChangeEvent, FormEventHandler, ReactNode, useEffect, useMemo, useRef, useState} from 'react';
 
 type Level = {
     id: number;
@@ -484,6 +484,87 @@ export default function UserForm({
         };
     }, [data.date_of_birth]);
     const hasDateOfBirthError = dateOfBirthFeedback?.type === 'error';
+    const formRef = useRef<HTMLFormElement>(null);
+
+    useEffect(() => {
+        const form = formRef.current;
+
+        if (!form) {
+            return;
+        }
+
+        const frame = window.requestAnimationFrame(() => {
+            const active = document.activeElement;
+
+            if (
+                active instanceof HTMLElement &&
+                active !== document.body &&
+                form.contains(active)
+            ) {
+                return;
+            }
+
+            const fields = form.querySelectorAll<HTMLElement>(
+                'input, select, textarea, button[data-empty="true"]',
+            );
+
+            for (const field of fields) {
+                if (
+                    field instanceof HTMLInputElement &&
+                    [
+                        'hidden',
+                        'file',
+                        'checkbox',
+                        'radio',
+                        'button',
+                        'submit',
+                        'reset',
+                    ].includes(field.type)
+                ) {
+                    continue;
+                }
+
+                if (
+                    (field instanceof HTMLInputElement ||
+                        field instanceof HTMLSelectElement ||
+                        field instanceof HTMLTextAreaElement ||
+                        field instanceof HTMLButtonElement) &&
+                    field.disabled
+                ) {
+                    continue;
+                }
+
+                if (
+                    passwordOptional &&
+                    (field.id === 'password' ||
+                        field.id === 'password_confirmation')
+                ) {
+                    continue;
+                }
+
+                if (field.id === 'microsoft-client-secret') {
+                    continue;
+                }
+
+                const filled =
+                    field instanceof HTMLInputElement ||
+                    field instanceof HTMLTextAreaElement ||
+                    field instanceof HTMLSelectElement
+                        ? field.value.trim() !== ''
+                        : field.dataset.empty !== 'true';
+
+                if (filled) {
+                    continue;
+                }
+
+                field.focus();
+                field.scrollIntoView({block: 'center'});
+                break;
+            }
+        });
+
+        return () => window.cancelAnimationFrame(frame);
+    }, [passwordOptional]);
 
     useEffect(() => {
         const email = data.email.trim();
@@ -554,7 +635,7 @@ export default function UserForm({
                 <CardDescription>{description}</CardDescription>
             </CardHeader>
             <CardContent>
-                <form onSubmit={submit}
+                <form ref={formRef} onSubmit={submit}
                       className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6">
                     <FormActionFab
                         cancelHref={route('admin.users.index')}
@@ -596,6 +677,35 @@ export default function UserForm({
                         </div>
 
                         <div className="grid gap-5 md:grid-cols-2">
+                            <div className="flex flex-col gap-2 md:col-span-2 md:max-w-md">
+                                <InputLabel
+                                    htmlFor="language_id"
+                                    value="Preferred language"
+                                    className="text-emerald-700 dark:text-emerald-300"
+                                />
+                                <select
+                                    id="language_id"
+                                    value={data.language_id}
+                                    onChange={(event) =>
+                                        setData('language_id', event.target.value)
+                                    }
+                                    className="h-11 rounded-md border border-border bg-background px-3 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
+                                >
+                                    <option value="">
+                                        Select a preferred language
+                                    </option>
+                                    {languages.map((language) => (
+                                        <option
+                                            key={language.id}
+                                            value={language.id}
+                                        >
+                                            {language.name} ({language.abbreviation.toUpperCase()})
+                                        </option>
+                                    ))}
+                                </select>
+                                <InputError message={errors.language_id}/>
+                            </div>
+
                             <div className="flex flex-col gap-2">
                                 <InputLabel
                                     htmlFor="name"
@@ -607,7 +717,6 @@ export default function UserForm({
                                     value={data.name}
                                     className="h-11 w-full border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
                                     autoComplete="name"
-                                    isFocused
                                     onChange={(event) =>
                                         setData('name', event.target.value)
                                     }
@@ -636,94 +745,58 @@ export default function UserForm({
                                 <InputError message={errors.company_name}/>
                             </div>
 
-                            {editingSuperAdmin ? (
-                                <div className="flex flex-col gap-2">
-                                    <CreatableSelect
-                                        id="job_title"
-                                        label="Position"
-                                        value={
-                                            selectedPosition
-                                                ? String(selectedPosition.id)
-                                                : ''
-                                        }
-                                        options={positionOptions}
-                                        allowCreate
-                                        showCreateFooter
-                                        entityLabel="position"
-                                        placeholder="Choose a position"
-                                        error={errors.job_title}
-                                        onCreateName={(name) => {
-                                            const position = name
-                                                .trim()
-                                                .slice(0, 80);
-                                            const existing = positionOptions.find(
-                                                (option) =>
-                                                    option.name.toLowerCase() ===
-                                                    position.toLowerCase(),
-                                            );
+                            <div className="flex flex-col gap-2">
+                                <CreatableSelect
+                                    id="job_title"
+                                    label="Job title"
+                                    value={
+                                        selectedPosition
+                                            ? String(selectedPosition.id)
+                                            : ''
+                                    }
+                                    options={positionOptions}
+                                    allowCreate
+                                    showCreateFooter
+                                    entityLabel="job title"
+                                    placeholder="Choose a job title"
+                                    error={errors.job_title}
+                                    onCreateName={(name) => {
+                                        const position = name
+                                            .trim()
+                                            .slice(0, 80);
+                                        const existing = positionOptions.find(
+                                            (option) =>
+                                                option.name.toLowerCase() ===
+                                                position.toLowerCase(),
+                                        );
 
-                                            if (existing) {
-                                                setData(
-                                                    'job_title',
-                                                    existing.name,
-                                                );
-
-                                                return;
-                                            }
-
-                                            setAddedPositions((current) => [
-                                                ...current,
-                                                {id: -Date.now(), name: position},
-                                            ]);
-                                            setData('job_title', position);
-                                        }}
-                                        onChange={(_id, option) =>
+                                        if (existing) {
                                             setData(
                                                 'job_title',
-                                                option?.name ?? '',
-                                            )
-                                        }
-                                    />
-                                    <p className="text-xs text-muted-foreground">
-                                        The email signature uses this full name,
-                                        the primary phone number, and this
-                                        position. The message header uses the
-                                        company logo.
-                                    </p>
-                                </div>
-                            ) : null}
+                                                existing.name,
+                                            );
 
-                            <div className="flex flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="email"
-                                    value="Email Address (Use name)"
-                                    className="text-emerald-700 dark:text-emerald-300"
-                                />
-                                <EmailAddressInput
-                                    id="email"
-                                    value={data.email}
-                                    className="h-11 w-full border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
-                                    onChange={(email) => setData('email', email)}
+                                            return;
+                                        }
+
+                                        setAddedPositions((current) => [
+                                            ...current,
+                                            {id: -Date.now(), name: position},
+                                        ]);
+                                        setData('job_title', position);
+                                    }}
+                                    onChange={(_id, option) =>
+                                        setData(
+                                            'job_title',
+                                            option?.name ?? '',
+                                        )
+                                    }
                                 />
                                 <p className="text-xs text-muted-foreground">
-                                    This address is used to sign in.
+                                    Choose an existing title or add one. The email signature uses this title with the full name and primary phone.
                                 </p>
-                                <InputError message={errors.email}/>
-                                {checkingEmail && (
-                                    <p className="text-sm text-muted-foreground">
-                                        Checking email availability...
-                                    </p>
-                                )}
-                                {emailTaken && !checkingEmail && (
-                                    <p className="text-sm text-destructive">
-                                        This email address has already been taken.
-                                    </p>
-                                )}
                             </div>
 
-                        </div>
-
-                        <div className="grid gap-5 md:grid-cols-2">
                             <div className="flex flex-col gap-2">
                                 <InputLabel
                                     htmlFor="date_of_birth"
@@ -733,7 +806,7 @@ export default function UserForm({
                                 <TextInput
                                     id="date_of_birth"
                                     value={data.date_of_birth}
-                                    className="h-11 w-full border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
+                                    className="h-11 w-40 border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
                                     inputMode="numeric"
                                     maxLength={10}
                                     placeholder="MM/DD/YYYY"
@@ -759,35 +832,6 @@ export default function UserForm({
                                         {dateOfBirthFeedback.message}
                                     </p>
                                 )}
-                            </div>
-
-                            <div className="flex flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="language_id"
-                                    value="Preferred language"
-                                    className="text-emerald-700 dark:text-emerald-300"
-                                />
-                                <select
-                                    id="language_id"
-                                    value={data.language_id}
-                                    onChange={(event) =>
-                                        setData('language_id', event.target.value)
-                                    }
-                                    className="h-11 rounded-md border border-border bg-background px-3 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
-                                >
-                                    <option value="">
-                                        Select a preferred language
-                                    </option>
-                                    {languages.map((language) => (
-                                        <option
-                                            key={language.id}
-                                            value={language.id}
-                                        >
-                                            {language.name} ({language.abbreviation.toUpperCase()})
-                                        </option>
-                                    ))}
-                                </select>
-                                <InputError message={errors.language_id}/>
                             </div>
                         </div>
                     </FormSection>
@@ -1126,9 +1170,36 @@ export default function UserForm({
                     <FormSection icon={KeyRoundIcon} tone="emerald" title="Password"
                                  description={
                                      passwordOptional
-                                         ? 'Leave blank to keep the current password, or set a new one.'
-                                         : 'Choose a password for the first sign-in.'
+                                         ? 'The sign-in address, and a new password if this one should change.'
+                                         : 'The sign-in address and password for the first sign-in.'
                                  }>
+                        <div className="flex max-w-xl flex-col gap-2">
+                            <InputLabel
+                                htmlFor="email"
+                                value="Email Address (User name)"
+                                className="text-emerald-700 dark:text-emerald-300"
+                            />
+                            <EmailAddressInput
+                                id="email"
+                                value={data.email}
+                                className="h-11 w-full border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
+                                onChange={(email) => setData('email', email)}
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                This address is used to sign in.
+                            </p>
+                            <InputError message={errors.email}/>
+                            {checkingEmail && (
+                                <p className="text-sm text-muted-foreground">
+                                    Checking email availability...
+                                </p>
+                            )}
+                            {emailTaken && !checkingEmail && (
+                                <p className="text-sm text-destructive">
+                                    This email address has already been taken.
+                                </p>
+                            )}
+                        </div>
                         <div className="flex flex-wrap items-center gap-2">
                             {userDefaults?.password ? (
                                 <button

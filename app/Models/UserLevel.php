@@ -15,6 +15,15 @@ class UserLevel extends Model
 
     public const SUPER_SALES_MANAGER = 'Super Sales Manager';
 
+    /** @var list<string> */
+    public const SALES_MANAGER_DENIED = [
+        'manage-access',
+        'view-user-activity',
+        'create-users',
+        'update-users',
+        'archive-users',
+    ];
+
     public const SUPER_ADMIN_ALIASES = [
         self::SUPER_ADMIN,
         'Super Administrator',
@@ -86,6 +95,10 @@ class UserLevel extends Model
         }
 
         if ($this->name === self::SUPER_SALES_MANAGER) {
+            if (in_array($permission, self::SALES_MANAGER_DENIED, true)) {
+                return false;
+            }
+
             if (is_array($this->permissions) && array_key_exists($permission, $this->permissions)) {
                 return (bool) $this->permissions[$permission];
             }
@@ -152,7 +165,11 @@ class UserLevel extends Model
             return collect(config('access.permissions', []))
                 ->keys()
                 ->mapWithKeys(fn (string $permission): array => [
-                    $permission => ! in_array($permission, ['view-government-opportunities', 'correct-records'], true),
+                    $permission => ! in_array($permission, [
+                        'view-government-opportunities',
+                        'correct-records',
+                        ...self::SALES_MANAGER_DENIED,
+                    ], true),
                 ])
                 ->all();
         }

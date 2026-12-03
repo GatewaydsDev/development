@@ -134,6 +134,12 @@ export default function Index({
             : null;
     };
 
+    const impersonatorName = (metadata: Record<string, unknown> | null) => {
+        const name = metadata?.impersonator_name;
+
+        return typeof name === 'string' && name.trim() !== '' ? name.trim() : null;
+    };
+
     return (
         <AuthenticatedLayout
             header={
@@ -347,6 +353,11 @@ export default function Index({
                                                     {activity.description ??
                                                         'No description recorded.'}
                                                 </p>
+                                                {impersonatorName(activity.metadata) && (
+                                                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                                                        Impersonated by {impersonatorName(activity.metadata)}
+                                                    </p>
+                                                )}
 
                                                 {metadataSummary(
                                                     activity.metadata,
@@ -468,6 +479,11 @@ export default function Index({
                                                         {activity.description ??
                                                             'No description recorded.'}
                                                     </p>
+                                                    {impersonatorName(activity.metadata) && (
+                                                        <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                                                            Impersonated by {impersonatorName(activity.metadata)}
+                                                        </p>
+                                                    )}
                                                     {metadataSummary(
                                                         activity.metadata,
                                                     ) && (

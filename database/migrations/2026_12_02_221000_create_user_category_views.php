@@ -168,14 +168,16 @@ LEFT JOIN LATERAL (
         'event', recent.event_type,
         'label', recent.label,
         'occurred_on', recent.occurred_on,
-        'sort_at', recent.sort_at
+        'sort_at', recent.sort_at,
+        'impersonator', recent.impersonator
     )), JSON_ARRAY()) AS recent_activity
     FROM (
         SELECT
             a.event_type,
             COALESCE(NULLIF(a.page_name, ''), NULLIF(a.action, ''), a.event_type) AS label,
             DATE_FORMAT(a.occurred_at, '%m/%d/%Y %l:%i %p') AS occurred_on,
-            DATE_FORMAT(a.occurred_at, '%Y-%m-%d %H:%i:%s') AS sort_at
+            DATE_FORMAT(a.occurred_at, '%Y-%m-%d %H:%i:%s') AS sort_at,
+            JSON_UNQUOTE(JSON_EXTRACT(a.metadata, '$.impersonator_name')) AS impersonator
         FROM user_activities a
         WHERE a.user_id = u.id
           AND (

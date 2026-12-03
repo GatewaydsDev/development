@@ -219,3 +219,33 @@ test('a user sharing the owner name is editable by the owner account', function 
 
     $this->actingAs($owner)->get(route('admin.users.edit', $other))->assertOk();
 });
+
+test('a super sales manager can view users but cannot administer them', function () {
+    $level = UserLevel::query()->firstOrCreate(['name' => UserLevel::SUPER_SALES_MANAGER]);
+    $level->forceFill([
+        'permissions' => array_merge($level->defaultPermissions(), [
+            'manage-access' => true,
+            'view-user-activity' => true,
+            'create-users' => true,
+            'update-users' => true,
+            'archive-users' => true,
+        ]),
+    ])->save();
+    $manager = User::factory()->create([
+        'level_id' => $level->id,
+        'role' => 'super_sales_manager',
+        'permission_overrides' => [
+            'manage-access' => true,
+            'create-users' => true,
+            'update-users' => true,
+        ],
+    ]);
+    $target = userWithLevel(UserLevel::USER);
+
+    $this->actingAs($manager)->get(route('admin.users.index'))->assertOk();
+    $this->actingAs($manager)->get(route('admin.users.create'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.users.edit', $target))->assertForbidden();
+    $this->actingAs($manager)->delete(route('admin.users.destroy', $target))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.access-control.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.user-activities.index'))->assertForbidden();
+});

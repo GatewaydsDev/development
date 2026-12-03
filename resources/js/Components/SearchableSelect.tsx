@@ -59,6 +59,9 @@ export default function SearchableSelect({
             <button
                 type="button"
                 id={id}
+                role="combobox"
+                aria-expanded={open}
+                data-empty={selected || selectedLabel ? undefined : 'true'}
                 onClick={() => setOpen((current) => !current)}
                 className="flex h-10 w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 text-left text-sm text-foreground"
             >

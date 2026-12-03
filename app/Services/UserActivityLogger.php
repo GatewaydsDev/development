@@ -31,6 +31,9 @@ class UserActivityLogger
             return null;
         }
 
+        $metadata = $this->withImpersonator($request, $metadata);
+        $description = $this->withImpersonatorDescription($description, $metadata);
+
         return UserActivity::create([
             'user_id' => $user->id,
             'event_type' => $eventType,
@@ -48,6 +51,52 @@ class UserActivityLogger
             'metadata' => $metadata === [] ? null : $metadata,
             'occurred_at' => now(),
         ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     * @return array<string, mixed>
+     */
+    private function withImpersonator(Request $request, array $metadata): array
+    {
+        $impersonatorId = $request->hasSession() ? $request->session()->get('impersonator_id') : null;
+
+        if (! is_numeric($impersonatorId)) {
+            return $metadata;
+        }
+
+        $impersonator = User::query()->find((int) $impersonatorId);
+
+        if (! $impersonator instanceof User) {
+            return $metadata;
+        }
+
+        $metadata['impersonated'] = true;
+        $metadata['impersonator_id'] ??= $impersonator->id;
+        $metadata['impersonator_name'] ??= $impersonator->name;
+        $metadata['impersonator_email'] ??= $impersonator->email;
+
+        return $metadata;
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     */
+    private function withImpersonatorDescription(?string $description, array $metadata): ?string
+    {
+        $name = trim((string) ($metadata['impersonator_name'] ?? ''));
+
+        if ($name === '') {
+            return $description;
+        }
+
+        $note = "Impersonated by {$name}.";
+
+        if ($description !== null && str_contains($description, $note)) {
+            return $description;
+        }
+
+        return trim(($description ?? '').' '.$note);
     }
 
     public function pageName(Request $request): ?string

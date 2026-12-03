@@ -94,7 +94,7 @@ class UserController extends Controller
             'uuid' => $user->uuid,
             'name' => $user->name,
             'email' => $user->email,
-            'job_title' => $this->userIsSuperAdmin($user) ? $user->job_title : null,
+            'job_title' => $user->job_title,
             'microsoft_mailbox' => $request->user()?->managesMicrosoft365()
                 ? $user->microsoft_mailbox
                 : null,
@@ -175,6 +175,7 @@ class UserController extends Controller
             ],
             'clientGroups' => $request->boolean('archived') ? [] : $this->clientGroups($request, $search, $row),
             'canManageMicrosoft' => (bool) $request->user()?->managesMicrosoft365(),
+            'statistics' => $this->directoryStats($request->user()),
             'users' => User::query()
                 ->visibleTo($request->user())
                 ->when($canArchiveUsers && $request->boolean('archived'), fn ($query) => $query->onlyTrashed())
@@ -448,9 +449,7 @@ class UserController extends Controller
             $user = User::create([
                 'name' => $validated['name'],
                 'company_name' => $this->companyName($validated['company_name'] ?? null),
-                'job_title' => $level->isSuperAdminLevel()
-                    ? ($this->position($validated['job_title'] ?? null))
-                    : null,
+                'job_title' => $this->position($validated['job_title'] ?? null),
                 'email' => $validated['email'],
                 'avatar' => $request->hasFile('avatar')
                     ? $request->file('avatar')->store('avatars', 'public')
@@ -630,9 +629,7 @@ class UserController extends Controller
         $user->fill([
             'name' => $validated['name'],
             'company_name' => $this->companyName($validated['company_name'] ?? null),
-            'job_title' => $level->isSuperAdminLevel()
-                ? $this->position($validated['job_title'] ?? null)
-                : null,
+            'job_title' => $this->position($validated['job_title'] ?? null),
             'email' => $validated['email'],
             'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
             'language_id' => $validated['language_id'] ?? null,
@@ -975,7 +972,30 @@ class UserController extends Controller
     }
 
     /**
-     * @return list<array{event: string, label: string, occurred_on: string}>
+     * @return array<string, int>
+     */
+    private function directoryStats(?User $actor): array
+    {
+        if (UserViews::available()) {
+            return UserViews::directoryStats($actor);
+        }
+
+        $row = User::query()
+            ->visibleTo($actor)
+            ->withTrashed()
+            ->selectRaw(UserViews::directoryStatsSelect())
+            ->first();
+
+        $clientCompanies = (int) DB::table('client_company_users')
+            ->whereIn('user_id', User::query()->visibleTo($actor)->select('id'))
+            ->distinct()
+            ->count('client_company_id');
+
+        return UserViews::directoryStatsPayload($row, $clientCompanies);
+    }
+
+    /**
+     * @return list<array{event: string, label: string, occurred_on: string, impersonator: string|null}>
      */
     private function recentActivity(User $user): array
     {
@@ -993,7 +1013,7 @@ class UserController extends Controller
             ->orderByDesc('occurred_at')
             ->orderByDesc('id')
             ->limit(6)
-            ->get(['event_type', 'action', 'page_name', 'occurred_at'])
+            ->get(['event_type', 'action', 'page_name', 'metadata', 'occurred_at'])
             ->map(function (UserActivity $activity): array {
                 $label = trim((string) ($activity->page_name ?: $activity->action));
                 $text = match ($activity->event_type) {
@@ -1003,11 +1023,13 @@ class UserController extends Controller
                     'record_deleted' => $label !== '' ? "Deleted {$label}" : 'Deleted a record',
                     default => $label !== '' ? $label : 'Opened a page',
                 };
+                $impersonator = trim((string) (is_array($activity->metadata) ? ($activity->metadata['impersonator_name'] ?? '') : ''));
 
                 return [
                     'event' => (string) $activity->event_type,
                     'label' => $text,
                     'occurred_on' => $activity->occurred_at?->format('m/d/Y g:i A') ?? '',
+                    'impersonator' => $impersonator !== '' ? $impersonator : null,
                 ];
             })
             ->all();
