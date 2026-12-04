@@ -2938,12 +2938,14 @@ test('a supplier quotation email can be saved and sent to the sales team', funct
         ->patch(route('admin.bid-text-templates.update', $template), [
             'name' => 'Sales review',
             'kind' => 'supplier_quotation_email',
+            'subject' => 'Material quote for the north wing',
             'body' => '<p>Updated review for {{project_name}}.</p>',
         ])
         ->assertRedirect()
         ->assertSessionHas('success');
 
-    expect($template->fresh()->body)->toContain('Updated review');
+    expect($template->fresh()->body)->toContain('Updated review')
+        ->and($template->fresh()->subject)->toBe('Material quote for the north wing');
 
     $this->actingAs($admin)
         ->delete(route('admin.bid-text-templates.destroy', $template))

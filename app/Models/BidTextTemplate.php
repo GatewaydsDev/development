@@ -68,6 +68,7 @@ HTML;
         'uuid',
         'kind',
         'name',
+        'subject',
         'body',
     ];
 

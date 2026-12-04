@@ -374,7 +374,7 @@ export default function Form({
     manufacturers: ManufacturerOption[];
     selectedTakeoffId?: number | null;
     nextQuoteNumber?: string;
-    emailTemplates?: { id: number; uuid: string; name: string; body: string }[];
+    emailTemplates?: { id: number; uuid: string; name: string; subject?: string | null; body: string }[];
     companyName?: string;
     projects?: { id: number; name: string; project_number: string | null; label: string }[];
     sender?: { name: string; title: string; phone: string; email: string; mailbox?: string };
@@ -898,8 +898,8 @@ export default function Form({
             </div>
         }>
             <Head title={quotation ? 'Edit supplier quotation' : 'New supplier quotation'} />
-            <div className="py-6 sm:py-8">
-                <div className="w-full px-4 sm:px-6 lg:px-8">
+            <div className="py-3 sm:py-8">
+                <div className="w-full px-3 sm:px-6 lg:px-8">
                     <Card className="shadow-sm">
                         <CardHeader>
                             <CardTitle>Project</CardTitle>

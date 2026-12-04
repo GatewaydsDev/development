@@ -28,6 +28,7 @@ type SavedEmail = {
     id: number;
     uuid: string;
     name: string;
+    subject?: string | null;
     body: string;
 };
 
@@ -66,7 +67,7 @@ function emailHtml(text: string): string {
         .join('');
 }
 
-const inputClass = 'mt-1 h-11 w-full text-sm';
+const inputClass = 'mt-1 h-11 w-full text-base sm:text-sm';
 
 function nextProjectId(): string {
     return globalThis.crypto?.randomUUID?.() ?? `project-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -141,6 +142,8 @@ export default function RfqSection({
     const [draft, setDraft] = useState(() => startingDraft(sender, values));
     const [savedId, setSavedId] = useState('');
     const [customBody, setCustomBody] = useState<string | null>(null);
+    const [editedHtml, setEditedHtml] = useState<string | null>(null);
+    const [editedSubject, setEditedSubject] = useState<string | null>(null);
     const [copied, setCopied] = useState<'subject' | 'body' | null>(null);
     const [isSaveOpen, setIsSaveOpen] = useState(false);
     const [isImportOpen, setIsImportOpen] = useState(false);
@@ -188,11 +191,20 @@ export default function RfqSection({
     }), [companyName, details.exclusions, details.notes, details.scope, draft, ratings, selectedProject, supplier.company, supplier.contact, supplier.email]);
     const generated = useMemo(() => buildSupplierRfq(addressed), [addressed]);
     const saved = templates.find((template) => String(template.id) === savedId);
-    const email = customBody !== null
-        ? { subject: generated.subject, body: plainEmail(customBody, values) || generated.body }
+    const sourceHtml = customBody !== null
+        ? customBody
         : saved
-            ? { subject: generated.subject, body: plainEmail(saved.body, values) || generated.body }
-            : generated;
+            ? saved.body
+            : emailHtml(generated.body);
+    const messageHtml = editedHtml ?? sourceHtml;
+    const email = {
+        subject: editedSubject ?? (saved?.subject?.trim() || generated.subject),
+        body: plainEmail(messageHtml, values) || generated.body,
+    };
+    const resetEdits = () => {
+        setEditedHtml(null);
+        setEditedSubject(null);
+    };
     const recipients = [
         ...emails.filter((item) => selectedEmailIds.includes(String(item.id))).map((item) => item.email.trim()),
         ...extraEmails,
@@ -269,7 +281,7 @@ export default function RfqSection({
 
         router.post(route('admin.supplier-quotations.send'), {
             subject: email.subject,
-            body: email.body,
+            body: messageHtml,
             recipients,
             files,
             ...(quotationFile && quotationUuid ? { quotation: quotationUuid } : {}),
@@ -286,6 +298,7 @@ export default function RfqSection({
 
     const chooseTemplate = (template: SavedEmail) => {
         setCustomBody(null);
+        resetEdits();
         setSavedId(String(template.id));
         toast.success(`Using “${template.name}”.`);
     };
@@ -299,15 +312,17 @@ export default function RfqSection({
 
                 if (created) {
                     setSavedId(String(created.id));
+                    setEditedHtml(null);
+                    setEditedSubject(null);
                 }
             },
         });
     };
 
-    const saveTemplate = () => {
-        const name = templateName.trim();
+    const saveTemplate = (name?: string) => {
+        const resolvedName = typeof name === 'string' ? name.trim() : templateName.trim();
 
-        if (name === '') {
+        if (resolvedName === '') {
             toast.error('Enter a name for this email.');
             return;
         }
@@ -319,8 +334,9 @@ export default function RfqSection({
 
         setIsSaving(true);
         const payload = {
-            name,
-            body: saved && saved.name.toLowerCase() === name.toLowerCase() ? saved.body : emailHtml(email.body),
+            name: resolvedName,
+            subject: email.subject,
+            body: messageHtml,
             kind: EMAIL_KIND,
         };
         const visit = {
@@ -333,11 +349,11 @@ export default function RfqSection({
             onSuccess: () => {
                 setIsSaving(false);
                 setIsSaveOpen(false);
-                rememberSaved(name);
+                rememberSaved(resolvedName);
             },
         };
 
-        if (saved && saved.name.toLowerCase() === name.toLowerCase()) {
+        if (saved && saved.name.toLowerCase() === resolvedName.toLowerCase()) {
             router.patch(route('admin.bid-text-templates.update', saved.uuid), payload, visit);
             return;
         }
@@ -381,11 +397,13 @@ export default function RfqSection({
                 const flash = (page.props as PageProps).flash;
 
                 if (flash?.importedSupplierQuotationEmail) {
+                    resetEdits();
                     setCustomBody(flash.importedSupplierQuotationEmail);
                     setSavedId('');
                 }
 
                 if (flash?.importedSupplierQuotationEmailTemplateId) {
+                    resetEdits();
                     setCustomBody(null);
                     setSavedId(String(flash.importedSupplierQuotationEmailTemplateId));
                     router.reload({ only: ['emailTemplates'] });
@@ -413,90 +431,104 @@ export default function RfqSection({
             onSuccess: () => {
                 setIsDeleting(false);
                 setIsDeleteOpen(false);
+                resetEdits();
                 setSavedId('');
                 router.reload({ only: ['emailTemplates'] });
             },
         });
     };
 
+    const saveTextChanges = () => {
+        if (saved) {
+            saveTemplate(saved.name);
+            return;
+        }
+
+        setTemplateName('');
+        setIsSaveOpen(true);
+    };
+    const textChanged = editedHtml !== null || editedSubject !== null;
+
     return (
-        <section id="supplier-rfq" className="scroll-mt-24 rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
-            <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+        <section id="supplier-rfq" className="scroll-mt-24 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 sm:p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+            <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
                 <span className="flex size-7 items-center justify-center rounded-md bg-emerald-600 text-white">
                     <MailIcon className="size-4" />
                 </span>
                 Supplier request for quote
             </h3>
-            <p className="mb-4 text-sm text-muted-foreground">Click a saved email to use it. Create, update, and remove emails the same way as bids and quotations.</p>
-            <div className="-mx-1 mt-4 flex min-w-0 items-start gap-4 overflow-x-auto overscroll-x-contain px-1 pt-2 pb-3">
-                <button type="button" className="w-[7.25rem] shrink-0 text-center" onClick={() => {
+            <p className="mb-3 hidden text-sm text-muted-foreground sm:block">Click a saved email to use it. Create, update, and remove emails the same way as bids and quotations.</p>
+            <div className="-mx-1 flex min-w-0 items-start gap-2 overflow-x-auto overscroll-x-contain px-1 pb-2 sm:mt-4 sm:gap-4 sm:pt-2 sm:pb-3">
+                <button type="button" className="w-24 shrink-0 text-center sm:w-[7.25rem]" onClick={() => {
                     setCustomBody(null);
+                    resetEdits();
                     setSavedId('');
                 }}>
                     <span className={cn(
-                        'flex h-36 w-full items-center justify-center rounded-[4px] border-[3px] bg-white p-3 text-center text-xs font-medium leading-4 text-emerald-700 shadow-sm dark:bg-background dark:text-emerald-300',
+                        'flex h-11 w-full items-center justify-center rounded-full border bg-white px-2 text-center text-[11px] font-medium leading-4 text-emerald-700 shadow-sm sm:h-36 sm:rounded-[4px] sm:border-[3px] sm:p-3 sm:text-xs dark:bg-background dark:text-emerald-300',
                         savedId === '' ? 'border-emerald-600 ring-2 ring-emerald-600 ring-offset-2 ring-offset-background' : 'border-emerald-600',
                     )}>
-                        Generated request
+                        <span className="sm:hidden">Generated</span>
+                        <span className="hidden sm:inline">Generated request</span>
                     </span>
-                    <span className="mt-2 block text-xs font-medium leading-4 text-foreground">From these fields</span>
+                    <span className="mt-2 hidden text-xs font-medium leading-4 text-foreground sm:block">From these fields</span>
                 </button>
                 <button
                     type="button"
-                    className="w-[7.25rem] shrink-0 text-center"
+                    className="w-14 shrink-0 text-center sm:w-[7.25rem]"
                     onClick={() => {
                         setTemplateName('');
                         setIsSaveOpen(true);
                     }}
                 >
-                    <span className="flex h-36 w-full items-center justify-center rounded-[4px] border-[3px] border-emerald-600 bg-white p-3 shadow-sm dark:bg-background">
-                        <PlusIcon className="size-7 text-emerald-600 dark:text-emerald-300" />
+                    <span className="flex h-11 w-full items-center justify-center rounded-full border border-emerald-600 bg-white shadow-sm sm:h-36 sm:rounded-[4px] sm:border-[3px] sm:p-3 dark:bg-background">
+                        <PlusIcon className="size-4 text-emerald-600 sm:size-7 dark:text-emerald-300" />
                     </span>
-                    <span className="mt-2 block text-xs font-medium leading-4 text-foreground">Create new</span>
+                    <span className="mt-2 hidden text-xs font-medium leading-4 text-foreground sm:block">Create new</span>
                 </button>
                 {templates.map((template) => {
                     const selected = String(template.id) === savedId;
 
                     return (
-                        <button key={template.id} type="button" aria-pressed={selected} className="w-[7.25rem] shrink-0 text-center" onClick={() => chooseTemplate(template)}>
+                        <button key={template.id} type="button" aria-pressed={selected} className="w-28 shrink-0 text-center sm:w-[7.25rem]" onClick={() => chooseTemplate(template)}>
                             <span className={cn(
-                                'relative block h-36 w-full overflow-hidden rounded-[4px] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.12)] dark:bg-background',
+                                'relative block h-11 w-full overflow-hidden rounded-full bg-white px-3 text-[11px] font-medium leading-4 text-foreground shadow-sm sm:h-36 sm:rounded-[4px] sm:px-0 sm:text-xs dark:bg-background',
                                 selected ? 'ring-2 ring-emerald-600 ring-offset-2 ring-offset-background' : 'border border-border',
                             )}>
+                                <span className="flex h-full items-center justify-center sm:hidden">
+                                    <span className="line-clamp-2">{template.name}</span>
+                                </span>
                                 <span
-                                    className="pointer-events-none absolute left-1.5 top-2 origin-top-left text-left text-[7px] leading-[1.45] text-slate-600 dark:text-slate-300 [&_*]:mt-0 [&_p]:mb-1 [&_strong]:font-semibold"
+                                    className="pointer-events-none absolute left-1.5 top-2 hidden origin-top-left text-left text-[7px] leading-[1.45] text-slate-600 sm:block dark:text-slate-300 [&_*]:mt-0 [&_p]:mb-1 [&_strong]:font-semibold"
                                     style={{ width: 196, transform: 'scale(0.52)' }}
                                     dangerouslySetInnerHTML={{ __html: template.body }}
                                 />
                             </span>
-                            <span className="mt-2 block text-xs font-medium leading-4 text-muted-foreground">{template.name}</span>
+                            <span className="mt-2 hidden text-xs font-medium leading-4 text-muted-foreground sm:block">{template.name}</span>
                         </button>
                     );
                 })}
             </div>
-            <div className="mb-4 flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={() => setIsImportOpen(true)}>
+            <div className="mb-3 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
+                <Button type="button" variant="outline" size="sm" className="h-10 shrink-0 sm:h-8" onClick={() => setIsImportOpen(true)}>
                     <FileUpIcon data-icon="inline-start" />
                     Import text
                 </Button>
-                <Button type="button" variant="outline" onClick={() => {
-                    setTemplateName(saved?.name ?? '');
-                    setIsSaveOpen(true);
-                }}>
+                <Button type="button" variant="outline" size="sm" className="h-10 shrink-0 sm:h-8" disabled={isSaving} onClick={saveTextChanges}>
                     <SaveIcon data-icon="inline-start" />
-                    {saved ? 'Update saved email' : 'Save as reusable text'}
+                    {isSaving ? 'Saving…' : 'Save the text changes'}
                 </Button>
-                <Button type="button" variant="outline" disabled={!saved} onClick={() => setIsDeleteOpen(true)}>
+                <Button type="button" variant="outline" size="sm" className="h-10 shrink-0 sm:h-8" disabled={!saved} onClick={() => setIsDeleteOpen(true)}>
                     <Trash2Icon data-icon="inline-start" />
-                    Delete saved email
+                    Delete
                 </Button>
             </div>
-            <div className="mt-4 grid items-start gap-6 xl:grid-cols-2">
-                    <div className="grid gap-4">
+            <div className="mt-3 flex flex-col-reverse items-start gap-3 sm:mt-4 sm:gap-4 xl:grid xl:grid-cols-2 xl:gap-6">
+                    <div className="grid w-full gap-3 sm:gap-4">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Referral</CardTitle>
-                                <CardDescription>Optional. The recommendation sentence appears only when one of these is filled.</CardDescription>
+                                <CardDescription className="hidden sm:block">Optional. The recommendation sentence appears only when one of these is filled.</CardDescription>
                             </CardHeader>
                             <CardContent className="grid gap-4 sm:grid-cols-2">
                                 <Field label="Referral contact name">
@@ -511,7 +543,7 @@ export default function RfqSection({
                         <Card>
                             <CardHeader>
                                 <CardTitle>Projects</CardTitle>
-                                <CardDescription>The subject uses the project selected above. Add another project when this request covers more than one.</CardDescription>
+                                <CardDescription className="hidden sm:block">The subject uses the project selected above. Add another project when this request covers more than one.</CardDescription>
                             </CardHeader>
                             <CardContent className="grid gap-4">
                                 <div>
@@ -579,7 +611,7 @@ export default function RfqSection({
                                     ) : null}
                                 </div>
                                 {draft.projects.map((project, index) => (
-                                    <div key={project.id} className="grid gap-3 rounded-lg border border-emerald-200 p-4 dark:border-emerald-900">
+                                    <div key={project.id} className="grid gap-3 rounded-lg border border-emerald-200 p-3 dark:border-emerald-900">
                                         <div className="flex items-center justify-between gap-3">
                                             <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">Project {index + 1}</p>
                                             {draft.projects.length > 1 ? (
@@ -722,31 +754,39 @@ export default function RfqSection({
                         </Card>
                     </div>
 
-                    <Card className="xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-auto">
+                    <Card size="sm" className="w-full rounded-2xl shadow-sm xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-auto">
                         <CardHeader>
-                            <CardTitle>Email preview</CardTitle>
-                            <CardDescription>{saved ? `Showing the saved email “${saved.name}”.` : 'The subject and body update as you type.'}</CardDescription>
+                            <CardTitle>Email</CardTitle>
+                            <CardDescription className="hidden sm:block">
+                                {saved
+                                    ? `Edit the subject or the letter, then choose Save the text changes to keep it on “${saved.name}”.`
+                                    : 'Edit the subject or the letter, then choose Save the text changes and give it a name.'}
+                            </CardDescription>
                         </CardHeader>
-                        <CardContent className="grid gap-4">
-                            <div className="flex flex-wrap gap-2">
-                                <Button type="button" variant="outline" onClick={() => void copy('subject')}>
+                        <CardContent className="grid gap-3">
+                            <div className="flex items-start gap-2 border-b border-border pb-2 text-sm sm:hidden">
+                                <span className="shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">To</span>
+                                <p className="min-w-0 flex-1 break-words">{recipients.length > 0 ? recipients.join(', ') : 'Choose who receives this'}</p>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                                <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => void copy('subject')}>
                                     <CopyIcon data-icon="inline-start" />
                                     {copied === 'subject' ? 'Copied' : 'Copy subject'}
                                 </Button>
-                                <Button type="button" variant="outline" onClick={() => void copy('body')}>
+                                <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => void copy('body')}>
                                     <CopyIcon data-icon="inline-start" />
-                                    {copied === 'body' ? 'Copied' : 'Copy email body'}
+                                    {copied === 'body' ? 'Copied' : 'Copy body'}
                                 </Button>
-                                <Button type="button" variant="outline" onClick={copyAndAttach}>
+                                <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={copyAndAttach}>
                                     <PaperclipIcon data-icon="inline-start" />
-                                    Copy and attach items
+                                    Attach items
                                 </Button>
-                                <Button type="button" disabled={isSending || recipients.length === 0 || !sender.mailbox} onClick={sendFromMailbox}>
+                                <Button type="button" size="sm" className="h-11 sm:h-8" disabled={isSending || recipients.length === 0 || !sender.mailbox} onClick={sendFromMailbox}>
                                     <MailIcon data-icon="inline-start" />
-                                    {isSending ? 'Sending…' : 'Send from Microsoft 365'}
+                                    {isSending ? 'Sending…' : 'Send'}
                                 </Button>
                             </div>
-                            <p className="text-sm text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                                 {sender.mailbox ? `Sends from ${sender.mailbox}.` : 'This account has no Microsoft 365 mailbox assigned.'}
                             </p>
                             <div>
@@ -777,12 +817,43 @@ export default function RfqSection({
                                 ) : null}
                             </div>
                             <div>
-                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Subject</p>
-                                <p className="mt-1 text-sm font-medium text-foreground">{email.subject}</p>
+                                <InputLabel htmlFor="supplier-rfq-subject" className="text-emerald-700 dark:text-emerald-300" value="Subject" />
+                                <TextInput
+                                    id="supplier-rfq-subject"
+                                    className={inputClass}
+                                    value={email.subject}
+                                    onChange={(event) => setEditedSubject(event.target.value)}
+                                />
                             </div>
                             <div>
-                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Body</p>
-                                <pre className="mt-1 whitespace-pre-wrap font-sans text-sm leading-6 text-foreground">{email.body}</pre>
+                                <InputLabel htmlFor="supplier-rfq-email" className="text-emerald-700 dark:text-emerald-300" value="Email text" />
+                                <div className="mt-1">
+                                    <RichTextEditor
+                                        id="supplier-rfq-email"
+                                        compact
+                                        showPlaceholders={false}
+                                        value={messageHtml}
+                                        onChange={setEditedHtml}
+                                    />
+                                </div>
+                            </div>
+                            <div className={cn(
+                                'grid gap-2 rounded-xl border p-3',
+                                textChanged
+                                    ? 'border-emerald-600 bg-emerald-600/10'
+                                    : 'border-emerald-200 bg-white dark:border-emerald-900 dark:bg-background',
+                            )}>
+                                {textChanged ? (
+                                    <p className="text-sm font-medium text-emerald-800 dark:text-emerald-200">You changed this text. Save it before you leave.</p>
+                                ) : (
+                                    <p className="hidden text-sm text-muted-foreground sm:block">
+                                        {saved ? `Keeps the subject and letter on “${saved.name}”.` : 'Keeps this subject and letter for the next request.'}
+                                    </p>
+                                )}
+                                <Button type="button" className="h-12 w-full text-base sm:h-9 sm:w-auto sm:text-sm" disabled={isSaving} onClick={saveTextChanges}>
+                                    <SaveIcon data-icon="inline-start" />
+                                    {isSaving ? 'Saving…' : 'Save the text changes'}
+                                </Button>
                             </div>
                         </CardContent>
                     </Card>
@@ -813,7 +884,7 @@ export default function RfqSection({
                         </div>
                         <AlertDialogFooter>
                             <AlertDialogCancel type="button">Cancel</AlertDialogCancel>
-                            <Button type="button" disabled={isSaving} onClick={saveTemplate}>Save text only</Button>
+                            <Button type="button" className="h-11" disabled={isSaving} onClick={() => saveTemplate()}>{isSaving ? 'Saving…' : 'Save the text changes'}</Button>
                         </AlertDialogFooter>
                     </div>
                 </AlertDialogContent>

@@ -326,7 +326,20 @@ class SupplierQuotationController extends Controller
             ]);
         }
 
-        $composed = app(MailboxComposition::class)->apply($sender, $data['body'], 'Text', $attachments);
+        $body = $data['body'];
+        $html = (bool) preg_match('/<[a-z][\s\S]*>/i', $body);
+
+        if ($html) {
+            $body = BidApplicationText::sanitize($body) ?? '';
+        }
+
+        if (trim(strip_tags($body)) === '') {
+            throw ValidationException::withMessages([
+                'body' => 'Write the email before sending it.',
+            ]);
+        }
+
+        $composed = app(MailboxComposition::class)->apply($sender, $body, $html ? 'HTML' : 'Text', $attachments);
 
         try {
             $graph->actingAs($sender)->sendComposed(
@@ -1392,11 +1405,12 @@ class SupplierQuotationController extends Controller
             'emailTemplates' => BidTextTemplate::query()
                 ->where('kind', BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL)
                 ->orderBy('name')
-                ->get(['id', 'uuid', 'name', 'body'])
+                ->get(['id', 'uuid', 'name', 'subject', 'body'])
                 ->map(fn (BidTextTemplate $template): array => [
                     'id' => $template->id,
                     'uuid' => $template->uuid,
                     'name' => $template->name,
+                    'subject' => (string) ($template->subject ?? ''),
                     'body' => $template->body,
                 ])
                 ->values()

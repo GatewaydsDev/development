@@ -211,7 +211,7 @@ class BidCatalogController extends Controller
     {
         $this->authorizeCatalog($request);
 
-        [$name, $body, $kind] = $this->validatedTextTemplate($request);
+        [$name, $body, $kind, $subject] = $this->validatedTextTemplate($request);
 
         $existing = BidTextTemplate::query()
             ->where('kind', $kind)
@@ -219,7 +219,7 @@ class BidCatalogController extends Controller
             ->first();
 
         if ($existing) {
-            $existing->update(['body' => $body]);
+            $existing->update(['body' => $body, 'subject' => $subject]);
 
             return back()->with('success', $this->textTemplateSavedMessage($kind, updated: true));
         }
@@ -227,6 +227,7 @@ class BidCatalogController extends Controller
         BidTextTemplate::create([
             'kind' => $kind,
             'name' => $name,
+            'subject' => $subject,
             'body' => $body,
         ]);
 
@@ -237,7 +238,7 @@ class BidCatalogController extends Controller
     {
         $this->authorizeCatalog($request);
 
-        [$name, $body, $kind] = $this->validatedTextTemplate($request);
+        [$name, $body, $kind, $subject] = $this->validatedTextTemplate($request);
 
         $duplicate = BidTextTemplate::query()
             ->where('kind', $kind)
@@ -261,6 +262,7 @@ class BidCatalogController extends Controller
         $bidTextTemplate->update([
             'kind' => $kind,
             'name' => $name,
+            'subject' => $subject,
             'body' => $body,
         ]);
 
@@ -367,12 +369,13 @@ class BidCatalogController extends Controller
     }
 
     /**
-     * @return array{0: string, 1: string, 2: string}
+     * @return array{0: string, 1: string, 2: string, 3: ?string}
      */
     private function validatedTextTemplate(Request $request): array
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'subject' => ['nullable', 'string', 'max:255'],
             'body' => ['nullable', 'string', 'max:250000'],
             'kind' => ['nullable', 'string', Rule::in(BidTextTemplate::KINDS)],
         ]);
@@ -403,7 +406,9 @@ class BidCatalogController extends Controller
             ]);
         }
 
-        return [trim($validated['name']), $body, $kind];
+        $subject = trim((string) ($validated['subject'] ?? ''));
+
+        return [trim($validated['name']), $body, $kind, $subject !== '' ? $subject : null];
     }
 
     private function textTemplateSavedMessage(string $kind, bool $updated): string
