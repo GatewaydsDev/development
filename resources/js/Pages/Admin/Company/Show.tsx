@@ -18,7 +18,8 @@ import {
     stateInitialsInputClassName,
 } from '@/lib/stateInitials';
 import { cn } from '@/lib/utils';
-import { Head, useForm } from '@inertiajs/react';
+import { PageProps } from '@/types';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { ImageIcon, Trash2Icon } from 'lucide-react';
 import { ChangeEvent, FormEventHandler, useEffect, useState } from 'react';
 
@@ -72,6 +73,9 @@ type CompanyFormData = {
 };
 
 export default function Show({ company }: ShowProps) {
+    const can = usePage<PageProps>().props.auth?.can ?? {};
+    const canSave = company ? Boolean(can.updateCompany) : Boolean(can.createCompany);
+    const canDelete = Boolean(company && can.deleteCompany);
     const [localLogoPreviewUrl, setLocalLogoPreviewUrl] = useState<string | null>(
         null,
     );
@@ -112,10 +116,15 @@ export default function Show({ company }: ShowProps) {
     const submit: FormEventHandler = (event) => {
         event.preventDefault();
 
-        post(route('admin.company.store'), {
-            forceFormData: true,
-            preserveScroll: true,
-        });
+        post(
+            company
+                ? route('admin.company.update', company.uuid)
+                : route('admin.company.store'),
+            {
+                forceFormData: true,
+                preserveScroll: true,
+            },
+        );
     };
 
     const selectLogo = (event: ChangeEvent<HTMLInputElement>) => {
@@ -197,16 +206,51 @@ export default function Show({ company }: ShowProps) {
                                 onSubmit={submit}
                                 className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6"
                             >
-                                <FormActionFab
-                                    form="company-profile-form"
-                                    cancelHref={route('dashboard')}
-                                    saveLabel={
-                                        company
-                                            ? 'Save company data'
-                                            : 'Add company data'
-                                    }
-                                    disabled={processing}
-                                />
+                                {canSave ? (
+                                    <FormActionFab
+                                        form="company-profile-form"
+                                        cancelHref={
+                                            can.viewDashboard
+                                                ? route('dashboard')
+                                                : route('admin.company.show')
+                                        }
+                                        saveLabel={
+                                            company
+                                                ? 'Save company data'
+                                                : 'Add company data'
+                                        }
+                                        disabled={processing}
+                                    />
+                                ) : null}
+                                {canDelete ? (
+                                    <div className="flex justify-end">
+                                        <button
+                                            type="button"
+                                            className="inline-flex min-h-11 items-center gap-2 rounded-md border border-red-300 px-3 text-sm font-medium text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                                            onClick={() => {
+                                                if (
+                                                    window.confirm(
+                                                        'Delete this company profile?',
+                                                    )
+                                                ) {
+                                                    router.delete(
+                                                        route(
+                                                            'admin.company.destroy',
+                                                            company.uuid,
+                                                        ),
+                                                    );
+                                                }
+                                            }}
+                                        >
+                                            <Trash2Icon className="size-4" />
+                                            Delete company
+                                        </button>
+                                    </div>
+                                ) : null}
+                                <fieldset
+                                    disabled={!canSave}
+                                    className="contents"
+                                >
                                 <div className="grid min-w-0 gap-5">
                                     <div className="flex flex-col gap-2">
                                         <InputLabel
@@ -637,6 +681,7 @@ export default function Show({ company }: ShowProps) {
                                     />
                                     Active company record
                                 </label>
+                                </fieldset>
                             </form>
                         </CardContent>
                     </Card>

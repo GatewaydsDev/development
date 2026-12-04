@@ -89,10 +89,13 @@ class ProjectDocument
             'estimatedStart' => $this->dateLabel($this->project->estimated_start_date),
             'estimatedEnd' => $this->dateLabel($this->project->estimated_end_date),
             'showBudget' => $this->showSensitiveFields,
+            'showPrices' => $this->showPrices(),
+            'showRevisions' => $this->showRevisions(),
+            'showAddendums' => $this->showAddendums(),
             'budgetAmount' => $this->showSensitiveFields && $this->project->budget_amount !== null
                 ? $this->money($this->project->budget_amount)
                 : null,
-            'budgetPrices' => $this->showSensitiveFields
+            'budgetPrices' => $this->showPrices()
                 ? $this->project->prices
                     ->map(fn ($price): array => [
                         'label' => $price->label,
@@ -103,9 +106,9 @@ class ProjectDocument
                 : [],
             'contractors' => $this->contractorRows(),
             'scopes' => $this->scopeRows(),
-            'revisions' => $this->revisionRows(),
+            'revisions' => $this->showRevisions() ? $this->revisionRows() : [],
             'bidDates' => $this->bidDateRows(),
-            'addendums' => $this->addendumRows(),
+            'addendums' => $this->showAddendums() ? $this->addendumRows() : [],
             'publicNotes' => $this->plainText($this->project->public_notes),
             'internalNotes' => $this->showSensitiveFields
                 ? $this->plainText($this->project->internal_notes)
@@ -248,7 +251,7 @@ class ProjectDocument
             ['Estimated end', $this->dateLabel($this->project->estimated_end_date) ?: '—'],
         ];
 
-        if ($this->showSensitiveFields && $this->project->prices->isNotEmpty()) {
+        if ($this->showPrices() && $this->project->prices->isNotEmpty()) {
             foreach ($this->project->prices as $price) {
                 $detailRows[] = [$price->label, $this->money($price->amount)];
             }
@@ -258,8 +261,10 @@ class ProjectDocument
 
         $this->addMetaTable($section, $detailRows);
 
+        $revisions = $this->showRevisions() ? $this->revisionRows() : [];
+
+        if ($this->showRevisions()) {
         $section->addText('Revisions', ['bold' => true, 'size' => 13, 'color' => $this->wordColor('brand')]);
-        $revisions = $this->revisionRows();
         if ($revisions === []) {
             $section->addText('No revisions added yet.', ['italic' => true, 'size' => 10, 'color' => '6B7280']);
         } else {
@@ -278,6 +283,7 @@ class ProjectDocument
                 $table->addCell(2800, ['bgColor' => $bg])->addText($revision['user'], ['size' => 9]);
                 $table->addCell(4000, ['bgColor' => $bg])->addText($revision['notes'], ['size' => 9]);
             }
+        }
         }
 
         $section->addTextBreak(1);
@@ -303,8 +309,10 @@ class ProjectDocument
         }
 
         $section->addTextBreak(1);
+        $addendums = $this->showAddendums() ? $this->addendumRows() : [];
+
+        if ($this->showAddendums()) {
         $section->addText('Addendums', ['bold' => true, 'size' => 13, 'color' => $this->wordColor('brand')]);
-        $addendums = $this->addendumRows();
         if ($addendums === []) {
             $section->addText('No addendums added yet.', ['italic' => true, 'size' => 10, 'color' => '6B7280']);
         } else {
@@ -324,6 +332,7 @@ class ProjectDocument
                 $table->addCell(2400, ['bgColor' => $bg])->addText($addendum['document'], ['size' => 9]);
                 $table->addCell(2000, ['bgColor' => $bg])->addText($addendum['user'], ['size' => 9]);
             }
+        }
         }
 
         $section->addTextBreak(1);
@@ -460,6 +469,21 @@ class ProjectDocument
     /**
      * @return list<array{number: string, date: string, user: string, notes: string}>
      */
+    private function showPrices(): bool
+    {
+        return $this->user instanceof User && ProjectAccess::canViewPrices($this->user);
+    }
+
+    private function showRevisions(): bool
+    {
+        return $this->user instanceof User && ProjectAccess::canViewRevisions($this->user);
+    }
+
+    private function showAddendums(): bool
+    {
+        return $this->user instanceof User && ProjectAccess::canViewAddendums($this->user);
+    }
+
     private function revisionRows(): array
     {
         return $this->project->revisions

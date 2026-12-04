@@ -51,14 +51,13 @@ class CompanyController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $company = Company::query()->latest()->first();
-        $validated = $this->validatedCompanyData($request);
+        abort_if(Company::query()->exists(), 403);
 
-        if ($company) {
-            $company->update($this->companyDataWithLogo($request, $company, $validated));
-        } else {
-            Company::create($this->companyDataWithLogo($request, null, $validated));
-        }
+        Company::create($this->companyDataWithLogo(
+            $request,
+            null,
+            $this->validatedCompanyData($request),
+        ));
 
         return redirect()
             ->route('admin.company.show')
@@ -76,6 +75,19 @@ class CompanyController extends Controller
         return redirect()
             ->route('admin.company.show')
             ->with('success', 'Company data updated successfully.');
+    }
+
+    public function destroy(Company $company): RedirectResponse
+    {
+        if ($company->logo_path) {
+            Storage::disk('public')->delete($company->logo_path);
+        }
+
+        $company->delete();
+
+        return redirect()
+            ->route('admin.company.show')
+            ->with('success', 'Company profile deleted.');
     }
 
     /**

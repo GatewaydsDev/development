@@ -165,6 +165,15 @@ class HandleInertiaRequests extends Middleware
                     'viewCompany' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-company')
                         : false,
+                    'createCompany' => $request->user()
+                        ? Gate::forUser($request->user())->allows('create-company')
+                        : false,
+                    'updateCompany' => $request->user()
+                        ? Gate::forUser($request->user())->allows('update-company')
+                        : false,
+                    'deleteCompany' => $request->user()
+                        ? Gate::forUser($request->user())->allows('delete-company')
+                        : false,
                     'manageAccess' => $request->user()
                         ? Gate::forUser($request->user())->allows('manage-access')
                         : false,
@@ -202,6 +211,18 @@ class HandleInertiaRequests extends Middleware
                     'deleteProjects' => $request->user()
                         ? ProjectAccess::canDelete($request->user())
                         : false,
+                    'viewProjectCompanies' => $request->user()
+                        ? ProjectAccess::canViewCompanies($request->user())
+                        : false,
+                    'viewProjectAddendums' => $request->user()
+                        ? ProjectAccess::canViewAddendums($request->user())
+                        : false,
+                    'viewProjectPrices' => $request->user()
+                        ? ProjectAccess::canViewPrices($request->user())
+                        : false,
+                    'viewProjectRevisions' => $request->user()
+                        ? ProjectAccess::canViewRevisions($request->user())
+                        : false,
                     'viewSensitiveProjectFields' => $request->user()
                         ? ProjectAccess::canViewSensitiveFields($request->user())
                         : false,
@@ -219,6 +240,15 @@ class HandleInertiaRequests extends Middleware
                         : false,
                     'deleteBids' => $request->user()
                         ? BidAccess::canDelete($request->user())
+                        : false,
+                    'viewBidPage' => $request->user()
+                        ? BidAccess::canViewPage($request->user())
+                        : false,
+                    'viewBidStages' => $request->user()
+                        ? BidAccess::canViewStages($request->user())
+                        : false,
+                    'viewBidRevisions' => $request->user()
+                        ? BidAccess::canViewRevisions($request->user())
                         : false,
                     'viewQuotations' => $request->user()
                         ? QuotationAccess::canView($request->user())
@@ -327,6 +357,33 @@ class HandleInertiaRequests extends Middleware
                         : false,
                     'viewTakeoffPricing' => $request->user()
                         ? TakeoffAccess::canViewPricing($request->user())
+                        : false,
+                    'viewTakeoffListOpenings' => $request->user()
+                        ? TakeoffAccess::canViewListOpenings($request->user())
+                        : false,
+                    'viewTakeoffListSelling' => $request->user()
+                        ? TakeoffAccess::canViewListSelling($request->user())
+                        : false,
+                    'viewTakeoffDrawings' => $request->user()
+                        ? TakeoffAccess::canViewDrawings($request->user())
+                        : false,
+                    'viewTakeoffPricingMethod' => $request->user()
+                        ? TakeoffAccess::canViewPricingMethod($request->user())
+                        : false,
+                    'viewTakeoffOpenings' => $request->user()
+                        ? TakeoffAccess::canViewOpenings($request->user())
+                        : false,
+                    'viewTakeoffOpeningQuotes' => $request->user()
+                        ? TakeoffAccess::canViewOpeningQuotes($request->user())
+                        : false,
+                    'viewTakeoffOpeningProducts' => $request->user()
+                        ? TakeoffAccess::canViewOpeningProducts($request->user())
+                        : false,
+                    'viewTakeoffSummarization' => $request->user()
+                        ? TakeoffAccess::canViewSummarization($request->user())
+                        : false,
+                    'viewTakeoffRevisions' => $request->user()
+                        ? TakeoffAccess::canViewRevisions($request->user())
                         : false,
                     'exportTakeoffs' => $request->user()
                         ? TakeoffAccess::canExport($request->user())

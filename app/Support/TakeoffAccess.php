@@ -59,4 +59,49 @@ class TakeoffAccess
             && self::canViewPricing($user)
             && QuotationAccess::canUpdate($user);
     }
+
+    public static function canViewListOpenings(User $user): bool
+    {
+        return $user->hasPermission('view-takeoff-list-openings');
+    }
+
+    public static function canViewListSelling(User $user): bool
+    {
+        return $user->hasPermission('view-takeoff-list-selling');
+    }
+
+    public static function canViewDrawings(User $user): bool
+    {
+        return $user->hasPermission('view-takeoff-drawings');
+    }
+
+    public static function canViewPricingMethod(User $user): bool
+    {
+        return $user->hasPermission('view-takeoff-pricing-method');
+    }
+
+    public static function canViewOpenings(User $user): bool
+    {
+        return $user->hasPermission('view-takeoff-openings');
+    }
+
+    public static function canViewOpeningQuotes(User $user): bool
+    {
+        return $user->hasPermission('view-takeoff-opening-quotes');
+    }
+
+    public static function canViewOpeningProducts(User $user): bool
+    {
+        return $user->hasPermission('view-takeoff-opening-products');
+    }
+
+    public static function canViewSummarization(User $user): bool
+    {
+        return $user->hasPermission('view-takeoff-summarization');
+    }
+
+    public static function canViewRevisions(User $user): bool
+    {
+        return $user->hasPermission('view-takeoff-revisions');
+    }
 }

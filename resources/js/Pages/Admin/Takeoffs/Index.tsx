@@ -91,8 +91,8 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                                 <th className="px-3 py-2">Revision</th>
                                 <th className="px-3 py-2">Status</th>
                                 <th className="px-3 py-2">Next step</th>
-                                <th className="px-3 py-2">Openings</th>
-                                <th className="px-3 py-2">Estimated selling</th>
+                                {can.viewListOpenings ? <th className="px-3 py-2">Openings</th> : null}
+                                {can.viewListSelling ? <th className="px-3 py-2">Estimated selling</th> : null}
                                 <th className="px-3 py-2">Updated</th>
                             </tr>
                         </thead>
@@ -108,19 +108,21 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                                     <td className="px-3 py-2">
                                         <Link className="font-medium text-emerald-800 dark:text-emerald-200" href={route('admin.takeoffs.show', takeoff.uuid)}>{takeoff.guide?.next ?? 'Open the takeoff'}</Link>
                                     </td>
-                                    <td className="px-3 py-2">{takeoff.opening_count}</td>
-                                    <td className="px-3 py-2">
-                                        {takeoff.estimate ? (
-                                            <span title={`Estimated cost ${money(takeoff.estimate.cost)}, profit ${money(takeoff.estimate.profit)}, margin ${marginLabel(takeoff.estimate.margin)}`}>
-                                                {money(takeoff.estimate.selling)}
-                                            </span>
-                                        ) : '—'}
-                                    </td>
+                                    {can.viewListOpenings ? <td className="px-3 py-2">{takeoff.opening_count ?? '—'}</td> : null}
+                                    {can.viewListSelling ? (
+                                        <td className="px-3 py-2">
+                                            {takeoff.estimate ? (
+                                                <span title={`Estimated cost ${money(takeoff.estimate.cost)}, profit ${money(takeoff.estimate.profit)}, margin ${marginLabel(takeoff.estimate.margin)}`}>
+                                                    {money(takeoff.estimate.selling)}
+                                                </span>
+                                            ) : '—'}
+                                        </td>
+                                    ) : null}
                                     <td className="px-3 py-2">{takeoff.updated_at || '—'}</td>
                                 </tr>
                             ))}
                             {takeoffs.data.length === 0 ? (
-                                <tr><td className="px-3 py-6 text-muted-foreground" colSpan={8}>No takeoffs yet.</td></tr>
+                                <tr><td className="px-3 py-6 text-muted-foreground" colSpan={6 + (can.viewListOpenings ? 1 : 0) + (can.viewListSelling ? 1 : 0)}>No takeoffs yet.</td></tr>
                             ) : null}
                         </tbody>
                     </table>

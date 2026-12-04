@@ -67,7 +67,7 @@ class BidController extends Controller
                 'highlight' => $highlight !== '' ? $highlight : null,
             ],
             'options' => $this->options($request->user()),
-            'summary' => $this->bidStageSummary($listingQuery),
+            'summary' => $this->bidStageSummary($listingQuery, $request->user()),
             'bids' => (clone $listingQuery)
                 ->when($highlight !== '', function ($query) use ($highlight): void {
                     $query->orderByRaw('CASE WHEN uuid = ? THEN 0 ELSE 1 END', [$highlight]);
@@ -136,15 +136,11 @@ class BidController extends Controller
                 'project_id' => $validated['project_id'],
                 'quotation_id' => $validated['quotation_id'] ?? null,
                 'assigned_to' => $validated['assigned_to'] ?? null,
-                'notes' => $this->shippingText($validated),
-                'bid_shipping_text_template_id' => $validated['bid_shipping_text_template_id'] ?? null,
                 'bid_scope_text_template_id' => $validated['bid_scope_text_template_id'] ?? null,
-                'print_layout_id' => $validated['print_layout_id'] ?? null,
-                'print_layout_version' => $validated['print_layout_version'] ?? null,
-                'layout_elements' => $validated['layout_elements'] ?? null,
                 'include_signature' => $validated['include_signature'] ?? true,
                 'scope_of_work_text' => $this->scopeOfWorkText($validated),
                 'created_by' => $request->user()->id,
+                ...$this->bidPageAttributes($request->user(), $validated),
             ]);
 
             $this->syncBidRelations($bid, $validated, $request->user());
@@ -240,14 +236,10 @@ class BidController extends Controller
                 'project_id' => $validated['project_id'],
                 'quotation_id' => $validated['quotation_id'] ?? null,
                 'assigned_to' => $validated['assigned_to'] ?? null,
-                'notes' => $this->shippingText($validated, $bid),
-                'bid_shipping_text_template_id' => $validated['bid_shipping_text_template_id'] ?? null,
                 'bid_scope_text_template_id' => $validated['bid_scope_text_template_id'] ?? null,
-                'print_layout_id' => $validated['print_layout_id'] ?? null,
-                'print_layout_version' => $validated['print_layout_version'] ?? $bid->print_layout_version,
-                'layout_elements' => array_key_exists('layout_elements', $validated) ? $validated['layout_elements'] : $bid->layout_elements,
                 'include_signature' => $validated['include_signature'] ?? $bid->include_signature,
                 'scope_of_work_text' => $this->scopeOfWorkText($validated, $bid),
+                ...$this->bidPageAttributes($request->user(), $validated, $bid),
             ])->save();
 
             $this->syncBidRelations($bid, $validated, $request->user());
@@ -264,7 +256,10 @@ class BidController extends Controller
 
     public function autosave(Request $request, Bid $bid): JsonResponse
     {
-        abort_unless(BidAccess::canUpdate($request->user()), 403);
+        abort_unless(
+            BidAccess::canUpdate($request->user()) && BidAccess::canViewPage($request->user()),
+            403,
+        );
 
         $validated = $request->validate([
             'notes' => ['nullable', 'string', 'max:250000'],
@@ -312,6 +307,12 @@ class BidController extends Controller
      */
     public function validatedBid(Request $request, ?Bid $bid = null): array
     {
+        $user = $request->user();
+
+        if ($user instanceof User) {
+            $this->dropHiddenBidSections($request, $user);
+        }
+
         $validated = $request->validate([
             'project_id' => ['required', 'integer', Rule::exists(Project::class, 'id')],
             'project_price_ids' => ['nullable', 'array'],
@@ -511,11 +512,14 @@ class BidController extends Controller
             );
         }
 
-        $this->syncRevisions($bid, $validated['revisions'] ?? [], $user);
+        if (array_key_exists('revisions', $validated) && BidAccess::canViewRevisions($user)) {
+            $this->syncRevisions($bid, $validated['revisions'], $user);
+        }
 
         $stageIds = [];
 
-        foreach (array_values($validated['stages'] ?? []) as $index => $stage) {
+        if (array_key_exists('stages', $validated) && BidAccess::canViewStages($user)) {
+        foreach (array_values($validated['stages']) as $index => $stage) {
             $record = BidStage::query()->create([
                 'bid_id' => $bid->id,
                 'bid_stage_type_id' => $stage['stage_type_id'],
@@ -530,6 +534,7 @@ class BidController extends Controller
             ->where('bid_id', $bid->id)
             ->whereNotIn('id', $stageIds)
             ->delete();
+        }
 
         $scopeIds = [];
 
@@ -837,9 +842,13 @@ class BidController extends Controller
     /**
      * @return array<string, mixed>
      */
-    public function bidPayload(Bid $bid, bool $summary = false): array
+    public function bidPayload(Bid $bid, bool $summary = false, ?User $user = null): array
     {
-        $currentStage = $bid->stages->last();
+        $user ??= auth()->user();
+        $showPage = $user instanceof User && BidAccess::canViewPage($user);
+        $showStages = $user instanceof User && BidAccess::canViewStages($user);
+        $showRevisions = $user instanceof User && BidAccess::canViewRevisions($user);
+        $currentStage = $showStages ? $bid->stages->last() : null;
         $bid->loadMissing('quotation', 'assignee:id,name', 'revisions.user:id,name');
 
         if (! $summary) {
@@ -849,12 +858,12 @@ class BidController extends Controller
         return [
             'id' => $bid->id,
             'uuid' => $bid->uuid,
-            'notes' => $summary ? null : BidApplicationText::sanitize($bid->notes),
-            'bid_shipping_text_template_id' => $summary ? null : $bid->bid_shipping_text_template_id,
+            'notes' => $summary || ! $showPage ? null : BidApplicationText::sanitize($bid->notes),
+            'bid_shipping_text_template_id' => $summary || ! $showPage ? null : $bid->bid_shipping_text_template_id,
             'bid_scope_text_template_id' => $summary ? null : $bid->bid_scope_text_template_id,
-            'print_layout_id' => $summary ? null : $bid->print_layout_id,
-            'print_layout_version' => $summary ? null : $bid->print_layout_version,
-            'layout_elements' => $summary ? null : $bid->layout_elements,
+            'print_layout_id' => $summary || ! $showPage ? null : $bid->print_layout_id,
+            'print_layout_version' => $summary || ! $showPage ? null : $bid->print_layout_version,
+            'layout_elements' => $summary || ! $showPage ? null : $bid->layout_elements,
             'include_signature' => $bid->include_signature,
             'project_price_ids' => $summary
                 ? []
@@ -908,7 +917,7 @@ class BidController extends Controller
             ],
             'current_stage' => $currentStage?->type?->name,
             'latest_total' => number_format($bid->latestTotal(), 2, '.', ''),
-            'revisions' => $summary
+            'revisions' => $summary || ! $showRevisions
                 ? []
                 : $bid->revisions
                     ->map(fn (BidRevision $revision): array => [
@@ -926,7 +935,8 @@ class BidController extends Controller
                     ])
                     ->values()
                     ->all(),
-            'stages' => $bid->stages
+            'stages' => $showStages
+                ? $bid->stages
                 ->map(fn (BidStage $stage): array => [
                     'id' => $stage->id,
                     'stage_type_id' => $stage->bid_stage_type_id,
@@ -935,7 +945,8 @@ class BidController extends Controller
                     'notes' => $summary ? null : $stage->notes,
                 ])
                 ->values()
-                ->all(),
+                ->all()
+                : [],
             'scopes' => $bid->scopes
                 ->map(fn (BidScope $scope): array => [
                     'id' => $scope->id,
@@ -1454,6 +1465,9 @@ class BidController extends Controller
                 'create' => $user ? BidAccess::canCreate($user) : false,
                 'update' => $user ? BidAccess::canUpdate($user) : false,
                 'delete' => $user ? BidAccess::canDelete($user) : false,
+                'viewPage' => $user ? BidAccess::canViewPage($user) : false,
+                'viewStages' => $user ? BidAccess::canViewStages($user) : false,
+                'viewRevisions' => $user ? BidAccess::canViewRevisions($user) : false,
             ],
         ];
     }
@@ -1516,8 +1530,19 @@ class BidController extends Controller
      * @param  Builder<Bid>  $query
      * @return array{stages: list<array{stage: string, count: int, total_amount: float, formatted_total: string}>, total_count: int, total_amount: float, formatted_total_amount: string}
      */
-    private function bidStageSummary(Builder $query): array
+    private function bidStageSummary(Builder $query, ?User $user = null): array
     {
+        if (! $user instanceof User || ! BidAccess::canViewStages($user)) {
+            $count = (clone $query)->count();
+
+            return [
+                'stages' => [],
+                'total_count' => $count,
+                'total_amount' => 0,
+                'formatted_total_amount' => '$0.00',
+            ];
+        }
+
         $allBids = (clone $query)->get();
 
         $stageGroups = $allBids
@@ -1556,5 +1581,43 @@ class BidController extends Controller
             'total_amount' => $overallTotalAmount,
             'formatted_total_amount' => '$'.number_format($overallTotalAmount, 2),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function bidPageAttributes(User $user, array $validated, ?Bid $bid = null): array
+    {
+        if (! BidAccess::canViewPage($user)) {
+            return [];
+        }
+
+        return [
+            'notes' => $this->shippingText($validated, $bid),
+            'bid_shipping_text_template_id' => $validated['bid_shipping_text_template_id'] ?? null,
+            'print_layout_id' => $validated['print_layout_id'] ?? null,
+            'print_layout_version' => $validated['print_layout_version'] ?? $bid?->print_layout_version,
+            'layout_elements' => array_key_exists('layout_elements', $validated)
+                ? $validated['layout_elements']
+                : $bid?->layout_elements,
+        ];
+    }
+
+    private function dropHiddenBidSections(Request $request, User $user): void
+    {
+        if (! BidAccess::canViewPage($user)) {
+            foreach (['notes', 'bid_shipping_text_template_id', 'print_layout_id', 'print_layout_version', 'layout_elements'] as $field) {
+                $request->request->remove($field);
+            }
+        }
+
+        if (! BidAccess::canViewStages($user)) {
+            $request->request->remove('stages');
+        }
+
+        if (! BidAccess::canViewRevisions($user)) {
+            $request->request->remove('revisions');
+        }
     }
 }

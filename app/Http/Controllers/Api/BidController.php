@@ -145,6 +145,9 @@ class BidController extends Controller
             'create' => UserPrivileges::allows($user, 'create-bids'),
             'update' => UserPrivileges::allows($user, 'update-bids'),
             'delete' => UserPrivileges::allows($user, 'delete-bids'),
+            'viewPage' => UserPrivileges::allows($user, 'view-bid-page'),
+            'viewStages' => UserPrivileges::allows($user, 'view-bid-stages'),
+            'viewRevisions' => UserPrivileges::allows($user, 'view-bid-revisions'),
         ];
     }
 

@@ -79,6 +79,9 @@ export type BidCapabilities = {
     create: boolean;
     update: boolean;
     delete: boolean;
+    viewPage: boolean;
+    viewStages: boolean;
+    viewRevisions: boolean;
 };
 
 export type BidQuotationLineOption = {

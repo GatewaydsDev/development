@@ -330,6 +330,15 @@ export type TakeoffAbilities = {
     pricing: boolean;
     export: boolean;
     convert: boolean;
+    viewListOpenings: boolean;
+    viewListSelling: boolean;
+    viewDrawings: boolean;
+    viewPricingMethod: boolean;
+    viewOpenings: boolean;
+    viewOpeningQuotes: boolean;
+    viewOpeningProducts: boolean;
+    viewSummarization: boolean;
+    viewRevisions: boolean;
 };
 
 export type AssemblyTemplate = {

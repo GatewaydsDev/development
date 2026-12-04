@@ -500,7 +500,7 @@
                         <span class="meta-label">Assigned to</span>
                         <span class="meta-value">{{ $assignee ?: 'Not added yet' }}</span>
                     </td>
-                    @if ($showBudget)
+                    @if ($showPrices)
                         <td>
                             <span class="meta-label">Prices</span>
                             <span class="meta-value">
@@ -536,6 +536,7 @@
                 </tr>
             </table>
 
+            @if ($showRevisions)
             <h2 class="section-title">Revisions</h2>
             @if (count($revisions) === 0)
                 <p class="muted">No revisions added yet.</p>
@@ -560,6 +561,7 @@
                         @endforeach
                     </tbody>
                 </table>
+            @endif
             @endif
 
             <h2 class="section-title">Bid dates</h2>
@@ -586,6 +588,7 @@
                 </table>
             @endif
 
+            @if ($showAddendums)
             <h2 class="section-title">Addendums</h2>
             @if (count($addendums) === 0)
                 <p class="muted">No addendums added yet.</p>
@@ -612,6 +615,7 @@
                         @endforeach
                     </tbody>
                 </table>
+            @endif
             @endif
 
             <h2 class="section-title">Contractors</h2>

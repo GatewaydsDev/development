@@ -559,6 +559,28 @@ export default function BidForm({
                     ),
             });
 
+    const visibleBidPayload = (values: BidFormData) => {
+        const payload = bidPayload(values);
+
+        if (!options.can.viewStages) {
+            delete payload.stages;
+        }
+
+        if (!options.can.viewRevisions) {
+            delete payload.revisions;
+        }
+
+        if (!options.can.viewPage) {
+            delete payload.notes;
+            delete payload.bid_shipping_text_template_id;
+            delete payload.print_layout_id;
+            delete payload.print_layout_version;
+            delete payload.layout_elements;
+        }
+
+        return payload;
+    };
+
     const applyServerErrors = (serverErrors: Record<string, string>) => {
         Object.entries(serverErrors).forEach(([field, message]) => {
             setError(field as FieldPath<BidFormData>, { type: 'server', message });
@@ -571,10 +593,15 @@ export default function BidForm({
                 const values = getValues();
                 const result = await saveDocumentDraft<BidPayload>(
                     savedBid ? route('admin.bids.update', savedBid.uuid) : action,
-                    savedBid ? 'patch' : method, bidPayload(values), applyServerErrors,
+                    savedBid ? 'patch' : method, visibleBidPayload(values), applyServerErrors,
                 );
                 setSavedBid(result);
-                const savedValues = { ...values, revisions: bidToFormData(result).revisions };
+                const savedValues = {
+                    ...values,
+                    ...(options.can.viewRevisions
+                        ? { revisions: bidToFormData(result).revisions }
+                        : {}),
+                };
                 savedBaseline.current = JSON.stringify(savedValues);
                 reset(savedValues);
                 toast.success('Current bid changes saved. The new layout will remain a draft until you save again.');
@@ -594,7 +621,7 @@ export default function BidForm({
                 toast.error('The current bid text could not be saved. Try again before saving the bid.');
                 return;
             }
-            const payload = bidPayload(values);
+            const payload = visibleBidPayload(values);
 
             const submitOptions = {
                 onError: (serverErrors: Record<string, string>) => {
@@ -674,7 +701,11 @@ export default function BidForm({
             { rootMargin: '-25% 0px -55% 0px', threshold: [0.1, 0.25, 0.5] },
         );
 
-        nodes.forEach((node) => observer.observe(node));
+        nodes.forEach((node) => {
+            if (node) {
+                observer.observe(node);
+            }
+        });
 
         return () => observer.disconnect();
     }, []);
@@ -686,7 +717,21 @@ export default function BidForm({
                 aria-label="Bid sections"
                 className="flex gap-1 overflow-x-auto rounded-xl border border-[#c5d0dc] bg-[#eef3f8] p-1.5 text-[#0a2540] shadow-sm dark:border-[#353a42] dark:bg-[#212429] dark:text-[#e6e8eb]"
             >
-                {BID_SECTIONS.map((section) => {
+                {BID_SECTIONS.filter((section) => {
+                    if (section.id === 'bid-revisions') {
+                        return options.can.viewRevisions;
+                    }
+
+                    if (section.id === 'bid-stages') {
+                        return options.can.viewStages;
+                    }
+
+                    if (section.id === 'bid-document') {
+                        return options.can.viewPage;
+                    }
+
+                    return true;
+                }).map((section) => {
                     const active = activeSection === section.id;
 
                     return (
@@ -931,6 +976,7 @@ export default function BidForm({
                 </CardContent>
             </Card>
 
+            {options.can.viewRevisions && (
             <section id="bid-revisions" data-add-scope className="scroll-mt-48 flex flex-col gap-4 rounded-xl border border-violet-200 bg-violet-50/70 p-3 dark:border-violet-900 dark:bg-violet-950/30 sm:p-5">
                 <FormSectionHeading
                     icon={GitBranchIcon}
@@ -1064,7 +1110,9 @@ export default function BidForm({
                     Add revision
                 </FormAddButton>
             </section>
+            )}
 
+            {options.can.viewStages && (
             <section id="bid-stages" data-add-scope className="scroll-mt-48 flex flex-col gap-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/30 sm:p-5">
                 <FormSectionHeading
                     icon={ListOrderedIcon}
@@ -1183,7 +1231,9 @@ export default function BidForm({
                     Add stage
                 </FormAddButton>
             </section>
+            )}
 
+            {options.can.viewPage && (
             <section id="bid-document" className="scroll-mt-48">
             <BidApplicationTextSection
                 purpose="shipping"
@@ -1236,13 +1286,14 @@ export default function BidForm({
                 }}
             />
             </section>
+            )}
 
             <FormActionFab
                 cancelHref={route('admin.bids.index')}
                 saveLabel={savedBid ? 'Save bid' : 'Add bid'}
                 disabled={isSubmitting}
                 printHref={
-                    savedBid
+                    savedBid && options.can.viewPage
                         ? route('admin.bids.print', savedBid.uuid)
                         : undefined
                 }

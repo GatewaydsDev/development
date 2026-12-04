@@ -168,7 +168,8 @@ class ProjectController extends Controller
     public function storeCompanyUser(Request $request, ContactCompany $company): RedirectResponse
     {
         abort_unless(
-            ProjectAccess::canCreate($request->user()) || ProjectAccess::canUpdate($request->user()),
+            ProjectAccess::canViewCompanies($request->user())
+            && (ProjectAccess::canCreate($request->user()) || ProjectAccess::canUpdate($request->user())),
             403,
         );
 
@@ -270,7 +271,7 @@ class ProjectController extends Controller
             ]);
         }
 
-        if (($hasPriceLabel || $hasPriceAmount) && ! ProjectAccess::canViewSensitiveFields($request->user())) {
+        if (($hasPriceLabel || $hasPriceAmount) && ! ProjectAccess::canViewPrices($request->user())) {
             throw ValidationException::withMessages([
                 'price_label' => 'You cannot add a project price from here.',
             ]);
@@ -423,6 +424,7 @@ class ProjectController extends Controller
 
     public function readAddendum(Request $request): JsonResponse
     {
+        abort_unless(ProjectAccess::canViewAddendums($request->user()), 403);
         abort_unless(
             ProjectAccess::canCreate($request->user()) || ProjectAccess::canUpdate($request->user()),
             403,
@@ -451,7 +453,10 @@ class ProjectController extends Controller
     public function addendumDocument(Request $request, Project $project, string $addendum): BinaryFileResponse|\Symfony\Component\HttpFoundation\StreamedResponse
     {
         $this->authorizeProjectOpen($request, $project);
-        abort_unless(ProjectAccess::canView($request->user()), 403);
+        abort_unless(
+            ProjectAccess::canView($request->user()) && ProjectAccess::canViewAddendums($request->user()),
+            403,
+        );
 
         $record = $project->addendums()->where('uuid', $addendum)->firstOrFail();
 
@@ -778,6 +783,7 @@ class ProjectController extends Controller
     {
         $user = $request->user();
         $isProjectManager = $user->hasUserLevel(UserLevel::PROJECT_MANAGER);
+        $this->dropHiddenProjectSections($request, $user);
 
         StateInitials::prepare($request, 'site_state');
         PostalCode::prepare($request, 'site_postal_code');
@@ -885,6 +891,12 @@ class ProjectController extends Controller
                 ...$rules,
                 'budget_amount' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
                 'internal_notes' => ['nullable', 'string', 'max:60000'],
+            ];
+        }
+
+        if (ProjectAccess::canViewPrices($user)) {
+            $rules = [
+                ...$rules,
                 'prices' => ['sometimes', 'array'],
                 'prices.*.id' => [
                     'nullable',
@@ -1052,19 +1064,22 @@ class ProjectController extends Controller
         }
 
         $this->syncContractors($project, $validated['contractors'] ?? []);
-        if (array_key_exists('company_uuids', $validated)) {
+        if (array_key_exists('company_uuids', $validated) && ProjectAccess::canViewCompanies($request->user())) {
             $project->contactCompanies()->sync(
                 ContactCompany::query()->whereIn('uuid', $validated['company_uuids'] ?? [])->pluck('id')->all(),
             );
         }
         $this->syncScopes($project, $validated['scopes'] ?? []);
-        $this->syncRevisions($project, $validated['revisions'] ?? [], $request->user());
+
+        if (array_key_exists('revisions', $validated) && ProjectAccess::canViewRevisions($request->user())) {
+            $this->syncRevisions($project, $validated['revisions'], $request->user());
+        }
 
         if (array_key_exists('bid_dates', $validated)) {
             $this->syncBidDates($project, $validated['bid_dates'], $request->user());
         }
 
-        if (array_key_exists('addendums', $validated)) {
+        if (array_key_exists('addendums', $validated) && ProjectAccess::canViewAddendums($request->user())) {
             $this->syncAddendums($project, $validated['addendums'], $request->user(), $request);
         }
     }
@@ -1093,7 +1108,7 @@ class ProjectController extends Controller
      */
     private function syncPrices(Project $project, array $validated): void
     {
-        if (! array_key_exists('prices', $validated) || ! ProjectAccess::canViewSensitiveFields(request()->user())) {
+        if (! array_key_exists('prices', $validated) || ! ProjectAccess::canViewPrices(request()->user())) {
             return;
         }
 
@@ -1513,16 +1528,18 @@ class ProjectController extends Controller
             'site_state' => $project->site_state,
             'site_postal_code' => $project->site_postal_code,
             'site_country' => $project->site_country,
-            'companies' => $project->contactCompanies
-                ->map(fn (ContactCompany $company): array => [
-                    'uuid' => $company->uuid,
-                    'name' => $company->name,
-                    'main_office' => $company->headquarters
-                        ? collect([$company->headquarters->city, $company->headquarters->state])->filter()->implode(', ')
-                        : null,
-                ])
-                ->values()
-                ->all(),
+            'companies' => ProjectAccess::canViewCompanies($user)
+                ? $project->contactCompanies
+                    ->map(fn (ContactCompany $company): array => [
+                        'uuid' => $company->uuid,
+                        'name' => $company->name,
+                        'main_office' => $company->headquarters
+                            ? collect([$company->headquarters->city, $company->headquarters->state])->filter()->implode(', ')
+                            : null,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
             'contractors' => $project->contractors
                 ->map(fn (Contractor $contractor): array => [
                     'id' => $contractor->id,
@@ -1561,7 +1578,7 @@ class ProjectController extends Controller
                 ])
                 ->values()
                 ->all(),
-            'revisions' => $summary
+            'revisions' => $summary || ! ProjectAccess::canViewRevisions($user)
                 ? []
                 : $project->revisions
                     ->map(fn (ProjectRevision $revision): array => [
@@ -1580,7 +1597,7 @@ class ProjectController extends Controller
                     ->values()
                     ->all(),
             'bid_date' => $project->bidDates->first()?->bid_date?->toDateString(),
-            'addendums_count' => $project->addendums->count(),
+            'addendums_count' => ProjectAccess::canViewAddendums($user) ? $project->addendums->count() : 0,
             'bid_dates' => $project->bidDates
                 ->map(fn (ProjectBidDate $bidDate): array => [
                     'id' => $bidDate->id,
@@ -1597,7 +1614,8 @@ class ProjectController extends Controller
                 ])
                 ->values()
                 ->all(),
-            'addendums' => $project->addendums
+            'addendums' => ProjectAccess::canViewAddendums($user)
+                ? $project->addendums
                 ->map(fn (ProjectAddendum $addendum): array => $summary
                     ? [
                         'id' => $addendum->id,
@@ -1625,7 +1643,8 @@ class ProjectController extends Controller
                             : null,
                     ])
                 ->values()
-                ->all(),
+                ->all()
+                : [],
             'assigned_to' => $project->assigned_to,
             'assignee' => $project->assignee
                 ? [
@@ -1677,18 +1696,21 @@ class ProjectController extends Controller
             $payload = [
                 ...$payload,
                 'budget_amount' => $project->budget_amount,
-                'prices' => $summary
-                    ? []
-                    : $project->prices
-                        ->map(fn (ProjectPrice $price): array => [
-                            'id' => $price->id,
-                            'label' => $price->label,
-                            'amount' => $price->amount,
-                        ])
-                        ->values()
-                        ->all(),
                 'internal_notes' => $summary ? null : $project->internal_notes,
             ];
+        }
+
+        if (ProjectAccess::canViewPrices($user)) {
+            $payload['prices'] = $summary
+                ? []
+                : $project->prices
+                    ->map(fn (ProjectPrice $price): array => [
+                        'id' => $price->id,
+                        'label' => $price->label,
+                        'amount' => $price->amount,
+                    ])
+                    ->values()
+                    ->all();
         }
 
         return $payload;
@@ -1910,7 +1932,9 @@ class ProjectController extends Controller
                     'name' => $service->name,
                 ])
                 ->all(),
-            'companies' => $this->projectCompanyOptions(),
+            'companies' => ProjectAccess::canViewCompanies($user)
+                ? $this->projectCompanyOptions()
+                : [],
             'contractors' => Contractor::query()
                 ->with([
                     'contacts' => fn ($query) => $query->orderByDesc('is_primary')->orderBy('name'),
@@ -1991,6 +2015,32 @@ class ProjectController extends Controller
             'update' => ProjectAccess::canUpdate($user),
             'delete' => ProjectAccess::canDelete($user),
             'viewSensitiveFields' => ProjectAccess::canViewSensitiveFields($user),
+            'viewCompanies' => ProjectAccess::canViewCompanies($user),
+            'viewAddendums' => ProjectAccess::canViewAddendums($user),
+            'viewPrices' => ProjectAccess::canViewPrices($user),
+            'viewRevisions' => ProjectAccess::canViewRevisions($user),
         ];
+    }
+
+    private function dropHiddenProjectSections(Request $request, User $user): void
+    {
+        if (! ProjectAccess::canViewCompanies($user)) {
+            $request->request->remove('company_uuids');
+        }
+
+        if (! ProjectAccess::canViewRevisions($user)) {
+            $request->request->remove('revisions');
+        }
+
+        if (! ProjectAccess::canViewAddendums($user)) {
+            $request->request->remove('addendums');
+            $request->files->remove('addendums');
+        }
+
+        if (! ProjectAccess::canViewPrices($user)) {
+            $request->request->remove('prices');
+            $request->request->remove('price_label');
+            $request->request->remove('price_amount');
+        }
     }
 }

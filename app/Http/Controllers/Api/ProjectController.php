@@ -217,6 +217,10 @@ class ProjectController extends Controller
             'update' => UserPrivileges::allows($user, 'update-projects'),
             'delete' => UserPrivileges::allows($user, 'delete-projects'),
             'viewSensitiveFields' => ProjectAccess::canViewSensitiveFields($user),
+            'viewCompanies' => ProjectAccess::canViewCompanies($user),
+            'viewAddendums' => ProjectAccess::canViewAddendums($user),
+            'viewPrices' => ProjectAccess::canViewPrices($user),
+            'viewRevisions' => ProjectAccess::canViewRevisions($user),
         ];
     }
 

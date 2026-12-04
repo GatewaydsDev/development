@@ -1,5 +1,6 @@
 import { Button } from '@/Components/ui/button';
-import { Head, Link } from '@inertiajs/react';
+import { PageProps } from '@/types';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 
 const pages: Record<number, { title: string; body: string }> = {
     401: {
@@ -33,12 +34,29 @@ const pages: Record<number, { title: string; body: string }> = {
 };
 
 export default function ErrorPage({ status }: { status: number }) {
+    const { auth, impersonation } = usePage<PageProps>().props;
     const code = Number(status) || 500;
     const page = pages[code] ?? {
         title: 'Something went wrong',
         body: 'This page could not be opened. Go back and try again.',
     };
     const needsSignIn = code === 401 || code === 419;
+    const signedIn = Boolean(auth?.user);
+    const can = auth?.can;
+    const continueHref = can?.viewDashboard
+        ? route('dashboard')
+        : can?.viewClientPortal
+          ? route('portal.index')
+          : signedIn && can?.manageOwnAccount
+            ? route('profile.edit')
+            : route('home');
+    const continueLabel = can?.viewDashboard
+        ? 'Go to the dashboard'
+        : can?.viewClientPortal
+          ? 'Go to my projects'
+          : signedIn && can?.manageOwnAccount
+            ? 'Go to your profile'
+            : 'Back to the site';
 
     return (
         <div className="relative min-h-screen bg-[#f3f7f4] text-[#102018] dark:bg-[#0c1210] dark:text-[#e8f5ee]">
@@ -65,13 +83,36 @@ export default function ErrorPage({ status }: { status: number }) {
                                 <Link href={route('login')}>Sign in</Link>
                             </Button>
                         ) : (
-                            <Button asChild className="min-h-11 bg-[#3FCF8E] text-[#06281c] hover:bg-[#35b87d]">
-                                <Link href={route('dashboard')}>Go to the dashboard</Link>
-                            </Button>
+                            <>
+                                {impersonation ? (
+                                    <Button
+                                        type="button"
+                                        className="min-h-11 bg-[#3FCF8E] text-[#06281c] hover:bg-[#35b87d]"
+                                        onClick={() => router.delete(route('impersonation.destroy'))}
+                                    >
+                                        Return to your account
+                                    </Button>
+                                ) : null}
+                                {continueHref !== route('home') ? (
+                                    <Button asChild className="min-h-11 bg-[#3FCF8E] text-[#06281c] hover:bg-[#35b87d]">
+                                        <Link href={continueHref}>{continueLabel}</Link>
+                                    </Button>
+                                ) : null}
+                            </>
                         )}
                         <Button asChild variant="outline" className="min-h-11">
                             <Link href={route('home')}>Back to the site</Link>
                         </Button>
+                        {signedIn && !needsSignIn ? (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="min-h-11"
+                                onClick={() => router.post(route('logout'))}
+                            >
+                                Log out
+                            </Button>
+                        ) : null}
                         <Button type="button" variant="outline" className="min-h-11" onClick={() => history.back()}>
                             Go back
                         </Button>

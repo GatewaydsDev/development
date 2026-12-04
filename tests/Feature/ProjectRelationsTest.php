@@ -1655,3 +1655,89 @@ test('designated logins are the people who can open a project', function () {
         ->get(route('admin.projects.show', $project))
         ->assertOk();
 });
+
+test('project section permissions hide companies addendums prices and revisions', function () {
+    $admin = projectAdmin();
+    $company = ContactCompany::create(['name' => 'Section Builders']);
+    $base = [
+        'name' => 'Section gates',
+        'project_number' => '',
+        'assigned_to' => '',
+        'status_id' => projectStatusId(),
+        'priority' => 'normal',
+        'estimated_start_date' => '',
+        'estimated_end_date' => '',
+        'completed_at' => '',
+        'public_notes' => '',
+        'internal_notes' => '',
+        'contractors' => [],
+        'scopes' => [],
+        'revisions' => [['number' => 'A', 'revision_date' => '2026-12-01', 'notes' => 'First']],
+        'addendums' => [['number' => '1', 'issued_on' => '2026-12-02', 'notes' => 'Added']],
+        'prices' => [['label' => '2 windows', 'amount' => '4500']],
+        'company_uuids' => [$company->uuid],
+    ];
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.store'), $base)
+        ->assertSessionHasNoErrors();
+
+    $project = Project::query()->where('name', 'Section gates')->firstOrFail();
+    $viewer = User::factory()->create([
+        'level_id' => UserLevel::firstOrCreate(['name' => UserLevel::ADMIN])->id,
+    ]);
+
+    $this->actingAs($viewer)
+        ->get(route('admin.projects.show', $project))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('options.can.viewCompanies', true)
+            ->where('options.can.viewAddendums', true)
+            ->where('options.can.viewRevisions', true)
+            ->where('options.can.viewPrices', false)
+            ->where('project.companies.0.name', 'Section Builders')
+            ->where('project.revisions.0.number', 'A')
+            ->where('project.addendums.0.number', '1')
+            ->missing('project.prices')
+        );
+
+    $viewer->forceFill([
+        'permission_overrides' => [
+            'view-project-companies' => false,
+            'view-project-addendums' => false,
+            'view-project-prices' => false,
+            'view-project-revisions' => false,
+        ],
+    ])->save();
+
+    $this->actingAs($viewer)
+        ->get(route('admin.projects.show', $project))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('project.companies', [])
+            ->where('project.revisions', [])
+            ->where('project.addendums', [])
+            ->missing('project.prices')
+        );
+
+    $this->actingAs($viewer)
+        ->patch(route('admin.projects.update', $project), [
+            ...$base,
+            'company_uuids' => [],
+            'revisions' => [],
+            'addendums' => [],
+            'prices' => [],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $project->refresh();
+
+    expect($project->contactCompanies)->toHaveCount(1)
+        ->and($project->revisions)->toHaveCount(1)
+        ->and($project->addendums)->toHaveCount(1)
+        ->and($project->prices)->toHaveCount(1);
+
+    $this->actingAs($viewer)
+        ->get(route('admin.projects.addendums.document', [$project, $project->addendums->first()->uuid]))
+        ->assertForbidden();
+});

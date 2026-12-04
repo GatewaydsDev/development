@@ -152,14 +152,14 @@ const sections = [
 
 function inclusionStatus(status: OpeningInclusion['inclusion']): { label: string; className: string } {
     if (status === 'included') {
-        return { label: 'Included', className: 'bg-emerald-100 text-emerald-800' };
+        return { label: 'Included', className: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' };
     }
 
     if (status === 'excluded') {
-        return { label: 'Left out', className: 'bg-slate-200 text-slate-700' };
+        return { label: 'Left out', className: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200' };
     }
 
-    return { label: 'Not confirmed', className: 'bg-amber-100 text-amber-900' };
+    return { label: 'Not confirmed', className: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200' };
 }
 
 function productDetail(item: OpeningInclusion, opening: TakeoffDetail['openings'][number], openingDetail: string): string {
@@ -443,9 +443,9 @@ function OpeningQuotes({ quotes, openingId, takeoffUuid, editable }: { quotes: S
                 ];
                 const total = items.reduce((sum, line) => sum + (Number(line.unit_price ?? 0) || 0), 0);
                 const tone = decision === 'approved'
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-100'
                     : decision === 'disapproved'
-                        ? 'border-red-300 bg-red-50 text-red-900'
+                        ? 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100'
                         : 'border-border bg-background text-foreground';
 
                 return (
@@ -1584,10 +1584,30 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
             return [key, openingPayload(form, opening?.updated_at ?? null, key === activeKey ? pendingMarker : null)];
         }));
 
-        details.transform((data) => ({
-            ...data,
-            ...(Object.keys(openings).length > 0 ? { openings } : {}),
-        }));
+        details.transform((data) => {
+            const next: Record<string, unknown> = {
+                ...data,
+                ...(can.viewOpenings && Object.keys(openings).length > 0 ? { openings } : {}),
+            };
+
+            if (!can.viewRevisions) {
+                delete next.revisions;
+                delete next.revision_number;
+                delete next.revision_label;
+            }
+
+            if (!can.viewPricingMethod) {
+                delete next.pricing_method;
+                delete next.markup_percent;
+                delete next.margin_percent;
+                delete next.install_pricing_method;
+                delete next.install_markup_percent;
+                delete next.install_margin_percent;
+                delete next.transaction_fee_applicable;
+            }
+
+            return next;
+        });
         details.patch(route('admin.takeoffs.update', takeoff.uuid), {
             preserveScroll: true,
             onSuccess: () => setDrafts({}),
@@ -1681,6 +1701,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
     };
 
     const editable = can.update && takeoff.status !== 'archived';
+    const openingColumnCount = 8 + (can.viewOpeningQuotes ? 1 : 0) + (can.viewOpeningProducts ? 1 : 0) + (editable ? 1 : 0);
 
     const editOpening = (id: number) => {
         const opening = takeoff.openings.find((item) => item.id === id);
@@ -1856,7 +1877,10 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
             <div className="space-y-4 px-4 py-6 pb-28 sm:px-6 lg:px-8">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                        <p className="text-sm text-muted-foreground">{takeoff.project?.project_number} {takeoff.project?.name} · Revision {takeoff.revision_number}{takeoff.revision_label ? ` ${takeoff.revision_label}` : ''}</p>
+                        <p className="text-sm text-muted-foreground">
+                            {takeoff.project?.project_number} {takeoff.project?.name}
+                            {can.viewRevisions ? ` · Revision ${takeoff.revision_number}${takeoff.revision_label ? ` ${takeoff.revision_label}` : ''}` : ''}
+                        </p>
                         <p className="mt-1 text-sm font-medium text-gray-800 dark:text-gray-100">
                             Scope of work: {takeoff.openings.length === 0 ? 'mark each opening on the drawing' : `${takeoff.openings.length} ${takeoff.openings.length === 1 ? 'opening' : 'openings'} marked on the drawing`}
                         </p>
@@ -1885,13 +1909,16 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                         }}
                     />
                 ) : null}
-                {takeoff.show_pricing && takeoff.estimate ? (
-                    <div className="grid gap-3 sm:grid-cols-4">
-                        <Estimate label="Estimated cost" value={money(takeoff.estimate.cost)} />
-                        <Estimate label="Estimated selling price" value={money(takeoff.estimate.selling)} />
-                        <Estimate label="Estimated gross profit" value={money(takeoff.estimate.profit)} />
-                        <Estimate label="Estimated gross margin" value={marginLabel(takeoff.estimate.margin)} />
-                    </div>
+                {can.viewSummarization && takeoff.show_pricing && takeoff.estimate ? (
+                    <section id="takeoff-summarization" className="flex flex-col gap-3">
+                        <h2 className="text-base font-semibold text-foreground">Summarization</h2>
+                        <div className="grid gap-3 sm:grid-cols-4">
+                            <Estimate label="Estimated cost" value={money(takeoff.estimate.cost)} />
+                            <Estimate label="Estimated selling price" value={money(takeoff.estimate.selling)} />
+                            <Estimate label="Estimated gross profit" value={money(takeoff.estimate.profit)} />
+                            <Estimate label="Estimated gross margin" value={marginLabel(takeoff.estimate.margin)} />
+                        </div>
+                    </section>
                 ) : null}
                 <form id="takeoff-details" onSubmit={saveDetails} className="grid gap-3 rounded-lg border p-3 md:grid-cols-4 border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
                     <FormActionFab
@@ -1987,14 +2014,18 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                 </nav>
                 {section === 'workspace' ? (
                     <div className="flex flex-wrap gap-2 rounded-xl border border-[#c5d0dc] bg-[#eef3f8] p-1.5 shadow-sm dark:border-[#353a42] dark:bg-[#212429]">
-                        <button type="button" onClick={() => document.getElementById('takeoff-openings')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700">
-                            <ListIcon className="size-4" />
-                            Openings
-                        </button>
-                        <button type="button" onClick={() => document.getElementById('takeoff-drawing')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-3 py-2 text-sm font-medium text-white hover:bg-sky-800">
-                            <DraftingCompassIcon className="size-4" />
-                            Drawing
-                        </button>
+                        {can.viewOpenings ? (
+                            <button type="button" onClick={() => document.getElementById('takeoff-openings')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700">
+                                <ListIcon className="size-4" />
+                                Openings
+                            </button>
+                        ) : null}
+                        {can.viewDrawings ? (
+                            <button type="button" onClick={() => document.getElementById('takeoff-drawing')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-3 py-2 text-sm font-medium text-white hover:bg-sky-800">
+                                <DraftingCompassIcon className="size-4" />
+                                Drawings
+                            </button>
+                        ) : null}
                         <Link href={route('admin.takeoffs.analysis', takeoff.uuid)} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-medium text-[#0a2540] hover:bg-[#d6e6f8] dark:bg-[#2b2f36] dark:text-[#e6e8eb]">
                             <EyeIcon className="size-4" />
                             Analysis
@@ -2003,19 +2034,19 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                             <FileTextIcon className="size-4" />
                             RFQ
                         </Link>
-                        {editable && takeoff.documents.length > 0 ? (
+                        {can.viewDrawings && editable && takeoff.documents.length > 0 ? (
                             <button type="button" onClick={() => setCrossOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-medium text-[#0a2540] hover:bg-[#d6e6f8] dark:bg-[#2b2f36] dark:text-[#e6e8eb]">
                                 <EyeIcon className="size-4" />
                                 Cross-check
                             </button>
                         ) : null}
-                        {editable && selectedDocumentId ? (
+                        {can.viewDrawings && editable && selectedDocumentId ? (
                             <button type="button" onClick={reloadDrawing} disabled={scanning} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60">
                                 <RefreshCwIcon className={`size-4 ${scanning ? 'animate-spin' : ''}`} />
                                 Reload
                             </button>
                         ) : null}
-                        <DropdownMenu>
+                        {can.viewDrawings ? <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <button type="button" className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700">
                                     <BookmarkIcon className="size-4" />
@@ -2060,7 +2091,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                     </DropdownMenuItem>
                                 ))}
                             </DropdownMenuContent>
-                        </DropdownMenu>
+                        </DropdownMenu> : null}
                     </div>
                 ) : null}
                 </div>
@@ -2217,7 +2248,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
 
                                     return (
                                         <li key={stage.label} className={`flex items-center gap-2 text-sm ${reached || current ? 'text-foreground' : 'text-muted-foreground'}`}>
-                                            <span className={`flex size-5 items-center justify-center rounded-full text-[11px] font-semibold ${reached ? 'bg-emerald-600 text-white' : current ? 'bg-emerald-100 text-emerald-800 animate-pulse' : 'bg-muted text-muted-foreground'}`}>
+                                            <span className={`flex size-5 items-center justify-center rounded-full text-[11px] font-semibold ${reached ? 'bg-emerald-600 text-white' : current ? 'bg-emerald-100 text-emerald-800 animate-pulse dark:bg-emerald-950 dark:text-emerald-200' : 'bg-muted text-muted-foreground'}`}>
                                                 {reached ? '✓' : current ? '…' : ''}
                                             </span>
                                             {stage.label}
@@ -2330,7 +2361,12 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                 {section === 'workspace' ? (
                     <div className="flex flex-col gap-3">
                             <div className="flex min-w-0 flex-col gap-4">
+                            {can.viewDrawings ? (
                             <div id="takeoff-drawing" className="min-w-0">
+                                <h3 className="mb-2 flex items-center gap-2 text-base font-semibold text-sky-800 dark:text-sky-200">
+                                    <DraftingCompassIcon className="size-4" />
+                                    Drawings
+                                </h3>
                                 <OpeningReview
                                     proposals={takeoff.proposals ?? []}
                                     canEdit={editable}
@@ -2501,9 +2537,10 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                     )}
                                 />
                             </div>
+                            ) : null}
                             <div id="takeoff-sections" className="flex flex-col gap-3">
                                 <div>
-                                    <h3 className="flex items-center gap-2 text-base font-semibold text-amber-800">
+                                    <h3 className="flex items-center gap-2 text-base font-semibold text-amber-800 dark:text-amber-200">
                                         <BookmarkIcon className="size-4" />
                                         Sections
                                     </h3>
@@ -2561,7 +2598,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                     </div>
                                 )}
                             </div>
-                            {can.pricing ? (
+                            {can.pricing && can.viewPricingMethod ? (
                                 <div id="takeoff-pricing" className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
                                     <div>
                                         <h3 className="flex items-center gap-2 text-base font-semibold text-emerald-800 dark:text-emerald-200">
@@ -2599,10 +2636,11 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                     {details.errors.margin_percent ? <p className="text-sm text-destructive">{details.errors.margin_percent}</p> : null}
                                 </div>
                             ) : null}
+                            {can.viewOpenings ? (
                             <div id="takeoff-openings" className="flex flex-col gap-3">
                                 <div className="flex flex-wrap items-start justify-between gap-3">
                                     <div>
-                                        <h3 className="flex items-center gap-2 text-base font-semibold text-indigo-800">
+                                        <h3 className="flex items-center gap-2 text-base font-semibold text-indigo-800 dark:text-indigo-200">
                                             <ListIcon className="size-4" />
                                             Openings
                                         </h3>
@@ -2634,7 +2672,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                 </div>
                                 <div className="flex w-full flex-wrap items-center gap-2">
                                     {unsavedCount > 0 ? (
-                                        <p className="mr-auto rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
+                                        <p className="mr-auto rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-100">
                                             {unsavedCount === 1 ? '1 opening is not saved.' : `${unsavedCount} openings are not saved.`} Open Actions and choose Save takeoff to keep them.
                                         </p>
                                     ) : null}
@@ -2655,8 +2693,8 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                             <col className="w-16" />
                                             <col className="w-40" />
                                             <col className="w-40" />
-                                            <col className="w-56" />
-                                            <col className="w-[42rem]" />
+                                            {can.viewOpeningQuotes ? <col className="w-56" /> : null}
+                                            {can.viewOpeningProducts ? <col className="w-[42rem]" /> : null}
                                             <col className="w-16" />
                                             {editable ? <col className="w-24" /> : null}
                                         </colgroup>
@@ -2664,20 +2702,23 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                             <tr>
                                                 <th className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-right text-xs font-semibold tracking-wide whitespace-nowrap uppercase dark:border-indigo-900 dark:bg-indigo-950">#</th>
                                                 <th className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase dark:border-indigo-900 dark:bg-indigo-950">No.</th>
-                                                {['Type', 'Category', 'Qty', 'Size', 'Location', 'Quotes', 'Products', 'Flags'].map((heading) => (
+                                                {['Type', 'Category', 'Qty', 'Size', 'Location'].map((heading) => (
                                                     <th key={heading} className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase dark:border-indigo-900 dark:bg-indigo-950">{heading}</th>
                                                 ))}
+                                                {can.viewOpeningQuotes ? <th className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase dark:border-indigo-900 dark:bg-indigo-950">Quotes</th> : null}
+                                                {can.viewOpeningProducts ? <th className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase dark:border-indigo-900 dark:bg-indigo-950">Products</th> : null}
+                                                <th className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase dark:border-indigo-900 dark:bg-indigo-950">Flags</th>
                                                 {editable ? <th className="border-b border-indigo-200 bg-indigo-50 px-3 py-2.5 text-right text-xs font-semibold tracking-wide uppercase dark:border-indigo-900 dark:bg-indigo-950">Actions</th> : null}
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {filtered.length === 0 ? (
                                                 <tr>
-                                                    <td className="px-3 py-8 text-center text-muted-foreground" colSpan={editable ? 11 : 10}>No openings yet. Choose Count door or Count window, then click a door on the sheet.</td>
+                                                    <td className="px-3 py-8 text-center text-muted-foreground" colSpan={openingColumnCount}>No openings yet. Choose Count door or Count window, then click a door on the sheet.</td>
                                                 </tr>
                                             ) : null}
                                             {drafts.new ? (
-                                                <tr className="cursor-pointer bg-red-50 text-red-950" onClick={() => { setCreating(true); setSelectedOpeningId(null); }}>
+                                                <tr className="cursor-pointer bg-red-50 text-red-950 dark:bg-red-950/50 dark:text-red-100" onClick={() => { setCreating(true); setSelectedOpeningId(null); }}>
                                                     <td className="border-b border-red-100 px-3 py-2.5 text-right font-semibold"> </td>
                                                     <td className="border-b border-red-100 px-3 py-2.5 whitespace-nowrap">
                                                         <span className="inline-flex items-center gap-2 font-semibold">
@@ -2689,10 +2730,10 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                                     <td className="border-b border-red-100 px-3 py-2.5">{drafts.new.product_category || '—'}</td>
                                                     <td className="border-b border-red-100 px-3 py-2.5 tabular-nums">{drafts.new.quantity}</td>
                                                     <td className="border-b border-red-100 px-3 py-2.5 whitespace-nowrap">{[drafts.new.width, drafts.new.height, drafts.new.depth].filter(Boolean).join(' × ')} {drafts.new.dimension_unit}</td>
-                                                    <td className="border-b border-red-100 px-3 py-2.5">{drafts.new.location || '—'}</td>
-                                                    <td className="border-b border-red-100 px-3 py-2.5 text-muted-foreground">—</td>
-                                                    <td className="min-w-[42rem] border-b border-red-100 px-3 py-2.5 text-muted-foreground">—</td>
-                                                    <td className="border-b border-red-100 px-3 py-2.5 text-muted-foreground">—</td>
+                                                    <td className="border-b border-red-100 px-3 py-2.5 dark:border-red-900">{drafts.new.location || '—'}</td>
+                                                    {can.viewOpeningQuotes ? <td className="border-b border-red-100 px-3 py-2.5 text-muted-foreground dark:border-red-900">—</td> : null}
+                                                    {can.viewOpeningProducts ? <td className="min-w-[42rem] border-b border-red-100 px-3 py-2.5 text-muted-foreground dark:border-red-900">—</td> : null}
+                                                    <td className="border-b border-red-100 px-3 py-2.5 text-muted-foreground dark:border-red-900">—</td>
                                                     {editable ? <td className="border-b border-red-100 px-3 py-2.5" /> : null}
                                                 </tr>
                                             ) : null}
@@ -2709,12 +2750,12 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                                 const kind = draft?.opening_type ?? opening.opening_type;
 
                                                 const rowTone = unsaved
-                                                    ? 'bg-red-50 text-red-950'
+                                                    ? 'bg-red-50 text-red-950 dark:bg-red-950/50 dark:text-red-100'
                                                     : selectedOpeningIds.includes(opening.id)
-                                                        ? 'bg-sky-50'
+                                                        ? 'bg-sky-50 dark:bg-sky-950/40'
                                                         : selectedOpeningId === opening.id
-                                                            ? 'bg-emerald-50'
-                                                            : 'bg-background hover:bg-indigo-50/70';
+                                                            ? 'bg-emerald-50 dark:bg-emerald-950/40'
+                                                            : 'bg-background hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40';
                                                 const cell = unsaved ? 'border-b border-red-100 px-3 py-2.5 align-top' : 'border-b border-border px-3 py-2.5 align-top';
                                                 const typeLabel = kind === 'door' ? (opening.door_type || 'Door') : kind === 'window' ? 'Window' : kind;
 
@@ -2734,8 +2775,8 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                                     <td className={`${cell} tabular-nums`}>{quantity}</td>
                                                     <td className={`${cell} whitespace-nowrap`}>{[width, height, depth].filter(Boolean).join(' × ')} {unit}</td>
                                                     <td className={`${cell} ${selectedOpeningId === opening.id ? 'font-medium' : ''}`}>{locationText || '—'}</td>
-                                                    <td className={cell}><OpeningQuotes quotes={supplierQuotations} openingId={opening.id} takeoffUuid={takeoff.uuid} editable={editable} /></td>
-                                                    <td className={`${cell} min-w-[42rem]`}><OpeningProducts inclusions={opening.inclusions ?? []} opening={opening} quotes={supplierQuotations} takeoffUuid={takeoff.uuid} editable={editable && can.pricing} showPricing={can.pricing} /></td>
+                                                    {can.viewOpeningQuotes ? <td className={cell}><OpeningQuotes quotes={supplierQuotations} openingId={opening.id} takeoffUuid={takeoff.uuid} editable={editable} /></td> : null}
+                                                    {can.viewOpeningProducts ? <td className={`${cell} min-w-[42rem]`}><OpeningProducts inclusions={opening.inclusions ?? []} opening={opening} quotes={supplierQuotations} takeoffUuid={takeoff.uuid} editable={editable && can.pricing} showPricing={can.pricing} /></td> : null}
                                                     <td className={`${cell} tabular-nums`}>{opening.flags.length || '—'}</td>
                                                     {editable ? (
                                                         <td className={cell}>
@@ -2830,7 +2871,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                 {editable ? (
                                     <form className="space-y-2 rounded-md border p-3" onSubmit={previewImport}>
                                         <p className="text-sm font-medium">Spreadsheet import</p>
-                                        <a className="text-sm text-indigo-700" href={route('admin.takeoffs.import-template')}>Download the import template</a>
+                                        <a className="text-sm text-indigo-700 dark:text-indigo-300" href={route('admin.takeoffs.import-template')}>Download the import template</a>
                                         <input type="file" accept=".csv,text/csv" onChange={(event) => setImportFile(event.target.files?.[0] ?? null)} />
                                         <label className="block text-sm">Duplicate tags
                                             <select className="mt-1 h-12 w-full rounded-md border-gray-300 py-2 text-sm leading-6" value={duplicateMode} onChange={(event) => setDuplicateMode(event.target.value as 'reject' | 'flag')}>
@@ -2867,7 +2908,8 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                     </form>
                                 ) : null}
                             </div>
-                            {rowForm && editingOpening ? (
+                            ) : null}
+                            {can.viewOpenings && rowForm && editingOpening ? (
                                 <OpeningRowDialog
                                     open
                                     title={editingOpening.is_bulk ? `Bulk ${rowForm.tag}`.trim() || editingOpening.label : rowForm.tag || editingOpening.label}
@@ -3147,6 +3189,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                     </ul>
                 ) : null}
 
+                {can.viewRevisions ? (
                 <div id="takeoff-revisions" className="flex flex-col gap-3 rounded-lg border border-rose-200 bg-rose-50/70 p-3 dark:border-rose-900 dark:bg-rose-950/30">
                     <div className="flex items-center justify-between gap-3">
                         <div>
@@ -3235,6 +3278,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                     </div>
                     {details.errors.status ? <p className="text-sm text-destructive">{details.errors.status}</p> : null}
                 </div>
+                ) : null}
             </div>
         </AuthenticatedLayout>
     );

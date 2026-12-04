@@ -285,7 +285,7 @@ class ProjectListDocument
             'name' => $project->name,
             'project_number' => $project->project_number ?: 'No project number',
             'bid_date' => $this->bidDateLine($project),
-            'addendums' => $project->addendums->count() === 0
+            'addendums' => ! ($this->user instanceof User) || ! ProjectAccess::canViewAddendums($this->user) || $project->addendums->count() === 0
                 ? ''
                 : ($project->addendums->count() === 1
                     ? '1 addendum'

@@ -28,13 +28,13 @@ class TakeoffPresenter
             'status' => $takeoff->status,
             'revision_number' => $takeoff->revision_number,
             'revision_label' => $takeoff->revision_label,
-            'opening_count' => $takeoff->openings->count(),
+            'opening_count' => TakeoffAccess::canViewListOpenings($user) ? $takeoff->openings->count() : null,
             'project' => $takeoff->project ? [
                 'id' => $takeoff->project->id,
                 'name' => $takeoff->project->name,
                 'project_number' => $takeoff->project->project_number,
             ] : null,
-            'estimate' => $pricing ? [
+            'estimate' => $pricing && TakeoffAccess::canViewListSelling($user) ? [
                 'cost' => $pricing['cost'],
                 'selling' => $pricing['selling'],
                 'profit' => $pricing['profit'],
@@ -85,6 +85,9 @@ class TakeoffPresenter
             'revisionEntries',
         ]);
         $showPricing = TakeoffAccess::canViewPricing($user);
+        $showDrawings = TakeoffAccess::canViewDrawings($user);
+        $showRevisions = TakeoffAccess::canViewRevisions($user);
+        $showSummarization = TakeoffAccess::canViewSummarization($user);
         $pricing = $showPricing ? TakeoffPricing::summarize($takeoff) : null;
         $flags = TakeoffReview::flags($takeoff);
         $flagsByOpening = [];
@@ -113,14 +116,14 @@ class TakeoffPresenter
             'status' => $takeoff->status,
             'revision_number' => $takeoff->revision_number,
             'revision_label' => $takeoff->revision_label,
-            'revisions' => $takeoff->revisionEntries->map(fn (TakeoffRevisionEntry $entry): array => [
+            'revisions' => $showRevisions ? $takeoff->revisionEntries->map(fn (TakeoffRevisionEntry $entry): array => [
                 'id' => $entry->id,
                 'number' => (string) $entry->number,
                 'status' => $entry->status,
                 'revised_by' => $entry->revised_by ?? '',
                 'notes' => $entry->notes ?? '',
                 'revised_on' => $entry->revised_on?->toDateString() ?? '',
-            ])->values()->all(),
+            ])->values()->all() : [],
             'notes' => $takeoff->notes,
             'spec_fields' => TakeoffSpecFields::visible($takeoff),
             'pricing_method' => $takeoff->pricing_method,
@@ -138,15 +141,15 @@ class TakeoffPresenter
                 'name' => $takeoff->project->name,
                 'project_number' => $takeoff->project->project_number,
             ] : null,
-            'estimate' => $pricing ? [
+            'estimate' => $pricing && $showSummarization ? [
                 'cost' => $pricing['cost'],
                 'selling' => $pricing['selling'],
                 'profit' => $pricing['profit'],
                 'margin' => $pricing['margin'],
             ] : null,
-            'documents' => $takeoff->documents->map(fn (TakeoffDocument $document): array => self::document($document))->values()->all(),
-            'proposals' => TakeoffScopeImporter::proposalsFor($takeoff),
-            'markups' => $takeoff->markups->map(fn (TakeoffMarkup $markup): array => [
+            'documents' => $showDrawings ? $takeoff->documents->map(fn (TakeoffDocument $document): array => self::document($document))->values()->all() : [],
+            'proposals' => $showDrawings ? TakeoffScopeImporter::proposalsFor($takeoff) : [],
+            'markups' => $showDrawings ? $takeoff->markups->map(fn (TakeoffMarkup $markup): array => [
                 'id' => $markup->id,
                 'document_id' => $markup->document_id,
                 'page' => $markup->page,
@@ -155,8 +158,8 @@ class TakeoffPresenter
                 'label' => $markup->label,
                 'opening_ids' => array_values(array_map('intval', $markup->opening_ids ?? [])),
                 'points' => $markup->points,
-            ])->values()->all(),
-            'sections' => $takeoff->sections->map(fn (TakeoffSection $section): array => [
+            ])->values()->all() : [],
+            'sections' => $showDrawings ? $takeoff->sections->map(fn (TakeoffSection $section): array => [
                 'id' => $section->id,
                 'document_id' => $section->document_id,
                 'page' => $section->page,
@@ -166,7 +169,7 @@ class TakeoffPresenter
                 'y' => (float) $section->y,
                 'x2' => (float) $section->x2,
                 'y2' => (float) $section->y2,
-            ])->values()->all(),
+            ])->values()->all() : [],
             'openings' => $takeoff->openings->map(function (TakeoffOpening $opening) use ($showPricing, $pricing, $flagsByOpening): array {
                 return self::opening($opening, $showPricing, $pricing['openings'][$opening->id] ?? null, $flagsByOpening[$opening->id] ?? []);
             })->values()->all(),

@@ -41,4 +41,19 @@ class BidAccess
             UserLevel::ADMINISTRATOR,
         ]));
     }
+
+    public static function canViewPage(User $user): bool
+    {
+        return $user->hasPermission('view-bid-page');
+    }
+
+    public static function canViewStages(User $user): bool
+    {
+        return $user->hasPermission('view-bid-stages');
+    }
+
+    public static function canViewRevisions(User $user): bool
+    {
+        return $user->hasPermission('view-bid-revisions');
+    }
 }

@@ -161,7 +161,7 @@ test('administrators can replace and remove a company logo', function () {
     $oldLogoPath = $company->logo_path;
 
     $this->actingAs($user)
-        ->post(route('admin.company.store'), [
+        ->post(route('admin.company.update', $company), [
             'name' => 'Gateway Door Systems',
             'is_active' => true,
             'logo' => UploadedFile::fake()->image('new-logo.webp', 400, 200),
@@ -187,4 +187,40 @@ test('administrators can replace and remove a company logo', function () {
 
     expect($company->logo_path)->toBeNull();
     expect(Storage::disk('public')->exists($newLogoPath))->toBeFalse();
+});
+
+test('company gates separate view, add, update and delete', function () {
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $viewer = User::factory()->create(['level_id' => $level->id]);
+    $viewer->forceFill([
+        'permission_overrides' => [
+            'view-company' => true,
+            'create-company' => false,
+            'update-company' => false,
+            'delete-company' => false,
+        ],
+    ])->save();
+    $company = Company::create(['name' => 'Gateway Door Systems']);
+
+    $this->actingAs($viewer)->get(route('admin.company.show'))->assertOk();
+    $this->actingAs($viewer)->post(route('admin.company.store'), ['name' => 'Other'])->assertForbidden();
+    $this->actingAs($viewer)->patch(route('admin.company.update', $company), ['name' => 'Other'])->assertForbidden();
+    $this->actingAs($viewer)->delete(route('admin.company.destroy', $company))->assertForbidden();
+    expect($company->fresh()->name)->toBe('Gateway Door Systems');
+
+    $editor = User::factory()->create(['level_id' => $level->id]);
+    $editor->forceFill([
+        'permission_overrides' => [
+            'view-company' => true,
+            'update-company' => true,
+            'delete-company' => true,
+        ],
+    ])->save();
+
+    $this->actingAs($editor)->patch(route('admin.company.update', $company), [
+        'name' => 'Gateway Updated',
+        'is_active' => true,
+    ])->assertRedirect();
+    $this->actingAs($editor)->delete(route('admin.company.destroy', $company))->assertRedirect();
+    expect(Company::query()->find($company->id))->toBeNull();
 });

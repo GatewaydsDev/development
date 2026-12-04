@@ -18,6 +18,7 @@ use App\Models\TakeoffQuotationLine;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Support\TakeoffSpecFields;
+use App\Support\TakeoffViews;
 use App\Support\TakeoffCsv;
 use App\Support\TakeoffPricing;
 use App\Support\TakeoffGuide;
@@ -2961,4 +2962,110 @@ test('drawing specifications appear only for fields this takeoff actually uses',
     ])->assertRedirect();
 
     expect($takeoff->fresh()->spec_fields)->toBe(['fire_requirement']);
+});
+
+test('takeoff project options refresh as soon as a project is saved', function () {
+    $admin = takeoffUser();
+    $first = takeoffProject($admin);
+
+    expect(collect(TakeoffViews::projects())->pluck('id'))->toContain($first->id);
+
+    $second = takeoffProject($admin);
+
+    expect(collect(TakeoffViews::projects())->pluck('id'))->toContain($second->id)
+        ->and(collect(TakeoffViews::projects())->pluck('id'))->toContain($first->id);
+
+    $second->delete();
+
+    expect(collect(TakeoffViews::projects())->pluck('id'))->not->toContain($second->id);
+});
+
+test('takeoff section permissions hide list columns drawings pricing openings summarization and revisions', function () {
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $takeoff->forceFill([
+        'pricing_method' => 'markup',
+        'markup_rate' => '0.250000',
+    ])->save();
+    $takeoff->openings()->create([
+        'tag' => 'D1',
+        'opening_type' => 'door',
+        'quantity' => '1.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+    ]);
+    $takeoff->revisionEntries()->create([
+        'number' => 1,
+        'status' => 'draft',
+        'revised_by' => $admin->name,
+        'user_id' => $admin->id,
+        'notes' => 'Keep this revision',
+        'revised_on' => '2026-12-01',
+        'sort_order' => 1,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.takeoffs.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('can.viewListOpenings', true)
+            ->where('can.viewListSelling', true)
+            ->where('can.viewOpeningQuotes', true)
+            ->where('can.viewOpeningProducts', true)
+            ->where('takeoffs.data.0.opening_count', 1)
+            ->where('takeoffs.data.0.estimate.selling', fn ($selling) => $selling !== null));
+
+    $admin->forceFill([
+        'permission_overrides' => [
+            'view-takeoff-list-openings' => false,
+            'view-takeoff-list-selling' => false,
+            'view-takeoff-drawings' => false,
+            'view-takeoff-pricing-method' => false,
+            'view-takeoff-openings' => false,
+            'view-takeoff-opening-quotes' => false,
+            'view-takeoff-opening-products' => false,
+            'view-takeoff-summarization' => false,
+            'view-takeoff-revisions' => false,
+        ],
+    ])->save();
+
+    $this->actingAs($admin->fresh())
+        ->get(route('admin.takeoffs.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('can.viewListOpenings', false)
+            ->where('can.viewListSelling', false)
+            ->where('takeoffs.data.0.opening_count', null)
+            ->where('takeoffs.data.0.estimate', null));
+
+    $this->actingAs($admin->fresh())
+        ->get(route('admin.takeoffs.show', $takeoff))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('can.viewDrawings', false)
+            ->where('can.viewPricingMethod', false)
+            ->where('can.viewOpenings', false)
+            ->where('can.viewSummarization', false)
+            ->where('can.viewRevisions', false)
+            ->where('can.viewOpeningQuotes', false)
+            ->where('can.viewOpeningProducts', false)
+            ->where('takeoff.documents', [])
+            ->where('takeoff.revisions', [])
+            ->where('takeoff.estimate', null));
+
+    $this->actingAs($admin->fresh())
+        ->patch(route('admin.takeoffs.update', $takeoff), [
+            'title' => 'Door takeoff',
+            'status' => 'draft',
+            'pricing_method' => 'margin',
+            'margin_percent' => '20',
+            'revisions' => [],
+            'openings' => [],
+        ])
+        ->assertRedirect();
+
+    expect($takeoff->fresh()->pricing_method)->toBe('markup')
+        ->and((string) $takeoff->fresh()->markup_rate)->toBe('0.250000')
+        ->and($takeoff->fresh()->revisionEntries)->toHaveCount(1)
+        ->and($takeoff->fresh()->openings)->toHaveCount(1);
 });

@@ -2665,3 +2665,88 @@ test('pre-bids are provided in options when creating a new bid', function () {
             )
         );
 });
+
+test('bid section permissions hide the bid page stages and revisions', function () {
+    $admin = bidAdmin();
+    $project = bidProject($admin, 'Section bid');
+    $stage = BidStageType::query()->where('name', 'Preliminary Bid')->firstOrFail();
+
+    $this->actingAs($admin)
+        ->post(route('admin.bids.store'), [
+            'project_id' => $project->id,
+            'notes' => '<p>Secret bid page copy</p>',
+            'stages' => [
+                ['stage_type_id' => $stage->id, 'stage_date' => '2026-12-01', 'notes' => 'Stage note'],
+            ],
+            'revisions' => [
+                ['number' => 'B', 'revision_date' => '2026-12-02', 'notes' => 'Revision note'],
+            ],
+            'scopes' => [],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $bid = Bid::query()->where('project_id', $project->id)->firstOrFail();
+    $viewer = User::factory()->create([
+        'level_id' => UserLevel::firstOrCreate(['name' => UserLevel::ADMIN])->id,
+    ]);
+
+    $this->actingAs($viewer)
+        ->get(route('admin.bids.show', $bid))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('options.can.viewPage', true)
+            ->where('options.can.viewStages', true)
+            ->where('options.can.viewRevisions', true)
+            ->where('bid.notes', fn ($notes) => is_string($notes) && str_contains($notes, 'Secret bid page copy'))
+            ->where('bid.current_stage', 'Preliminary Bid')
+            ->where('bid.stages.0.name', 'Preliminary Bid')
+            ->where('bid.revisions.0.number', 'B')
+        );
+
+    $viewer->forceFill([
+        'permission_overrides' => [
+            'view-bid-page' => false,
+            'view-bid-stages' => false,
+            'view-bid-revisions' => false,
+        ],
+    ])->save();
+
+    $this->actingAs($viewer)
+        ->get(route('admin.bids.show', $bid))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('bid.notes', null)
+            ->where('bid.current_stage', null)
+            ->where('bid.stages', [])
+            ->where('bid.revisions', [])
+        );
+
+    $this->actingAs($viewer)
+        ->patch(route('admin.bids.update', $bid), [
+            'project_id' => $project->id,
+            'notes' => '<p>Replaced page</p>',
+            'stages' => [],
+            'revisions' => [],
+            'scopes' => [],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $bid->refresh();
+
+    expect($bid->notes)->toContain('Secret bid page copy')
+        ->and($bid->stages)->toHaveCount(1)
+        ->and($bid->revisions)->toHaveCount(1);
+
+    $this->actingAs($viewer)
+        ->patchJson(route('admin.bids.autosave', $bid), [
+            'notes' => '<p>Autosaved page</p>',
+        ])
+        ->assertForbidden();
+
+    $this->actingAs($viewer)
+        ->get(route('admin.bids.print', $bid))
+        ->assertOk()
+        ->assertDontSee('Secret bid page copy', false)
+        ->assertDontSee('Preliminary Bid', false)
+        ->assertDontSee('>B<', false);
+});

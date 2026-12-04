@@ -5,6 +5,10 @@ export type ProjectCapabilities = {
     update: boolean;
     delete: boolean;
     viewSensitiveFields: boolean;
+    viewCompanies: boolean;
+    viewAddendums: boolean;
+    viewPrices: boolean;
+    viewRevisions: boolean;
 };
 
 export type ContractorOption = {

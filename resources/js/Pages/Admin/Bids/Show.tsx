@@ -99,6 +99,8 @@ export default function Show({ bid, options }: ShowProps) {
                         </h2>
                     </div>
                     <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+                        {options.can.viewPage && (
+                        <>
                         <Button variant="outline" className="min-h-11 w-full sm:w-auto" asChild>
                             <a
                                 href={route('admin.bids.print', bid.uuid)}
@@ -121,6 +123,8 @@ export default function Show({ bid, options }: ShowProps) {
                                 Word 2026
                             </a>
                         </Button>
+                        </>
+                        )}
                         {options.can.update && (
                             <Button asChild className="min-h-11 w-full sm:w-auto">
                                 <Link href={route('admin.bids.edit', bid.uuid)}>
@@ -196,10 +200,12 @@ export default function Show({ bid, options }: ShowProps) {
                                             : null
                                     }
                                 />
+                                {options.can.viewStages && (
                                 <DetailItem
                                     label="Current stage"
                                     value={bid.current_stage}
                                 />
+                                )}
                                 <DetailItem
                                     label="Latest total"
                                     value={formatMoney(bid.latest_total)}
@@ -213,6 +219,7 @@ export default function Show({ bid, options }: ShowProps) {
                                     }
                                 />
                             </dl>
+                            {options.can.viewRevisions && (
                             <div className="mt-6 flex flex-col gap-3">
                                 <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                     <HistoryIcon className="size-4 text-muted-foreground" />
@@ -273,6 +280,9 @@ export default function Show({ bid, options }: ShowProps) {
                                     </p>
                                 )}
                             </div>
+                            )}
+                            {options.can.viewPage && (
+                            <>
                                 <p className="mt-4 text-sm font-medium text-foreground">
                                     Bid information
                                 </p>
@@ -292,6 +302,8 @@ export default function Show({ bid, options }: ShowProps) {
                                 <p className="mt-2 text-sm text-muted-foreground">
                                     No bid information yet.
                                 </p>
+                            )}
+                            </>
                             )}
                         </CardContent>
                     </Card>
@@ -340,6 +352,7 @@ export default function Show({ bid, options }: ShowProps) {
                         </CardContent>
                     </Card>
 
+                    {options.can.viewStages && (
                     <Card className="border-violet-200 bg-violet-50/70 max-sm:rounded-none max-sm:border-x-0 dark:border-violet-900 dark:bg-violet-950/30">
                         <CardHeader className="p-3 sm:p-6">
                             <CardTitle>Stages</CardTitle>
@@ -375,6 +388,7 @@ export default function Show({ bid, options }: ShowProps) {
                             )}
                         </CardContent>
                     </Card>
+                    )}
 
                 </div>
             </div>

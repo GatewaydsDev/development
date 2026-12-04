@@ -428,11 +428,14 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->middleware('can:view-company')
             ->name('company.show');
         Route::post('/company', [CompanyController::class, 'store'])
-            ->middleware('can:view-company')
+            ->middleware('can:create-company')
             ->name('company.store');
         Route::match(['post', 'patch'], '/company/{company}', [CompanyController::class, 'update'])
-            ->middleware('can:view-company')
+            ->middleware('can:update-company')
             ->name('company.update');
+        Route::delete('/company/{company}', [CompanyController::class, 'destroy'])
+            ->middleware('can:delete-company')
+            ->name('company.destroy');
 
         Route::get('/users', [UserController::class, 'index'])
             ->middleware('can:view-users')

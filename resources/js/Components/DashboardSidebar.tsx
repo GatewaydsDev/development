@@ -867,7 +867,13 @@ export default function DashboardSidebar({
                 {/* Brand / Logo Header */}
                 <div className="flex shrink-0 items-center border-b border-[#cfe0d6] pb-4 dark:border-white/10">
                     <Link
-                        href={clientManagerNav ? route('portal.index') : route('dashboard')}
+                        href={
+                            canViewDashboard
+                                ? route('dashboard')
+                                : canViewClientPortal
+                                  ? route('portal.index')
+                                  : route('profile.edit')
+                        }
                         onClick={onNavigate}
                         className="flex min-w-0 items-center gap-2.5 transition hover:opacity-90"
                         title={collapsed ? 'Gateway Workspace' : undefined}

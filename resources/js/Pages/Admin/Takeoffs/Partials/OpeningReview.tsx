@@ -59,7 +59,7 @@ export default function OpeningReview({ proposals, canEdit, onActive, onConfirm,
         <section className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[#16324F]">
             <div className="flex items-start justify-between gap-3">
                 <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Confirm before adding</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-200">Confirm before adding</p>
                     <h3 className="text-lg font-semibold">{current.tag}</h3>
                     <p className="text-sm text-[#3d4d5c]">
                         {index + 1} of {proposals.length} read from the drawing. Check that this is a door or window, then add it with the specs below.

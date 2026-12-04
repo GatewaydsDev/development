@@ -249,6 +249,7 @@ export default function Index({
                                                     )}
                                                 >
                                                     <BidProjectCell bid={bid} />
+                                                    {options.can.viewStages && (
                                                     <div className="min-w-0">
                                                         <DirectoryFieldLabel>
                                                             Stage
@@ -259,6 +260,7 @@ export default function Index({
                                                             }
                                                         />
                                                     </div>
+                                                    )}
                                                     <div className="min-w-0">
                                                         <DirectoryFieldLabel>
                                                             Scope
@@ -290,7 +292,7 @@ export default function Index({
                                                 </div>
                                             ))}
 
-                                            {summary && summary.stages.length > 0 && (
+                                            {options.can.viewStages && summary && summary.stages.length > 0 && (
                                                 <div className="border-t-2 border-border bg-muted/30 p-4">
                                                     <div className="mb-3 flex items-center justify-between">
                                                         <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -370,11 +372,13 @@ export default function Index({
                                                         />
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <BidStageCell
-                                                            stage={
-                                                                bid.current_stage
-                                                            }
-                                                        />
+                                                        {options.can.viewStages ? (
+                                                            <BidStageCell
+                                                                stage={
+                                                                    bid.current_stage
+                                                                }
+                                                            />
+                                                        ) : null}
                                                     </div>
                                                     <div className="min-w-0">
                                                         <BidScopeCell
@@ -398,7 +402,7 @@ export default function Index({
                                                 </div>
                                             ))}
 
-                                            {summary && summary.stages.length > 0 && (
+                                            {options.can.viewStages && summary && summary.stages.length > 0 && (
                                                 <>
                                                     <div className="col-span-5 flex items-center justify-between border-t-2 border-border bg-muted/60 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                                                         <span>Summary by Bid Stage</span>

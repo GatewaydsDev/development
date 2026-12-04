@@ -79,6 +79,12 @@ export default function Authenticated({
 }>) {
     const page = usePage<PageProps>();
     const { auth, session, flash, impersonation } = page.props;
+    const can = auth.can ?? {};
+    const appHome = can.viewDashboard
+        ? route('dashboard')
+        : can.viewClientPortal
+          ? route('portal.index')
+          : route('profile.edit');
     const existingTakeoffMessage = [flash?.success, flash?.error].find(
         (message): message is string =>
             typeof message === 'string' && /takeoff/i.test(message) && message.includes('already exists'),
@@ -515,7 +521,7 @@ export default function Authenticated({
                         <div className="flex min-w-0 items-center gap-2">
                             {/* Mobile: brand (sidebar is off-canvas here) */}
                             <Link
-                                href={route('dashboard')}
+                                href={appHome}
                                 className="text-base font-bold tracking-tight text-foreground lg:hidden"
                             >
                                 Gateway
@@ -529,12 +535,21 @@ export default function Authenticated({
                                     Home
                                 </NavLink>
 
-                                <NavLink
-                                    href={route('dashboard')}
-                                    active={route().current('dashboard')}
-                                >
-                                    Dashboard
-                                </NavLink>
+                                {can.viewDashboard ? (
+                                    <NavLink
+                                        href={route('dashboard')}
+                                        active={route().current('dashboard')}
+                                    >
+                                        Dashboard
+                                    </NavLink>
+                                ) : can.viewClientPortal ? (
+                                    <NavLink
+                                        href={route('portal.index')}
+                                        active={route().current('portal.index')}
+                                    >
+                                        My projects
+                                    </NavLink>
+                                ) : null}
                             </div>
                         </div>
 

@@ -484,7 +484,7 @@ export default function Index({
                                                 <DirectoryFieldLabel hideFrom="xl">
                                                     Contractors
                                                 </DirectoryFieldLabel>
-                                                {project.companies?.length ? (
+                                                {options.can.viewCompanies && project.companies?.length ? (
                                                     <p className="mb-2 break-words font-medium text-foreground xl:truncate">
                                                         {project.companies.map((company) => company.name).join(', ')}
                                                     </p>
@@ -519,7 +519,9 @@ export default function Index({
                                             </div>
                                             <div className="min-w-0">
                                                 <DirectoryFieldLabel hideFrom="xl">
-                                                    Quotation, bid, takeoff, schedule, addendums
+                                                    {options.can.viewAddendums
+                                                        ? 'Quotation, bid, takeoff, schedule, addendums'
+                                                        : 'Quotation, bid, takeoff, schedule'}
                                                 </DirectoryFieldLabel>
                                                 <div className="grid grid-cols-2 gap-1.5 xl:grid-cols-4">
                                                 <LinkedRecord
@@ -570,7 +572,7 @@ export default function Index({
                                                     }
                                                     className="border-emerald-600 bg-emerald-100 text-emerald-950 dark:border-emerald-400 dark:bg-emerald-950 dark:text-emerald-50"
                                                 />
-                                                {project.addendums && project.addendums.length > 0 ? (
+                                                {options.can.viewAddendums && project.addendums && project.addendums.length > 0 ? (
                                                     <Link
                                                         href={projectSectionHref(project.uuid, 'addendums')}
                                                         className="relative z-10 col-span-2 flex flex-col gap-1 rounded-md border-2 border-violet-600 bg-violet-100 px-2 py-1.5 text-violet-950 hover:brightness-95 dark:border-violet-400 dark:bg-violet-950 dark:text-violet-50 xl:col-span-4"

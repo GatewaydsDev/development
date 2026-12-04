@@ -53,6 +53,26 @@ class ProjectAccess
         ]);
     }
 
+    public static function canViewCompanies(User $user): bool
+    {
+        return $user->hasPermission('view-project-companies');
+    }
+
+    public static function canViewAddendums(User $user): bool
+    {
+        return $user->hasPermission('view-project-addendums');
+    }
+
+    public static function canViewPrices(User $user): bool
+    {
+        return $user->hasPermission('view-project-prices');
+    }
+
+    public static function canViewRevisions(User $user): bool
+    {
+        return $user->hasPermission('view-project-revisions');
+    }
+
     /**
      * A project with no designated logins stays open to everyone who can view projects.
      * Once logins are designated, only those people and a super admin can open it.

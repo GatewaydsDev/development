@@ -644,6 +644,10 @@ export default function ProjectForm({
     const nameCheckRequest = useRef(0);
     const canEditCoreFields = options.can.create || options.can.update;
     const canViewSensitive = options.can.viewSensitiveFields;
+    const canViewCompanies = options.can.viewCompanies;
+    const canViewAddendums = options.can.viewAddendums;
+    const canViewPrices = options.can.viewPrices;
+    const canViewRevisions = options.can.viewRevisions;
     const scopeTypes = options.scopeTypes ?? [];
     const validationSchema = useMemo(
         () => projectSchema(options, canEditCoreFields),
@@ -803,7 +807,7 @@ export default function ProjectForm({
         const { budget_amount: _budgetAmount, ...projectValues } = values;
         const payload = {
             ...projectValues,
-            ...(canViewSensitive
+            ...(canViewPrices
                 ? {
                       prices: values.prices
                           .filter(
@@ -818,7 +822,11 @@ export default function ProjectForm({
                           })),
                   }
                 : {}),
-            company_uuids: (values.company_uuids ?? []).filter((uuid) => uuid.trim() !== ''),
+            ...(canViewCompanies
+                ? {
+                      company_uuids: (values.company_uuids ?? []).filter((uuid) => uuid.trim() !== ''),
+                  }
+                : {}),
             contractors: (values.contractors ?? []).filter(
                 (contractor) =>
                     contractor.contractor_id.trim() !== '' ||
@@ -830,14 +838,18 @@ export default function ProjectForm({
                     type: scope.type,
                     notes: '',
                 })),
-            revisions: (values.revisions ?? [])
-                .filter((revision) => revision.number.trim() !== '')
-                .map((revision) => ({
-                    id: revision.id.trim() || null,
-                    number: revision.number,
-                    revision_date: revision.revision_date,
-                    notes: revision.notes,
-                })),
+            ...(canViewRevisions
+                ? {
+                      revisions: (values.revisions ?? [])
+                          .filter((revision) => revision.number.trim() !== '')
+                          .map((revision) => ({
+                              id: revision.id.trim() || null,
+                              number: revision.number,
+                              revision_date: revision.revision_date,
+                              notes: revision.notes,
+                          })),
+                  }
+                : {}),
             bid_dates: (values.bid_dates ?? [])
                 .filter(
                     (bidDate) =>
@@ -851,25 +863,29 @@ export default function ProjectForm({
                     bid_time: bidDate.bid_time,
                     notes: bidDate.notes,
                 })),
-            addendums: (values.addendums ?? [])
-                .filter(
-                    (addendum) =>
-                        addendum.number.trim() !== '' ||
-                        addendum.issued_on.trim() !== '' ||
-                        !addendumNotesAreBlank(addendum.notes) ||
-                        addendum.document !== null ||
-                        (addendum.document_name.trim() !== '' && !addendum.remove_document),
-                )
-                .map((addendum) => ({
-                    id: addendum.id.trim() || null,
-                    number: addendum.number,
-                    issued_on: addendum.issued_on,
-                    notes: addendumNotesAreBlank(addendum.notes) ? '' : addendum.notes,
-                    remove_document: addendum.remove_document,
-                    ...(addendum.document ? { document: addendum.document } : {}),
-                })),
+            ...(canViewAddendums
+                ? {
+                      addendums: (values.addendums ?? [])
+                          .filter(
+                              (addendum) =>
+                                  addendum.number.trim() !== '' ||
+                                  addendum.issued_on.trim() !== '' ||
+                                  !addendumNotesAreBlank(addendum.notes) ||
+                                  addendum.document !== null ||
+                                  (addendum.document_name.trim() !== '' && !addendum.remove_document),
+                          )
+                          .map((addendum) => ({
+                              id: addendum.id.trim() || null,
+                              number: addendum.number,
+                              issued_on: addendum.issued_on,
+                              notes: addendumNotesAreBlank(addendum.notes) ? '' : addendum.notes,
+                              remove_document: addendum.remove_document,
+                              ...(addendum.document ? { document: addendum.document } : {}),
+                          })),
+                  }
+                : {}),
         };
-        const hasAddendumDocument = payload.addendums.some(
+        const hasAddendumDocument = (payload.addendums ?? []).some(
             (addendum) => addendum.document instanceof File,
         );
         const submitOptions = {
@@ -1608,7 +1624,7 @@ export default function ProjectForm({
                             </section>
                         )}
 
-                        {canEditCoreFields && (
+                        {canEditCoreFields && canViewAddendums && (
                             <section data-add-scope className="flex flex-col gap-4 rounded-xl border border-violet-200 bg-violet-50/70 p-5 dark:border-violet-900 dark:bg-violet-950/30">
                                 <div>
                                     <FormSectionHeading icon={FilePlus2Icon} title="Addendums" description="Choose the addendum file first. The number, issued date, and notes are filled from the document, and a revised bid date is added when the file states one." />
@@ -1893,7 +1909,7 @@ export default function ProjectForm({
                             </section>
                         )}
 
-                        {canEditCoreFields && (
+                        {canEditCoreFields && canViewCompanies && (
                             <section data-add-scope className="flex flex-col gap-4 rounded-xl border p-5 border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
                                 <div>
                                     <FormSectionHeading icon={Building2Icon} title="Companies" description="Add each company on this job. Choose one company per row." />
@@ -2238,7 +2254,7 @@ export default function ProjectForm({
                             </section>
                         )}
 
-                        {canViewSensitive && (
+                        {canViewPrices && (
                             <div data-add-scope className="flex flex-col gap-4 rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30 p-4">
                                 <FormSectionHeading icon={TagsIcon} title="Prices" description="Add a price for each option, such as one for 2 windows and another for 3 windows. Quotes and bids can use these prices." />
                                 <div data-add-list className="flex flex-col gap-3">
@@ -2420,7 +2436,7 @@ export default function ProjectForm({
                             </div>
                         )}
 
-                        {canEditCoreFields && (
+                        {canEditCoreFields && canViewRevisions && (
                             <div data-add-scope className="flex flex-col gap-4 rounded-lg border border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30 p-4">
                                 <FormSectionHeading icon={GitBranchIcon} title="Revisions" description="Track drawing or document revisions for this project." />
 

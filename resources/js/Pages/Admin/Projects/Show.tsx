@@ -290,7 +290,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                     label="Assigned to"
                                     value={project.assignee?.name}
                                 />
-                                {options.can.viewSensitiveFields && (
+                                {options.can.viewPrices && (
                                     <div className="md:col-span-2 xl:col-span-4">
                                         <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
                                             Prices
@@ -342,6 +342,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                 />
                             </dl>
 
+                            {options.can.viewRevisions && (
                             <div className="mt-6 border-t border-border pt-5">
                                 <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-foreground">
                                     <HistoryIcon className="size-4 text-muted-foreground" />
@@ -401,6 +402,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                     </p>
                                 )}
                             </div>
+                            )}
                         </CardContent>
                     </Card>
 
@@ -650,6 +652,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                         </CardContent>
                     </Card>
 
+                    {options.can.viewAddendums && (
                     <Card
                         id="addendums"
                         className={cn(
@@ -738,6 +741,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                             )}
                         </CardContent>
                     </Card>
+                    )}
 
                     <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
                         <CardHeader>
@@ -750,7 +754,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="flex flex-col gap-6">
-                            {project.companies && project.companies.length > 0 && (
+                            {options.can.viewCompanies && project.companies && project.companies.length > 0 && (
                                 <div className="flex flex-wrap gap-2">
                                     {project.companies.map((company) => (
                                         <Badge key={company.uuid} variant="secondary">
