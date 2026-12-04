@@ -3,10 +3,11 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import CreateContactButton from '@/Components/ContactDirectory/CreateContactButton';
 import RecordActionLink from '@/Components/ContactDirectory/RecordActionLink';
 import { formatPhoneDisplay } from '@/lib/phoneFormatting';
-import { BuildingIcon, MailIcon, PhoneIcon, SearchIcon, UserRoundIcon } from 'lucide-react';
+import { BuildingIcon, ChevronDownIcon, MailIcon, PhoneIcon, SearchIcon, UserRoundIcon } from 'lucide-react';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import { Link, router } from '@inertiajs/react';
 import type { FormEvent, ReactNode } from 'react';
+import { Fragment } from 'react';
 import { useState } from 'react';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -46,6 +47,20 @@ type ContactDirectoryContact = {
         label: string;
     } | null;
     primary_email?: { email_address: string; label: string } | null;
+    phone_numbers?: {
+        id: number;
+        country?: string | null;
+        phone_number: string;
+        extension: string | null;
+        label: string;
+        is_primary: boolean;
+    }[];
+    email_addresses?: {
+        id: number;
+        email_address: string;
+        label: string;
+        is_primary: boolean;
+    }[];
     offerings?: { id: number; kind: string; name: string }[];
     pending_follow_ups_count: number;
     last_activity_at: string | null;
@@ -84,13 +99,55 @@ function supplierDetail(value: ReactNode) {
     return value || '—';
 }
 
+function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
+    return (
+        <div
+            inert={!open}
+            aria-hidden={!open}
+            className={cn(
+                'grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-300 motion-safe:ease-out',
+                open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+            )}
+        >
+            <div className="overflow-hidden">
+                <div
+                    className={cn(
+                        'motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out',
+                        open ? 'translate-y-0' : '-translate-y-1',
+                    )}
+                >
+                    {children}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function ExpandableRow({
+    defaultOpen = false,
+    children,
+}: {
+    defaultOpen?: boolean;
+    children: (open: boolean, toggle: () => void) => ReactNode;
+}) {
+    const [open, setOpen] = useState(defaultOpen);
+
+    return children(open, () => setOpen((value) => !value));
+}
+
 function ConnectedGroup({
     title,
     items,
+    collapsible = false,
+    after,
 }: {
     title: string;
     items: { key: string; label: string; value: ReactNode }[];
+    collapsible?: boolean;
+    after?: ReactNode;
 }) {
+    const [open, setOpen] = useState(true);
+
     return (
         <div>
             <div className="relative py-4 pl-10">
@@ -100,53 +157,161 @@ function ConnectedGroup({
                 />
                 <span
                     aria-hidden="true"
-                    className="absolute bottom-0 left-5 top-1/2 border-l-2 border-emerald-600/55"
+                    className={cn(
+                        'absolute bottom-0 left-5 top-1/2 border-l-2 border-emerald-600/55 motion-safe:transition-opacity motion-safe:duration-300',
+                        open ? 'opacity-100' : 'opacity-0',
+                    )}
                 />
-                <p className="text-sm font-medium text-foreground">{title}</p>
+                <div className="flex items-center gap-3">
+                    <p className="text-sm font-medium text-foreground">{title}</p>
+                    {collapsible ? (
+                        <ShowHideButton open={open} label={title} onClick={() => setOpen((value) => !value)} />
+                    ) : null}
+                </div>
             </div>
-            <ul>
-                {items.map((item, index) => {
-                    const isLast = index === items.length - 1;
+            <Collapse open={open}>
+                <ul>
+                    {items.map((item, index) => {
+                        const isLast = index === items.length - 1 && !after;
 
-                    return (
-                        <li key={item.key} className="relative py-3.5 pl-12 sm:pl-14">
-                            <span
-                                aria-hidden="true"
-                                className={cn(
-                                    'absolute left-5 top-0 border-l-2 border-emerald-600/55',
-                                    isLast ? 'h-1/2' : 'h-full',
-                                )}
-                            />
-                            <span
-                                aria-hidden="true"
-                                className="absolute left-5 top-1/2 w-5 border-t-2 border-emerald-600/55 sm:w-7"
-                            />
-                            <span
-                                aria-hidden="true"
-                                className="absolute left-10 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-600/70 sm:left-12"
-                            />
-                            <div className="flex min-w-0 items-baseline gap-4 pr-4">
-                                <span className="w-44 shrink-0 text-sm text-muted-foreground">{item.label}</span>
-                                <span className="min-w-0 text-sm text-foreground">{item.value}</span>
-                            </div>
-                        </li>
-                    );
-                })}
-            </ul>
+                        return (
+                            <li key={item.key} className="relative py-3.5 pl-12 sm:pl-14">
+                                <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                        'absolute left-5 top-0 border-l-2 border-emerald-600/55',
+                                        isLast ? 'h-1/2' : 'h-full',
+                                    )}
+                                />
+                                <span
+                                    aria-hidden="true"
+                                    className="absolute left-5 top-1/2 w-5 border-t-2 border-emerald-600/55 sm:w-7"
+                                />
+                                <span
+                                    aria-hidden="true"
+                                    className="absolute left-10 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-600/70 sm:left-12"
+                                />
+                                <div className="flex min-w-0 items-baseline gap-4 pr-4">
+                                    <span className="w-44 shrink-0 text-sm text-muted-foreground">{item.label}</span>
+                                    <span className="min-w-0 text-sm text-foreground">{item.value}</span>
+                                </div>
+                            </li>
+                        );
+                    })}
+                    {after ? <li>{after}</li> : null}
+                </ul>
+            </Collapse>
         </div>
+    );
+}
+
+function ShowHideButton({ open, onClick, label }: { open: boolean; onClick: () => void; label: string }) {
+    return (
+        <button
+            type="button"
+            className="inline-flex size-7 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950"
+            aria-expanded={open}
+            aria-label={open ? `Hide ${label}` : `Show ${label}`}
+            onClick={onClick}
+        >
+            <ChevronDownIcon className={cn('size-4 transition-transform duration-300 ease-out motion-reduce:transition-none', open && 'rotate-180')} />
+        </button>
+    );
+}
+
+function ContactMethodsSection({ contact, startOpen = false }: { contact: ContactDirectoryContact; startOpen?: boolean }) {
+    const [open, setOpen] = useState(startOpen);
+
+    return (
+        <div>
+            <div className="relative py-3.5 pl-12 sm:pl-14">
+                <span
+                    aria-hidden="true"
+                    className="absolute left-5 top-0 h-1/2 border-l-2 border-emerald-600/55"
+                />
+                <span
+                    aria-hidden="true"
+                    className="absolute left-5 top-1/2 w-5 border-t-2 border-emerald-600/55 sm:w-7"
+                />
+                <span
+                    aria-hidden="true"
+                    className="absolute left-10 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-600/70 sm:left-12"
+                />
+                <div className="flex items-center gap-3">
+                    <p className="text-sm font-medium text-foreground">Phone(s) / Email(s) Contacts</p>
+                    <ShowHideButton
+                        open={open}
+                        label="phone numbers and email addresses"
+                        onClick={() => setOpen((value) => !value)}
+                    />
+                </div>
+            </div>
+            <Collapse open={open}>
+                <div className="pb-2 pl-12 pr-4 sm:pl-14">
+                    <ContactMethodsTable contact={contact} />
+                </div>
+            </Collapse>
+        </div>
+    );
+}
+
+function ContactMethodsTable({ contact }: { contact: ContactDirectoryContact }) {
+    const phones = [...(contact.phone_numbers ?? [])].sort((left, right) => Number(right.is_primary) - Number(left.is_primary));
+    const emails = [...(contact.email_addresses ?? [])].sort((left, right) => Number(right.is_primary) - Number(left.is_primary));
+
+    if (phones.length === 0 && emails.length === 0) {
+        return <p className="text-sm text-muted-foreground">No phone numbers or email addresses.</p>;
+    }
+
+    return (
+        <table className="w-full min-w-[24rem] text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                    <th className="px-3 py-2 font-medium">Type</th>
+                    <th className="px-3 py-2 font-medium">Label</th>
+                    <th className="px-3 py-2 font-medium">Value</th>
+                    <th className="px-3 py-2 font-medium">Primary</th>
+                </tr>
+            </thead>
+            <tbody>
+                {phones.map((phone) => (
+                    <tr key={`phone-${phone.id}`}>
+                        <td className="px-3 py-2 text-muted-foreground">Phone</td>
+                        <td className="px-3 py-2">{phone.label || '—'}</td>
+                        <td className="px-3 py-2">
+                            <a href={`tel:${phone.phone_number}`} className="underline-offset-4 hover:underline">
+                                {formatPhoneDisplay(phone.phone_number, phone.country)}
+                                {phone.extension ? ` x${phone.extension}` : ''}
+                            </a>
+                        </td>
+                        <td className="px-3 py-2">{phone.is_primary ? 'Yes' : '—'}</td>
+                    </tr>
+                ))}
+                {emails.map((email) => (
+                    <tr key={`email-${email.id}`}>
+                        <td className="px-3 py-2 text-muted-foreground">Email</td>
+                        <td className="px-3 py-2">{email.label || '—'}</td>
+                        <td className="px-3 py-2">
+                            <a href={`mailto:${email.email_address}`} className="underline-offset-4 hover:underline">
+                                {email.email_address}
+                            </a>
+                        </td>
+                        <td className="px-3 py-2">{email.is_primary ? 'Yes' : '—'}</td>
+                    </tr>
+                ))}
+            </tbody>
+        </table>
     );
 }
 
 function SupplierDetails({ contact }: { contact: ContactDirectoryContact }) {
     const offerings = contact.offerings ?? [];
-    const phone = contact.primary_phone
-        ? `${formatPhoneDisplay(contact.primary_phone.phone_number, contact.primary_phone.country)}${contact.primary_phone.extension ? ` x${contact.primary_phone.extension}` : ''}`
-        : null;
 
     return (
         <div className="grid gap-x-10 gap-y-4 text-sm text-foreground lg:grid-cols-2">
             <ConnectedGroup
                 title="Supplier information"
+                collapsible
                 items={[
                     {
                         key: 'website',
@@ -171,26 +336,9 @@ function SupplierDetails({ contact }: { contact: ContactDirectoryContact }) {
                 items={[
                     { key: 'name', label: 'Name', value: supplierDetail([contact.first_name, contact.last_name].filter(Boolean).join(' ')) },
                     { key: 'job_title', label: 'Job title', value: supplierDetail(contact.job_title) },
-                    {
-                        key: 'phone',
-                        label: 'Phone',
-                        value: contact.primary_phone ? (
-                            <a href={`tel:${contact.primary_phone.phone_number}`} className="underline-offset-4 hover:underline">
-                                {phone}
-                            </a>
-                        ) : '—',
-                    },
-                    {
-                        key: 'email',
-                        label: 'Email',
-                        value: contact.primary_email ? (
-                            <a href={`mailto:${contact.primary_email.email_address}`} className="underline-offset-4 hover:underline">
-                                {contact.primary_email.email_address}
-                            </a>
-                        ) : '—',
-                    },
                     { key: 'owner', label: 'Owner', value: supplierDetail(contact.owner?.name) },
                 ]}
+                after={<ContactMethodsSection contact={contact} />}
             />
         </div>
     );
@@ -341,7 +489,9 @@ export default function ContactsIndex({ filters, contacts, users, contactTypes =
 
                                 if (isSupplier) {
                                     return (
-                                        <TableRow key={contact.id} className="hover:bg-transparent">
+                                        <ExpandableRow key={contact.id} defaultOpen>
+                                            {(open, toggle) => (
+                                        <TableRow className="hover:bg-transparent">
                                             <TableCell colSpan={9} className="p-0">
                                                 <div className="px-5 py-5">
                                                     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -356,6 +506,7 @@ export default function ContactsIndex({ filters, contacts, users, contactTypes =
                                                             <Badge variant="outline" className={CONTACT_TYPE_STYLES[contact.contact_type] ?? CONTACT_TYPE_STYLES.other}>
                                                                 {typeLabel}
                                                             </Badge>
+                                                            <ShowHideButton open={open} label="supplier details" onClick={toggle} />
                                                         </div>
                                                         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
                                                             <span>
@@ -393,17 +544,24 @@ export default function ContactsIndex({ filters, contacts, users, contactTypes =
                                                             {actions}
                                                         </div>
                                                     </div>
-                                                    <div className="mt-4">
-                                                        <SupplierDetails contact={contact} />
-                                                    </div>
+                                                    <Collapse open={open}>
+                                                        <div className="mt-4">
+                                                            <SupplierDetails contact={contact} />
+                                                        </div>
+                                                    </Collapse>
                                                 </div>
                                             </TableCell>
                                         </TableRow>
+                                            )}
+                                        </ExpandableRow>
                                     );
                                 }
 
                                 return (
-                                <TableRow key={contact.id}>
+                                <ExpandableRow key={contact.id}>
+                                {(open, toggle) => (
+                                <Fragment>
+                                <TableRow>
                                     <TableCell className="font-medium">
                                         <Link
                                             href={route('contact-directory.contacts.show', contact.uuid)}
@@ -501,9 +659,24 @@ export default function ContactsIndex({ filters, contacts, users, contactTypes =
                                         )}
                                     </TableCell>
                                     <TableCell className="text-right">
-                                        {actions}
+                                        <div className="flex items-center justify-end gap-3">
+                                            <ShowHideButton open={open} label="phone numbers and email addresses" onClick={toggle} />
+                                            {actions}
+                                        </div>
                                     </TableCell>
                                 </TableRow>
+                                <TableRow className={cn('hover:bg-transparent', !open && 'border-0')}>
+                                    <TableCell colSpan={9} className="p-0">
+                                        <Collapse open={open}>
+                                            <div className="bg-muted/20 px-6 py-3">
+                                                <ContactMethodsSection contact={contact} startOpen />
+                                            </div>
+                                        </Collapse>
+                                    </TableCell>
+                                </TableRow>
+                                </Fragment>
+                                )}
+                                </ExpandableRow>
                                 );
                             })}
                         </TableBody>

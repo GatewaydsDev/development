@@ -51,7 +51,13 @@ class ContactDirectoryController extends Controller
 
         $query = ContactDirectoryContact::query()
             ->withPrimaryDetails()
-            ->with(['owner', 'inquiries', 'offerings'])
+            ->with([
+                'owner',
+                'inquiries',
+                'offerings',
+                'phoneNumbers:id,contact_id,phone_number,country,label,extension,is_primary',
+                'emailAddresses:id,contact_id,email_address,label,is_primary',
+            ])
             ->withCount([
                 'followUps as pending_follow_ups_count' => fn (Builder $query): Builder => $query->where('status', 'pending'),
             ])
