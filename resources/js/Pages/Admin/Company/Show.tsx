@@ -25,6 +25,20 @@ import { ChangeEvent, FormEventHandler, useEffect, useState } from 'react';
 
 const maxLogoSizeBytes = 2 * 1024 * 1024;
 
+function companyUrl(value: string | null | undefined): string {
+    const trimmed = (value ?? '').trim();
+
+    if (trimmed === '' || /^https?:\/\/$/i.test(trimmed)) {
+        return 'https://';
+    }
+
+    if (/^https?:\/\//i.test(trimmed)) {
+        return trimmed;
+    }
+
+    return `https://${trimmed.replace(/^\/+/, '')}`;
+}
+
 type Company = {
     id: number;
     uuid: string;
@@ -95,7 +109,7 @@ export default function Show({ company }: ShowProps) {
             state: coerceStateInitials(company?.state),
             postal_code: company?.postal_code ?? '',
             country: company?.country ?? '',
-            website_url: company?.website_url ?? '',
+            website_url: companyUrl(company?.website_url),
             contact_url: company?.contact_url ?? '',
             notes: company?.notes ?? '',
             is_active: company?.is_active ?? true,
@@ -332,6 +346,29 @@ export default function Show({ company }: ShowProps) {
                                             }
                                         />
                                         <InputError message={errors.email} />
+                                    </div>
+
+                                    <div className="flex flex-col gap-2">
+                                        <InputLabel
+                                            htmlFor="website_url"
+                                            value="Company URL"
+                                            className="text-emerald-700 dark:text-emerald-300"
+                                        />
+                                        <TextInput
+                                            id="website_url"
+                                            type="url"
+                                            value={data.website_url}
+                                            className={inputClassName}
+                                            onChange={(event) =>
+                                                setData(
+                                                    'website_url',
+                                                    companyUrl(event.target.value),
+                                                )
+                                            }
+                                        />
+                                        <InputError
+                                            message={errors.website_url}
+                                        />
                                     </div>
                                 </div>
 
@@ -599,52 +636,27 @@ export default function Show({ company }: ShowProps) {
                                     </div>
                                 </div>
 
-                                <div className="grid gap-5 sm:grid-cols-2">
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="website_url"
-                                            value="Website URL"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <TextInput
-                                            id="website_url"
-                                            type="url"
-                                            value={data.website_url}
-                                            className={inputClassName}
-                                            onChange={(event) =>
-                                                setData(
-                                                    'website_url',
-                                                    event.target.value,
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={errors.website_url}
-                                        />
-                                    </div>
-
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="contact_url"
-                                            value="Contact URL"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <TextInput
-                                            id="contact_url"
-                                            type="url"
-                                            value={data.contact_url}
-                                            className={inputClassName}
-                                            onChange={(event) =>
-                                                setData(
-                                                    'contact_url',
-                                                    event.target.value,
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={errors.contact_url}
-                                        />
-                                    </div>
+                                <div className="flex flex-col gap-2">
+                                    <InputLabel
+                                        htmlFor="contact_url"
+                                        value="Contact URL"
+                                        className="text-emerald-700 dark:text-emerald-300"
+                                    />
+                                    <TextInput
+                                        id="contact_url"
+                                        type="url"
+                                        value={data.contact_url}
+                                        className={inputClassName}
+                                        onChange={(event) =>
+                                            setData(
+                                                'contact_url',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+                                    <InputError
+                                        message={errors.contact_url}
+                                    />
                                 </div>
 
                                 <div className="flex flex-col gap-2">

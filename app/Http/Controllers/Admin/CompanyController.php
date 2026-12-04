@@ -97,6 +97,7 @@ class CompanyController extends Controller
     {
         StateInitials::prepare($request, 'state');
         PostalCode::prepare($request, 'postal_code');
+        $this->prepareWebsite($request);
 
         return $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -142,5 +143,20 @@ class CompanyController extends Controller
         }
 
         return $validated;
+    }
+
+    private function prepareWebsite(Request $request): void
+    {
+        $website = trim((string) $request->input('website_url', ''));
+
+        if ($website === '' || preg_match('#^https?://$#i', $website) === 1) {
+            $request->merge(['website_url' => null]);
+
+            return;
+        }
+
+        if (preg_match('#^https?://#i', $website) !== 1) {
+            $request->merge(['website_url' => 'https://'.$website]);
+        }
     }
 }

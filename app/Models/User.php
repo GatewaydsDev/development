@@ -58,6 +58,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
     protected $fillable = [
         'name',
         'job_title',
+        'profile_title',
         'company_name',
         'email',
         'avatar',

@@ -20,7 +20,8 @@ import type { CatalogProduct } from '@/Pages/Admin/Takeoffs/Partials/OpeningIncl
 import type { PageProps } from '@/types';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { BadgeDollarSignIcon, FileTextIcon, HistoryIcon, PlusIcon, Trash2Icon, type LucideIcon } from 'lucide-react';
-import { FormEvent, useMemo, useState, type ReactNode } from 'react';
+import { FormEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 
 type QuoteProduct = {
     product_id: string;
@@ -379,9 +380,12 @@ export default function Form({
     companyName?: string;
     companyWebsite?: string;
     projects?: { id: number; name: string; project_number: string | null; label: string }[];
-    sender?: { name: string; title: string; phone: string; email: string; mailbox?: string };
+    sender?: { name: string; title: string; phone: string; email: string; mailbox?: string; role?: string };
 }) {
     const revisedByName = usePage<PageProps>().props.auth.user.name;
+    const letterRef = useRef<{ subject: string; body: string; recipients: string[]; templateUuid: string | null; files: File[] } | null>(null);
+    const sendChoice = useRef(false);
+    const [askSend, setAskSend] = useState(false);
     const [suppliers, setSuppliers] = useState(supplierOptions);
     const [manufacturers, setManufacturers] = useState(manufacturerOptions);
     const [catalog, setCatalog] = useState<CatalogItem[]>(products);
@@ -514,15 +518,37 @@ export default function Form({
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        const hasFile = form.data.quotes.some((quote) => quote.file instanceof File);
+        setAskSend(true);
+    };
+
+    const postQuotation = (send: boolean) => {
+        const letter = letterRef.current;
+
+        if (send && (letter?.recipients.length ?? 0) === 0) {
+            toast.error('Choose at least one email address before sending.');
+            return;
+        }
+
+        sendChoice.current = send;
+        setAskSend(false);
+        const hasFile = form.data.quotes.some((quote) => quote.file instanceof File) || (letter?.files.length ?? 0) > 0;
         form.transform((data) => {
             const quotes = data.quotes.map(({ clientKey: _clientKey, file, ...quote }) => (
                 file instanceof File ? { ...quote, file } : quote
             ));
-
-            return quotation && quotes.length === 1
+            const payload = quotation && quotes.length === 1
                 ? { takeoff_id: data.takeoff_id, ...quotes[0] }
                 : { takeoff_id: data.takeoff_id, quotes };
+
+            return {
+                ...payload,
+                email_subject: letter?.subject ?? '',
+                email_body: letter?.body ?? '',
+                email_recipients: letter?.recipients ?? [],
+                email_template: letter?.templateUuid ?? '',
+                email_files: letter?.files ?? [],
+                send_request: sendChoice.current ? 1 : 0,
+            };
         });
         const url = quotation
             ? route('admin.supplier-quotations.update', quotation.uuid)
@@ -890,7 +916,7 @@ export default function Form({
                 <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                     <span>Administration</span>
                     <span>/</span>
-                    <Link href={route('admin.supplier-quotations.index')} className="transition hover:text-foreground">Supplier quotations</Link>
+                    <button type="button" className="transition hover:text-foreground" onClick={() => setAskSend(true)}>Supplier quotations</button>
                     <span>/</span>
                     <span className="text-foreground">{quotation ? 'Edit' : 'Add'}</span>
                 </nav>
@@ -911,6 +937,7 @@ export default function Form({
                             <form onSubmit={submit} className="flex w-full min-w-0 flex-col gap-6 pb-28">
                                 <FormActionFab
                                     cancelHref={route('admin.supplier-quotations.index')}
+                                    onCancel={() => setAskSend(true)}
                                     saveLabel={form.processing ? 'Saving…' : 'Save quotation'}
                                     disabled={form.processing}
                                 />
@@ -1273,6 +1300,9 @@ export default function Form({
                                 sender={sender}
                                 companyName={companyName}
                                 companyWebsite={companyWebsite}
+                                onLetter={(letter) => {
+                                    letterRef.current = letter;
+                                }}
                                 templates={emailTemplates}
                                 details={(() => {
                                     const quote = form.data.quotes.find((item) => item.clientKey === activeQuote) ?? form.data.quotes[0];
@@ -1485,6 +1515,21 @@ export default function Form({
                     <DialogFooter>
                         <Button type="button" variant="outline" onClick={() => setProductOpen(false)}>Cancel</Button>
                         <Button type="button" variant="create" disabled={productSaving} onClick={saveProduct}>{productSaving ? 'Saving…' : 'Save product'}</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+            <Dialog open={askSend} onOpenChange={setAskSend}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Send this quotation?</DialogTitle>
+                        <DialogDescription>
+                            The quotation is saved either way. Send the request now, or save it and return to the list.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="gap-2 sm:justify-between">
+                        <Button type="button" variant="outline" onClick={() => setAskSend(false)}>Stay here</Button>
+                        <Button type="button" variant="outline" disabled={form.processing} onClick={() => postQuotation(false)}>Save and return to the list</Button>
+                        <Button type="button" disabled={form.processing} onClick={() => postQuotation(true)}>Send the quotation</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

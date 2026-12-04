@@ -3,6 +3,7 @@ export interface User {
     uuid: string;
     name: string;
     email: string;
+    profile_title?: string | null;
     email_verified_at?: string;
     avatar?: string | null;
     avatar_url?: string | null;

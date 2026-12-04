@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Models\Profession;
+use App\Models\User;
+use App\Support\UserViews;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,6 +25,7 @@ class ProfileController extends Controller
         return Inertia::render('Profile/Edit', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => session('status'),
+            'titles' => $this->titles(),
             'passkeys' => $request->user()->webAuthnCredentials()->get()->map(fn ($credential) => [
                 'id' => $credential->id,
                 'alias' => $credential->alias ?? 'Passkey',
@@ -41,6 +45,7 @@ class ProfileController extends Controller
         $user->fill([
             'name' => $validated['name'],
             'email' => $validated['email'],
+            'profile_title' => $validated['profile_title'] ?? null,
         ]);
 
         if ($request->hasFile('avatar')) {
@@ -56,8 +61,9 @@ class ProfileController extends Controller
         }
 
         $user->save();
+        $this->rememberTitle($user->profile_title);
 
-        return Redirect::route('profile.edit');
+        return Redirect::route('profile.edit')->with('success', 'The information has been saved.');
     }
 
     /**
@@ -79,5 +85,52 @@ class ProfileController extends Controller
         $request->session()->regenerateToken();
 
         return Redirect::to('/');
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    private function titles(): array
+    {
+        $names = collect(['Owner', 'Employee'])
+            ->merge(User::query()->whereNotNull('profile_title')->where('profile_title', '!=', '')->pluck('profile_title'));
+
+        $positions = UserViews::positions();
+
+        if (is_array($positions)) {
+            $names = $names->merge(collect($positions)->pluck('name'));
+        } else {
+            $names = $names->merge(Profession::query()->orderBy('name')->pluck('name'));
+        }
+
+        return $names
+            ->map(fn (mixed $name): string => trim((string) $name))
+            ->filter(fn (string $name): bool => $name !== '')
+            ->unique(fn (string $name): string => mb_strtolower($name))
+            ->sort(fn (string $left, string $right): int => strcasecmp($left, $right))
+            ->values()
+            ->map(fn (string $name, int $index): array => [
+                'id' => $index + 1,
+                'name' => $name,
+            ])
+            ->all();
+    }
+
+    private function rememberTitle(?string $title): void
+    {
+        $title = trim((string) $title);
+
+        if ($title === '') {
+            return;
+        }
+
+        $title = mb_substr($title, 0, 80);
+        $exists = Profession::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($title)])
+            ->exists();
+
+        if (! $exists) {
+            Profession::create(['name' => $title]);
+        }
     }
 }

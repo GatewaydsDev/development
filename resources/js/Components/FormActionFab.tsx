@@ -76,7 +76,10 @@ export default function FormActionFab({
             }
             setDirty(true);
         };
-        const markClean = () => setDirty(false);
+        const markClean = () => {
+            setDirty(false);
+            setIsOpen(false);
+        };
         const removeError = router.on('error', () => setDirty(true));
 
         owner.addEventListener('input', markDirty);

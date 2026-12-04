@@ -134,16 +134,12 @@ class SupplierQuotationController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, MicrosoftGraphMailService $graph): RedirectResponse
     {
         if ($request->exists('quotes')) {
-            DB::transaction(function () use ($request): void {
-                $this->storeQuotes($request);
-            });
+            $quotation = DB::transaction(fn (): ?SupplierQuotation => $this->storeQuotes($request));
 
-            return redirect()
-                ->route('admin.supplier-quotations.index')
-                ->with('success', 'Supplier quotations saved.');
+            return $this->finishQuotation($request, $quotation, $graph, 'Supplier quotations saved.');
         }
 
         $quotation = SupplierQuotation::query()->create($this->attributes($request, $request->user()->id));
@@ -154,9 +150,7 @@ class SupplierQuotationController extends Controller
             $this->syncOpenings($quotation, $this->openingIds($request, (int) $quotation->takeoff_id));
         }
 
-        return redirect()
-            ->route('admin.supplier-quotations.index')
-            ->with('success', 'Supplier quotation saved.');
+        return $this->finishQuotation($request, $quotation, $graph, 'Supplier quotation saved.');
     }
 
     public function edit(SupplierQuotation $supplierQuotation): Response
@@ -187,16 +181,12 @@ class SupplierQuotationController extends Controller
         ]);
     }
 
-    public function update(Request $request, SupplierQuotation $supplierQuotation): RedirectResponse
+    public function update(Request $request, SupplierQuotation $supplierQuotation, MicrosoftGraphMailService $graph): RedirectResponse
     {
         if ($request->exists('quotes')) {
-            DB::transaction(function () use ($request, $supplierQuotation): void {
-                $this->updateQuotes($request, $supplierQuotation);
-            });
+            $quotation = DB::transaction(fn (): ?SupplierQuotation => $this->updateQuotes($request, $supplierQuotation));
 
-            return redirect()
-                ->route('admin.supplier-quotations.index')
-                ->with('success', 'Supplier quotations saved.');
+            return $this->finishQuotation($request, $quotation ?? $supplierQuotation, $graph, 'Supplier quotations saved.');
         }
 
         $attributes = $this->attributes($request, $request->user()->id, $supplierQuotation);
@@ -218,9 +208,53 @@ class SupplierQuotationController extends Controller
             $this->syncOpenings($supplierQuotation, $this->openingIds($request, (int) $supplierQuotation->takeoff_id));
         }
 
+        return $this->finishQuotation($request, $supplierQuotation->fresh() ?? $supplierQuotation, $graph, 'Supplier quotation updated.');
+    }
+
+    private function finishQuotation(Request $request, ?SupplierQuotation $quotation, MicrosoftGraphMailService $graph, string $savedMessage): RedirectResponse
+    {
+        $this->keepEmailDraft($request);
+
+        if (! $request->boolean('send_request')) {
+            return redirect()
+                ->route('admin.supplier-quotations.index')
+                ->with('success', $savedMessage);
+        }
+
+        try {
+            $this->deliverSupplierRequest($request, $graph, $quotation);
+        } catch (ValidationException $exception) {
+            return back()->withErrors($exception->errors())->with('success', $savedMessage);
+        }
+
         return redirect()
             ->route('admin.supplier-quotations.index')
-            ->with('success', 'Supplier quotation updated.');
+            ->with('success', $savedMessage.' The request was sent from your Microsoft 365 mailbox.');
+    }
+
+    private function keepEmailDraft(Request $request): void
+    {
+        $uuid = trim((string) $request->input('email_template', ''));
+        $body = $request->input('email_body');
+
+        if ($uuid === '' || ! is_string($body) || trim(strip_tags($body)) === '') {
+            return;
+        }
+
+        $template = BidTextTemplate::query()
+            ->where('uuid', $uuid)
+            ->where('kind', BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL)
+            ->first();
+
+        if (! $template instanceof BidTextTemplate) {
+            return;
+        }
+
+        $subject = trim((string) $request->input('email_subject', ''));
+        $template->update([
+            'body' => BidApplicationText::sanitize($body) ?? $body,
+            'subject' => $subject !== '' ? mb_substr($subject, 0, 255) : $template->subject,
+        ]);
     }
 
     public function emailSales(Request $request, SupplierQuotation $supplierQuotation, MicrosoftGraphMailService $graph): RedirectResponse
@@ -286,7 +320,33 @@ class SupplierQuotationController extends Controller
             'quotation' => ['nullable', 'uuid'],
         ]);
 
-        $recipients = collect($data['recipients'])
+        $this->deliverSupplierRequest($request, $graph, null, $data);
+
+        return back()->with('success', 'The request was sent from your Microsoft 365 mailbox.');
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $data
+     */
+    private function deliverSupplierRequest(Request $request, MicrosoftGraphMailService $graph, ?SupplierQuotation $quotation = null, ?array $data = null): void
+    {
+        $sender = $request->user();
+        abort_unless($sender instanceof User, 403);
+
+        $data ??= $request->validate([
+            'email_subject' => ['required', 'string', 'max:255'],
+            'email_body' => ['required', 'string', 'max:250000'],
+            'email_recipients' => ['required', 'array', 'min:1'],
+            'email_recipients.*' => ['required', 'email:filter', 'max:255'],
+            'email_files' => ['nullable', 'array'],
+            'email_files.*' => ['file', 'max:'.config('takeoffs.max_kilobytes')],
+        ]);
+
+        $subject = (string) ($data['subject'] ?? $data['email_subject'] ?? '');
+        $body = (string) ($data['body'] ?? $data['email_body'] ?? '');
+        $recipientInput = $data['recipients'] ?? $data['email_recipients'] ?? [];
+
+        $recipients = collect(is_array($recipientInput) ? $recipientInput : [])
             ->map(fn (mixed $email): string => strtolower(trim((string) $email)))
             ->filter(fn (string $email): bool => $email !== '')
             ->unique()
@@ -294,8 +354,12 @@ class SupplierQuotationController extends Controller
             ->all();
 
         $attachments = [];
+        $uploaded = [
+            ...$request->file('files', []),
+            ...$request->file('email_files', []),
+        ];
 
-        foreach ($request->file('files', []) as $file) {
+        foreach ($uploaded as $file) {
             if (! $file instanceof UploadedFile) {
                 continue;
             }
@@ -310,12 +374,12 @@ class SupplierQuotationController extends Controller
 
         $quotationId = trim((string) ($data['quotation'] ?? ''));
 
-        if ($quotationId !== '') {
+        if (! $quotation instanceof SupplierQuotation && $quotationId !== '') {
             $quotation = SupplierQuotation::query()->where('uuid', $quotationId)->first();
+        }
 
-            if ($quotation instanceof SupplierQuotation) {
-                $attachments = [...$this->quotationAttachment($quotation), ...$attachments];
-            }
+        if ($quotation instanceof SupplierQuotation) {
+            $attachments = [...$this->quotationAttachment($quotation), ...$attachments];
         }
 
         $total = array_sum(array_map(fn (array $file): int => strlen($file['bytes']), $attachments));
@@ -326,7 +390,6 @@ class SupplierQuotationController extends Controller
             ]);
         }
 
-        $body = $data['body'];
         $html = (bool) preg_match('/<[a-z][\s\S]*>/i', $body);
 
         if ($html) {
@@ -345,7 +408,7 @@ class SupplierQuotationController extends Controller
             $graph->actingAs($sender)->sendComposed(
                 '',
                 $recipients,
-                $data['subject'],
+                $subject,
                 $composed['content'],
                 $composed['type'],
                 [],
@@ -358,8 +421,6 @@ class SupplierQuotationController extends Controller
                 'body' => $exception->getMessage(),
             ]);
         }
-
-        return back()->with('success', 'The request was sent from your Microsoft 365 mailbox.');
     }
 
     public function destroy(SupplierQuotation $supplierQuotation): RedirectResponse
@@ -709,26 +770,30 @@ class SupplierQuotationController extends Controller
             ->exists();
     }
 
-    private function storeQuotes(Request $request): void
+    private function storeQuotes(Request $request): ?SupplierQuotation
     {
         $takeoffId = (int) $request->validate([
             'takeoff_id' => ['required', 'integer', 'exists:takeoffs,id'],
         ])['takeoff_id'];
         $quotes = $this->prepareQuotes(is_array($request->input('quotes')) ? $request->input('quotes') : [], $takeoffId);
+        $saved = null;
 
         foreach ($quotes as $index => $quote) {
-            $this->persistQuote($takeoffId, $quote, 'quotes.'.$index.'.', null, $request->user()->id, $request->file('quotes.'.$index.'.file'));
+            $current = $this->persistQuote($takeoffId, $quote, 'quotes.'.$index.'.', null, $request->user()->id, $request->file('quotes.'.$index.'.file'));
+            $saved ??= $current;
         }
+
+        return $saved;
     }
 
-    private function updateQuotes(Request $request, SupplierQuotation $quotation): void
+    private function updateQuotes(Request $request, SupplierQuotation $quotation): ?SupplierQuotation
     {
         $takeoffId = (int) $request->validate([
             'takeoff_id' => ['required', 'integer', 'exists:takeoffs,id'],
         ])['takeoff_id'];
         $quotes = $this->prepareQuotes(is_array($request->input('quotes')) ? $request->input('quotes') : [], $takeoffId, $quotation);
 
-        $this->persistQuote($takeoffId, $quotes[0], 'quotes.0.', $quotation, $request->user()->id, $request->file('quotes.0.file'));
+        $saved = $this->persistQuote($takeoffId, $quotes[0], 'quotes.0.', $quotation, $request->user()->id, $request->file('quotes.0.file'));
 
         foreach (array_slice($quotes, 1) as $offset => $quote) {
             if (! is_array($quote)) {
@@ -738,12 +803,14 @@ class SupplierQuotationController extends Controller
             $index = $offset + 1;
             $this->persistQuote($takeoffId, $quote, 'quotes.'.$index.'.', null, $request->user()->id, $request->file('quotes.'.$index.'.file'));
         }
+
+        return $saved;
     }
 
     /**
      * @param  array<string, mixed>  $quote
      */
-    private function persistQuote(int $takeoffId, array $quote, string $prefix, ?SupplierQuotation $existing, int $userId, mixed $file): void
+    private function persistQuote(int $takeoffId, array $quote, string $prefix, ?SupplierQuotation $existing, int $userId, mixed $file): SupplierQuotation
     {
         foreach (['products', 'opening_lines'] as $key) {
             if (! isset($quote[$key]) || ! is_array($quote[$key])) {
@@ -907,6 +974,8 @@ class SupplierQuotationController extends Controller
         if (array_key_exists('opening_lines', $quote)) {
             $this->syncOpeningLines($saved, $data['opening_lines'] ?? [], $openingIds);
         }
+
+        return $saved;
     }
 
     /**
@@ -1429,9 +1498,10 @@ class SupplierQuotationController extends Controller
             'sender' => [
                 'name' => (string) ($sender?->name ?? ''),
                 'title' => (string) ($sender?->job_title ?? ''),
-                'phone' => (string) ($sender?->phones()->value('phone') ?? ''),
+                'phone' => (string) ($sender?->phones()->value('phone') ?: $sender?->employee?->phone_number ?: ''),
                 'email' => (string) ($sender?->email ?? ''),
                 'mailbox' => (string) ($sender?->microsoft_mailbox ?? ''),
+                'role' => trim((string) ($sender?->profile_title ?? '')),
             ],
             'companyName' => $this->companyDisplayName(),
             'companyWebsite' => $this->companyWebsite(),
@@ -1468,7 +1538,7 @@ class SupplierQuotationController extends Controller
 
     private function activeCompany(): ?Company
     {
-        return Company::query()->where('is_active', true)->latest('id')->first(['name', 'legal_name', 'website_url']);
+        return Company::query()->where('is_active', true)->latest('id')->first(['name', 'legal_name', 'website_url', 'contact_url']);
     }
 
     /**

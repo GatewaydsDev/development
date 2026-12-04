@@ -1,32 +1,58 @@
+import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSelect';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import { UserIcon } from 'lucide-react';
 import FormActionFab from '@/Components/FormActionFab';
 import TextInput from '@/Components/TextInput';
 import UserAvatar from '@/Components/UserAvatar';
-import { Transition } from '@headlessui/react';
 import { Link, useForm, usePage } from '@inertiajs/react';
-import { ChangeEvent, FormEventHandler, useState } from 'react';
+import { ChangeEvent, FormEventHandler, useMemo, useState } from 'react';
 
 export default function UpdateProfileInformation({
     mustVerifyEmail,
     status,
+    titles = [],
     className = '',
 }: {
     mustVerifyEmail: boolean;
     status?: string;
+    titles?: CreatableOption[];
     className?: string;
 }) {
     const user = usePage().props.auth.user;
 
-    const { data, setData, post, transform, errors, processing, recentlySuccessful } =
-        useForm<{ name: string; email: string; avatar: File | null }>({
+    const { data, setData, post, transform, errors, processing } =
+        useForm<{ name: string; email: string; profile_title: string; avatar: File | null }>({
             name: user.name,
             email: user.email,
+            profile_title: user.profile_title ?? '',
             avatar: null,
         });
     const [avatarPreview, setAvatarPreview] = useState<string | null>(
         user.avatar_url ?? null,
+    );
+    const [addedTitles, setAddedTitles] = useState<CreatableOption[]>([]);
+    const titleOptions = useMemo(() => {
+        const options = new Map<string, CreatableOption>();
+
+        [...titles, ...addedTitles].forEach((title) => {
+            const name = title.name.trim();
+
+            if (name !== '') {
+                options.set(name.toLowerCase(), { ...title, name });
+            }
+        });
+
+        const current = data.profile_title.trim();
+
+        if (current !== '' && !options.has(current.toLowerCase())) {
+            options.set(current.toLowerCase(), { id: -1, name: current });
+        }
+
+        return [...options.values()].sort((left, right) => left.name.localeCompare(right.name));
+    }, [addedTitles, data.profile_title, titles]);
+    const selectedTitle = titleOptions.find(
+        (title) => title.name.toLowerCase() === data.profile_title.trim().toLowerCase(),
     );
 
     transform((formData) => ({ ...formData, _method: 'PATCH' }));
@@ -96,6 +122,34 @@ export default function UpdateProfileInformation({
                     <InputError className="mt-2" message={errors.name} />
                 </div>
 
+                <CreatableSelect
+                    id="profile_title"
+                    label="Title"
+                    value={selectedTitle ? String(selectedTitle.id) : ''}
+                    options={titleOptions}
+                    allowCreate
+                    showCreateFooter
+                    entityLabel="title"
+                    placeholder="Choose a title"
+                    error={errors.profile_title}
+                    onCreateName={(name) => {
+                        const title = name.trim().slice(0, 80);
+                        const existing = titleOptions.find(
+                            (option) => option.name.toLowerCase() === title.toLowerCase(),
+                        );
+
+                        if (existing) {
+                            setData('profile_title', existing.name);
+
+                            return;
+                        }
+
+                        setAddedTitles((current) => [...current, { id: -Date.now(), name: title }]);
+                        setData('profile_title', title);
+                    }}
+                    onChange={(_id, option) => setData('profile_title', option?.name ?? '')}
+                />
+
                 <div>
                     <InputLabel htmlFor="email" value="Email" />
 
@@ -135,25 +189,11 @@ export default function UpdateProfileInformation({
                     </div>
                 )}
 
-                <div className="flex items-center gap-4">
-                    <FormActionFab
-                        cancelHref={route('dashboard')}
-                        saveLabel="Save profile"
-                        disabled={processing}
-                    />
-
-                    <Transition
-                        show={recentlySuccessful}
-                        enter="transition ease-in-out"
-                        enterFrom="opacity-0"
-                        leave="transition ease-in-out"
-                        leaveTo="opacity-0"
-                    >
-                        <p className="text-sm text-muted-foreground">
-                            Saved.
-                        </p>
-                    </Transition>
-                </div>
+                <FormActionFab
+                    cancelHref={route('dashboard')}
+                    saveLabel="Save profile"
+                    disabled={processing}
+                />
             </form>
         </section>
     );

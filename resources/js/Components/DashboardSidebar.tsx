@@ -633,16 +633,6 @@ export default function DashboardSidebar({
                           },
                       ]
                     : []),
-                ...(canViewCompany
-                    ? [
-                          {
-                              title: 'Company Settings',
-                              href: route('admin.company.show'),
-                              icon: Building2Icon,
-                              active: isRouteActive('admin.company.*'),
-                          },
-                      ]
-                    : []),
                 ...(canManageDocumentColors
                     ? [
                           {
@@ -694,6 +684,16 @@ export default function DashboardSidebar({
                     icon: UserCogIcon,
                     active: isRouteActive('profile.*'),
                 },
+                ...(canViewCompany
+                    ? [
+                          {
+                              title: 'Company Settings',
+                              href: route('admin.company.show'),
+                              icon: Building2Icon,
+                              active: isRouteActive('admin.company.*'),
+                          },
+                      ]
+                    : []),
                 {
                     title: 'Themes',
                     href: route('appearance.edit'),

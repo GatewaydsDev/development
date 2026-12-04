@@ -38,6 +38,7 @@ type Sender = {
     phone: string;
     email: string;
     mailbox?: string;
+    role?: string;
 };
 
 type SupplierEmail = {
@@ -94,14 +95,21 @@ function withoutMaterials(html: string): string {
         .replace(/<p[^>]*>\s*<strong>Ratings\s*(?:&amp;|&)\s*thickness<\/strong>[\s\S]*?<\/p>(?:\s*<p[^>]*>\s*<strong>(?:Product|Service):<\/strong>[\s\S]*?<\/p>)*/gi, '');
 }
 
-function signatureBlock(name: string, email: string, url: string): string {
+function signatureBlock(name: string, role: string, phone: string, email: string, url: string): string {
     const person = name.trim();
+    const position = role.trim();
+    const number = phone.trim();
     const address = email.trim();
     const site = url.trim();
     const lines = ['<p>Best regards,</p>'];
+    const who = [person, position].filter(Boolean).join(' - ');
 
-    if (person !== '') {
-        lines.push(`<p><strong>${escapeHtml(person)}</strong></p>`);
+    if (who !== '') {
+        lines.push(`<p><strong>${escapeHtml(who)}</strong></p>`);
+    }
+
+    if (number !== '') {
+        lines.push(`<p>${escapeHtml(number)}</p>`);
     }
 
     if (address !== '') {
@@ -117,9 +125,8 @@ function signatureBlock(name: string, email: string, url: string): string {
 }
 
 function withSignature(html: string, block: string): string {
-    const stripped = html
-        .replace(/<p[^>]*>\s*<strong>[^<]*<\/strong>\s*<\/p>\s*<p[^>]*>\s*<a [^>]*href="mailto:[^"]*"[^>]*>[\s\S]*?<\/a>\s*<\/p>(?:\s*<p[^>]*>\s*<a [^>]*href="https?:[^"]*"[^>]*>[\s\S]*?<\/a>\s*<\/p>)?\s*$/i, '')
-        .replace(/(?:<p[^>]*>\s*Best regards,\s*<\/p>\s*)(?:<p[^>]*>[^<]*<\/p>\s*){0,4}$/i, '');
+    const marks = [...html.matchAll(/<p[^>]*>\s*Best regards,\s*<\/p>/gi)];
+    const stripped = marks.length === 0 ? html : html.slice(0, marks[marks.length - 1].index ?? html.length);
 
     return `${stripped}${block}`;
 }
@@ -166,7 +173,7 @@ function startingDraft(sender: Sender, values: Record<string, string>): RfqDraft
         senderName: sender.name ?? '',
         senderTitle: sender.title ?? '',
         senderPhone: sender.phone ? formatPhoneDisplay(sender.phone, 'US') : '',
-        senderEmail: sender.mailbox || sender.email || '',
+        senderEmail: sender.mailbox || '',
         companyName: '',
     };
 }
@@ -192,6 +199,7 @@ export default function RfqSection({
     quotationFile = null,
     pendingFile = null,
     quotationUuid = null,
+    onLetter,
 }: {
     sender: Sender;
     templates?: SavedEmail[];
@@ -202,6 +210,7 @@ export default function RfqSection({
     quotationFile?: { name: string; url: string } | null;
     pendingFile?: File | null;
     quotationUuid?: string | null;
+    onLetter?: (letter: { subject: string; body: string; recipients: string[]; templateUuid: string | null; files: File[] }) => void;
     details?: {
         scope: string;
         exclusions: string;
@@ -269,7 +278,7 @@ export default function RfqSection({
             : emailHtml(generated.body);
     const messageHtml = withSignature(
         withMaterialLine(editedHtml ?? sourceHtml, materials),
-        signatureBlock(draft.senderName, draft.senderEmail, companyWebsite),
+        signatureBlock(draft.senderName, sender.role ?? '', draft.senderPhone, draft.senderEmail, companyWebsite),
     );
     const email = {
         subject: editedSubject ?? (saved?.subject?.trim() || generated.subject),
@@ -283,6 +292,16 @@ export default function RfqSection({
         ...emails.filter((item) => selectedEmailIds.includes(String(item.id))).map((item) => item.email.trim()),
         ...extraEmails,
     ].filter(Boolean);
+
+    useEffect(() => {
+        onLetter?.({
+            subject: email.subject,
+            body: messageHtml,
+            recipients,
+            templateUuid: saved?.uuid ?? null,
+            files: [...attachmentFiles, ...(pendingFile instanceof File ? [pendingFile] : [])],
+        });
+    }, [attachmentFiles, email.subject, messageHtml, onLetter, pendingFile, recipients, saved?.uuid]);
 
     const patch = (next: Partial<RfqDraft>) => setDraft((current) => ({ ...current, ...next }));
 
@@ -928,7 +947,7 @@ export default function RfqSection({
                                         <SaveIcon data-icon="inline-start" />
                                         {isSaving ? 'Saving…' : 'Save the text changes'}
                                     </Button>
-                                    <Button type="button" className="h-11" disabled={isSending || recipients.length === 0 || !sender.mailbox} onClick={sendFromMailbox}>
+                                    <Button type="button" className="h-11" disabled={isSending || recipients.length === 0} onClick={sendFromMailbox}>
                                         <MailIcon data-icon="inline-start" />
                                         {isSending ? 'Sending…' : 'Send'}
                                     </Button>

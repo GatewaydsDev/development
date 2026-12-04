@@ -10,10 +10,12 @@ export default function Edit({
     mustVerifyEmail,
     status,
     passkeys,
+    titles = [],
 }: PageProps<{
     mustVerifyEmail: boolean;
     status?: string;
     passkeys: Passkey[];
+    titles?: { id: number; name: string }[];
 }>) {
     return (
         <AuthenticatedLayout
@@ -31,6 +33,7 @@ export default function Edit({
                         <UpdateProfileInformationForm
                             mustVerifyEmail={mustVerifyEmail}
                             status={status}
+                            titles={titles}
                             className="max-w-xl"
                         />
                     </div>
