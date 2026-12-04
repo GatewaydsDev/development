@@ -879,7 +879,13 @@ class UserController extends Controller
             return back()->with('error', 'The email to '.$to.' could not be sent. Try again.');
         }
 
-        return back()->with('success', 'Email sent to '.$to.'. Microsoft 365 accepted it for delivery.');
+        $message = 'Email sent to '.$to.'. Microsoft 365 accepted it for delivery.';
+
+        if ($user->account_status === LoginLockout::ACTIVE) {
+            $message .= ' This block log is removed after they sign in.';
+        }
+
+        return back()->with('success', $message);
     }
 
     public function destroy(Request $request, User $user): RedirectResponse

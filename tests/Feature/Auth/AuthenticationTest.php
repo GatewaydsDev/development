@@ -306,3 +306,51 @@ test('a manual block emails the super administrator from the Ricardo mailbox', f
 
     expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->first()->emails_sent)->toBe(1);
 });
+
+test('the unblock email uses a sign-in layout and the block log leaves after that person signs in', function () {
+    $admin = User::factory()->create(['role' => 'super_admin']);
+    $user = User::factory()->create(['role' => 'user', 'email' => 'return@example.com']);
+    $html = '';
+    fakeGraphMail()->shouldReceive('sendFromMailbox')->once()->withArgs(
+        function ($from, $to, $subject, $body) use (&$html, $user) {
+            $html = $body;
+
+            return $from === 'ricardo@gateway-ds.com'
+                && $to === $user->email
+                && str_contains($subject, 'active again');
+        },
+    );
+
+    app(\App\Support\LoginLockout::class)->setStatus($user, 'blocked', 'user_management', $admin, 'Locked for review');
+    $this->actingAs($admin)->patch(route('admin.users.status', $user), [
+        'status' => 'active',
+        'reason' => 'Restored',
+    ])->assertSessionHas('success');
+
+    $log = \App\Models\LoginBlockLog::where('user_id', $user->id)->firstOrFail();
+    $this->actingAs($admin)->post(route('admin.users.block-logs.notify', $log))->assertSessionHas('success');
+
+    expect($html)->toContain('Sign in to Gateway')
+        ->and($html)->toContain('Gateway Door Systems')
+        ->and($html)->toContain($user->name)
+        ->and($log->fresh()->user_notified_at)->not->toBeNull()
+        ->and($log->fresh()->user_notified_email)->toBe($user->email);
+
+    auth()->logout();
+    $this->post('/login', ['email' => $user->email, 'password' => 'password']);
+
+    expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->count())->toBe(0);
+});
+
+test('a block log stays when the person signs in without the unblock email', function () {
+    $admin = User::factory()->create(['role' => 'super_admin']);
+    $user = User::factory()->create(['role' => 'user', 'email' => 'stay@example.com']);
+
+    app(\App\Support\LoginLockout::class)->setStatus($user, 'blocked', 'user_management', $admin, 'Locked for review');
+    app(\App\Support\LoginLockout::class)->setStatus($user, 'active', 'user_management', $admin, 'Restored');
+
+    auth()->logout();
+    $this->post('/login', ['email' => $user->email, 'password' => 'password']);
+
+    expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->count())->toBe(1);
+});

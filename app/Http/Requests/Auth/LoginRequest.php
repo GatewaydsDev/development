@@ -99,6 +99,7 @@ class LoginRequest extends FormRequest
 
         if ($user instanceof User) {
             $lockout->reset($user);
+            $lockout->forgetAfterSignIn($user);
         }
     }
 

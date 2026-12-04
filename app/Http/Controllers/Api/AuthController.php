@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\UserLoginLog;
 use App\Models\UserPresenceDevice;
 use App\Support\LoginAudit;
+use App\Support\LoginLockout;
 use App\Support\LoginDevice;
 use App\Support\PasswordResetLink;
 use App\Support\RegistrationAccess;
@@ -78,6 +79,7 @@ class AuthController extends Controller
 
         RateLimiter::clear($this->loginThrottleKey($email, $request->ip()));
         event(new Login('sanctum', $user, false));
+        app(LoginLockout::class)->forgetAfterSignIn($user);
 
         return response()->json($this->tokenResponse($user, $validated['device_name'] ?? null));
     }

@@ -34,6 +34,7 @@ class WebAuthnLoginController
 
         if ($user instanceof User) {
             $lockout->reset($user);
+            $lockout->forgetAfterSignIn($user);
         }
 
         $home = $user instanceof User && ! $user->hasPermission('view-dashboard') && $user->hasPermission('view-client-portal')

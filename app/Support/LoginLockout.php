@@ -6,6 +6,7 @@ use App\Models\LoginBlockLog;
 use App\Models\User;
 use App\Services\MicrosoftGraphMailService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Throwable;
 
@@ -131,32 +132,50 @@ class LoginLockout
     {
         $active = $status === self::ACTIVE;
         $title = $active ? 'Your account is active again' : 'Your account access was changed';
-        $intro = $active
-            ? 'Hi '.e($user->name).', your Gateway account was reactivated. You can sign in again.'
-            : 'Hi '.e($user->name).', your Gateway account was '.e($status).' by an administrator. '
-                .'Contact the administrator if you think this is a mistake.';
-        $button = $active
-            ? '<p><a href="'.e(route('login')).'" style="display:inline-block;background:#3FCF8E;color:#111827;'
-                .'padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:600">Sign in</a></p>'
-            : '';
-        $html = '<div style="font-family:Arial,sans-serif;color:#111827;max-width:560px">'
-            .'<h2 style="margin:0 0 12px">'.e($title).'</h2><p>'.$intro.'</p>'.$button.'</div>';
+        $recipient = $to ?: $user->email;
 
         try {
             app(MicrosoftGraphMailService::class)->sendFromMailbox(
                 RegistrationApproval::SENDER_MAILBOX,
-                $to ?: $user->email,
+                $recipient,
                 $title,
-                $html,
+                $this->userNoticeHtml($user, $status),
                 'Ricardo Scarpim',
             );
-
-            return true;
         } catch (Throwable $exception) {
             report($exception);
 
             return false;
         }
+
+        if ($active) {
+            $this->markUserNotified($user, $recipient);
+        }
+
+        return true;
+    }
+
+    /**
+     * The unblock email was accepted and this person has signed in since then,
+     * so the login block log for that notice can go away.
+     */
+    public function forgetAfterSignIn(User $user): void
+    {
+        if (! Schema::hasColumn('login_block_logs', 'user_notified_at')) {
+            return;
+        }
+
+        $user->refresh();
+
+        if ($user->last_login_at === null) {
+            return;
+        }
+
+        LoginBlockLog::query()
+            ->where('user_id', $user->id)
+            ->whereNotNull('user_notified_at')
+            ->where('user_notified_at', '<=', $user->last_login_at)
+            ->delete();
     }
 
     public function unlockUrl(User $user): string
@@ -171,6 +190,75 @@ class LoginLockout
             'user' => $user->id,
             'lock' => $user->login_locked_at?->timestamp ?? 0,
         ]);
+    }
+
+    private function markUserNotified(User $user, string $recipient): void
+    {
+        if (! Schema::hasColumn('login_block_logs', 'user_notified_at')) {
+            return;
+        }
+
+        LoginBlockLog::query()
+            ->where('user_id', $user->id)
+            ->update([
+                'user_notified_at' => now(),
+                'user_notified_email' => $recipient,
+            ]);
+    }
+
+    private function userNoticeHtml(User $user, string $status): string
+    {
+        $active = $status === self::ACTIVE;
+        $e = fn (?string $value): string => e((string) $value);
+        $signIn = route('login');
+        $logo = url('/images/Gateway_Door_Systems_Logo.png');
+        $header = $active ? '#065f46' : '#9a3412';
+        $eyebrow = $active ? 'Account restored' : 'Account notice';
+        $heading = $active ? 'You can sign in again' : 'Your access was changed';
+        $intro = $active
+            ? 'Hi '.$e($user->name).', an administrator restored your Gateway account. Use the button below to sign in with your email and password.'
+            : 'Hi '.$e($user->name).', an administrator set your Gateway account to '.$e($status).'. Contact the administrator if you think this is a mistake.';
+        $statusLabel = ucfirst($status);
+        $statusColor = $active ? '#047857' : '#c2410c';
+        $rows = [
+            ['Account', $user->name],
+            ['Email', $user->email],
+            ['Status', $statusLabel],
+        ];
+        $table = '';
+
+        foreach ($rows as $i => [$label, $value]) {
+            $table .= '<tr style="background:'.($i % 2 === 0 ? '#f8faf8' : '#ffffff').'">'
+                .'<td style="padding:12px 16px;color:#6b7280;font-size:13px;width:34%">'.$e($label).'</td>'
+                .'<td style="padding:12px 16px;color:'.($label === 'Status' ? $statusColor : '#111827').';font-size:14px;font-weight:700">'
+                .$e($value).'</td></tr>';
+        }
+
+        $action = $active
+            ? '<div style="text-align:center;margin:28px 0 8px">'
+                .'<a href="'.$e($signIn).'" style="display:inline-block;background:#059669;color:#ffffff;padding:14px 28px;'
+                .'border-radius:999px;text-decoration:none;font-weight:700;font-size:16px">Sign in to Gateway</a></div>'
+                .'<p style="text-align:center;margin:0 0 8px;font-size:12px;line-height:18px;color:#6b7280">'
+                .'Or copy this link into your browser:<br>'
+                .'<a href="'.$e($signIn).'" style="color:#047857;word-break:break-all">'.$e($signIn).'</a></p>'
+            : '';
+
+        return '<div style="background:#f4faf6;padding:32px 16px;font-family:Arial,Helvetica,sans-serif">'
+            .'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;'
+            .'background:#ffffff;border:1px solid #d1e7db;border-radius:16px;overflow:hidden">'
+            .'<tr><td style="background:'.$header.';padding:28px 28px 24px;color:#ffffff">'
+            .'<img src="'.$e($logo).'" alt="Gateway Door Systems" width="56" height="56" style="display:block;border:0;border-radius:12px;background:#ffffff">'
+            .'<div style="margin-top:16px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;opacity:.85">'.$e($eyebrow).'</div>'
+            .'<div style="margin-top:6px;font-size:26px;line-height:32px;font-weight:700">'.$e($heading).'</div>'
+            .'</td></tr>'
+            .'<tr><td style="padding:28px">'
+            .'<p style="margin:0 0 20px;color:#374151;font-size:15px;line-height:24px">'.$intro.'</p>'
+            .'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e5e7eb;border-radius:12px;border-collapse:separate;overflow:hidden">'
+            .$table.'</table>'
+            .$action
+            .'<p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px;line-height:18px">'
+            .'Gateway Door Systems. If you did not expect this message, contact your administrator and do not share this email.</p>'
+            .'</td></tr></table></div>';
     }
 
     private function notifySuperAdmins(User $user, Request $request): int
