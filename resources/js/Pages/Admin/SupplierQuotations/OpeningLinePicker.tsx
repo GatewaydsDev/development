@@ -75,7 +75,14 @@ export default function OpeningLinePicker({
         }
 
         const openingId = chooser.openingId;
-        const exists = lines.some((line) => line.opening_id === openingId && (chooser.kind === 'service' ? line.service_id === choice.id : line.product_id === choice.id));
+        const sameItem = (line: OpeningLine) => chooser.kind === 'service' ? line.service_id === choice.id : line.product_id === choice.id;
+        const usedElsewhere = lines.some((line) => line.opening_id !== openingId && sameItem(line));
+
+        if (usedElsewhere) {
+            return;
+        }
+
+        const exists = lines.some((line) => line.opening_id === openingId && sameItem(line));
 
         if (!exists) {
             onChange([...lines, {
@@ -99,6 +106,20 @@ export default function OpeningLinePicker({
         return serviceChoices.find((item) => item.id === line.service_id)?.label || 'Service';
     };
 
+    const takenOn = (item: Choice): string => {
+        const line = lines.find((row) => chooser?.kind === 'service' ? row.service_id === item.id : row.product_id === item.id);
+
+        if (!line) {
+            return '';
+        }
+
+        if (line.opening_id === chooser?.openingId) {
+            return 'Already on this opening';
+        }
+
+        return `Already on ${openings.find((opening) => String(opening.id) === line.opening_id)?.label || 'another opening'}`;
+    };
+
     const renderChoices = (title: string, items: Choice[]) => {
         if (items.length === 0) {
             return null;
@@ -107,11 +128,15 @@ export default function OpeningLinePicker({
         return (
             <div className="grid gap-1">
                 {chooser?.kind === 'product' ? <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</p> : null}
-                {items.map((item) => (
-                    <button key={item.id} type="button" className="rounded-md px-2 py-2 text-left text-sm hover:bg-muted" onClick={() => addLine(item)}>
-                        {item.label}
-                    </button>
-                ))}
+                {items.map((item) => {
+                    const taken = takenOn(item);
+
+                    return (
+                        <button key={item.id} type="button" disabled={taken !== ''} className="rounded-md px-2 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent" onClick={() => addLine(item)}>
+                            {item.label}{taken ? ` · ${taken}` : ''}
+                        </button>
+                    );
+                })}
             </div>
         );
     };
@@ -175,7 +200,7 @@ export default function OpeningLinePicker({
                     <DialogHeader>
                         <DialogTitle>{chooser?.kind === 'service' ? 'Service' : 'Product'} for {chooserOpening?.label ?? 'this opening'}</DialogTitle>
                         <DialogDescription>
-                            {chooser?.kind === 'service' ? 'Choose a service for this opening.' : 'Choose the door or product for this opening. Another opening can use the same one.'}
+                            {chooser?.kind === 'service' ? 'Choose a service for this opening. A service already on another opening cannot be used again.' : 'Choose the door or product for this opening. A product already on another opening cannot be used again.'}
                         </DialogDescription>
                     </DialogHeader>
                     <input

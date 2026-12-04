@@ -67,6 +67,79 @@ function emailHtml(text: string): string {
         .join('');
 }
 
+function escapeHtml(value: string): string {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function materialParagraphs(openings: { label?: string; items?: { kind: string; label: string }[] }[], summary: string): string {
+    const products = openings.flatMap((opening) => (opening.items ?? []).map((item) => {
+        const kind = item.kind === 'Service' ? 'Service' : 'Product';
+        const where = opening.label || 'Opening';
+
+        return `<p><strong>${kind}:</strong> ${escapeHtml(where)}: ${escapeHtml(item.label)}</p>`;
+    }));
+
+    if (products.length === 0) {
+        return '';
+    }
+
+    const heading = `<p><strong>Ratings &amp; thickness</strong>${summary ? ` ${escapeHtml(summary)}` : ''}</p>`;
+
+    return heading + products.join('');
+}
+
+function withoutMaterials(html: string): string {
+    return html
+        .replace(/(?:<br\s*\/?>)?\s*-?\s*Ratings\s*(?:&amp;|&)\s*thickness:[^<]*/gi, '')
+        .replace(/<p[^>]*>\s*<strong>Ratings\s*(?:&amp;|&)\s*thickness<\/strong>[\s\S]*?<\/p>(?:\s*<p[^>]*>\s*<strong>(?:Product|Service):<\/strong>[\s\S]*?<\/p>)*/gi, '');
+}
+
+function signatureBlock(name: string, email: string, url: string): string {
+    const person = name.trim();
+    const address = email.trim();
+    const site = url.trim();
+    const lines = ['<p>Best regards,</p>'];
+
+    if (person !== '') {
+        lines.push(`<p><strong>${escapeHtml(person)}</strong></p>`);
+    }
+
+    if (address !== '') {
+        lines.push(`<p><a href="mailto:${escapeHtml(address)}">${escapeHtml(address)}</a></p>`);
+    }
+
+    if (site !== '') {
+        const href = /^https?:\/\//i.test(site) ? site : `https://${site}`;
+        lines.push(`<p><a href="${escapeHtml(href)}">${escapeHtml(site)}</a></p>`);
+    }
+
+    return lines.join('');
+}
+
+function withSignature(html: string, block: string): string {
+    const stripped = html
+        .replace(/<p[^>]*>\s*<strong>[^<]*<\/strong>\s*<\/p>\s*<p[^>]*>\s*<a [^>]*href="mailto:[^"]*"[^>]*>[\s\S]*?<\/a>\s*<\/p>(?:\s*<p[^>]*>\s*<a [^>]*href="https?:[^"]*"[^>]*>[\s\S]*?<\/a>\s*<\/p>)?\s*$/i, '')
+        .replace(/(?:<p[^>]*>\s*Best regards,\s*<\/p>\s*)(?:<p[^>]*>[^<]*<\/p>\s*){0,4}$/i, '');
+
+    return `${stripped}${block}`;
+}
+
+function withMaterialLine(html: string, block: string): string {
+    const stripped = withoutMaterials(html);
+
+    if (block === '') {
+        return stripped;
+    }
+
+    if (/requiring material-only pricing:/i.test(stripped)) {
+        return stripped.replace(/requiring material-only pricing:[^<]*(<\/p>)?/i, (match) => (
+            match.endsWith('</p>') ? `${match}${block}` : `${match}</p>${block}<p>`
+        ));
+    }
+
+    return `${stripped}${block}`;
+}
+
 const inputClass = 'mt-1 h-11 w-full text-base sm:text-sm';
 
 function nextProjectId(): string {
@@ -93,7 +166,7 @@ function startingDraft(sender: Sender, values: Record<string, string>): RfqDraft
         senderName: sender.name ?? '',
         senderTitle: sender.title ?? '',
         senderPhone: sender.phone ? formatPhoneDisplay(sender.phone, 'US') : '',
-        senderEmail: sender.email ?? '',
+        senderEmail: sender.mailbox || sender.email || '',
         companyName: '',
     };
 }
@@ -114,6 +187,7 @@ export default function RfqSection({
     values = {},
     supplier = { company: '', contact: '', email: '', emails: [] },
     companyName = '',
+    companyWebsite = '',
     details = { scope: '', exclusions: '', notes: '', openings: [] },
     quotationFile = null,
     pendingFile = null,
@@ -124,6 +198,7 @@ export default function RfqSection({
     values?: Record<string, string>;
     supplier?: { company: string; contact: string; email: string; emails?: SupplierEmail[] };
     companyName?: string;
+    companyWebsite?: string;
     quotationFile?: { name: string; url: string } | null;
     pendingFile?: File | null;
     quotationUuid?: string | null;
@@ -168,12 +243,8 @@ export default function RfqSection({
         setSelectedEmailIds(chosenEmailIds(emails));
     }, [emailKey]);
     const selectedProject = values.project_name?.trim() ?? '';
-    const openingLines = details.openings.map((opening) => {
-        const items = (opening.items ?? []).map((item) => `${item.kind}: ${item.label}${item.price ? ` ($${item.price})` : ''}`).join('; ');
-
-        return `${opening.label || 'Opening'}${items ? ` — ${items}` : ''}`;
-    }).join('. ');
-    const ratings = [performanceSummary(details.openings), openingLines].filter(Boolean).join(' ');
+    const ratingSummary = performanceSummary(details.openings);
+    const materials = materialParagraphs(details.openings, ratingSummary);
     const addressed = useMemo(() => ({
         ...draft,
         supplierCompany: supplier.company,
@@ -185,10 +256,10 @@ export default function RfqSection({
         customExclusion: '',
         projects: draft.projects.map((project, index) => (
             index === 0
-                ? { ...project, name: selectedProject || project.name, scope: plainEmail(details.scope), notes: plainEmail(details.notes), ratings }
+                ? { ...project, name: selectedProject || project.name, scope: plainEmail(details.scope), notes: plainEmail(details.notes), ratings: '' }
                 : { ...project, scope: plainEmail(project.scope), ratings: plainEmail(project.ratings), notes: plainEmail(project.notes) }
         )),
-    }), [companyName, details.exclusions, details.notes, details.scope, draft, ratings, selectedProject, supplier.company, supplier.contact, supplier.email]);
+    }), [companyName, details.exclusions, details.notes, details.scope, draft, selectedProject, supplier.company, supplier.contact, supplier.email]);
     const generated = useMemo(() => buildSupplierRfq(addressed), [addressed]);
     const saved = templates.find((template) => String(template.id) === savedId);
     const sourceHtml = customBody !== null
@@ -196,7 +267,10 @@ export default function RfqSection({
         : saved
             ? saved.body
             : emailHtml(generated.body);
-    const messageHtml = editedHtml ?? sourceHtml;
+    const messageHtml = withSignature(
+        withMaterialLine(editedHtml ?? sourceHtml, materials),
+        signatureBlock(draft.senderName, draft.senderEmail, companyWebsite),
+    );
     const email = {
         subject: editedSubject ?? (saved?.subject?.trim() || generated.subject),
         body: plainEmail(messageHtml, values) || generated.body,
@@ -687,9 +761,11 @@ export default function RfqSection({
                                                 </Field>
                                                 <div>
                                                     <InputLabel className="text-emerald-700 dark:text-emerald-300" value="Ratings and thickness" />
-                                                    <p className="mt-2 text-sm text-foreground">
-                                                        {ratings || 'Add a product or a service to a selected opening. Fire-rated openings use the fire rating, bullet-resistant openings use the ballistic rating, and the others use thickness.'}
-                                                    </p>
+                                                    {materials ? (
+                                                        <div className="mt-2 grid gap-2 text-sm text-foreground" dangerouslySetInnerHTML={{ __html: materials }} />
+                                                    ) : (
+                                                        <p className="mt-2 text-sm text-foreground">Add a product or a service to a selected opening. Fire-rated openings use the fire rating, bullet-resistant openings use the ballistic rating, and the others use thickness.</p>
+                                                    )}
                                                 </div>
                                             </>
                                         ) : (
@@ -754,57 +830,79 @@ export default function RfqSection({
                         </Card>
                     </div>
 
-                    <Card size="sm" className="w-full rounded-2xl shadow-sm xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-auto">
-                        <CardHeader>
+                    <Card size="sm" className="w-full overflow-hidden rounded-2xl bg-white shadow-sm xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-auto dark:bg-background">
+                        <CardHeader className="border-b border-border pb-3">
                             <CardTitle>Email</CardTitle>
                             <CardDescription className="hidden sm:block">
                                 {saved
-                                    ? `Edit the subject or the letter, then choose Save the text changes to keep it on “${saved.name}”.`
-                                    : 'Edit the subject or the letter, then choose Save the text changes and give it a name.'}
+                                    ? `The close of the letter shows who sends it. Save the text changes to keep this wording on “${saved.name}”.`
+                                    : 'The close of the letter shows who sends it. Save the text changes to keep this wording.'}
                             </CardDescription>
                         </CardHeader>
-                        <CardContent className="grid gap-3">
-                            <div className="flex items-start gap-2 border-b border-border pb-2 text-sm sm:hidden">
-                                <span className="shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">To</span>
-                                <p className="min-w-0 flex-1 break-words">{recipients.length > 0 ? recipients.join(', ') : 'Choose who receives this'}</p>
+                        <CardContent className="grid gap-0 px-0">
+                            <div className="grid gap-1 border-b border-border px-4 py-2.5 text-sm">
+                                <div className="flex gap-3">
+                                    <span className="w-12 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">To</span>
+                                    <p className="min-w-0 flex-1 break-words">{recipients.length > 0 ? recipients.join(', ') : 'Choose who receives this'}</p>
+                                </div>
+                                <div className="flex gap-3">
+                                    <span className="w-12 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">From</span>
+                                    <p className="min-w-0 flex-1">
+                                        <span className="font-medium text-foreground">{draft.senderName || 'Sender'}</span>
+                                        <span className="mt-0.5 block break-all text-muted-foreground">{draft.senderEmail || 'Add the sender email below'}</span>
+                                    </p>
+                                </div>
                             </div>
-                            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                                <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => void copy('subject')}>
-                                    <CopyIcon data-icon="inline-start" />
-                                    {copied === 'subject' ? 'Copied' : 'Copy subject'}
-                                </Button>
-                                <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => void copy('body')}>
-                                    <CopyIcon data-icon="inline-start" />
-                                    {copied === 'body' ? 'Copied' : 'Copy body'}
-                                </Button>
-                                <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={copyAndAttach}>
-                                    <PaperclipIcon data-icon="inline-start" />
-                                    Attach items
-                                </Button>
-                                <Button type="button" size="sm" className="h-11 sm:h-8" disabled={isSending || recipients.length === 0 || !sender.mailbox} onClick={sendFromMailbox}>
-                                    <MailIcon data-icon="inline-start" />
-                                    {isSending ? 'Sending…' : 'Send'}
-                                </Button>
+                            <div className="border-b border-border px-4 py-2">
+                                <InputLabel htmlFor="supplier-rfq-subject" className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground" value="Subject" />
+                                <TextInput
+                                    id="supplier-rfq-subject"
+                                    className="mt-1 h-10 w-full border-0 bg-transparent px-0 text-base shadow-none focus-visible:ring-0 sm:text-sm"
+                                    value={email.subject}
+                                    onChange={(event) => setEditedSubject(event.target.value)}
+                                />
                             </div>
-                            <p className="text-xs text-muted-foreground">
-                                {sender.mailbox ? `Sends from ${sender.mailbox}.` : 'This account has no Microsoft 365 mailbox assigned.'}
-                            </p>
-                            <div>
-                                <InputLabel className="text-emerald-700 dark:text-emerald-300" value="Files to attach" />
+                            <div className="px-2 py-2">
+                                <RichTextEditor
+                                    id="supplier-rfq-email"
+                                    compact
+                                    showPlaceholders={false}
+                                    value={messageHtml}
+                                    onChange={setEditedHtml}
+                                />
+                            </div>
+                            <div className="grid gap-2 border-t border-border px-4 py-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <InputLabel className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground" value="Files" />
+                                    <div className="flex gap-1">
+                                        <Button type="button" variant="ghost" size="sm" className="h-8 px-2" onClick={() => void copy('subject')}>
+                                            <CopyIcon data-icon="inline-start" />
+                                            {copied === 'subject' ? 'Copied' : 'Subject'}
+                                        </Button>
+                                        <Button type="button" variant="ghost" size="sm" className="h-8 px-2" onClick={() => void copy('body')}>
+                                            <CopyIcon data-icon="inline-start" />
+                                            {copied === 'body' ? 'Copied' : 'Letter'}
+                                        </Button>
+                                        <Button type="button" variant="ghost" size="sm" className="h-8 px-2" onClick={copyAndAttach}>
+                                            <PaperclipIcon data-icon="inline-start" />
+                                            Items
+                                        </Button>
+                                    </div>
+                                </div>
                                 <input
                                     type="file"
                                     multiple
-                                    className="mt-1 block w-full text-sm text-muted-foreground file:mr-3 file:h-11 file:rounded-md file:border-0 file:bg-emerald-600 file:px-3 file:text-sm file:text-white"
+                                    className="block w-full text-sm text-muted-foreground file:mr-3 file:h-9 file:rounded-md file:border-0 file:bg-emerald-600 file:px-3 file:text-sm file:text-white"
                                     onChange={(event) => {
                                         const picked = [...(event.target.files ?? [])];
                                         setAttachmentFiles((current) => [...current, ...picked]);
                                         event.target.value = '';
                                     }}
                                 />
-                                {quotationFile ? <p className="mt-1 text-sm text-muted-foreground">The saved quotation file is included: {quotationFile.name}</p> : null}
-                                {pendingFile ? <p className="mt-1 text-sm text-muted-foreground">The quotation file you just chose is included: {pendingFile.name}</p> : null}
+                                {quotationFile ? <p className="text-xs text-muted-foreground">Saved quotation: {quotationFile.name}</p> : null}
+                                {pendingFile ? <p className="text-xs text-muted-foreground">New quotation file: {pendingFile.name}</p> : null}
                                 {attachmentFiles.length > 0 ? (
-                                    <div className="mt-2 grid gap-1">
+                                    <div className="grid gap-1">
                                         {attachmentFiles.map((file) => (
                                             <div key={`${file.name}-${file.size}-${file.lastModified}`} className="flex items-center justify-between gap-2 text-sm">
                                                 <span className="min-w-0 truncate">{file.name}</span>
@@ -815,45 +913,26 @@ export default function RfqSection({
                                         ))}
                                     </div>
                                 ) : null}
-                            </div>
-                            <div>
-                                <InputLabel htmlFor="supplier-rfq-subject" className="text-emerald-700 dark:text-emerald-300" value="Subject" />
-                                <TextInput
-                                    id="supplier-rfq-subject"
-                                    className={inputClass}
-                                    value={email.subject}
-                                    onChange={(event) => setEditedSubject(event.target.value)}
-                                />
-                            </div>
-                            <div>
-                                <InputLabel htmlFor="supplier-rfq-email" className="text-emerald-700 dark:text-emerald-300" value="Email text" />
-                                <div className="mt-1">
-                                    <RichTextEditor
-                                        id="supplier-rfq-email"
-                                        compact
-                                        showPlaceholders={false}
-                                        value={messageHtml}
-                                        onChange={setEditedHtml}
-                                    />
-                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    {sender.mailbox ? `Sends from ${sender.mailbox}.` : 'This account has no Microsoft 365 mailbox assigned.'}
+                                    {companyWebsite ? ` ${companyWebsite}` : ''}
+                                </p>
                             </div>
                             <div className={cn(
-                                'grid gap-2 rounded-xl border p-3',
-                                textChanged
-                                    ? 'border-emerald-600 bg-emerald-600/10'
-                                    : 'border-emerald-200 bg-white dark:border-emerald-900 dark:bg-background',
+                                'grid gap-2 border-t p-3',
+                                textChanged ? 'border-emerald-600 bg-emerald-600/10' : 'border-border',
                             )}>
-                                {textChanged ? (
-                                    <p className="text-sm font-medium text-emerald-800 dark:text-emerald-200">You changed this text. Save it before you leave.</p>
-                                ) : (
-                                    <p className="hidden text-sm text-muted-foreground sm:block">
-                                        {saved ? `Keeps the subject and letter on “${saved.name}”.` : 'Keeps this subject and letter for the next request.'}
-                                    </p>
-                                )}
-                                <Button type="button" className="h-12 w-full text-base sm:h-9 sm:w-auto sm:text-sm" disabled={isSaving} onClick={saveTextChanges}>
-                                    <SaveIcon data-icon="inline-start" />
-                                    {isSaving ? 'Saving…' : 'Save the text changes'}
-                                </Button>
+                                {textChanged ? <p className="text-sm font-medium text-emerald-800 dark:text-emerald-200">You changed this text. Save it before you leave.</p> : null}
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                    <Button type="button" variant="outline" className="h-11" disabled={isSaving} onClick={saveTextChanges}>
+                                        <SaveIcon data-icon="inline-start" />
+                                        {isSaving ? 'Saving…' : 'Save the text changes'}
+                                    </Button>
+                                    <Button type="button" className="h-11" disabled={isSending || recipients.length === 0 || !sender.mailbox} onClick={sendFromMailbox}>
+                                        <MailIcon data-icon="inline-start" />
+                                        {isSending ? 'Sending…' : 'Send'}
+                                    </Button>
+                                </div>
                             </div>
                         </CardContent>
                     </Card>

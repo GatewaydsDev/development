@@ -255,12 +255,6 @@ function closing(draft: RfqDraft): string {
     return intro;
 }
 
-function signature(draft: RfqDraft): string {
-    const contact = [clean(draft.senderPhone), clean(draft.senderEmail)].filter(Boolean).join(' | ');
-
-    return [clean(draft.senderName), clean(draft.senderTitle), companyName(draft), contact].filter(Boolean).join('\n');
-}
-
 function sites(projects: RfqProject[]): string {
     const places = [...new Set(projects.map((project) => clean(project.location)).filter(Boolean))];
 
@@ -294,10 +288,6 @@ export function buildSupplierRfq(draft: RfqDraft): { subject: string; body: stri
         closing(draft),
         '',
         'Thank you for your time, and we look forward to working with you.',
-        '',
-        'Best regards,',
-        '',
-        signature(draft),
     ].join('\n');
 
     return {

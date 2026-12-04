@@ -363,6 +363,7 @@ export default function Form({
     emailTemplates = [],
     projects: availableProjects = [],
     companyName = '',
+    companyWebsite = '',
     sender = { name: '', title: '', phone: '', email: '' },
 }: {
     quotation: Quotation | null;
@@ -376,6 +377,7 @@ export default function Form({
     nextQuoteNumber?: string;
     emailTemplates?: { id: number; uuid: string; name: string; subject?: string | null; body: string }[];
     companyName?: string;
+    companyWebsite?: string;
     projects?: { id: number; name: string; project_number: string | null; label: string }[];
     sender?: { name: string; title: string; phone: string; email: string; mailbox?: string };
 }) {
@@ -1125,21 +1127,23 @@ export default function Form({
                                                                 <p className="text-sm text-muted-foreground">These products are still on the whole quote.</p>
                                                                 <Button type="button" variant="outline" size="sm" className="rounded-lg" disabled={quote.opening_ids.length === 0} onClick={() => {
                                                                     const next = [...quote.opening_lines];
+                                                                    const used = new Set(next.map((line) => line.product_id).filter(Boolean));
 
-                                                                    quote.opening_ids.forEach((openingId) => {
-                                                                        quote.products.forEach((product) => {
-                                                                            if (!product.product_id || next.some((line) => line.opening_id === openingId && line.product_id === product.product_id)) {
-                                                                                return;
-                                                                            }
+                                                                    quote.products.forEach((product) => {
+                                                                        const openingId = quote.opening_ids.find((id) => !used.has(product.product_id));
 
-                                                                            next.push({
-                                                                                opening_id: openingId,
-                                                                                product_id: product.product_id,
-                                                                                service_id: '',
-                                                                                unit_price: product.unit_price,
-                                                                                notes: product.notes,
-                                                                            });
+                                                                        if (!product.product_id || !openingId || used.has(product.product_id)) {
+                                                                            return;
+                                                                        }
+
+                                                                        next.push({
+                                                                            opening_id: openingId,
+                                                                            product_id: product.product_id,
+                                                                            service_id: '',
+                                                                            unit_price: product.unit_price,
+                                                                            notes: product.notes,
                                                                         });
+                                                                        used.add(product.product_id);
                                                                     });
 
                                                                     patchQuote(quoteIndex, { opening_lines: next, products: [] });
@@ -1268,6 +1272,7 @@ export default function Form({
                             <RfqSection
                                 sender={sender}
                                 companyName={companyName}
+                                companyWebsite={companyWebsite}
                                 templates={emailTemplates}
                                 details={(() => {
                                     const quote = form.data.quotes.find((item) => item.clientKey === activeQuote) ?? form.data.quotes[0];

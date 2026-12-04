@@ -2567,7 +2567,7 @@ test('a takeoff can hold supplier quotations from different suppliers', function
         ->and($takeoff->supplierQuotations()->count())->toBe(1);
 });
 
-test('products and services are added to every selected opening at once', function () {
+test('a product or service can belong to only one opening', function () {
     $admin = takeoffUser();
     $takeoff = takeoffRecord($admin);
     $first = $takeoff->openings()->create([
@@ -2589,7 +2589,9 @@ test('products and services are added to every selected opening at once', functi
         'verification_status' => 'recorded',
     ]);
     $product = Product::create(['name' => 'RF door leaf', 'kind' => Product::KIND_DOOR]);
+    $otherProduct = Product::create(['name' => 'Frame', 'kind' => Product::KIND_PART]);
     $service = Service::query()->create(['name' => 'Install hardware '.uniqid()]);
+    $otherService = Service::query()->create(['name' => 'Glazing '.uniqid()]);
     $supplier = ContactDirectoryContact::create([
         'first_name' => 'Krieger',
         'contact_type' => 'supplier',
@@ -2610,6 +2612,21 @@ test('products and services are added to every selected opening at once', functi
                 ['opening_id' => $second->id, 'service_id' => $service->id, 'unit_price' => '80.00'],
             ],
         ]],
+    ])->assertSessionHasErrors('quotes.0.opening_lines.2.product_id');
+
+    $this->actingAs($admin)->post(route('admin.supplier-quotations.store'), [
+        'takeoff_id' => $takeoff->id,
+        'quotes' => [[
+            'contact_id' => $supplier->id,
+            'quote_number' => 'K-300',
+            'opening_ids' => [$first->id, $second->id],
+            'opening_lines' => [
+                ['opening_id' => $first->id, 'product_id' => $product->id, 'unit_price' => '1,200.00'],
+                ['opening_id' => $first->id, 'service_id' => $service->id, 'unit_price' => '80.00'],
+                ['opening_id' => $second->id, 'product_id' => $otherProduct->id, 'unit_price' => '400.00'],
+                ['opening_id' => $second->id, 'service_id' => $otherService->id, 'unit_price' => '25.00'],
+            ],
+        ]],
     ])->assertRedirect(route('admin.supplier-quotations.index'));
 
     $quote = SupplierQuotation::query()->where('quote_number', 'K-300')->first();
@@ -2617,7 +2634,8 @@ test('products and services are added to every selected opening at once', functi
     expect($quote)->not->toBeNull()
         ->and($quote->openingLines)->toHaveCount(4)
         ->and($quote->openingLines->where('takeoff_opening_id', $first->id)->where('product_id', $product->id))->toHaveCount(1)
-        ->and($quote->openingLines->where('takeoff_opening_id', $second->id)->where('service_id', $service->id))->toHaveCount(1)
+        ->and($quote->openingLines->where('takeoff_opening_id', $second->id)->where('product_id', $otherProduct->id))->toHaveCount(1)
+        ->and($quote->openingLines->where('takeoff_opening_id', $second->id)->where('service_id', $otherService->id))->toHaveCount(1)
         ->and($quote->openingLines->firstWhere('product_id', $product->id)->unit_price)->toBe('1200.00');
 });
 

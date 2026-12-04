@@ -799,6 +799,38 @@ class SupplierQuotationController extends Controller
             throw ValidationException::withMessages($messages);
         }
 
+        $seenProducts = [];
+        $seenServices = [];
+
+        foreach ($quote['opening_lines'] ?? [] as $index => $line) {
+            if (! is_array($line)) {
+                continue;
+            }
+
+            $productId = (int) ($line['product_id'] ?? 0);
+            $serviceId = (int) ($line['service_id'] ?? 0);
+
+            if ($productId > 0 && isset($seenProducts[$productId])) {
+                throw ValidationException::withMessages([
+                    $prefix.'opening_lines.'.$index.'.product_id' => 'That product is already on another opening.',
+                ]);
+            }
+
+            if ($serviceId > 0 && isset($seenServices[$serviceId])) {
+                throw ValidationException::withMessages([
+                    $prefix.'opening_lines.'.$index.'.service_id' => 'That service is already on another opening.',
+                ]);
+            }
+
+            if ($productId > 0) {
+                $seenProducts[$productId] = true;
+            }
+
+            if ($serviceId > 0) {
+                $seenServices[$serviceId] = true;
+            }
+        }
+
         if ($file instanceof UploadedFile) {
             TakeoffPdfScope::assertPdf($file);
             $path = $file->store('supplier-quotations', config('takeoffs.disk'));
@@ -1402,6 +1434,7 @@ class SupplierQuotationController extends Controller
                 'mailbox' => (string) ($sender?->microsoft_mailbox ?? ''),
             ],
             'companyName' => $this->companyDisplayName(),
+            'companyWebsite' => $this->companyWebsite(),
             'emailTemplates' => BidTextTemplate::query()
                 ->where('kind', BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL)
                 ->orderBy('name')
@@ -1421,11 +1454,21 @@ class SupplierQuotationController extends Controller
 
     private function companyDisplayName(): string
     {
-        $company = Company::query()->where('is_active', true)->latest('id')->first(['name', 'legal_name']);
+        $company = $this->activeCompany();
         $legal = trim((string) ($company?->legal_name ?? ''));
         $name = trim((string) ($company?->name ?? ''));
 
         return $legal !== '' ? $legal : ($name !== '' ? $name : 'Gateway Door Systems LLC');
+    }
+
+    private function companyWebsite(): string
+    {
+        return trim((string) ($this->activeCompany()?->website_url ?? ''));
+    }
+
+    private function activeCompany(): ?Company
+    {
+        return Company::query()->where('is_active', true)->latest('id')->first(['name', 'legal_name', 'website_url']);
     }
 
     /**
