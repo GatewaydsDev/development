@@ -81,6 +81,7 @@ class SamGovOpportunityImporter
         $place = is_array($opportunity['placeOfPerformance'] ?? null)
             ? $opportunity['placeOfPerformance']
             : [];
+        [$street, $street2] = SamGovOpportunity::streetsFrom($place);
 
         return [
             'notice_id' => $noticeId,
@@ -106,6 +107,8 @@ class SamGovOpportunityImporter
             ),
             'naics_code' => $this->text($opportunity['naicsCode'] ?? null, 255),
             'classification_code' => $this->text($opportunity['classificationCode'] ?? null, 255),
+            'place_of_performance_street' => $street,
+            'place_of_performance_street2' => $street2,
             'place_of_performance_city' => $this->text($place['city'] ?? null, 255),
             'place_of_performance_state' => $this->state($place['state'] ?? null),
             'place_of_performance_zip' => $this->text($place['zip'] ?? null, 255),

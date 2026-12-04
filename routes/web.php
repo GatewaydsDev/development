@@ -1095,6 +1095,9 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/sam-gov/opportunities/sync', [SamGovOpportunityController::class, 'sync'])
             ->middleware('can:view-government-opportunities')
             ->name('sam-gov.opportunities.sync');
+        Route::post('/sam-gov/opportunities/{samGovOpportunity}/description', [SamGovOpportunityController::class, 'description'])
+            ->middleware('can:view-government-opportunities')
+            ->name('sam-gov.opportunities.description');
         Route::get('/sam-gov/opportunities/{samGovOpportunity}', [SamGovOpportunityController::class, 'show'])
             ->middleware('can:view-government-opportunities')
             ->name('sam-gov.opportunities.show');

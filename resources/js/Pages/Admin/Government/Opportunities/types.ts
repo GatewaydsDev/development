@@ -23,9 +23,12 @@ export type OpportunityRow = {
     posted_date?: string | null;
     response_deadline?: string | null;
     location: string;
+    address: string;
+    document_count: number;
     state?: string | null;
     naics_code?: string | null;
     status: string;
+    sam_url?: string | null;
 };
 
 export type OpportunityDetail = OpportunityRow & {
@@ -33,6 +36,8 @@ export type OpportunityDetail = OpportunityRow & {
     archive_date?: string | null;
     set_aside?: string | null;
     classification_code?: string | null;
+    place_of_performance_street?: string | null;
+    place_of_performance_street2?: string | null;
     place_of_performance_city?: string | null;
     place_of_performance_state?: string | null;
     place_of_performance_zip?: string | null;

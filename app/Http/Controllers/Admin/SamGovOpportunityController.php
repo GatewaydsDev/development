@@ -34,10 +34,14 @@ class SamGovOpportunityController extends Controller
         'opportunity_type',
         'posted_date',
         'response_deadline',
+        'place_of_performance_street',
+        'place_of_performance_street2',
         'place_of_performance_city',
         'place_of_performance_state',
         'place_of_performance_zip',
+        'resource_links',
         'naics_code',
+        'ui_link',
     ];
 
     public function index(Request $request): Response
@@ -50,29 +54,37 @@ class SamGovOpportunityController extends Controller
         return $this->page($request);
     }
 
-    public function show(Request $request, SamGovOpportunity $samGovOpportunity, SamGovApiService $samGov): Response
+    public function show(Request $request, SamGovOpportunity $samGovOpportunity): Response
     {
         abort_unless(BidAccess::canView($request->user()), 403);
-
-        $scopeError = null;
-
-        if ($samGovOpportunity->scope_of_work === null) {
-            try {
-                $samGovOpportunity->forceFill([
-                    'scope_of_work' => $samGov->noticeDescription((string) $samGovOpportunity->notice_id),
-                ])->save();
-            } catch (SamGovException $exception) {
-                $scopeError = $exception->getMessage();
-            }
-        }
 
         return Inertia::render('Admin/Government/Opportunities/Show', [
             'opportunity' => [
                 ...$this->detail($samGovOpportunity),
                 'scope_of_work' => $samGovOpportunity->scope_of_work,
-                'scope_error' => $scopeError,
+                'scope_error' => session('scope_error'),
             ],
+            'quota' => app(SamGovQuota::class)->status(),
         ]);
+    }
+
+    public function description(Request $request, SamGovOpportunity $samGovOpportunity, SamGovApiService $samGov): RedirectResponse
+    {
+        abort_unless(BidAccess::canView($request->user()), 403);
+
+        if ($samGovOpportunity->scope_of_work !== null) {
+            return back();
+        }
+
+        try {
+            $samGovOpportunity->forceFill([
+                'scope_of_work' => $samGov->noticeDescription((string) $samGovOpportunity->notice_id),
+            ])->save();
+        } catch (SamGovException $exception) {
+            return back()->with('scope_error', $exception->getMessage());
+        }
+
+        return back();
     }
 
     public function sync(Request $request, SamGovOpportunitySync $sync): RedirectResponse
@@ -96,19 +108,13 @@ class SamGovOpportunityController extends Controller
         $result = $sync->run(
             $postedFrom->toDateString(),
             $postedTo->toDateString(),
-            10,
-            1,
         );
 
         if ($result['error'] !== null) {
             return back()->with('error', $result['error'])->withInput();
         }
 
-        $message = "Imported {$result['imported']}, updated {$result['updated']}, and skipped {$result['skipped']}.";
-
-        if ($result['remaining'] !== null && $result['remaining'] > 0) {
-            $message .= " {$result['remaining']} matching records were left for a later sync.";
-        }
+        $message = "Imported {$result['imported']}, updated {$result['updated']}, and skipped {$result['skipped']}. SAM.gov reported {$result['total_records']} and {$result['deduplicated']} unique notices were saved.";
 
         return back()->with('success', $message);
     }
@@ -311,9 +317,12 @@ class SamGovOpportunityController extends Controller
             'posted_date' => $opportunity->posted_date?->toIso8601String(),
             'response_deadline' => $opportunity->response_deadline?->toIso8601String(),
             'location' => $opportunity->locationLabel(),
+            'address' => $opportunity->addressLabel(),
+            'document_count' => $opportunity->documentCount(),
             'state' => $opportunity->place_of_performance_state,
             'naics_code' => $opportunity->naics_code,
             'status' => $opportunity->statusLabel(),
+            'sam_url' => $opportunity->publicUrl(),
         ];
     }
 
@@ -330,6 +339,8 @@ class SamGovOpportunityController extends Controller
             'archive_date' => $opportunity->archive_date?->toIso8601String(),
             'set_aside' => $opportunity->set_aside,
             'classification_code' => $opportunity->classification_code,
+            'place_of_performance_street' => $opportunity->place_of_performance_street,
+            'place_of_performance_street2' => $opportunity->place_of_performance_street2,
             'place_of_performance_city' => $opportunity->place_of_performance_city,
             'place_of_performance_state' => $opportunity->place_of_performance_state,
             'place_of_performance_zip' => $opportunity->place_of_performance_zip,

@@ -87,6 +87,10 @@ return [
         'mail_password' => env('MICROSOFT_MAIL_PASSWORD'),
         'mail_host' => env('MICROSOFT_MAIL_HOST', 'smtp.office365.com'),
         'mail_port' => env('MICROSOFT_MAIL_PORT', 587),
+        // Listing and opening mail calls Microsoft 365 only in production.
+        'read_mail' => env('MICROSOFT_READ_MAIL') === null
+            ? env('APP_ENV') === 'production'
+            : filter_var(env('MICROSOFT_READ_MAIL'), FILTER_VALIDATE_BOOL),
     ],
 
     'robot_challenge' => env('ROBOT_CHALLENGE', true),
@@ -104,10 +108,8 @@ return [
         'retry_times' => (int) env('SAM_GOV_RETRY_TIMES', 3),
         'retry_sleep_ms' => (int) env('SAM_GOV_RETRY_SLEEP_MS', 500),
         'sync_page_delay_ms' => (int) env('SAM_GOV_SYNC_DELAY_MS', 1000),
-        'sync_max_pages' => 10,
-        'daily_sync_days' => (int) env('SAM_GOV_DAILY_SYNC_DAYS', 1),
-        'daily_sync_limit' => (int) env('SAM_GOV_DAILY_SYNC_LIMIT', 1000),
-        'daily_sync_max_pages' => (int) env('SAM_GOV_DAILY_SYNC_MAX_PAGES', 1),
+        'sync_max_pages' => (int) env('SAM_GOV_SYNC_MAX_PAGES', 50),
+        'daily_sync_days' => (int) env('SAM_GOV_DAILY_SYNC_DAYS', 7),
     ],
 
 ];

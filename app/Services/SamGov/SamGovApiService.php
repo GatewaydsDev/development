@@ -115,7 +115,7 @@ class SamGovApiService
                 ->timeout($this->timeout())
                 ->retry(
                     $this->retryTimes(),
-                    $this->retrySleep(),
+                    fn (int $attempt): int => $this->retrySleep() * (2 ** max(0, $attempt - 1)),
                     fn (Throwable $exception): bool => $this->shouldRetry($exception),
                     throw: false,
                 )
@@ -226,6 +226,8 @@ class SamGovApiService
         if (is_string($filters['state'] ?? null) && $filters['state'] !== '') {
             $query['state'] = strtoupper($filters['state']);
         }
+
+        unset($query['status'], $query['typeOfSetAside']);
 
         $query['api_key'] = $apiKey;
 

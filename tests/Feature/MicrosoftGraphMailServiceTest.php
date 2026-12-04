@@ -413,3 +413,25 @@ test('a microsoft outage opens the circuit so later requests fail immediately', 
 
     Http::assertSentCount(2);
 });
+
+test('microsoft 365 mail is not read outside production', function () {
+    config(['services.microsoft.read_mail' => false]);
+    Http::fake();
+
+    $mail = app(MicrosoftGraphMailService::class);
+
+    expect($mail->listFolder('sales@gateway-ds.com', 'inbox'))->toBe([
+        'messages' => [],
+        'nextLink' => null,
+    ])
+        ->and($mail->unreadInboxCount('sales@gateway-ds.com'))->toBe(0)
+        ->and($mail->recentUnread('sales@gateway-ds.com'))->toBe([])
+        ->and($mail->messageTimestamps('sales@gateway-ds.com', 'inbox', new DateTimeImmutable('2026-01-01')))
+        ->toBe(['timestamps' => [], 'truncated' => false])
+        ->and($mail->setAllInboxRead('sales@gateway-ds.com', true))->toBe([]);
+
+    expect(fn () => $mail->readMessage('sales@gateway-ds.com', 'message-id'))
+        ->toThrow(MicrosoftGraphException::class, 'only read in production');
+
+    Http::assertNothingSent();
+});

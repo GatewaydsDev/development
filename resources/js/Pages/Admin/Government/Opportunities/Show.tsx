@@ -8,13 +8,14 @@ import {
     CardTitle,
 } from '@/Components/ui/card';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { ArrowLeftIcon, ExternalLinkIcon } from 'lucide-react';
-import type { OpportunityDetail } from './types';
+import type { OpportunityDetail, OpportunityQuota } from './types';
 
 type ShowProps = {
     opportunity: OpportunityDetail;
+    quota: OpportunityQuota;
 };
 
 const formatWhen = (value?: string | null) => {
@@ -36,7 +37,7 @@ const formatWhen = (value?: string | null) => {
 
 const listed = (value?: string | null) => value || 'Not listed';
 
-export default function Show({ opportunity }: ShowProps) {
+export default function Show({ opportunity, quota }: ShowProps) {
     const agencyLevels = (opportunity.agency ?? '')
         .split('.')
         .map((part) => part.trim())
@@ -85,17 +86,32 @@ export default function Show({ opportunity }: ShowProps) {
                             </CardDescription>
                         </CardHeader>
                         <CardContent>
-                            {opportunity.scope_error ? (
-                                <p className="text-sm text-destructive">{opportunity.scope_error}</p>
-                            ) : opportunity.scope_of_work ? (
+                            {opportunity.scope_of_work ? (
                                 <div
                                     className="max-w-full overflow-x-auto text-sm leading-6 wrap-break-word text-foreground [&_a]:break-all [&_a]:text-emerald-700 [&_a]:underline dark:[&_a]:text-emerald-300 [&_li]:ms-5 [&_ol]:mb-3 [&_ol]:list-decimal [&_p]:mb-3 [&_table]:w-full [&_ul]:mb-3 [&_ul]:list-disc"
                                     dangerouslySetInnerHTML={{ __html: opportunity.scope_of_work }}
                                 />
                             ) : (
-                                <p className="text-sm text-muted-foreground">
-                                    SAM.gov did not publish a scope of work for this notice.
-                                </p>
+                                <div className="flex flex-col items-start gap-3">
+                                    <p className="text-sm text-muted-foreground">
+                                        {opportunity.scope_of_work === ''
+                                            ? 'SAM.gov did not publish a scope of work for this notice.'
+                                            : 'The scope of work stays unloaded until you ask for it. Loading it uses one SAM.gov request.'}
+                                    </p>
+                                    {opportunity.scope_error ? (
+                                        <p className="text-sm text-destructive">{opportunity.scope_error}</p>
+                                    ) : null}
+                                    {opportunity.scope_of_work === null && (
+                                        <Button
+                                            type="button"
+                                            className="h-11"
+                                            disabled={quota.exhausted}
+                                            onClick={() => router.post(route('admin.sam-gov.opportunities.description', opportunity.id), {}, { preserveScroll: true })}
+                                        >
+                                            Load scope of work
+                                        </Button>
+                                    )}
+                                </div>
                             )}
                         </CardContent>
                     </Card>
@@ -128,6 +144,9 @@ export default function Show({ opportunity }: ShowProps) {
                     </DetailCard>
 
                     <DetailCard title="Place of performance">
+                        <Fact label="Address" value={opportunity.address} />
+                        <Fact label="Street" value={listed(opportunity.place_of_performance_street)} />
+                        <Fact label="Street line 2" value={listed(opportunity.place_of_performance_street2)} />
                         <Fact label="City" value={listed(opportunity.place_of_performance_city)} />
                         <Fact label="State" value={listed(opportunity.place_of_performance_state)} />
                         <Fact label="ZIP" value={listed(opportunity.place_of_performance_zip)} />
@@ -138,7 +157,7 @@ export default function Show({ opportunity }: ShowProps) {
                         <Fact label="Set-aside" value={listed(opportunity.set_aside)} />
                     </DetailCard>
 
-                    <DetailCard title="Resource links" description="Attachments published with this notice.">
+                    <DetailCard title="Resource links" description={`${opportunity.document_count} document${opportunity.document_count === 1 ? '' : 's'} published with this notice.`}>
                         {opportunity.resource_links.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No attachment links were published.</p>
                         ) : (
@@ -159,12 +178,17 @@ export default function Show({ opportunity }: ShowProps) {
                         )}
                         {opportunity.ui_link && (
                             <div className="sm:col-span-2">
-                                <Button asChild className="h-11 w-full sm:w-auto">
-                                    <a href={opportunity.ui_link} target="_blank" rel="noreferrer">
-                                        <ExternalLinkIcon className="size-4" />
-                                        Open on SAM.gov
-                                    </a>
-                                </Button>
+                                <a
+                                    href={opportunity.ui_link}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-lg bg-[#12315a] px-4 text-sm font-semibold text-white shadow-sm ring-1 ring-black/10 transition hover:-translate-y-px hover:bg-[#0c2748] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 sm:w-auto dark:ring-white/15"
+                                >
+                                    <span className="flex size-6 items-center justify-center rounded-md bg-sky-400 text-[#08203d]">
+                                        <ExternalLinkIcon className="size-3.5" />
+                                    </span>
+                                    Open on SAM.gov
+                                </a>
                             </div>
                         )}
                     </DetailCard>

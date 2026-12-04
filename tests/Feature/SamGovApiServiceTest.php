@@ -129,6 +129,37 @@ test('a daily sam.gov quota error is stored, logged by status, and not retried',
         ->and(json_encode($statusLog->context))->not->toContain('api_key');
 });
 
+test('a rate limit response is retried with backoff and a daily quota is not', function () {
+    config(['services.sam_gov.retry_times' => 2, 'services.sam_gov.retry_sleep_ms' => 0]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://api.sam.gov/*' => Http::sequence()
+            ->push(['message' => 'Too Many Requests'], 429)
+            ->push([
+                'totalRecords' => 1,
+                'opportunitiesData' => [
+                    ['title' => 'Door replacement', 'noticeId' => 'notice-1'],
+                ],
+            ]),
+    ]);
+
+    $result = app(SamGovApiService::class)->searchOpportunities([
+        'postedFrom' => '2026-12-01',
+        'postedTo' => '2026-12-02',
+        'status' => 'archived',
+        'typeOfSetAside' => 'SBA',
+    ]);
+
+    expect($result['opportunitiesData'][0]['noticeId'])->toBe('notice-1');
+    Http::assertSentCount(2);
+    Http::assertSent(function ($request): bool {
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+        return ! array_key_exists('status', $query)
+            && ! array_key_exists('typeOfSetAside', $query);
+    });
+});
+
 test('a server error is still retried and is not stored as a daily quota', function () {
     config(['services.sam_gov.retry_times' => 2, 'services.sam_gov.retry_sleep_ms' => 0]);
     Http::fake([

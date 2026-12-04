@@ -42,6 +42,8 @@ function samGovOpportunityPayload(): array
         'naicsCode' => '238350',
         'classificationCode' => 'Y1AA',
         'placeOfPerformance' => [
+            'streetAddress' => '1800 F Street NW',
+            'streetAddress2' => 'Suite 200',
             'city' => ['code' => '123', 'name' => 'Arlington'],
             'state' => ['code' => 'VA', 'name' => 'Virginia'],
             'zip' => '22201',
@@ -68,7 +70,11 @@ test('a sam.gov opportunity is created once and updated on the next import', fun
     expect($saved->notice_id)->toBe('notice-100')
         ->and($saved->solicitation_number)->toBe('SOL-100')
         ->and($saved->opportunity_type)->toBe('Solicitation')
+        ->and($saved->place_of_performance_street)->toBe('1800 F Street NW')
+        ->and($saved->place_of_performance_street2)->toBe('Suite 200')
         ->and($saved->place_of_performance_city)->toBe('Arlington')
+        ->and($saved->addressLabel())->toBe('1800 F Street NW, Suite 200, Arlington, VA, 22201')
+        ->and($saved->documentCount())->toBe(1)
         ->and($saved->place_of_performance_state)->toBe('VA')
         ->and($saved->place_of_performance_zip)->toBe('22201')
         ->and($saved->resource_links)->toBe(['https://sam.gov/files/drawing.pdf'])
@@ -102,46 +108,112 @@ test('missing sam.gov place and link values stay empty', function () {
         ->and($saved->response_deadline)->toBeNull();
 });
 
-test('samgov sync pages through results and stops at the request limit', function () {
+test('samgov sync collects every page and verifies the reported total', function () {
     config([
         'services.sam_gov.url' => 'https://api.sam.gov/opportunities/v2/search',
         'services.sam_gov.api_key' => 'test-sam-key',
         'services.sam_gov.retry_times' => 1,
         'services.sam_gov.sync_page_delay_ms' => 0,
-        'services.sam_gov.sync_max_pages' => 10,
+        'services.sam_gov.sync_max_pages' => 50,
     ]);
     Http::preventStrayRequests();
+    $firstPage = [];
+
+    for ($number = 0; $number < 1000; $number++) {
+        $firstPage[] = [
+            'noticeId' => 'notice-'.$number,
+            'title' => 'Door '.$number,
+            'solicitationNumber' => 'SOL-SHARED',
+            'postedDate' => '2026-12-01',
+        ];
+    }
+
     Http::fake([
         'https://api.sam.gov/*' => Http::sequence()
             ->push([
-                'totalRecords' => 3,
-                'opportunitiesData' => [samGovOpportunityPayload()],
+                'totalRecords' => 1001,
+                'opportunitiesData' => $firstPage,
             ])
             ->push([
-                'totalRecords' => 3,
-                'opportunitiesData' => [array_merge(samGovOpportunityPayload(), [
-                    'noticeId' => 'notice-101',
-                    'title' => 'Second door package',
-                ])],
-            ])
-            ->push([
-                'totalRecords' => 3,
-                'opportunitiesData' => [array_merge(samGovOpportunityPayload(), [
-                    'noticeId' => 'notice-102',
-                    'title' => 'Third door package',
-                ])],
+                'totalRecords' => 1001,
+                'opportunitiesData' => [[
+                    'noticeId' => 'notice-1000',
+                    'title' => 'Last door',
+                    'solicitationNumber' => 'SOL-SHARED',
+                    'postedDate' => '2026-12-02',
+                ]],
             ]),
     ]);
 
-    $this->artisan('samgov:sync --limit=1 --max-pages=2 --postedFrom=2026-12-01 --postedTo=2026-12-02')
-        ->expectsOutputToContain('Imported: 2')
-        ->expectsOutputToContain('Updated: 0')
-        ->expectsOutputToContain('Skipped: 0')
-        ->expectsOutputToContain('Stopped after 2 API requests.')
+    $this->artisan('samgov:sync --postedFrom=2026-12-01 --postedTo=2026-12-02')
+        ->expectsOutputToContain('Imported: 1001')
+        ->expectsOutputToContain('SAM.gov totalRecords: 1001. Fetched: 1001. Deduplicated: 1001.')
         ->assertSuccessful();
 
-    expect(SamGovOpportunity::query()->count())->toBe(2);
+    expect(SamGovOpportunity::query()->count())->toBe(1001);
     Http::assertSentCount(2);
+    $sent = Http::recorded();
+    parse_str((string) parse_url($sent[0][0]->url(), PHP_URL_QUERY), $first);
+    parse_str((string) parse_url($sent[1][0]->url(), PHP_URL_QUERY), $second);
+
+    expect($first['limit'])->toBe('1000')
+        ->and($first['offset'])->toBe('0')
+        ->and($first['postedFrom'])->toBe('11/30/2026')
+        ->and($first['postedTo'])->toBe('12/03/2026')
+        ->and($second['offset'])->toBe('1')
+        ->and($second['limit'])->toBe('1000')
+        ->and(isset($first['ptype']))->toBeFalse()
+        ->and(isset($first['ncode']))->toBeFalse()
+        ->and(isset($first['status']))->toBeFalse()
+        ->and(isset($first['typeOfSetAside']))->toBeFalse();
+});
+
+test('samgov sync deduplicates by notice id and keeps separate amendments', function () {
+    config([
+        'services.sam_gov.url' => 'https://api.sam.gov/opportunities/v2/search',
+        'services.sam_gov.api_key' => 'test-sam-key',
+        'services.sam_gov.retry_times' => 1,
+        'services.sam_gov.sync_page_delay_ms' => 0,
+    ]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://api.sam.gov/*' => Http::response([
+            'totalRecords' => 3,
+            'opportunitiesData' => [
+                ['noticeId' => 'notice-a', 'title' => 'Original door', 'solicitationNumber' => 'SOL-1', 'postedDate' => '2026-12-01'],
+                ['noticeId' => 'notice-a', 'title' => 'Revised door', 'solicitationNumber' => 'SOL-1', 'postedDate' => '2026-12-02'],
+                ['noticeId' => 'notice-b', 'title' => 'Amendment', 'solicitationNumber' => 'SOL-1', 'postedDate' => '2026-12-03'],
+            ],
+        ]),
+    ]);
+
+    $this->artisan('samgov:sync --postedFrom=2026-12-01 --postedTo=2026-12-07')
+        ->expectsOutputToContain('Deduplicated: 2.')
+        ->assertSuccessful();
+
+    expect(SamGovOpportunity::query()->count())->toBe(2)
+        ->and(SamGovOpportunity::query()->where('notice_id', 'notice-a')->value('title'))->toBe('Revised door')
+        ->and(SamGovOpportunity::query()->where('notice_id', 'notice-b')->value('solicitation_number'))->toBe('SOL-1');
+});
+
+test('samgov sync reports an incomplete download when records are missing', function () {
+    config([
+        'services.sam_gov.url' => 'https://api.sam.gov/opportunities/v2/search',
+        'services.sam_gov.api_key' => 'test-sam-key',
+        'services.sam_gov.retry_times' => 1,
+        'services.sam_gov.sync_page_delay_ms' => 0,
+    ]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://api.sam.gov/*' => Http::response([
+            'totalRecords' => 5,
+            'opportunitiesData' => [samGovOpportunityPayload()],
+        ]),
+    ]);
+
+    $this->artisan('samgov:sync --postedFrom=2026-12-01 --postedTo=2026-12-02')
+        ->expectsOutputToContain('SAM.gov reported 5 records, but 1 were collected')
+        ->assertFailed();
 });
 
 test('samgov sync stops when sam.gov returns an error', function () {
@@ -191,9 +263,13 @@ test('the daily sam.gov refresh requests one recent page', function () {
         ->assertSuccessful();
 
     Http::assertSentCount(1);
-    Http::assertSent(fn ($request): bool => $request['postedFrom'] === '12/01/2026'
-        && $request['postedTo'] === '12/02/2026'
+    Http::assertSent(fn ($request): bool => $request['postedFrom'] === '11/30/2026'
+        && $request['postedTo'] === '12/03/2026'
         && (int) $request['limit'] === 1000
+        && (int) $request['offset'] === 0
+        && ! isset($request['status'])
+        && ! isset($request['ptype'])
+        && ! isset($request['ncode'])
         && $request['api_key'] === 'test-sam-key');
 
     $event = collect(app(Schedule::class)->events())
@@ -289,8 +365,13 @@ test('the opportunities dashboard warns when the sam.gov daily quota is exhauste
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('opportunity.scope_of_work', null)
-            ->where('opportunity.scope_error', SamGovQuota::MESSAGE)
+            ->where('opportunity.scope_error', null)
         );
+
+    $this->actingAs(samGovAdmin())
+        ->post(route('admin.sam-gov.opportunities.description', $opportunity))
+        ->assertRedirect()
+        ->assertSessionHas('scope_error', SamGovQuota::MESSAGE);
 
     Http::assertNothingSent();
     expect($opportunity->fresh()->title)->toBe('Saved door package');
@@ -302,7 +383,11 @@ test('the government opportunities directory is available to bid viewers', funct
         'title' => 'Museum door replacement',
         'full_parent_path_name' => 'GENERAL SERVICES ADMINISTRATION.PUBLIC BUILDINGS SERVICE',
         'opportunity_type' => 'Solicitation',
+        'place_of_performance_street' => '1800 F Street NW',
+        'place_of_performance_city' => 'Arlington',
         'place_of_performance_state' => 'VA',
+        'place_of_performance_zip' => '22201',
+        'resource_links' => ['https://sam.gov/files/drawing.pdf'],
         'posted_date' => '2026-12-02 00:00:00',
         'response_deadline' => now()->addDays(10),
         'last_synced_at' => now(),
@@ -321,6 +406,8 @@ test('the government opportunities directory is available to bid viewers', funct
             ->component('Admin/Government/Opportunities/Index')
             ->where('opportunities.data.0.title', 'Museum door replacement')
             ->where('opportunities.data.0.agency', 'GENERAL SERVICES ADMINISTRATION.PUBLIC BUILDINGS SERVICE')
+            ->where('opportunities.data.0.address', '1800 F Street NW, Arlington, VA, 22201')
+            ->where('opportunities.data.0.document_count', 1)
             ->where('summary.total', 1)
             ->missing('opportunities.data.0.raw_data')
         );
@@ -361,6 +448,21 @@ test('opening an opportunity stores the sam.gov scope of work without exposing t
         ->get(route('admin.sam-gov.opportunities.show', $opportunity))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
+            ->where('opportunity.scope_of_work', null)
+        );
+
+    Http::assertNothingSent();
+
+    $this->actingAs(samGovAdmin())
+        ->post(route('admin.sam-gov.opportunities.description', $opportunity))
+        ->assertRedirect();
+
+    expect($opportunity->fresh()->scope_of_work)->toContain('Install the secure doors.');
+
+    $this->actingAs(samGovAdmin())
+        ->get(route('admin.sam-gov.opportunities.show', $opportunity))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
             ->where('opportunity.scope_of_work', fn (mixed $value): bool => is_string($value)
                 && str_contains($value, 'Install the secure doors.')
                 && str_contains($value, 'See the attached scope.')
@@ -372,13 +474,39 @@ test('opening an opportunity stores the sam.gov scope of work without exposing t
             ->where('opportunity.scope_error', null)
         );
 
-    expect($opportunity->fresh()->scope_of_work)->toContain('Install the secure doors.');
-
     $this->actingAs(samGovAdmin())
-        ->get(route('admin.sam-gov.opportunities.show', $opportunity))
-        ->assertOk();
+        ->post(route('admin.sam-gov.opportunities.description', $opportunity))
+        ->assertRedirect();
 
     Http::assertSentCount(1);
+});
+
+test('opportunity rows open sam.gov from the saved link without calling the api', function () {
+    Http::preventStrayRequests();
+    SamGovOpportunity::query()->create([
+        'notice_id' => 'notice-link',
+        'title' => 'Linked notice',
+        'ui_link' => 'https://sam.gov/opp/notice-link/view',
+    ]);
+    SamGovOpportunity::query()->create([
+        'notice_id' => 'notice-fallback',
+        'title' => 'Fallback notice',
+        'ui_link' => 'https://evil.example/phish',
+    ]);
+
+    $this->actingAs(samGovAdmin())
+        ->get(route('admin.sam-gov.opportunities.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('opportunities.data', function ($rows): bool {
+                $rows = collect($rows)->keyBy('notice_id');
+
+                return $rows['notice-link']['sam_url'] === 'https://sam.gov/opp/notice-link/view'
+                    && $rows['notice-fallback']['sam_url'] === 'https://sam.gov/opp/notice-fallback/view';
+            })
+        );
+
+    Http::assertNothingSent();
 });
 
 test('opportunity filters search the local database', function () {

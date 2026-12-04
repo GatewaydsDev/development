@@ -269,6 +269,10 @@ class MicrosoftGraphMailService
         ?string $nextUrl = null,
         string $status = 'all',
     ): array {
+        if (! $this->readsRemoteMail()) {
+            return ['messages' => [], 'nextLink' => null];
+        }
+
         $url = $nextUrl ?? $this->folderUrl($mailbox, $folder, $status);
 
         if ($nextUrl !== null) {
@@ -307,6 +311,10 @@ class MicrosoftGraphMailService
 
     public function unreadInboxCount(string $mailbox): int
     {
+        if (! $this->readsRemoteMail()) {
+            return 0;
+        }
+
         $url = $this->userUrl($mailbox).'/mailFolders/inbox?'.http_build_query([
             '$select' => 'unreadItemCount',
         ]);
@@ -331,6 +339,10 @@ class MicrosoftGraphMailService
      */
     public function bounceStats(string $mailbox, int $graphUnread = 0): array
     {
+        if (! $this->readsRemoteMail()) {
+            return ['unread' => 0, 'total' => 0];
+        }
+
         try {
             $unread = $this->countInboxMessages(
                 $mailbox,
@@ -486,6 +498,10 @@ class MicrosoftGraphMailService
      */
     public function messageTimestamps(string $mailbox, string $folder, DateTimeInterface $since, int $limit = 2000): array
     {
+        if (! $this->readsRemoteMail()) {
+            return ['timestamps' => [], 'truncated' => false];
+        }
+
         $isSent = $folder === 'sent';
         $field = $isSent ? 'sentDateTime' : 'receivedDateTime';
         $graphFolder = $isSent ? 'sentitems' : 'inbox';
@@ -544,6 +560,10 @@ class MicrosoftGraphMailService
      */
     public function recentUnread(string $mailbox): array
     {
+        if (! $this->readsRemoteMail()) {
+            return [];
+        }
+
         $select = 'id,subject,from,receivedDateTime,bodyPreview,isRead';
 
         try {
@@ -612,6 +632,8 @@ class MicrosoftGraphMailService
      */
     public function readMessage(string $mailbox, string $messageId, bool $keepHtml = false): array
     {
+        $this->guardRemoteRead();
+
         $query = http_build_query([
             '$select' => 'id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,body,bodyPreview,hasAttachments,isDraft',
         ]);
@@ -672,6 +694,7 @@ class MicrosoftGraphMailService
      */
     public function readAttachment(string $mailbox, string $messageId, string $attachmentId): array
     {
+        $this->guardRemoteRead();
         $this->assertGraphId($messageId);
         $this->assertGraphId($attachmentId);
 
@@ -915,6 +938,10 @@ class MicrosoftGraphMailService
      */
     public function setAllInboxRead(string $mailbox, bool $isRead): array
     {
+        if (! $this->readsRemoteMail()) {
+            return [];
+        }
+
         $folder = $this->graph(
             'GET',
             $this->userUrl($mailbox).'/mailFolders/inbox?$select=id',
@@ -1228,8 +1255,33 @@ class MicrosoftGraphMailService
         return $files;
     }
 
+    private function readsRemoteMail(): bool
+    {
+        return (bool) config('services.microsoft.read_mail');
+    }
+
+    private function guardRemoteRead(): void
+    {
+        if (! $this->readsRemoteMail()) {
+            throw new MicrosoftGraphException('Microsoft 365 mail is only read in production.');
+        }
+    }
+
+    private function emptyReadResponse(): Response
+    {
+        return new Response(new \GuzzleHttp\Psr7\Response(
+            200,
+            ['Content-Type' => 'application/json'],
+            '{"value":[]}',
+        ));
+    }
+
     private function graph(string $method, string $url, ?array $body, bool $sending, bool $preferText = true): Response
     {
+        if (strtoupper($method) === 'GET' && ! $this->readsRemoteMail()) {
+            return $this->emptyReadResponse();
+        }
+
         $attempt = 0;
 
         while (true) {

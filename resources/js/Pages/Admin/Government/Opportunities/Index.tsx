@@ -11,8 +11,9 @@ import {
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { cn } from '@/lib/utils';
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowDownIcon, ArrowUpIcon, LandmarkIcon, SearchIcon } from 'lucide-react';
-import { FormEvent, ReactNode, useState } from 'react';
+import { ArrowDownIcon, ArrowUpIcon, ExternalLinkIcon, LandmarkIcon, SearchIcon } from 'lucide-react';
+import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { OpportunityFilters, OpportunityPaginator, OpportunityQuota, OpportunityRow, OpportunitySummary } from './types';
 
 type IndexProps = {
@@ -83,6 +84,87 @@ export default function Index({ filters, summary, opportunities, quota, states, 
         posted_to: filters.posted_to ?? '',
     });
     const largestState = Math.max(1, ...summary.by_state.map((row) => row.total));
+    const tableFrameRef = useRef<HTMLDivElement>(null);
+    const tableBodyRef = useRef<HTMLDivElement>(null);
+    const tableHeaderRef = useRef<HTMLTableSectionElement>(null);
+    const [tableHeader, setTableHeader] = useState({
+        pinned: false,
+        top: 76,
+        left: 0,
+        width: 0,
+        scrollLeft: 0,
+        contentWidth: 0,
+        height: 40,
+        widths: [] as number[],
+    });
+
+    useEffect(() => {
+        const frame = tableFrameRef.current;
+        const body = tableBodyRef.current;
+
+        if (!frame || !body) {
+            return;
+        }
+
+        const update = () => {
+            const stickyTop = Number.parseFloat(
+                getComputedStyle(document.documentElement).getPropertyValue('--app-sticky-top'),
+            );
+            const top = Number.isFinite(stickyTop) ? stickyTop : 76;
+            const frameRect = frame.getBoundingClientRect();
+            const bodyRect = body.getBoundingClientRect();
+            const height = tableHeaderRef.current?.getBoundingClientRect().height ?? 40;
+            const widths = Array.from(tableHeaderRef.current?.querySelectorAll('th') ?? []).map(
+                (cell) => cell.getBoundingClientRect().width,
+            );
+            const pinned = frameRect.width > 0 && frameRect.top < top && frameRect.bottom > top + height;
+
+            setTableHeader((current) => {
+                const next = {
+                    pinned,
+                    top,
+                    left: bodyRect.left,
+                    width: bodyRect.width,
+                    scrollLeft: body.scrollLeft,
+                    contentWidth: body.scrollWidth,
+                    height,
+                    widths,
+                };
+                const sameWidths = current.widths.length === next.widths.length
+                    && current.widths.every((width, index) => Math.abs(width - next.widths[index]) < 0.5);
+
+                if (
+                    current.pinned === next.pinned
+                    && Math.abs(current.top - next.top) < 0.5
+                    && Math.abs(current.left - next.left) < 0.5
+                    && Math.abs(current.width - next.width) < 0.5
+                    && Math.abs(current.scrollLeft - next.scrollLeft) < 0.5
+                    && Math.abs(current.contentWidth - next.contentWidth) < 0.5
+                    && Math.abs(current.height - next.height) < 0.5
+                    && sameWidths
+                ) {
+                    return current;
+                }
+
+                return next;
+            });
+        };
+
+        update();
+        window.addEventListener('scroll', update, { passive: true });
+        window.addEventListener('resize', update);
+        body.addEventListener('scroll', update, { passive: true });
+        const observer = new ResizeObserver(update);
+        observer.observe(frame);
+        observer.observe(body);
+
+        return () => {
+            window.removeEventListener('scroll', update);
+            window.removeEventListener('resize', update);
+            body.removeEventListener('scroll', update);
+            observer.disconnect();
+        };
+    }, [opportunities.data.length]);
 
     const search = (event: FormEvent) => {
         event.preventDefault();
@@ -321,24 +403,31 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                                     ))
                                 )}
                             </div>
-                            <div className="hidden xl:block">
-                                <table className="w-full text-left text-sm">
-                                    <thead className="text-xs uppercase tracking-wide text-muted-foreground">
+                            <div ref={tableFrameRef} className="hidden rounded-lg border border-border xl:block">
+                                <div ref={tableBodyRef} className="overflow-x-auto overscroll-x-contain">
+                                <table className="w-full min-w-[92rem] border-separate border-spacing-0 text-left text-sm">
+                                    <thead
+                                        ref={tableHeaderRef}
+                                        className={cn('text-xs uppercase tracking-wide text-muted-foreground', tableHeader.pinned && 'invisible')}
+                                    >
                                         <tr>
-                                            <SortHeader label="Opportunity title" column="title" filters={filters} />
+                                            <SortHeader label="Opportunity title" column="title" filters={filters} className="sticky left-0 z-20 min-w-64 bg-muted shadow-[1rem_0_0_0_var(--muted)]" />
                                             <SortHeader label="Solicitation number" column="solicitation_number" filters={filters} />
                                             <SortHeader label="Agency" column="agency" filters={filters} />
                                             <SortHeader label="Type" column="type" filters={filters} />
                                             <SortHeader label="Posted date" column="posted_date" filters={filters} />
                                             <SortHeader label="Response deadline" column="response_deadline" filters={filters} />
                                             <SortHeader label="Location" column="location" filters={filters} />
+                                            <th className="whitespace-nowrap bg-muted px-3 py-2 font-medium">Address</th>
+                                            <th className="whitespace-nowrap bg-muted px-3 py-2 font-medium">Documents</th>
                                             <SortHeader label="Status" column="status" filters={filters} />
+                                            <th className="whitespace-nowrap bg-muted px-3 py-2 font-medium">SAM.gov</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {opportunities.data.length === 0 ? (
                                             <tr>
-                                                <td colSpan={8} className="px-3 py-10 text-center text-muted-foreground">
+                                                <td colSpan={11} className="px-3 py-10 text-center text-muted-foreground">
                                                     No saved opportunities match these filters.
                                                 </td>
                                             </tr>
@@ -349,6 +438,50 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                                         )}
                                     </tbody>
                                 </table>
+                                </div>
+                                {tableHeader.pinned && tableHeader.widths.length > 0
+                                    ? createPortal(
+                                        <div
+                                            className="z-20 overflow-hidden border-b border-border bg-muted text-xs font-medium uppercase tracking-wide text-muted-foreground shadow-md"
+                                            style={{
+                                                position: 'fixed',
+                                                top: tableHeader.top,
+                                                left: tableHeader.left,
+                                                width: tableHeader.width,
+                                            }}
+                                        >
+                                            <div className="relative">
+                                                <div
+                                                    className="grid items-center"
+                                                    style={{
+                                                        marginLeft: -tableHeader.scrollLeft,
+                                                        width: tableHeader.contentWidth || undefined,
+                                                        gridTemplateColumns: tableHeader.widths.map((width) => `${width}px`).join(' '),
+                                                    }}
+                                                >
+                                                    <div className="invisible px-3 py-2">Opportunity title</div>
+                                                    <HeaderCell label="Solicitation number" column="solicitation_number" filters={filters} />
+                                                    <HeaderCell label="Agency" column="agency" filters={filters} />
+                                                    <HeaderCell label="Type" column="type" filters={filters} />
+                                                    <HeaderCell label="Posted date" column="posted_date" filters={filters} />
+                                                    <HeaderCell label="Response deadline" column="response_deadline" filters={filters} />
+                                                    <HeaderCell label="Location" column="location" filters={filters} />
+                                                    <div className="px-3 py-2">Address</div>
+                                                    <div className="px-3 py-2">Documents</div>
+                                                    <HeaderCell label="Status" column="status" filters={filters} />
+                                                    <div className="px-3 py-2">SAM.gov</div>
+                                                </div>
+                                                <div
+                                                    className="absolute inset-y-0 left-0 z-10 flex items-center bg-muted px-3 shadow-[1rem_0_0_0_var(--muted)]"
+                                                    style={{ width: tableHeader.widths[0] }}
+                                                >
+                                                    <HeaderCell label="Opportunity title" column="title" filters={filters} />
+                                                </div>
+                                            </div>
+                                        </div>,
+                                        document.body,
+                                    )
+                                    : null}
                             </div>
                             <PaginationNav paginator={opportunities} itemLabel="opportunities" />
                         </CardContent>
@@ -358,7 +491,7 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                         <CardHeader>
                             <CardTitle>Download from SAM.gov</CardTitle>
                             <CardDescription>
-                                Saves one page of 10 notices into this directory. Searching above stays on the local database.
+                                Downloads every notice in the posted range, plus one day on each side. Searching above stays on the local database.
                             </CardDescription>
                         </CardHeader>
                         <CardContent>
@@ -422,20 +555,50 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-function SortHeader({
+function HeaderCell({
     label,
     column,
     filters,
 }: {
     label: string;
+    column?: string;
+    filters: OpportunityFilters;
+}) {
+    if (!column) {
+        return <span>{label}</span>;
+    }
+
+    const active = filters.sort === column;
+    const nextDirection = active && filters.direction === 'asc' ? 'desc' : 'asc';
+
+    return (
+        <Link
+            href={route('admin.sam-gov.opportunities.search', queryFor(filters, { sort: column, direction: nextDirection }))}
+            className={cn('inline-flex items-center gap-1 hover:text-foreground', active && 'text-foreground')}
+        >
+            {label}
+            {active && filters.direction === 'asc' ? <ArrowUpIcon className="size-3" /> : null}
+            {active && filters.direction === 'desc' ? <ArrowDownIcon className="size-3" /> : null}
+        </Link>
+    );
+}
+
+function SortHeader({
+    label,
+    column,
+    filters,
+    className,
+}: {
+    label: string;
     column: string;
     filters: OpportunityFilters;
+    className?: string;
 }) {
     const active = filters.sort === column;
     const nextDirection = active && filters.direction === 'asc' ? 'desc' : 'asc';
 
     return (
-        <th className="whitespace-nowrap px-3 py-2 font-medium">
+        <th className={cn('whitespace-nowrap bg-muted px-3 py-2 font-medium', className)}>
             <Link
                 href={route('admin.sam-gov.opportunities.search', queryFor(filters, { sort: column, direction: nextDirection }))}
                 className={cn('inline-flex items-center gap-1 hover:text-foreground', active && 'text-foreground')}
@@ -450,8 +613,8 @@ function SortHeader({
 
 function OpportunityTableRow({ opportunity }: { opportunity: OpportunityRow }) {
     return (
-        <tr className="border-t border-border align-top">
-            <td className="max-w-64 px-3 py-3">
+        <tr className="group align-top hover:bg-muted/40">
+            <td className="sticky left-0 z-10 min-w-64 max-w-64 border-t border-border bg-card px-3 py-3 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_40%,var(--card))]">
                 <Link
                     href={route('admin.sam-gov.opportunities.show', opportunity.id)}
                     className="font-medium wrap-break-word text-emerald-700 hover:underline dark:text-emerald-300"
@@ -459,14 +622,19 @@ function OpportunityTableRow({ opportunity }: { opportunity: OpportunityRow }) {
                     {opportunity.title}
                 </Link>
             </td>
-            <td className="px-3 py-3 wrap-break-word">{opportunity.solicitation_number || 'Not listed'}</td>
-            <td className="max-w-48 px-3 py-3 wrap-break-word">{opportunity.agency || 'Not listed'}</td>
-            <td className="px-3 py-3">{opportunity.type || 'Not listed'}</td>
-            <td className="whitespace-nowrap px-3 py-3">{formatWhen(opportunity.posted_date)}</td>
-            <td className="whitespace-nowrap px-3 py-3">{formatWhen(opportunity.response_deadline)}</td>
-            <td className="px-3 py-3 wrap-break-word">{opportunity.location}</td>
-            <td className="px-3 py-3">
+            <td className="border-t border-border px-3 py-3 wrap-break-word">{opportunity.solicitation_number || 'Not listed'}</td>
+            <td className="max-w-48 border-t border-border px-3 py-3 wrap-break-word">{opportunity.agency || 'Not listed'}</td>
+            <td className="border-t border-border px-3 py-3">{opportunity.type || 'Not listed'}</td>
+            <td className="whitespace-nowrap border-t border-border px-3 py-3">{formatWhen(opportunity.posted_date)}</td>
+            <td className="whitespace-nowrap border-t border-border px-3 py-3">{formatWhen(opportunity.response_deadline)}</td>
+            <td className="border-t border-border px-3 py-3 wrap-break-word">{opportunity.location}</td>
+            <td className="max-w-72 border-t border-border px-3 py-3 wrap-break-word">{opportunity.address}</td>
+            <td className="whitespace-nowrap border-t border-border px-3 py-3">{opportunity.document_count}</td>
+            <td className="border-t border-border px-3 py-3">
                 <StatusBadge status={opportunity.status} />
+            </td>
+            <td className="border-t border-border px-3 py-3">
+                <SamGovButton url={opportunity.sam_url} />
             </td>
         </tr>
     );
@@ -484,6 +652,9 @@ function OpportunityCard({ opportunity }: { opportunity: OpportunityRow }) {
                 </Link>
                 <StatusBadge status={opportunity.status} />
             </div>
+            <div className="mt-3">
+                <SamGovButton url={opportunity.sam_url} />
+            </div>
             <dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <CardFact label="Solicitation number" value={opportunity.solicitation_number || 'Not listed'} />
                 <CardFact label="Agency" value={opportunity.agency || 'Not listed'} />
@@ -491,6 +662,8 @@ function OpportunityCard({ opportunity }: { opportunity: OpportunityRow }) {
                 <CardFact label="Posted date" value={formatWhen(opportunity.posted_date)} />
                 <CardFact label="Response deadline" value={formatWhen(opportunity.response_deadline)} />
                 <CardFact label="Location" value={opportunity.location} />
+                <CardFact label="Address" value={opportunity.address} />
+                <CardFact label="Documents" value={String(opportunity.document_count)} />
             </dl>
         </article>
     );
@@ -502,6 +675,26 @@ function CardFact({ label, value }: { label: string; value: string }) {
             <dt className="text-muted-foreground">{label}</dt>
             <dd className="mt-0.5 font-medium wrap-break-word">{value}</dd>
         </div>
+    );
+}
+
+function SamGovButton({ url }: { url?: string | null }) {
+    if (!url) {
+        return <span className="text-sm text-muted-foreground">Not listed</span>;
+    }
+
+    return (
+        <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#12315a] px-3 text-sm font-semibold text-white shadow-sm ring-1 ring-black/10 transition hover:-translate-y-px hover:bg-[#0c2748] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:ring-white/15"
+        >
+            <span className="flex size-5 items-center justify-center rounded-md bg-sky-400 text-[#08203d]">
+                <ExternalLinkIcon className="size-3" />
+            </span>
+            Open on SAM.gov
+        </a>
     );
 }
 
