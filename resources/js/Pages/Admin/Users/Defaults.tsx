@@ -1,8 +1,16 @@
 import InputError from "@/Components/InputError";
 import { Button } from "@/Components/ui/button";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/Components/ui/dropdown-menu";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
+import { cn } from "@/lib/utils";
 import { Head, Link, useForm } from "@inertiajs/react";
 import {
+    ChevronDownIcon,
     EyeIcon,
     EyeOffIcon,
     GlobeIcon,
@@ -11,7 +19,12 @@ import {
 } from "lucide-react";
 import { FormEventHandler, ReactNode, useState } from "react";
 
-type Option = { id: number; name: string };
+type Option = {
+    id: number;
+    name: string;
+    parent_id?: number | null;
+    kind?: "category" | "subcategory";
+};
 
 type DefaultsProps = {
     defaults: {
@@ -71,6 +84,9 @@ export default function Defaults({
         event.preventDefault();
         patch(route("admin.user-defaults.update"), { preserveScroll: true });
     };
+    const selectedLevel = levels.find(
+        (level) => String(level.id) === data.level_id,
+    );
 
     return (
         <AuthenticatedLayout
@@ -143,20 +159,77 @@ export default function Defaults({
                     title="Default user level"
                     description="Preselected for new users."
                 >
-                    <select
-                        value={data.level_id}
-                        onChange={(event) =>
-                            setData("level_id", event.target.value)
-                        }
-                        className={selectClass}
-                    >
-                        <option value="">No default</option>
-                        {levels.map((level) => (
-                            <option key={level.id} value={level.id}>
-                                {level.name}
-                            </option>
-                        ))}
-                    </select>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger
+                            className={`${selectClass} flex items-center justify-between gap-2 text-left`}
+                        >
+                            <span className="truncate">
+                                {selectedLevel?.name ?? "No default"}
+                            </span>
+                            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent className="w-[var(--radix-dropdown-menu-trigger-width)]">
+                            <DropdownMenuItem
+                                onSelect={() => setData("level_id", "")}
+                                className={cn(
+                                    data.level_id === "" &&
+                                        "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100",
+                                )}
+                            >
+                                No default
+                            </DropdownMenuItem>
+                            {levels.map((level, index) => {
+                                const nested = level.kind === "subcategory";
+                                const previous = levels[index - 1];
+                                const next = levels[index + 1];
+                                const first =
+                                    nested && previous?.kind !== "subcategory";
+                                const last =
+                                    nested &&
+                                    next?.parent_id !== level.parent_id;
+                                const selected =
+                                    String(level.id) === data.level_id;
+
+                                return (
+                                    <DropdownMenuItem
+                                        key={level.id}
+                                        onSelect={() =>
+                                            setData(
+                                                "level_id",
+                                                String(level.id),
+                                            )
+                                        }
+                                        className={cn(
+                                            "relative",
+                                            nested && "ml-5",
+                                            selected &&
+                                                "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100",
+                                        )}
+                                    >
+                                        {nested && (
+                                            <>
+                                                <span
+                                                    className={cn(
+                                                        "absolute -left-5 w-px bg-emerald-600/80",
+                                                        first
+                                                            ? "top-[-1.15rem]"
+                                                            : "top-[-0.25rem]",
+                                                        last
+                                                            ? "bottom-1/2"
+                                                            : "bottom-[-0.25rem]",
+                                                    )}
+                                                />
+                                                <span className="absolute -left-5 top-1/2 h-px w-3 bg-emerald-600/80" />
+                                            </>
+                                        )}
+                                        <span className="truncate">
+                                            {level.name}
+                                        </span>
+                                    </DropdownMenuItem>
+                                );
+                            })}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                     <InputError message={errors.level_id} />
                 </Section>
 
