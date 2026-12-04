@@ -380,6 +380,51 @@ test('custom permissions cannot grant access control without super admin level',
         ->assertForbidden();
 });
 
+test('access control lists each subcategory under its category', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $category = UserLevel::create(['name' => 'Zebra Category']);
+    UserLevel::create(['name' => 'Alpha Child', 'parent_id' => $category->id]);
+    UserLevel::create(['name' => 'Alpha Category']);
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.access-control.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('levels', function ($levels): bool {
+                $names = collect($levels)->pluck('name');
+                $category = $names->search('Zebra Category');
+                $child = $names->search('Alpha Child');
+
+                return $names->search('Alpha Category') < $category
+                    && $child === $category + 1
+                    && $levels[$child]['kind'] === 'subcategory'
+                    && $levels[$child]['parent_name'] === 'Zebra Category';
+            }));
+});
+
+test('grant permissions lists each subcategory under its category', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $category = UserLevel::create(['name' => 'Zebra Category']);
+    UserLevel::create(['name' => 'Alpha Child', 'parent_id' => $category->id]);
+    UserLevel::create(['name' => 'Alpha Category']);
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.access-control.edit'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('levels', function ($levels): bool {
+                $names = collect($levels)->pluck('name');
+                $category = $names->search('Zebra Category');
+                $child = $names->search('Alpha Child');
+
+                return $names->search('Alpha Category') < $category
+                    && $child === $category + 1
+                    && $levels[$child]['kind'] === 'subcategory';
+            }));
+});
+
 test('super admins can list, rename and delete user levels', function () {
     $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
     $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);

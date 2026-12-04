@@ -31,6 +31,8 @@ type Level = {
     id: number;
     uuid: string;
     name: string;
+    parent_id?: number | null;
+    kind?: "category" | "subcategory";
     locked: boolean;
     permissions: Record<string, boolean>;
     mobile_permissions: Record<string, boolean>;
@@ -335,30 +337,52 @@ export default function Edit({
                             User levels
                         </p>
                         <div className="flex gap-2 overflow-x-auto lg:flex-col">
-                            {levels.map((level) => (
-                                <button
-                                    key={level.id}
-                                    type="button"
-                                    onClick={() => setActiveId(level.id)}
-                                    className={cn(
-                                        "flex shrink-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left text-sm transition",
-                                        level.id === activeId
-                                            ? "border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100"
-                                            : "border-border bg-card hover:bg-muted/50",
+                            {levels.map((level, index) => {
+                                const nested = level.kind === "subcategory";
+                                const previous = levels[index - 1];
+                                const next = levels[index + 1];
+                                const first = nested && previous?.kind !== "subcategory";
+                                const last = nested && next?.parent_id !== level.parent_id;
+
+                                return (
+                                <div key={level.id} className="relative shrink-0 lg:shrink">
+                                    {nested && (
+                                        <>
+                                            <span
+                                                className={cn(
+                                                    "absolute left-2 hidden w-px bg-emerald-600/80 lg:block",
+                                                    first ? "top-[-1.75rem]" : "top-[-0.5rem]",
+                                                    last ? "bottom-1/2" : "bottom-[-0.5rem]",
+                                                )}
+                                            />
+                                            <span className="absolute left-2 top-1/2 hidden h-px w-3 bg-emerald-600/80 lg:block" />
+                                        </>
                                     )}
-                                >
-                                    <span className="flex items-center gap-2 font-medium">
-                                        {level.name}
-                                        {level.locked && (
-                                            <LockIcon className="size-3.5 text-muted-foreground" />
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveId(level.id)}
+                                        className={cn(
+                                            "flex w-full shrink-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left text-sm transition",
+                                            nested && "lg:ml-5 lg:w-[calc(100%-1.25rem)]",
+                                            level.id === activeId
+                                                ? "border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100"
+                                                : "border-border bg-card hover:bg-muted/50",
                                         )}
-                                    </span>
-                                    <span className="text-xs text-muted-foreground">
-                                        {countFor(level, "web")}/
-                                        {permissions.length}
-                                    </span>
-                                </button>
-                            ))}
+                                    >
+                                        <span className="flex items-center gap-2 font-medium">
+                                            {level.name}
+                                            {level.locked && (
+                                                <LockIcon className="size-3.5 text-muted-foreground" />
+                                            )}
+                                        </span>
+                                        <span className="text-xs text-muted-foreground">
+                                            {countFor(level, "web")}/
+                                            {permissions.length}
+                                        </span>
+                                    </button>
+                                </div>
+                                );
+                            })}
                         </div>
                         <Button variant="outline" size="sm" asChild>
                             <Link href={route("admin.access-control.index")}>

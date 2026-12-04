@@ -381,11 +381,13 @@ class UserViews
                     'id' => (int) $row->id,
                     'uuid' => $row->uuid,
                     'name' => $row->name,
+                    'parent_id' => isset($row->parent_id) && $row->parent_id !== null ? (int) $row->parent_id : null,
                     'permissions' => self::json($row->permissions) ?: null,
                     'mobile_permissions' => self::json($row->mobile_permissions) ?: null,
                 ]);
                 $level->exists = true;
                 $level->setAttribute('users_count', (int) $row->users_count);
+                $level->setAttribute('parent_name', $row->parent_name ?? null);
 
                 return $level;
             });

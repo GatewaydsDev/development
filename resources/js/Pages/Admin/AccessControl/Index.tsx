@@ -21,8 +21,9 @@ import {
 } from "@/Components/ui/dialog";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
 import { Head, Link, router, useForm } from "@inertiajs/react";
-import { createPortal } from "react-dom";
 import {
+    FolderTreeIcon,
+    LayersIcon,
     LockIcon,
     PencilIcon,
     PlusIcon,
@@ -31,12 +32,15 @@ import {
     Trash2Icon,
     UsersIcon,
 } from "lucide-react";
-import { FormEventHandler, useEffect, useRef, useState } from "react";
+import { FormEventHandler, useState } from "react";
 
 type Level = {
     id: number;
     uuid: string;
     name: string;
+    parent_id: number | null;
+    parent_name: string | null;
+    kind: "category" | "subcategory";
     locked: boolean;
     users_count: number;
     permissions_count: number;
@@ -53,7 +57,7 @@ const levelTableColumns =
 const levelColumnCell =
     "sticky left-0 z-10 flex min-w-0 items-center self-stretch bg-card pl-4 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_30%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_30%,var(--card))]";
 const levelColumnHead =
-    "absolute inset-y-0 left-0 z-10 flex items-center bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)]";
+    "sticky left-0 z-40 flex items-center self-stretch bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)]";
 
 function Meter({ value, total }: { value: number; total: number }) {
     const percent = total > 0 ? Math.round((value / total) * 100) : 0;
@@ -81,84 +85,6 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
 
     const createForm = useForm({ name: "" });
     const renameForm = useForm({ name: "" });
-    const tableFrameRef = useRef<HTMLDivElement>(null);
-    const tableBodyRef = useRef<HTMLDivElement>(null);
-    const tableHeaderRef = useRef<HTMLDivElement>(null);
-    const [tableHeader, setTableHeader] = useState({
-        pinned: false,
-        top: 76,
-        left: 0,
-        width: 0,
-        scrollLeft: 0,
-        levelWidth: 180,
-        contentWidth: 0,
-        height: 44,
-    });
-
-    useEffect(() => {
-        const frame = tableFrameRef.current;
-        const body = tableBodyRef.current;
-
-        if (!frame || !body) {
-            return;
-        }
-
-        const update = () => {
-            const stickyTop = Number.parseFloat(
-                getComputedStyle(document.documentElement).getPropertyValue("--app-sticky-top"),
-            );
-            const top = Number.isFinite(stickyTop) ? stickyTop : 76;
-            const frameRect = frame.getBoundingClientRect();
-            const bodyRect = body.getBoundingClientRect();
-            const height = tableHeaderRef.current?.offsetHeight ?? 44;
-            const levelWidth =
-                body.querySelector<HTMLElement>("[data-level-column]")?.getBoundingClientRect().width ?? 180;
-            const pinned = frameRect.top < top && frameRect.bottom > top + height;
-
-            setTableHeader((current) => {
-                const next = {
-                    pinned,
-                    top,
-                    left: bodyRect.left,
-                    width: bodyRect.width,
-                    scrollLeft: body.scrollLeft,
-                    levelWidth,
-                    contentWidth: body.scrollWidth,
-                    height,
-                };
-
-                if (
-                    current.pinned === next.pinned
-                    && Math.abs(current.top - next.top) < 0.5
-                    && Math.abs(current.left - next.left) < 0.5
-                    && Math.abs(current.width - next.width) < 0.5
-                    && Math.abs(current.scrollLeft - next.scrollLeft) < 0.5
-                    && Math.abs(current.levelWidth - next.levelWidth) < 0.5
-                    && Math.abs(current.contentWidth - next.contentWidth) < 0.5
-                    && Math.abs(current.height - next.height) < 0.5
-                ) {
-                    return current;
-                }
-
-                return next;
-            });
-        };
-
-        update();
-        window.addEventListener("scroll", update, { passive: true });
-        window.addEventListener("resize", update);
-        body.addEventListener("scroll", update, { passive: true });
-        const observer = new ResizeObserver(update);
-        observer.observe(frame);
-        observer.observe(body);
-
-        return () => {
-            window.removeEventListener("scroll", update);
-            window.removeEventListener("resize", update);
-            body.removeEventListener("scroll", update);
-            observer.disconnect();
-        };
-    }, [levels.length]);
 
     const submitCreate: FormEventHandler = (event) => {
         event.preventDefault();
@@ -245,54 +171,41 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div ref={tableFrameRef} className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-                        <div style={tableHeader.pinned ? { height: tableHeader.height } : undefined}>
-                            {(() => {
-                                const headerBar = (
-                                    <div
-                                        ref={tableHeaderRef}
-                                        className={`z-30 overflow-hidden border-b border-border bg-muted ${tableHeader.pinned ? "shadow-md" : ""}`}
-                                        style={tableHeader.pinned ? {
-                                            position: "fixed",
-                                            top: tableHeader.top,
-                                            left: tableHeader.left,
-                                            width: tableHeader.width,
-                                        } : undefined}
-                                    >
-                                        <div className="relative">
-                                            <div
-                                                className={`grid min-w-[44rem] items-center gap-4 py-3 pr-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:min-w-[54rem] md:min-w-[60rem] lg:min-w-full ${levelTableColumns}`}
-                                                style={{
-                                                    marginLeft: -tableHeader.scrollLeft,
-                                                    width: tableHeader.contentWidth || undefined,
-                                                }}
-                                            >
-                                                <div className="invisible pl-4">Level</div>
-                                                <div>Users</div>
-                                                <div>Website access</div>
-                                                <div>Mobile access</div>
-                                                <div className="text-right">Actions</div>
-                                            </div>
-                                            <div className={levelColumnHead} style={{ width: tableHeader.levelWidth }}>
-                                                Level
-                                            </div>
-                                        </div>
-                                    </div>
-                                );
+                    <div className="max-h-[calc(100vh-12rem)] overflow-auto rounded-lg border border-border bg-card shadow-sm">
+                        <div className="min-w-[56rem]">
+                            <div className={`sticky top-0 z-30 grid items-center gap-4 border-b border-border bg-muted py-3 pr-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground ${levelTableColumns}`}>
+                                <div className={levelColumnHead}>Level</div>
+                                <div>Users</div>
+                                <div>Website access</div>
+                                <div>Mobile access</div>
+                                <div className="text-right">Actions</div>
+                            </div>
+                            <div>
+                                {levels.map((level, index) => {
+                                    const nested = level.kind === "subcategory";
+                                    const last = nested && levels[index + 1]?.parent_id !== level.parent_id;
 
-                                return tableHeader.pinned ? createPortal(headerBar, document.body) : headerBar;
-                            })()}
-                        </div>
-                        <div ref={tableBodyRef} className="overflow-x-auto overscroll-x-contain">
-                            <div className="min-w-[44rem] sm:min-w-[54rem] md:min-w-[60rem] lg:min-w-full">
-                                {levels.map((level) => (
+                                    return (
                                     <div
                                         key={level.id}
                                         className={`group grid items-center gap-4 border-b border-border py-3 pr-4 text-sm last:border-b-0 hover:bg-muted/30 ${levelTableColumns}`}
                                     >
-                                        <div className={levelColumnCell} data-level-column>
-                                            <div className="flex min-w-0 items-center gap-2 font-medium text-foreground">
-                                                <span className="truncate">{level.name}</span>
+                                        <div className={`${levelColumnCell} ${nested ? "bg-muted shadow-[1rem_0_0_0_var(--muted)] group-hover:bg-[color-mix(in_oklch,var(--muted)_55%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_55%,var(--card))]" : ""}`} data-level-column>
+                                            <div className={`relative flex min-w-0 items-center gap-2 font-medium text-foreground ${nested ? "pl-7" : ""}`}>
+                                                {nested && (
+                                                    <>
+                                                        <span className={`absolute left-1 w-px bg-emerald-600/80 ${last ? "top-[-0.75rem] h-[calc(50%+0.75rem)]" : "top-[-0.75rem] bottom-[-0.75rem]"}`} />
+                                                        <span className="absolute left-1 top-1/2 h-px w-4 bg-emerald-600/80" />
+                                                        <FolderTreeIcon className="size-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                                                    </>
+                                                )}
+                                                {!nested && <LayersIcon className="size-4 shrink-0 text-emerald-700 dark:text-emerald-300" />}
+                                                <span className="min-w-0">
+                                                    <span className="block truncate">{level.name}</span>
+                                                    {nested && level.parent_name && (
+                                                        <span className="block truncate text-xs font-normal text-muted-foreground">under {level.parent_name}</span>
+                                                    )}
+                                                </span>
                                                 {level.locked && (
                                                     <Badge variant="secondary">
                                                         <LockIcon className="size-3" />
@@ -362,7 +275,8 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
                                             </div>
                                         </div>
                                     </div>
-                                ))}
+                                    );
+                                })}
                                 {levels.length === 0 && (
                                     <p className="px-4 py-10 text-center text-sm text-muted-foreground">
                                         No user levels yet.

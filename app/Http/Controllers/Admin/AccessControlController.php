@@ -19,28 +19,66 @@ class AccessControlController extends Controller
     {
         $total = count(config('access.permissions', []));
 
-        $levels = (UserViews::accessLevels() ?? UserLevel::query()->withCount('users')->orderBy('id')->get())
-            ->map(fn (UserLevel $level): array => [
-                'id' => $level->id,
-                'uuid' => $level->uuid,
-                'name' => $level->name,
-                'locked' => $level->isSuperAdminLevel(),
-                'users_count' => $level->users_count,
-                'permissions_count' => collect(config('access.permissions', []))
-                    ->keys()
-                    ->filter(fn (string $permission): bool => $level->hasPermission($permission))
-                    ->count(),
-                'mobile_count' => collect(config('access.permissions', []))
-                    ->keys()
-                    ->filter(fn (string $permission): bool => $level->hasMobilePermission($permission))
-                    ->count(),
-            ])
-            ->all();
+        $records = UserViews::accessLevels()
+            ?? UserLevel::query()->with('parent:id,name')->withCount('users')->get();
+        $levels = $this->orderedLevels($records->map(fn (UserLevel $level): array => [
+            'id' => $level->id,
+            'uuid' => $level->uuid,
+            'name' => $level->name,
+            'parent_id' => $level->parent_id ? (int) $level->parent_id : null,
+            'parent_name' => $level->getAttribute('parent_name') ?: $level->parent?->name,
+            'kind' => $level->parent_id ? 'subcategory' : 'category',
+            'locked' => $level->isSuperAdminLevel(),
+            'users_count' => $level->users_count,
+            'permissions_count' => collect(config('access.permissions', []))
+                ->keys()
+                ->filter(fn (string $permission): bool => $level->hasPermission($permission))
+                ->count(),
+            'mobile_count' => collect(config('access.permissions', []))
+                ->keys()
+                ->filter(fn (string $permission): bool => $level->hasMobilePermission($permission))
+                ->count(),
+        ]));
 
         return Inertia::render('Admin/AccessControl/Index', [
             'levels' => $levels,
             'totalPermissions' => $total,
         ]);
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $levels
+     * @return list<array<string, mixed>>
+     */
+    private function orderedLevels(\Illuminate\Support\Collection $levels): array
+    {
+        $categories = $levels
+            ->filter(fn (array $level): bool => $level['parent_id'] === null)
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+        $children = $levels
+            ->filter(fn (array $level): bool => $level['parent_id'] !== null)
+            ->groupBy('parent_id');
+        $ordered = [];
+        $placed = [];
+
+        foreach ($categories as $category) {
+            $ordered[] = $category;
+            $placed[$category['id']] = true;
+
+            foreach ($children->get($category['id'], collect())->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE) as $child) {
+                $ordered[] = $child;
+                $placed[$child['id']] = true;
+            }
+        }
+
+        foreach ($levels->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE) as $level) {
+            if (! isset($placed[$level['id']])) {
+                $ordered[] = $level;
+            }
+        }
+
+        return array_values($ordered);
     }
 
     public function rename(Request $request, UserLevel $level): RedirectResponse
@@ -104,11 +142,16 @@ class AccessControlController extends Controller
             ->values()
             ->all();
 
-        $levels = (UserViews::accessLevels() ?? UserLevel::query()->orderBy('id')->get())
+        $records = UserViews::accessLevels()
+            ?? UserLevel::query()->with('parent:id,name')->get();
+        $levels = $records
             ->map(fn (UserLevel $level): array => [
                 'id' => $level->id,
                 'uuid' => $level->uuid,
                 'name' => $level->name,
+                'parent_id' => $level->parent_id ? (int) $level->parent_id : null,
+                'parent_name' => $level->getAttribute('parent_name') ?: $level->parent?->name,
+                'kind' => $level->parent_id ? 'subcategory' : 'category',
                 'locked' => $level->isSuperAdminLevel(),
                 'permissions' => collect(config('access.permissions', []))
                     ->keys()
@@ -122,15 +165,14 @@ class AccessControlController extends Controller
                         $permission => $level->hasMobilePermission($permission),
                     ])
                     ->all(),
-            ])
-            ->all();
+            ]);
+        $defaultLevel = $levels->sortBy('id')->first(fn (array $level): bool => ! $level['locked'])
+            ?? $levels->sortBy('id')->first();
 
         return Inertia::render('Admin/AccessControl/Edit', [
             'permissions' => $permissions,
-            'levels' => $levels,
-            'selectedLevelId' => $this->selectedLevelId($request)
-                ?? collect($levels)->firstWhere('locked', false)['id']
-                ?? ($levels[0]['id'] ?? null),
+            'levels' => $this->orderedLevels($levels),
+            'selectedLevelId' => $this->selectedLevelId($request) ?? (is_array($defaultLevel) ? $defaultLevel['id'] : null),
         ]);
     }
 
