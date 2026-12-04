@@ -12,7 +12,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { cn } from '@/lib/utils';
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowDownIcon, ArrowUpIcon, ExternalLinkIcon, LandmarkIcon, SearchIcon } from 'lucide-react';
-import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { CSSProperties, FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { OpportunityFilters, OpportunityPaginator, OpportunityQuota, OpportunityRow, OpportunitySummary } from './types';
 
@@ -405,14 +405,17 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                             </div>
                             <div ref={tableFrameRef} className="hidden rounded-lg border border-border xl:block">
                                 <div ref={tableBodyRef} className="overflow-x-auto overscroll-x-contain">
-                                <table className="w-full min-w-[96rem] border-separate border-spacing-0 text-left text-sm">
+                                <table
+                                    className="w-full min-w-[96rem] border-separate border-spacing-0 text-left text-sm"
+                                    style={{ '--opportunity-title-width': `${tableHeader.widths[0] || 256}px` } as CSSProperties}
+                                >
                                     <thead
                                         ref={tableHeaderRef}
                                         className={cn('text-xs uppercase tracking-wide text-muted-foreground', tableHeader.pinned && 'invisible')}
                                     >
                                         <tr>
-                                            <SortHeader label="Opportunity title" column="title" filters={filters} className="sticky left-0 z-20 min-w-64 bg-muted shadow-[1rem_0_0_0_var(--muted)]" />
-                                            <SortHeader label="Solicitation number" column="solicitation_number" filters={filters} className="min-w-[15rem] pl-7" />
+                                            <SortHeader label="Opportunity title" column="title" filters={filters} className="sticky left-0 z-30 w-64 min-w-64 max-w-64 overflow-hidden bg-muted" />
+                                            <SortHeader label="Solicitation number" column="solicitation_number" filters={filters} className="sticky left-[var(--opportunity-title-width)] z-20 min-w-[15rem] bg-muted" />
                                             <SortHeader label="Agency" column="agency" filters={filters} className="min-w-72" />
                                             <SortHeader label="Type" column="type" filters={filters} />
                                             <SortHeader label="Posted date" column="posted_date" filters={filters} />
@@ -460,7 +463,7 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                                                     }}
                                                 >
                                                     <div className="invisible px-3 py-2">Opportunity title</div>
-                                                    <HeaderCell label="Solicitation number" column="solicitation_number" filters={filters} className="pl-7" />
+                                                    <HeaderCell label="Solicitation number" column="solicitation_number" filters={filters} />
                                                     <HeaderCell label="Agency" column="agency" filters={filters} />
                                                     <HeaderCell label="Type" column="type" filters={filters} />
                                                     <HeaderCell label="Posted date" column="posted_date" filters={filters} />
@@ -472,11 +475,19 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                                                     <div className="px-3 py-2">SAM.gov</div>
                                                 </div>
                                                 <div
-                                                    className="absolute inset-y-0 left-0 z-10 flex items-center bg-muted px-3 shadow-[1rem_0_0_0_var(--muted)]"
+                                                    className="absolute inset-y-0 left-0 z-20 flex items-center overflow-hidden bg-muted"
                                                     style={{ width: tableHeader.widths[0] }}
                                                 >
                                                     <HeaderCell label="Opportunity title" column="title" filters={filters} />
                                                 </div>
+                                                {tableHeader.widths[1] ? (
+                                                    <div
+                                                        className="absolute inset-y-0 z-10 flex items-center overflow-hidden bg-muted"
+                                                        style={{ left: tableHeader.widths[0], width: tableHeader.widths[1] }}
+                                                    >
+                                                        <HeaderCell label="Solicitation number" column="solicitation_number" filters={filters} />
+                                                    </div>
+                                                ) : null}
                                             </div>
                                         </div>,
                                         document.body,
@@ -633,15 +644,15 @@ function readableAgency(value?: string | null): ReactNode {
 function OpportunityTableRow({ opportunity }: { opportunity: OpportunityRow }) {
     return (
         <tr className="group align-top hover:bg-muted/40">
-            <td className="sticky left-0 z-10 min-w-64 max-w-64 border-t border-border bg-card px-3 py-3 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_40%,var(--card))]">
+            <td className="sticky left-0 z-20 w-64 min-w-64 max-w-64 overflow-hidden border-t border-border bg-card px-3 py-3 group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))]">
                 <Link
                     href={route('admin.sam-gov.opportunities.show', opportunity.id)}
-                    className="font-medium wrap-break-word text-emerald-700 hover:underline dark:text-emerald-300"
+                    className="block max-w-full break-words font-medium text-emerald-700 hover:underline dark:text-emerald-300"
                 >
                     {opportunity.title}
                 </Link>
             </td>
-            <td className="min-w-[15rem] whitespace-nowrap border-t border-border py-3 pl-7 pr-3">{opportunity.solicitation_number || 'Not listed'}</td>
+            <td className="sticky left-[var(--opportunity-title-width)] z-10 min-w-[15rem] whitespace-nowrap border-t border-border bg-card px-3 py-3 group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))]">{opportunity.solicitation_number || 'Not listed'}</td>
             <td className="min-w-72 max-w-96 border-t border-border px-3 py-3 leading-snug wrap-break-word">{readableAgency(opportunity.agency)}</td>
             <td className="border-t border-border px-3 py-3">{opportunity.type || 'Not listed'}</td>
             <td className="whitespace-nowrap border-t border-border px-3 py-3">{formatWhen(opportunity.posted_date)}</td>
