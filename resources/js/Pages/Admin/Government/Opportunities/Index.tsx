@@ -405,15 +405,15 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                             </div>
                             <div ref={tableFrameRef} className="hidden rounded-lg border border-border xl:block">
                                 <div ref={tableBodyRef} className="overflow-x-auto overscroll-x-contain">
-                                <table className="w-full min-w-[92rem] border-separate border-spacing-0 text-left text-sm">
+                                <table className="w-full min-w-[96rem] border-separate border-spacing-0 text-left text-sm">
                                     <thead
                                         ref={tableHeaderRef}
                                         className={cn('text-xs uppercase tracking-wide text-muted-foreground', tableHeader.pinned && 'invisible')}
                                     >
                                         <tr>
                                             <SortHeader label="Opportunity title" column="title" filters={filters} className="sticky left-0 z-20 min-w-64 bg-muted shadow-[1rem_0_0_0_var(--muted)]" />
-                                            <SortHeader label="Solicitation number" column="solicitation_number" filters={filters} />
-                                            <SortHeader label="Agency" column="agency" filters={filters} />
+                                            <SortHeader label="Solicitation number" column="solicitation_number" filters={filters} className="min-w-[15rem] pl-7" />
+                                            <SortHeader label="Agency" column="agency" filters={filters} className="min-w-72" />
                                             <SortHeader label="Type" column="type" filters={filters} />
                                             <SortHeader label="Posted date" column="posted_date" filters={filters} />
                                             <SortHeader label="Response deadline" column="response_deadline" filters={filters} />
@@ -460,7 +460,7 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                                                     }}
                                                 >
                                                     <div className="invisible px-3 py-2">Opportunity title</div>
-                                                    <HeaderCell label="Solicitation number" column="solicitation_number" filters={filters} />
+                                                    <HeaderCell label="Solicitation number" column="solicitation_number" filters={filters} className="pl-7" />
                                                     <HeaderCell label="Agency" column="agency" filters={filters} />
                                                     <HeaderCell label="Type" column="type" filters={filters} />
                                                     <HeaderCell label="Posted date" column="posted_date" filters={filters} />
@@ -559,13 +559,15 @@ function HeaderCell({
     label,
     column,
     filters,
+    className,
 }: {
     label: string;
     column?: string;
     filters: OpportunityFilters;
+    className?: string;
 }) {
     if (!column) {
-        return <span>{label}</span>;
+        return <span className={className}>{label}</span>;
     }
 
     const active = filters.sort === column;
@@ -574,7 +576,7 @@ function HeaderCell({
     return (
         <Link
             href={route('admin.sam-gov.opportunities.search', queryFor(filters, { sort: column, direction: nextDirection }))}
-            className={cn('inline-flex items-center gap-1 hover:text-foreground', active && 'text-foreground')}
+            className={cn('inline-flex items-center gap-1 px-3 py-2 hover:text-foreground', className, active && 'text-foreground')}
         >
             {label}
             {active && filters.direction === 'asc' ? <ArrowUpIcon className="size-3" /> : null}
@@ -611,6 +613,23 @@ function SortHeader({
     );
 }
 
+function readableAgency(value?: string | null): ReactNode {
+    const agency = (value ?? '').trim();
+
+    if (agency === '') {
+        return 'Not listed';
+    }
+
+    const parts = agency.split('.');
+
+    return parts.map((part, index) => (
+        <span key={`${part}-${index}`}>
+            {part}
+            {index < parts.length - 1 ? <>.<wbr /></> : null}
+        </span>
+    ));
+}
+
 function OpportunityTableRow({ opportunity }: { opportunity: OpportunityRow }) {
     return (
         <tr className="group align-top hover:bg-muted/40">
@@ -622,8 +641,8 @@ function OpportunityTableRow({ opportunity }: { opportunity: OpportunityRow }) {
                     {opportunity.title}
                 </Link>
             </td>
-            <td className="border-t border-border px-3 py-3 wrap-break-word">{opportunity.solicitation_number || 'Not listed'}</td>
-            <td className="max-w-48 border-t border-border px-3 py-3 wrap-break-word">{opportunity.agency || 'Not listed'}</td>
+            <td className="min-w-[15rem] whitespace-nowrap border-t border-border py-3 pl-7 pr-3">{opportunity.solicitation_number || 'Not listed'}</td>
+            <td className="min-w-72 max-w-96 border-t border-border px-3 py-3 leading-snug wrap-break-word">{readableAgency(opportunity.agency)}</td>
             <td className="border-t border-border px-3 py-3">{opportunity.type || 'Not listed'}</td>
             <td className="whitespace-nowrap border-t border-border px-3 py-3">{formatWhen(opportunity.posted_date)}</td>
             <td className="whitespace-nowrap border-t border-border px-3 py-3">{formatWhen(opportunity.response_deadline)}</td>
