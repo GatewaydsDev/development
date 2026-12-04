@@ -122,6 +122,80 @@ test('super admins can override permissions for one user without changing their 
             ->where('managedUser.level_permissions.create-schedule-tasks', true));
 });
 
+test('several permission overrides save together and the gates follow them', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $userLevel = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $member = User::factory()->create(['level_id' => $userLevel->id]);
+
+    $this->actingAs($superAdmin)
+        ->patch(route('admin.users.permissions.update', $member), [
+            'permission_overrides' => [
+                'view-dashboard' => true,
+                'view-projects' => true,
+                'view-takeoffs' => true,
+                'create-projects' => true,
+                'view-mailbox' => false,
+            ],
+            'mobile_permission_overrides' => [
+                'view-projects' => true,
+                'view-mailbox' => false,
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $member = $member->fresh();
+    $stored = json_decode(DB::table('users')->where('id', $member->id)->value('permission_overrides'), true);
+
+    expect($stored)->toMatchArray([
+        'view-dashboard' => true,
+        'view-projects' => true,
+        'view-takeoffs' => true,
+        'create-projects' => true,
+        'view-mailbox' => false,
+    ])
+        ->and(Gate::forUser($member)->allows('view-dashboard'))->toBeTrue()
+        ->and(Gate::forUser($member)->allows('view-projects'))->toBeTrue()
+        ->and(Gate::forUser($member)->allows('view-takeoffs'))->toBeTrue()
+        ->and(Gate::forUser($member)->allows('create-projects'))->toBeTrue()
+        ->and(Gate::forUser($member)->denies('view-mailbox'))->toBeTrue()
+        ->and(\App\Support\TakeoffAccess::canView($member))->toBeTrue()
+        ->and(\App\Support\ProjectAccess::canCreate($member))->toBeTrue()
+        ->and($member->hasMobilePermission('view-projects'))->toBeTrue()
+        ->and($member->hasMobilePermission('view-mailbox'))->toBeFalse();
+});
+
+test('saving permission overrides tells every open session to refresh', function () {
+    \Illuminate\Support\Facades\Event::fake([\App\Events\UserPermissionsChanged::class]);
+
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $userLevel = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $member = User::factory()->create(['level_id' => $userLevel->id]);
+
+    $this->actingAs($superAdmin)
+        ->patch(route('admin.users.permissions.update', $member), [
+            'permission_overrides' => ['view-dashboard' => true],
+            'mobile_permission_overrides' => ['view-dashboard' => true],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $member = $member->fresh();
+
+    \Illuminate\Support\Facades\Event::assertDispatched(
+        \App\Events\UserPermissionsChanged::class,
+        fn (\App\Events\UserPermissionsChanged $event): bool => $event->userId === $member->id
+            && $event->revision === $member->permissionsRevision()
+            && $event->broadcastAs() === 'permissions.changed'
+            && $event->broadcastOn()[0]->name === 'private-App.Models.User.'.$member->id,
+    );
+
+    $this->actingAs($member)
+        ->getJson(route('permissions.revision'))
+        ->assertOk()
+        ->assertJson(['revision' => $member->permissionsRevision()]);
+});
+
 test('non super admins cannot view access control', function () {
     foreach ([UserLevel::ADMINISTRATOR, UserLevel::ADMIN, UserLevel::PROJECT_MANAGER, UserLevel::USER] as $levelName) {
         $level = UserLevel::firstOrCreate(['name' => $levelName]);

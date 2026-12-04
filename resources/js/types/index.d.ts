@@ -66,6 +66,8 @@ export type PageProps<
 > = T & {
     auth: {
         user: User;
+        clientManagerNav?: boolean;
+        permissionsRevision?: string | null;
         can: {
             manageUsers: boolean;
             impersonateUsers?: boolean;

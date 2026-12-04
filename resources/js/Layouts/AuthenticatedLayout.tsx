@@ -11,6 +11,7 @@ import InternalChat from '@/Components/InternalChat';
 import DashboardSnapDrawer from '@/Components/DashboardSnapDrawer';
 import QuickSearch, { QuickSearchButton } from '@/Components/QuickSearch';
 import NavLink from '@/Components/NavLink';
+import PermissionWatcher from '@/Components/PermissionWatcher';
 import {
     RevisionAssignmentListener,
     RevisionAssignmentsMenu,
@@ -469,6 +470,7 @@ export default function Authenticated({
                 </div>
             ) : null}
             <RevisionAssignmentListener userId={user.id} />
+            <PermissionWatcher userId={user.id} />
             <TabUnreadBadge />
             {canManageExpenses ? <ExpenseUpdates /> : null}
             {/* Full-height sidebar covering the whole left side (desktop) */}

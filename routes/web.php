@@ -169,6 +169,12 @@ Route::middleware(['auth', 'verified', 'prevent-back-history', 'can:manage-profi
 });
 
 Route::middleware(['auth', 'prevent-back-history'])->group(function () {
+    Route::get('/permissions/revision', function () {
+        $user = request()->user();
+        abort_unless($user instanceof \App\Models\User, 401);
+
+        return response()->json(['revision' => $user->permissionsRevision()]);
+    })->name('permissions.revision');
     Route::delete('/impersonation', [ImpersonationController::class, 'destroy'])
         ->name('impersonation.destroy');
     Route::middleware('can:view-mailbox')->group(function () {

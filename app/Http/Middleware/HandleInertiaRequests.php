@@ -117,6 +117,10 @@ class HandleInertiaRequests extends Middleware
                 : null,
             'auth' => [
                 'user' => $request->user(),
+                'clientManagerNav' => $request->user() instanceof User && $request->user()->usesClientManagerMenu(),
+                'permissionsRevision' => $request->user() instanceof User
+                    ? $request->user()->permissionsRevision()
+                    : null,
                 'can' => [
                     'manageUsers' => $request->user()
                         ? Gate::forUser($request->user())->any(['view-users', 'create-users', 'update-users'])

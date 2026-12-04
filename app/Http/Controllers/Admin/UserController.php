@@ -18,6 +18,7 @@ use App\Models\UserPhone;
 use App\Support\ClientCompanyTeam;
 use App\Support\ClientPortalAccess;
 use App\Support\LoginLockout;
+use App\Support\PermissionRealtime;
 use App\Support\RegistrationApproval;
 use App\Support\UserContacts;
 use App\Support\UserDefaults;
@@ -733,6 +734,7 @@ class UserController extends Controller
         );
 
         $level = UserLevel::findOrFail($validated['level_id']);
+        $levelChanged = (int) $user->level_id !== (int) $level->id;
         $this->assertActorCanAssignLevel($request->user(), $level);
         $this->assertClientCompany($level, $validated);
         $this->assertEmployeeLink($user, $level, $validated);
@@ -780,6 +782,10 @@ class UserController extends Controller
             $this->syncEmployeeLink($user, $level, $validated);
         });
 
+        if ($levelChanged) {
+            PermissionRealtime::publish($user);
+        }
+
         return redirect()
             ->route('admin.users.index')
             ->with('success', 'User updated successfully.');
@@ -822,13 +828,15 @@ class UserController extends Controller
             ])->saveOrFail();
             $saved = $lockedUser->fresh();
 
-            if ($saved?->permission_overrides !== $websiteOverrides
-                || $saved?->mobile_permission_overrides !== $mobileOverrides) {
+            if (! $this->overridesMatch($saved?->permission_overrides, $websiteOverrides)
+                || ! $this->overridesMatch($saved?->mobile_permission_overrides, $mobileOverrides)) {
                 throw ValidationException::withMessages([
                     'permission_overrides' => 'The permission overrides could not be verified after saving.',
                 ]);
             }
         }, attempts: 3);
+
+        PermissionRealtime::publish($user->fresh() ?? $user);
 
         return back()->with('success', "Individual permissions updated for {$user->name}.");
     }
@@ -1153,6 +1161,22 @@ class UserController extends Controller
         $perPage = (int) $request->query('per_page', 10);
 
         return in_array($perPage, [5, 10, 25, 50], true) ? $perPage : 10;
+    }
+
+    /**
+     * @param  array<string, bool>|null  $stored
+     * @param  array<string, bool>  $expected
+     */
+    private function overridesMatch(?array $stored, array $expected): bool
+    {
+        $normalize = function (array $overrides): array {
+            $overrides = array_map(fn (mixed $value): bool => (bool) $value, $overrides);
+            ksort($overrides);
+
+            return $overrides;
+        };
+
+        return $normalize($stored ?? []) === $normalize($expected);
     }
 
     private function companyName(mixed $value): ?string

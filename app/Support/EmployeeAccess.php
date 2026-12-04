@@ -28,22 +28,22 @@ class EmployeeAccess
 
     public static function canView(User $user): bool
     {
-        return self::canOpenSection($user) && $user->hasPermission('view-employees');
+        return $user->permissionGranted('view-employees', self::canOpenSection($user));
     }
 
     public static function canCreate(User $user): bool
     {
-        return self::isManager($user) && $user->hasPermission('create-employees');
+        return $user->permissionGranted('create-employees', self::isManager($user));
     }
 
     public static function canUpdate(User $user): bool
     {
-        return self::isManager($user) && $user->hasPermission('update-employees');
+        return $user->permissionGranted('update-employees', self::isManager($user));
     }
 
     public static function canDelete(User $user): bool
     {
-        return self::isManager($user) && $user->hasPermission('delete-employees');
+        return $user->permissionGranted('delete-employees', self::isManager($user));
     }
 
     public static function canViewEmployee(User $user, Employee $employee): bool

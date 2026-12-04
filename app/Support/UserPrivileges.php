@@ -14,6 +14,7 @@ class UserPrivileges
      *     level: ?string,
      *     role: ?string,
      *     is_super_admin: bool,
+     *     revision: string,
      *     permissions: list<array{key: string, name: string, group: string, description: string, granted: bool}>,
      *     can: array<string, bool>
      * }
@@ -26,6 +27,7 @@ class UserPrivileges
             'level' => $user->level?->name,
             'role' => $user->role,
             'is_super_admin' => $user->isSuperAdmin(),
+            'revision' => $user->permissionsRevision(),
             'permissions' => self::permissions($user),
             'can' => self::can($user),
         ];

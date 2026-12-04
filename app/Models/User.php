@@ -406,6 +406,20 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         return $this->level?->name === UserLevel::SUPER_SALES_MANAGER;
     }
 
+    public function usesClientManagerMenu(): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return false;
+        }
+
+        $this->loadMissing('level.parent:id,name');
+        $names = [UserLevel::CLIENT_MANAGER, UserLevel::CLIENT_ADMINISTRATOR];
+        $level = $this->level;
+
+        return in_array($level?->name, $names, true)
+            || in_array($level?->parent?->name, $names, true);
+    }
+
     public function hasFullAccess(): bool
     {
         return $this->isSuperAdmin() || $this->isSuperSalesManager();
@@ -439,6 +453,32 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         }
 
         return $this->level?->hasPermission($permission) ?? false;
+    }
+
+    /**
+     * An individual override replaces the level allow-list. Without one, both have to allow it.
+     */
+    public function permissionGranted(string $permission, bool $allowedByLevel = true): bool
+    {
+        if (is_array($this->permission_overrides) && array_key_exists($permission, $this->permission_overrides)) {
+            return $this->hasPermission($permission);
+        }
+
+        return $allowedByLevel && $this->hasPermission($permission);
+    }
+
+    public function permissionsRevision(): string
+    {
+        $this->loadMissing('level');
+
+        return sha1((string) json_encode([
+            $this->level_id,
+            $this->permission_overrides,
+            $this->mobile_permission_overrides,
+            $this->level?->updated_at?->getTimestamp(),
+            $this->level?->permissions,
+            $this->level?->mobile_permissions,
+        ]));
     }
 
     public function hasMobilePermission(string $permission): bool

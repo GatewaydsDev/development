@@ -79,6 +79,7 @@ type NavGroup = {
     label: string;
     icon: LucideIcon;
     items: NavItem[];
+    plain?: boolean;
 };
 
 function SidebarLabel({
@@ -165,7 +166,10 @@ export default function DashboardSidebar({
     const systemUpdatesUnread = usePage<PageProps>().props.auth.systemUpdatesUnread ?? 0;
     const navRef = useRef<HTMLElement>(null);
     const [confirmLogout, setConfirmLogout] = useState(false);
-    const [openGroups, setOpenGroups] = useState<string[]>(['Overview']);
+    const clientManagerNav = Boolean(page.props.auth.clientManagerNav);
+    const [openGroups, setOpenGroups] = useState<string[]>(
+        clientManagerNav ? ['Overview', 'Projects', 'Team', 'Account'] : ['Overview'],
+    );
     const user = auth.user;
     const can = auth.can ?? {};
 
@@ -216,7 +220,7 @@ export default function DashboardSidebar({
     const composingMail = mailboxQuery.get('compose') === '1';
     const onMailbox = isRouteActive('mailbox.*');
 
-    const navigationGroups: NavGroup[] = [
+    const staffGroups: NavGroup[] = [
         {
             label: 'Overview',
             icon: LayoutGridIcon,
@@ -227,7 +231,7 @@ export default function DashboardSidebar({
                               title: 'My projects',
                               href: route('portal.index'),
                               icon: BriefcaseIcon,
-                              active: isRouteActive('portal.*'),
+                              active: isRouteActive(['portal.index', 'portal.projects.*', 'portal.photos.*', 'portal.quality-reports.*']),
                           },
                       ]
                     : []),
@@ -699,8 +703,84 @@ export default function DashboardSidebar({
             ],
         },
     ].filter((group) => group.items.length > 0);
+    const portalProjectRoutes = ['portal.projects.*', 'portal.photos.*', 'portal.quality-reports.*'];
+    const navigationGroups: NavGroup[] = clientManagerNav
+        ? [
+              {
+                  label: 'Overview',
+                  icon: LayoutGridIcon,
+                  items: [
+                      {
+                          title: 'Dashboard',
+                          href: canViewDashboard ? route('dashboard') : route('portal.index'),
+                          icon: LayoutDashboardIcon,
+                          active: canViewDashboard ? isRouteActive('dashboard') : isRouteActive('portal.index'),
+                      },
+                  ],
+              },
+              ...(canViewClientPortal
+                  ? [
+                        {
+                            label: 'Projects',
+                            icon: BriefcaseIcon,
+                            items: [
+                                {
+                                    title: 'My projects',
+                                    href: route('portal.index'),
+                                    icon: BriefcaseIcon,
+                                    active: canViewDashboard
+                                        ? isRouteActive(['portal.index', ...portalProjectRoutes])
+                                        : isRouteActive(portalProjectRoutes),
+                                },
+                            ],
+                        },
+                    ]
+                  : []),
+              ...(canManageClientTeam
+                  ? [
+                        {
+                            label: 'Team',
+                            icon: UsersIcon,
+                            items: [
+                                {
+                                    title: 'Company team',
+                                    href: route('portal.team.index'),
+                                    icon: UsersIcon,
+                                    active: isRouteActive('portal.team.*'),
+                                },
+                            ],
+                        },
+                    ]
+                  : []),
+              {
+                  label: 'Account',
+                  icon: CircleUserIcon,
+                  items: [
+                      {
+                          title: 'Account & Profile',
+                          href: route('profile.edit'),
+                          icon: UserCogIcon,
+                          active: isRouteActive('profile.*'),
+                      },
+                      {
+                          title: 'Themes',
+                          href: route('appearance.edit'),
+                          icon: PaletteIcon,
+                          active: isRouteActive('appearance.edit'),
+                      },
+                  ],
+              },
+              ...staffGroups.filter((group) => group.label !== 'Overview' && group.label !== 'Account'),
+          ].filter((group) => group.items.length > 0)
+        : staffGroups;
 
     useEffect(() => {
+        if (clientManagerNav) {
+            setOpenGroups(navigationGroups.map((group) => group.label));
+
+            return;
+        }
+
         const saved = readSavedOpenGroups();
         const active = navigationGroups.find((group) => group.items.some((item) => item.active));
 
@@ -787,7 +867,7 @@ export default function DashboardSidebar({
                 {/* Brand / Logo Header */}
                 <div className="flex shrink-0 items-center border-b border-[#cfe0d6] pb-4 dark:border-white/10">
                     <Link
-                        href={route('dashboard')}
+                        href={clientManagerNav ? route('portal.index') : route('dashboard')}
                         onClick={onNavigate}
                         className="flex min-w-0 items-center gap-2.5 transition hover:opacity-90"
                         title={collapsed ? 'Gateway Workspace' : undefined}
@@ -880,7 +960,7 @@ export default function DashboardSidebar({
 
                 {/* Navigation Sections */}
                 <nav ref={navRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                    {!collapsed && (
+                    {!collapsed && navigationGroups.some((group) => !group.plain) && (
                         <div className="mb-2 flex justify-end">
                             <button
                                 type="button"
@@ -900,7 +980,7 @@ export default function DashboardSidebar({
                     <div className="flex flex-col gap-5">
                     {navigationGroups.map((group, index) => {
                         const GroupIcon = group.icon;
-                        const open = collapsed || openGroups.includes(group.label);
+                        const open = group.plain || collapsed || openGroups.includes(group.label);
                         const hasNewMail = group.items.some((item) => item.mailPreview) && unreadMail > 0;
 
                         return (
@@ -912,6 +992,7 @@ export default function DashboardSidebar({
                                 index > 0 && collapsed && 'border-t border-border pt-3',
                             )}
                         >
+                            {!group.plain && (
                             <button
                                 type="button"
                                 data-sidebar-group-open={open ? 'true' : undefined}
@@ -938,6 +1019,7 @@ export default function DashboardSidebar({
                                     )}
                                 />
                             </button>
+                            )}
                             <div
                                 className={cn(
                                     'grid transition-[grid-template-rows,opacity] duration-500 ease-in-out motion-reduce:transition-none',
@@ -949,7 +1031,7 @@ export default function DashboardSidebar({
                                 aria-hidden={open ? undefined : true}
                                 className={cn(
                                     'flex min-h-0 flex-col gap-1 overflow-hidden',
-                                    !collapsed && 'pl-7',
+                                    !collapsed && !group.plain && 'pl-7',
                                     !open && 'pointer-events-none',
                                 )}
                             >

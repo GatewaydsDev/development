@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Support\PermissionRealtime;
 use App\Support\UserLevelAccess;
 use App\Support\UserViews;
 use Illuminate\Http\RedirectResponse;
@@ -104,6 +105,10 @@ class UserLevelController extends Controller
         abort_if($level->isSuperAdminLevel(), 403);
 
         $level->fill($this->validatedLevel($request, $level))->save();
+
+        if ($level->wasChanged(['permissions', 'mobile_permissions'])) {
+            PermissionRealtime::publishLevel($level);
+        }
 
         return redirect()
             ->route('admin.user-levels.index')

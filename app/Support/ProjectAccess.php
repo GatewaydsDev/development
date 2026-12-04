@@ -16,32 +16,32 @@ class ProjectAccess
 
     public static function canCreate(User $user): bool
     {
-        return $user->hasUserLevel([
+        return $user->permissionGranted('create-projects', $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
             UserLevel::ADMIN,
-        ]) && $user->hasPermission('create-projects');
+        ]));
     }
 
     public static function canUpdate(User $user): bool
     {
-        return $user->hasUserLevel([
+        return $user->permissionGranted('update-projects', $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
             UserLevel::ADMIN,
             UserLevel::PROJECT_MANAGER,
-        ]) && $user->hasPermission('update-projects');
+        ]));
     }
 
     public static function canDelete(User $user): bool
     {
-        return $user->hasUserLevel([
+        return $user->permissionGranted('delete-projects', $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
-        ]) && $user->hasPermission('delete-projects');
+        ]));
     }
 
     public static function canViewSensitiveFields(User $user): bool

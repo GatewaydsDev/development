@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\UserLevel;
+use App\Support\PermissionRealtime;
 use App\Support\UserLevelAccess;
 use App\Support\UserViews;
 use Illuminate\Http\RedirectResponse;
@@ -215,6 +216,10 @@ class AccessControlController extends Controller
                 }
 
                 $level->forceFill($attributes)->save();
+
+                if ($level->wasChanged(['permissions', 'mobile_permissions'])) {
+                    PermissionRealtime::publishLevel($level);
+                }
             });
 
         return redirect()

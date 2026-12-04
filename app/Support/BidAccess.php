@@ -14,31 +14,31 @@ class BidAccess
 
     public static function canCreate(User $user): bool
     {
-        return $user->hasUserLevel([
+        return $user->permissionGranted('create-bids', $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
             UserLevel::ADMIN,
-        ]) && $user->hasPermission('create-bids');
+        ]));
     }
 
     public static function canUpdate(User $user): bool
     {
-        return $user->hasUserLevel([
+        return $user->permissionGranted('update-bids', $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
             UserLevel::ADMIN,
             UserLevel::PROJECT_MANAGER,
-        ]) && $user->hasPermission('update-bids');
+        ]));
     }
 
     public static function canDelete(User $user): bool
     {
-        return $user->hasUserLevel([
+        return $user->permissionGranted('delete-bids', $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
-        ]) && $user->hasPermission('delete-bids');
+        ]));
     }
 }

@@ -147,6 +147,9 @@ export default function UserPermissionOverrides({
             mobilePermissionOverrides,
         ),
     });
+    const latestOverrides = useRef(data);
+    const saveQueued = useRef(false);
+    const saveRunning = useRef(false);
     const groups = useMemo(
         () =>
             permissions.reduce<Record<string, UserAccessPermission[]>>(
@@ -320,6 +323,29 @@ export default function UserPermissionOverrides({
             Object.entries(overrides).filter(([, value]) => value !== null),
         );
 
+    const flushOverrides = () => {
+        saveRunning.current = true;
+        saveQueued.current = false;
+        transform(() => ({
+            permission_overrides: compactOverrides(
+                latestOverrides.current.permission_overrides,
+            ),
+            mobile_permission_overrides: compactOverrides(
+                latestOverrides.current.mobile_permission_overrides,
+            ),
+        }));
+        patch(route('admin.users.permissions.update', userUuid), {
+            preserveScroll: true,
+            onFinish: () => {
+                saveRunning.current = false;
+
+                if (saveQueued.current) {
+                    flushOverrides();
+                }
+            },
+        });
+    };
+
     const persist = (
         permissionOverrides: Record<string, OverrideValue>,
         mobileOverrides: Record<string, OverrideValue>,
@@ -329,14 +355,16 @@ export default function UserPermissionOverrides({
             mobile_permission_overrides: mobileOverrides,
         };
 
+        latestOverrides.current = next;
         setData(next);
-        transform(() => ({
-            permission_overrides: compactOverrides(permissionOverrides),
-            mobile_permission_overrides: compactOverrides(mobileOverrides),
-        }));
-        patch(route('admin.users.permissions.update', userUuid), {
-            preserveScroll: true,
-        });
+
+        if (saveRunning.current) {
+            saveQueued.current = true;
+
+            return;
+        }
+
+        flushOverrides();
     };
 
     const submit: FormEventHandler = (event) => {
@@ -593,10 +621,12 @@ export default function UserPermissionOverrides({
                                             onChange={(value) =>
                                                 persist(
                                                     {
-                                                        ...data.permission_overrides,
+                                                        ...latestOverrides.current
+                                                            .permission_overrides,
                                                         [permission.key]: value,
                                                     },
-                                                    data.mobile_permission_overrides,
+                                                    latestOverrides.current
+                                                        .mobile_permission_overrides,
                                                 )
                                             }
                                         />
@@ -617,13 +647,17 @@ export default function UserPermissionOverrides({
                                                     value === true &&
                                                     !websiteEffective
                                                         ? {
-                                                              ...data.permission_overrides,
+                                                              ...latestOverrides
+                                                                  .current
+                                                                  .permission_overrides,
                                                               [permission.key]:
                                                                   true,
                                                           }
-                                                        : data.permission_overrides;
+                                                        : latestOverrides.current
+                                                              .permission_overrides;
                                                 const nextMobile = {
-                                                    ...data.mobile_permission_overrides,
+                                                    ...latestOverrides.current
+                                                        .mobile_permission_overrides,
                                                     [permission.key]: value,
                                                 };
 

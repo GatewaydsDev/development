@@ -20,43 +20,42 @@ class TakeoffAccess
 
     public static function canView(User $user): bool
     {
-        return self::eligible($user) && $user->hasPermission('view-takeoffs');
+        return $user->permissionGranted('view-takeoffs', self::eligible($user));
     }
 
     public static function canCreate(User $user): bool
     {
-        return self::eligible($user) && $user->hasPermission('create-takeoffs');
+        return $user->permissionGranted('create-takeoffs', self::eligible($user));
     }
 
     public static function canUpdate(User $user): bool
     {
-        return self::eligible($user) && $user->hasPermission('update-takeoffs');
+        return $user->permissionGranted('update-takeoffs', self::eligible($user));
     }
 
     public static function canDelete(User $user): bool
     {
-        return self::eligible($user) && $user->hasPermission('delete-takeoffs');
+        return $user->permissionGranted('delete-takeoffs', self::eligible($user));
     }
 
     public static function canApprove(User $user): bool
     {
-        return self::eligible($user) && $user->hasPermission('approve-takeoffs');
+        return $user->permissionGranted('approve-takeoffs', self::eligible($user));
     }
 
     public static function canViewPricing(User $user): bool
     {
-        return self::eligible($user) && $user->hasPermission('view-takeoff-pricing');
+        return $user->permissionGranted('view-takeoff-pricing', self::eligible($user));
     }
 
     public static function canExport(User $user): bool
     {
-        return self::eligible($user) && $user->hasPermission('export-takeoffs');
+        return $user->permissionGranted('export-takeoffs', self::eligible($user));
     }
 
     public static function canConvert(User $user): bool
     {
-        return self::eligible($user)
-            && $user->hasPermission('convert-takeoffs')
+        return $user->permissionGranted('convert-takeoffs', self::eligible($user))
             && self::canViewPricing($user)
             && QuotationAccess::canUpdate($user);
     }

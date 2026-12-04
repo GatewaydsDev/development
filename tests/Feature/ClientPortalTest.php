@@ -427,4 +427,8 @@ test('the users list groups client company users under the company instead of se
             $ids = collect($page->toArray()['props']['users']['data'])->pluck('uuid');
             expect($ids)->toContain($plain->uuid)->not->toContain($master->uuid)->not->toContain($viewer->uuid);
         });
+
+    expect($master->usesClientManagerMenu())->toBeTrue()
+        ->and($viewer->usesClientManagerMenu())->toBeFalse()
+        ->and($plain->usesClientManagerMenu())->toBeFalse();
 });

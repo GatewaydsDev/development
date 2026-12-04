@@ -15,7 +15,7 @@ class JobProgressAccess
     public static function canOpen(User $user): bool
     {
         return $user->hasFullAccess()
-            || ((EmployeeAccess::isManager($user) || EmployeeAccess::isForeman($user)) && $user->hasPermission('view-job-progress'))
+            || $user->permissionGranted('view-job-progress', EmployeeAccess::isManager($user) || EmployeeAccess::isForeman($user))
             || self::isQualityControl($user);
     }
 
