@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Support\SupplierQuotationOverview;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -170,7 +171,7 @@ class TakeoffOpening extends Model
 
     public function supplierQuotations(): BelongsToMany
     {
-        return $this->belongsToMany(SupplierQuotation::class, 'supplier_quotation_openings')
+        return $this->belongsToMany(SupplierQuotation::class, SupplierQuotationOverview::table('supplier_quotation_openings'))
             ->withPivot('decision')
             ->withTimestamps();
     }

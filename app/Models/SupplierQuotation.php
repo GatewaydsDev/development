@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Models\Concerns\UsesSupplierQuotationView;
 use App\Models\ContactDirectory\ContactDirectoryContact;
+use App\Support\SupplierQuotationOverview;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -13,6 +15,7 @@ use Illuminate\Support\Facades\Storage;
 class SupplierQuotation extends Model
 {
     use HasUuidRouteKey;
+    use UsesSupplierQuotationView;
 
     protected $fillable = [
         'uuid',
@@ -75,7 +78,7 @@ class SupplierQuotation extends Model
 
     public function openings(): BelongsToMany
     {
-        return $this->belongsToMany(TakeoffOpening::class, 'supplier_quotation_openings')
+        return $this->belongsToMany(TakeoffOpening::class, SupplierQuotationOverview::table('supplier_quotation_openings'))
             ->withPivot('decision')
             ->withTimestamps()
             ->orderBy('takeoff_openings.id');

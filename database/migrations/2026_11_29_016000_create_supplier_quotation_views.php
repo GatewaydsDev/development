@@ -184,7 +184,12 @@ SQL;
         return <<<SQL
 JSON_OBJECT(
     'id', o.id,
-    'label', CONCAT({$this->openingLabel('o')}, ' · ', CONCAT(UPPER(LEFT(o.opening_type, 1)), SUBSTRING(o.opening_type, 2)))
+    'label', CONCAT({$this->openingLabel('o')}, ' · ', CONCAT(UPPER(LEFT(o.opening_type, 1)), SUBSTRING(o.opening_type, 2))),
+    'opening_type', o.opening_type,
+    'quantity', CAST(o.quantity AS CHAR),
+    'fire_requirement', o.fire_requirement,
+    'ballistic_requirement', o.ballistic_requirement,
+    'scheduled_thickness', o.scheduled_thickness
 )
 SQL;
     }

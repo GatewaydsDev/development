@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\BidTextTemplate;
 use App\Models\ContactDirectory\ContactDirectoryContact;
 use App\Models\Contractor;
 use App\Models\DoorConfiguration;
@@ -10,6 +11,9 @@ use App\Models\Project;
 use App\Models\Quotation;
 use App\Models\Service;
 use App\Models\SupplierQuotation;
+use App\Models\SupplierQuotationItem;
+use App\Models\SupplierQuotationOpeningLine;
+use App\Models\SupplierQuotationRevision;
 use App\Models\Takeoff;
 use App\Models\TakeoffAssemblyTemplate;
 use App\Models\TakeoffOpening;
@@ -17,6 +21,7 @@ use App\Models\TakeoffOpeningType;
 use App\Models\TakeoffQuotationLine;
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Support\SupplierQuotationOverview;
 use App\Support\TakeoffSpecFields;
 use App\Support\TakeoffViews;
 use App\Support\TakeoffCsv;
@@ -26,6 +31,7 @@ use App\Support\TakeoffReview;
 use App\Support\TakeoffRevisionCopies;
 use App\Support\TakeoffPdfScope;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -2836,6 +2842,245 @@ test('another quote on the same takeoff continues the quote number and cannot re
         ->toBe(["GDS-SQ-{$year}-0004", "GDS-SQ-{$year}-0005"]);
 });
 
+test('a supplier quotation form lists each project name with its takeoffs', function () {
+    $admin = takeoffUser();
+    $north = Project::create([
+        'name' => 'North wing',
+        'project_number' => 'P-44',
+        'priority' => 'normal',
+        'created_by' => $admin->id,
+    ]);
+    $south = Project::create([
+        'name' => 'South wing',
+        'priority' => 'normal',
+        'created_by' => $admin->id,
+    ]);
+    $door = Takeoff::create([
+        'project_id' => $north->id,
+        'title' => 'Door takeoff',
+        'status' => 'draft',
+        'pricing_method' => 'markup',
+        'markup_rate' => '0.000000',
+        'created_by' => $admin->id,
+    ]);
+    $hardware = Takeoff::create([
+        'project_id' => $north->id,
+        'title' => 'Hardware takeoff',
+        'revision_number' => '2',
+        'status' => 'draft',
+        'pricing_method' => 'markup',
+        'markup_rate' => '0.000000',
+        'created_by' => $admin->id,
+    ]);
+    $windows = takeoffRecord($admin, $south);
+    $windows->forceFill(['title' => 'Window takeoff'])->save();
+
+    $this->actingAs($admin)
+        ->get(route('admin.supplier-quotations.create'))
+        ->assertOk()
+        ->assertInertia(function (Assert $page) use ($north, $south, $door, $hardware, $windows) {
+            $page->component('Admin/SupplierQuotations/Form');
+            $rows = collect($page->toArray()['props']['takeoffs'])->keyBy('id');
+
+            expect($rows[$door->id])->toMatchArray([
+                'project_id' => $north->id,
+                'project_label' => 'P-44 — North wing',
+                'title' => 'Door takeoff · Rev 1',
+            ])->and($rows[$hardware->id]['project_id'])->toBe($north->id)
+                ->and($rows[$hardware->id]['title'])->toBe('Hardware takeoff · Rev 2')
+                ->and($rows[$windows->id]['project_id'])->toBe($south->id)
+                ->and($rows[$windows->id]['project_label'])->toBe($south->fresh()->project_number.' — South wing');
+        });
+});
+
+test('a supplier quotation email can be saved and sent to the sales team', function () {
+    $admin = takeoffUser();
+    $admin->forceFill(['microsoft_mailbox' => 'ricardo@gateway-ds.com'])->save();
+    $salesLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_SALES_MANAGER]);
+    User::factory()->create([
+        'name' => 'Melissa Sales',
+        'email' => 'sales.team@example.com',
+        'level_id' => $salesLevel->id,
+    ]);
+    $project = Project::create([
+        'name' => 'North wing',
+        'project_number' => 'P-44',
+        'priority' => 'normal',
+        'created_by' => $admin->id,
+    ]);
+    $takeoff = takeoffRecord($admin, $project);
+    $quotation = SupplierQuotation::query()->create([
+        'takeoff_id' => $takeoff->id,
+        'supplier_name' => 'Krieger',
+        'quote_number' => 'Q-100',
+        'quote_date' => '2026-12-01',
+        'storage_path' => 'supplier-quotations/krieger.pdf',
+        'original_filename' => 'krieger.pdf',
+        'created_by' => $admin->id,
+    ]);
+    Storage::fake(config('takeoffs.disk'));
+    Storage::disk(config('takeoffs.disk'))->put($quotation->storage_path, '%PDF-1.4');
+
+    $this->actingAs($admin)
+        ->post(route('admin.bid-text-templates.store'), [
+            'name' => 'Sales review',
+            'kind' => 'supplier_quotation_email',
+            'body' => '<p>Please review {{quote_number}} for {{project_name}}.</p>',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect(BidTextTemplate::query()->where('kind', 'supplier_quotation_email')->value('name'))->toBe('Sales review');
+
+    $template = BidTextTemplate::query()->where('kind', 'supplier_quotation_email')->first();
+
+    $this->actingAs($admin)
+        ->patch(route('admin.bid-text-templates.update', $template), [
+            'name' => 'Sales review',
+            'kind' => 'supplier_quotation_email',
+            'body' => '<p>Updated review for {{project_name}}.</p>',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect($template->fresh()->body)->toContain('Updated review');
+
+    $this->actingAs($admin)
+        ->delete(route('admin.bid-text-templates.destroy', $template))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect(BidTextTemplate::query()->whereKey($template->id)->exists())->toBeFalse();
+
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        return Http::response([], 202);
+    });
+
+    $this->actingAs($admin)
+        ->post(route('admin.supplier-quotations.email', $quotation), [
+            'subject' => 'Supplier quotation {{quote_number}} — {{project_name}}',
+            'body' => '<p>Please review {{quote_number}} from {{supplier}}.</p>',
+            'attach_file' => 1,
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    Http::assertSent(function ($request) {
+        if (! str_contains($request->url(), '/sendMail')) {
+            return false;
+        }
+
+        $message = $request->data()['message'] ?? [];
+        $to = array_column(array_column($message['toRecipients'] ?? [], 'emailAddress'), 'address');
+
+        return $to === ['sales.team@example.com']
+            && ($message['subject'] ?? '') === 'Supplier quotation Q-100 — North wing'
+            && str_contains($message['body']['content'] ?? '', 'Krieger')
+            && ($message['attachments'][0]['name'] ?? null) === 'krieger.pdf';
+    });
+});
+
+test('a quotation request can be sent for a project that has no takeoff', function () {
+    $admin = takeoffUser();
+    $admin->forceFill(['microsoft_mailbox' => 'ricardo@gateway-ds.com'])->save();
+    $salesLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_SALES_MANAGER]);
+    User::factory()->create([
+        'name' => 'Melissa Sales',
+        'email' => 'sales.team@example.com',
+        'level_id' => $salesLevel->id,
+    ]);
+    $project = Project::create([
+        'name' => 'Hangar doors',
+        'project_number' => 'P-90',
+        'priority' => 'normal',
+        'created_by' => $admin->id,
+    ]);
+
+    expect($project->takeoffs()->exists())->toBeFalse();
+
+    $this->actingAs($admin)
+        ->get(route('admin.supplier-quotations.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/SupplierQuotations/Form')
+            ->where('projects', function ($projects) use ($project) {
+                $match = collect($projects)->firstWhere('id', $project->id);
+
+                return is_array($match)
+                    && $match['name'] === 'Hangar doors'
+                    && $match['label'] === 'P-90 — Hangar doors';
+            })
+        );
+
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        return Http::response([], 202);
+    });
+
+    $this->actingAs($admin)
+        ->post(route('admin.supplier-quotations.request'), [
+            'project_id' => $project->id,
+            'subject' => 'Quotation request for {{project_name}}',
+            'body' => '<p>Please price {{project_name}} ({{project_number}}).</p>',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    Http::assertSent(function ($request) {
+        if (! str_contains($request->url(), '/sendMail')) {
+            return false;
+        }
+
+        $message = $request->data()['message'] ?? [];
+        $to = array_column(array_column($message['toRecipients'] ?? [], 'emailAddress'), 'address');
+
+        return $to === ['sales.team@example.com']
+            && ($message['subject'] ?? '') === 'Quotation request for Hangar doors'
+            && str_contains($message['body']['content'] ?? '', 'P-90')
+            && ($message['attachments'] ?? []) === [];
+    });
+});
+
+test('the supplier rfq page opens with the signed-in sender', function () {
+    $admin = takeoffUser();
+    $admin->forceFill([
+        'job_title' => 'Estimator',
+        'email' => 'estimator@example.com',
+    ])->save();
+    $admin->phones()->create([
+        'phone' => '+15705550100',
+        'country' => 'US',
+        'is_primary' => true,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.supplier-quotations.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/SupplierQuotations/Form')
+            ->where('sender.name', $admin->name)
+            ->where('sender.title', 'Estimator')
+            ->where('sender.email', 'estimator@example.com')
+            ->where('sender.phone', '+15705550100'));
+});
+
 test('an opening approves the quote it is linked to', function () {
     $admin = takeoffUser();
     $takeoff = takeoffRecord($admin);
@@ -3068,4 +3313,61 @@ test('takeoff section permissions hide list columns drawings pricing openings su
         ->and((string) $takeoff->fresh()->markup_rate)->toBe('0.250000')
         ->and($takeoff->fresh()->revisionEntries)->toHaveCount(1)
         ->and($takeoff->fresh()->openings)->toHaveCount(1);
+});
+
+test('supplier quotations list, save, and delete through the mysql views', function () {
+    expect((new SupplierQuotation)->getTable())->toBe(SupplierQuotationOverview::table('supplier_quotations'))
+        ->and((new SupplierQuotationItem)->getTable())->toBe(SupplierQuotationOverview::table('supplier_quotation_items'))
+        ->and((new SupplierQuotationRevision)->getTable())->toBe(SupplierQuotationOverview::table('supplier_quotation_revisions'))
+        ->and((new SupplierQuotationOpeningLine)->getTable())->toBe(SupplierQuotationOverview::table('supplier_quotation_opening_lines'))
+        ->and((new SupplierQuotation)->openings()->getTable())->toBe(SupplierQuotationOverview::table('supplier_quotation_openings'))
+        ->and((new TakeoffOpening)->supplierQuotations()->getTable())->toBe(SupplierQuotationOverview::table('supplier_quotation_openings'));
+});
+
+test('a supplier request is sent from the signed-in microsoft 365 mailbox', function () {
+    $admin = takeoffUser();
+    $admin->forceFill(['microsoft_mailbox' => 'ricardo@gateway-ds.com'])->save();
+
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        return Http::response([], 202);
+    });
+
+    $this->actingAs($admin)
+        ->post(route('admin.supplier-quotations.send'), [
+            'subject' => 'Material quote',
+            'body' => 'Please quote the doors.',
+            'recipients' => ['sales@krieger.example', 'not-an-email'],
+        ])
+        ->assertSessionHasErrors('recipients.1');
+
+    $this->actingAs($admin)
+        ->post(route('admin.supplier-quotations.send'), [
+            'subject' => 'Material quote',
+            'body' => 'Please quote the doors.',
+            'recipients' => ['sales@krieger.example'],
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    Http::assertSent(function ($request) {
+        if (! str_contains($request->url(), '/sendMail')) {
+            return false;
+        }
+
+        $message = $request->data()['message'] ?? [];
+        $to = array_column(array_column($message['toRecipients'] ?? [], 'emailAddress'), 'address');
+
+        return str_contains($request->url(), 'ricardo%40gateway-ds.com')
+            && $to === ['sales@krieger.example']
+            && ($message['subject'] ?? '') === 'Material quote';
+    });
 });

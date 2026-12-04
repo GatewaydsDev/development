@@ -737,6 +737,8 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('bid-text-templates.import');
         Route::patch('/bid-text-templates/{bidTextTemplate}', [BidCatalogController::class, 'updateTextTemplate'])
             ->name('bid-text-templates.update');
+        Route::delete('/bid-text-templates/{bidTextTemplate}', [BidCatalogController::class, 'destroyTextTemplate'])
+            ->name('bid-text-templates.destroy');
         Route::post('/bid-text-fields', [BidCatalogController::class, 'storeTextField'])
             ->name('bid-text-fields.store');
 
@@ -1058,6 +1060,12 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/supplier-quotations', [SupplierQuotationController::class, 'store'])
             ->middleware('can:view-takeoff-pricing')
             ->name('supplier-quotations.store');
+        Route::post('/supplier-quotations/request', [SupplierQuotationController::class, 'requestEmail'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.request');
+        Route::post('/supplier-quotations/send', [SupplierQuotationController::class, 'sendRequest'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.send');
         Route::post('/supplier-quotations/suppliers', [SupplierQuotationController::class, 'storeSupplier'])
             ->middleware('can:view-takeoff-pricing')
             ->name('supplier-quotations.suppliers.store');
@@ -1079,6 +1087,9 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/supplier-quotations/{supplierQuotation}/update', [SupplierQuotationController::class, 'update'])
             ->middleware('can:view-takeoff-pricing')
             ->name('supplier-quotations.update');
+        Route::post('/supplier-quotations/{supplierQuotation}/email', [SupplierQuotationController::class, 'emailSales'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.email');
         Route::delete('/supplier-quotations/{supplierQuotation}', [SupplierQuotationController::class, 'destroy'])
             ->middleware('can:view-takeoff-pricing')
             ->name('supplier-quotations.destroy');

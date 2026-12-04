@@ -793,7 +793,7 @@ export default function CreatableSelect({
                                     autoFocus
                                     isFocused
                                     autoComplete="off"
-                                    placeholder={`Search or add a ${entityLabel}`}
+                                    placeholder={allowCreate ? `Search or add a ${entityLabel}` : `Search ${entityLabel}`}
                                     className="h-10 w-full border-border bg-background text-sm"
                                     onChange={(event) => {
                                         setQuery(event.target.value);

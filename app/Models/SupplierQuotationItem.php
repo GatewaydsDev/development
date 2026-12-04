@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesSupplierQuotationView;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SupplierQuotationItem extends Model
 {
+    use UsesSupplierQuotationView;
+
     protected $fillable = [
         'supplier_quotation_id',
         'product_id',

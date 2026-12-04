@@ -196,6 +196,8 @@ export type PageProps<
         importedQuotationPricingTextTemplateId?: number | null;
         importedQuotationPricingBasisText?: string | null;
         importedQuotationPricingBasisTextTemplateId?: number | null;
+        importedSupplierQuotationEmail?: string | null;
+        importedSupplierQuotationEmailTemplateId?: number | null;
         createdTextField?: {
             id: number;
             key: string;

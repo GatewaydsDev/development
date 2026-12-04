@@ -7,7 +7,6 @@ use App\Models\SupplierQuotationOpeningLine;
 use App\Models\SupplierQuotationTakeoffOption;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 class SupplierQuotationOverview
 {
@@ -19,7 +18,53 @@ class SupplierQuotationOverview
 
         static $ready = null;
 
-        return $ready ??= Schema::hasTable('supplier_quotation_form');
+        return $ready ??= self::viewExists('supplier_quotation_form');
+    }
+
+    /**
+     * Updatable one-to-one views used for create, update, and delete.
+     * The listing view joins and aggregates, so MySQL will not write through it.
+     */
+    public static function table(string $base): string
+    {
+        if (! self::recordsReady() || ! isset(self::recordViews()[$base])) {
+            return $base;
+        }
+
+        return self::recordViews()[$base];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function recordViews(): array
+    {
+        return [
+            'supplier_quotations' => 'supplier_quotation_records',
+            'supplier_quotation_items' => 'supplier_quotation_item_records',
+            'supplier_quotation_revisions' => 'supplier_quotation_revision_records',
+            'supplier_quotation_openings' => 'supplier_quotation_opening_records',
+            'supplier_quotation_opening_lines' => 'supplier_quotation_opening_line_records',
+        ];
+    }
+
+    private static function recordsReady(): bool
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            return false;
+        }
+
+        static $ready = null;
+
+        return $ready ??= self::viewExists('supplier_quotation_records');
+    }
+
+    private static function viewExists(string $name): bool
+    {
+        return DB::selectOne(
+            'select 1 as present from information_schema.views where table_schema = database() and table_name = ? limit 1',
+            [$name],
+        ) !== null;
     }
 
     /**
@@ -170,25 +215,38 @@ class SupplierQuotationOverview
     }
 
     /**
-     * @return list<array{id: int, label: string, openings: list<array{id: int, label: string}>, used_supplier_ids: list<int>}>
+     * @return list<array{id: int, label: string, title: string, project_id: int|null, project_label: string|null, openings: list<array{id: int, label: string}>, used_supplier_ids: list<int>}>
      */
     public static function takeoffOptions(): array
     {
         return SupplierQuotationTakeoffOption::query()
-            ->orderByDesc('updated_at')
+            ->leftJoin('takeoffs', 'takeoffs.id', '=', 'supplier_quotation_takeoff_options.id')
+            ->select('supplier_quotation_takeoff_options.*', 'takeoffs.project_id')
+            ->orderByDesc('supplier_quotation_takeoff_options.updated_at')
             ->get()
             ->map(function (SupplierQuotationTakeoffOption $takeoff): array {
                 $projectLabel = trim(((filled($takeoff->project_number) ? $takeoff->project_number.' — ' : '').($takeoff->project_name ?? '')));
                 $revision = $takeoff->revision_number ? ' · Rev '.$takeoff->revision_number : '';
+                $title = trim((string) $takeoff->title.$revision) ?: 'Takeoff';
 
                 return [
                     'id' => (int) $takeoff->id,
-                    'label' => trim(($projectLabel !== '' ? $projectLabel.' · ' : '').$takeoff->title.$revision),
+                    'label' => trim(($projectLabel !== '' ? $projectLabel.' · ' : '').$title),
+                    'title' => $title,
+                    'project_id' => $takeoff->project_id ? (int) $takeoff->project_id : null,
+                    'project_label' => $projectLabel !== '' ? $projectLabel : null,
+                    'project_name' => filled($takeoff->project_name) ? (string) $takeoff->project_name : null,
+                    'project_number' => filled($takeoff->project_number) ? (string) $takeoff->project_number : null,
                     'openings' => collect($takeoff->openings ?? [])
                         ->sortBy(fn (mixed $opening): int => (int) ($opening['id'] ?? 0))
                         ->map(fn (mixed $opening): array => [
                             'id' => (int) ($opening['id'] ?? 0),
                             'label' => (string) ($opening['label'] ?? ''),
+                            'opening_type' => filled($opening['opening_type'] ?? null) ? (string) $opening['opening_type'] : null,
+                            'quantity' => filled($opening['quantity'] ?? null) ? (string) $opening['quantity'] : null,
+                            'fire_requirement' => filled($opening['fire_requirement'] ?? null) ? (string) $opening['fire_requirement'] : null,
+                            'ballistic_requirement' => filled($opening['ballistic_requirement'] ?? null) ? (string) $opening['ballistic_requirement'] : null,
+                            'scheduled_thickness' => filled($opening['scheduled_thickness'] ?? null) ? (string) $opening['scheduled_thickness'] : null,
                         ])
                         ->values()
                         ->all(),

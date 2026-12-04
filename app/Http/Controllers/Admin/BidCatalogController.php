@@ -252,6 +252,7 @@ class BidCatalogController extends Controller
                     BidTextTemplate::KIND_QUOTATION_PROPOSAL => 'Another saved quotation already uses this name.',
                     BidTextTemplate::KIND_QUOTATION_PRICING => 'Another saved pricing and conditions text already uses this name.',
                     BidTextTemplate::KIND_QUOTATION_PRICING_BASIS => 'Another saved pricing basis text already uses this name.',
+                    BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => 'Another saved supplier quotation email already uses this name.',
                     default => 'Another saved scope text already uses this name.',
                 },
             ]);
@@ -264,6 +265,15 @@ class BidCatalogController extends Controller
         ]);
 
         return back()->with('success', $this->textTemplateSavedMessage($kind, updated: true));
+    }
+
+    public function destroyTextTemplate(Request $request, BidTextTemplate $bidTextTemplate): RedirectResponse
+    {
+        $this->authorizeCatalog($request);
+        $kind = (string) $bidTextTemplate->kind;
+        $bidTextTemplate->delete();
+
+        return back()->with('success', $this->textTemplateRemovedMessage($kind));
     }
 
     public function importTextTemplate(Request $request): RedirectResponse
@@ -333,7 +343,8 @@ class BidCatalogController extends Controller
             BidAccess::canCreate($request->user())
             || BidAccess::canUpdate($request->user())
             || QuotationAccess::canCreate($request->user())
-            || QuotationAccess::canUpdate($request->user()),
+            || QuotationAccess::canUpdate($request->user())
+            || ($request->user() instanceof User && $request->user()->hasPermission('view-takeoff-pricing')),
             403,
         );
     }
@@ -379,6 +390,8 @@ class BidCatalogController extends Controller
                     ?: BidTextTemplate::DEFAULT_QUOTATION_PRICING_BODY,
                 BidTextTemplate::KIND_QUOTATION_PRICING_BASIS => BidApplicationText::sanitize(BidTextTemplate::DEFAULT_QUOTATION_PRICING_BASIS_BODY)
                     ?: BidTextTemplate::DEFAULT_QUOTATION_PRICING_BASIS_BODY,
+                BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => BidApplicationText::sanitize(BidTextTemplate::DEFAULT_SUPPLIER_QUOTATION_EMAIL_BODY)
+                    ?: BidTextTemplate::DEFAULT_SUPPLIER_QUOTATION_EMAIL_BODY,
                 default => BidApplicationText::sanitize(BidTextTemplate::DEFAULT_SCOPE_BODY)
                     ?: BidTextTemplate::DEFAULT_SCOPE_BODY,
             };
@@ -402,7 +415,20 @@ class BidCatalogController extends Controller
             BidTextTemplate::KIND_QUOTATION_PROPOSAL => "Quotation text {$action} successfully.",
             BidTextTemplate::KIND_QUOTATION_PRICING => "Pricing and conditions text {$action} successfully.",
             BidTextTemplate::KIND_QUOTATION_PRICING_BASIS => "Pricing basis text {$action} successfully.",
+            BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => "Supplier quotation email {$action} successfully.",
             default => "Scope text {$action} successfully.",
+        };
+    }
+
+    private function textTemplateRemovedMessage(string $kind): string
+    {
+        return match ($kind) {
+            BidTextTemplate::KIND_SHIPPING => 'Shipping and handling text removed.',
+            BidTextTemplate::KIND_QUOTATION_PROPOSAL => 'Quotation text removed.',
+            BidTextTemplate::KIND_QUOTATION_PRICING => 'Pricing and conditions text removed.',
+            BidTextTemplate::KIND_QUOTATION_PRICING_BASIS => 'Pricing basis text removed.',
+            BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => 'Supplier quotation email removed.',
+            default => 'Scope text removed.',
         };
     }
 
@@ -446,6 +472,13 @@ class BidCatalogController extends Controller
                     : 'Pricing basis text imported. Save it if you want to reuse it on other quotations.',
                 'textKey' => 'imported_quotation_pricing_basis_text',
                 'idKey' => 'imported_quotation_pricing_basis_text_template_id',
+            ],
+            BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => [
+                'success' => $saved
+                    ? 'Supplier quotation email imported and saved.'
+                    : 'Supplier quotation email imported. Save it if you want to reuse it.',
+                'textKey' => 'imported_supplier_quotation_email',
+                'idKey' => 'imported_supplier_quotation_email_template_id',
             ],
             default => [
                 'success' => $saved

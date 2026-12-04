@@ -10,17 +10,17 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/Components/ui/tabs';
 import { cn } from '@/lib/utils';
 import PhoneInput, { formatPhoneNumber } from '@/Components/PhoneInput';
-import RichTextEditor from '@/Components/RichTextEditor';
-import { notesToHtml } from '@/lib/notesHtml';
 import CreatableSelect from '@/Components/CreatableSelect';
+import RfqSection from '@/Pages/Admin/SupplierQuotations/Rfq';
+import { notesToHtml } from '@/lib/notesHtml';
 import OpeningLinePicker, { type OpeningLine } from '@/Pages/Admin/SupplierQuotations/OpeningLinePicker';
 import { productSummaryLine } from '@/Pages/Admin/Takeoffs/Partials/ProductPicker';
 import { money } from '@/Pages/Admin/Takeoffs/types';
 import type { CatalogProduct } from '@/Pages/Admin/Takeoffs/Partials/OpeningInclusions';
 import type { PageProps } from '@/types';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { BadgeDollarSignIcon, FileTextIcon, HistoryIcon, PlusIcon, ScrollTextIcon, Trash2Icon, type LucideIcon } from 'lucide-react';
-import { FormEvent, useState, type ReactNode } from 'react';
+import { BadgeDollarSignIcon, FileTextIcon, HistoryIcon, PlusIcon, Trash2Icon, type LucideIcon } from 'lucide-react';
+import { FormEvent, useMemo, useState, type ReactNode } from 'react';
 
 type QuoteProduct = {
     product_id: string;
@@ -28,7 +28,8 @@ type QuoteProduct = {
     notes: string;
 };
 
-type SupplierOption = { id: number; label: string; manufacturer_id: number | null };
+type SupplierEmail = { id: number; email: string; label: string; is_primary: boolean };
+type SupplierOption = { id: number; label: string; manufacturer_id: number | null; company?: string; contact?: string; email?: string; emails?: SupplierEmail[] };
 type ManufacturerOption = { id: number; name: string };
 type CatalogItem = CatalogProduct & { manufacturer_id?: number | null };
 type CompanyOption = { id: number; name: string };
@@ -64,7 +65,12 @@ type PageForm = {
 type TakeoffOption = {
     id: number;
     label: string;
-    openings?: { id: number; label: string }[];
+    title?: string;
+    project_id?: number | null;
+    project_label?: string | null;
+    project_name?: string | null;
+    project_number?: string | null;
+    openings?: { id: number; label: string; opening_type?: string | null; quantity?: string | null; fire_requirement?: string | null; ballistic_requirement?: string | null; scheduled_thickness?: string | null }[];
     used_supplier_ids?: number[];
 };
 
@@ -354,6 +360,10 @@ export default function Form({
     manufacturers: manufacturerOptions,
     selectedTakeoffId = null,
     nextQuoteNumber = '',
+    emailTemplates = [],
+    projects: availableProjects = [],
+    companyName = '',
+    sender = { name: '', title: '', phone: '', email: '' },
 }: {
     quotation: Quotation | null;
     products: CatalogProduct[];
@@ -364,6 +374,10 @@ export default function Form({
     manufacturers: ManufacturerOption[];
     selectedTakeoffId?: number | null;
     nextQuoteNumber?: string;
+    emailTemplates?: { id: number; uuid: string; name: string; body: string }[];
+    companyName?: string;
+    projects?: { id: number; name: string; project_number: string | null; label: string }[];
+    sender?: { name: string; title: string; phone: string; email: string; mailbox?: string };
 }) {
     const revisedByName = usePage<PageProps>().props.auth.user.name;
     const [suppliers, setSuppliers] = useState(supplierOptions);
@@ -389,11 +403,85 @@ export default function Form({
     const [revisionFocus, setRevisionFocus] = useState<string | null>(null);
     const [startingQuote] = useState(() => quoteFrom(quotation, nextQuoteNumber, revisedByName));
     const [activeQuote, setActiveQuote] = useState(startingQuote.clientKey);
+    const startingTakeoffId = quotation?.takeoff_id ? String(quotation.takeoff_id) : (selectedTakeoffId ? String(selectedTakeoffId) : '');
+    const startingTakeoff = takeoffs.find((item) => String(item.id) === startingTakeoffId);
+    const [projectId, setProjectId] = useState(startingTakeoff?.project_id != null ? String(startingTakeoff.project_id) : (startingTakeoff ? 'none' : ''));
     const form = useForm<PageForm>({
-        takeoff_id: quotation?.takeoff_id ? String(quotation.takeoff_id) : (selectedTakeoffId ? String(selectedTakeoffId) : ''),
+        takeoff_id: startingTakeoffId,
         quotes: [startingQuote],
     });
     const errors = form.errors as Record<string, string | undefined>;
+    const projects = useMemo(() => {
+        const rows = new Map<string, { id: string; label: string; name: string; project_number: string }>();
+
+        availableProjects.forEach((project) => {
+            rows.set(String(project.id), {
+                id: String(project.id),
+                label: project.label,
+                name: project.name,
+                project_number: project.project_number ?? '',
+            });
+        });
+
+        takeoffs.forEach((takeoff) => {
+            if (takeoff.project_id == null || rows.has(String(takeoff.project_id))) {
+                return;
+            }
+
+            rows.set(String(takeoff.project_id), {
+                id: String(takeoff.project_id),
+                label: takeoff.project_label || takeoff.project_name || 'Project',
+                name: takeoff.project_name ?? '',
+                project_number: takeoff.project_number ?? '',
+            });
+        });
+
+        return [...rows.values()].sort((left, right) => left.label.localeCompare(right.label));
+    }, [availableProjects, takeoffs]);
+    const hasUnassignedTakeoff = takeoffs.some((takeoff) => takeoff.project_id == null);
+    const projectTakeoffs = takeoffs.filter((takeoff) => (
+        projectId === 'none'
+            ? takeoff.project_id == null
+            : projectId !== '' && String(takeoff.project_id ?? '') === projectId
+    ));
+
+    const applyTakeoff = (takeoffId: string) => {
+        const used = new Set((takeoffs.find((item) => String(item.id) === takeoffId)?.used_supplier_ids ?? []).map(String));
+
+        if (quotation && String(quotation.takeoff_id) === takeoffId && quotation.contact_id) {
+            used.delete(String(quotation.contact_id));
+        }
+
+        form.setData((current) => ({
+            ...current,
+            takeoff_id: takeoffId,
+            quotes: current.quotes.map((quote) => ({
+                ...quote,
+                opening_ids: takeoffId === current.takeoff_id ? quote.opening_ids : [],
+                opening_lines: takeoffId === current.takeoff_id ? quote.opening_lines : [],
+                contact_id: used.has(quote.contact_id) ? '' : quote.contact_id,
+            })),
+        }));
+    };
+
+    const chooseProject = (nextProjectId: string) => {
+        setProjectId(nextProjectId);
+        const matches = nextProjectId === ''
+            ? []
+            : takeoffs.filter((takeoff) => (
+                nextProjectId === 'none'
+                    ? takeoff.project_id == null
+                    : String(takeoff.project_id ?? '') === nextProjectId
+            ));
+        const currentStillMatches = matches.some((takeoff) => String(takeoff.id) === form.data.takeoff_id);
+        const nextTakeoffId = currentStillMatches
+            ? form.data.takeoff_id
+            : (matches[0] ? String(matches[0].id) : '');
+
+        if (nextTakeoffId !== form.data.takeoff_id) {
+            applyTakeoff(nextTakeoffId);
+        }
+    };
 
     const manufacturerIdFor = (contactId: string): number | null => suppliers.find((supplier) => String(supplier.id) === contactId)?.manufacturer_id ?? null;
 
@@ -814,8 +902,8 @@ export default function Form({
                 <div className="w-full px-4 sm:px-6 lg:px-8">
                     <Card className="shadow-sm">
                         <CardHeader>
-                            <CardTitle>Takeoff</CardTitle>
-                            <CardDescription>One takeoff holds every supplier quotation for that project. Each quote opens in its own tab.</CardDescription>
+                            <CardTitle>Project</CardTitle>
+                            <CardDescription>Choose the project by name. A takeoff is optional when you are only sending a quotation request.</CardDescription>
                         </CardHeader>
                         <CardContent>
                             <form onSubmit={submit} className="flex w-full min-w-0 flex-col gap-6 pb-28">
@@ -824,37 +912,46 @@ export default function Form({
                                     saveLabel={form.processing ? 'Saving…' : 'Save quotation'}
                                     disabled={form.processing}
                                 />
-                                <div className="w-full">
-                                    <InputLabel className={sectionTones.emerald.title} value="Takeoff" />
-                                    <select
-                                        className="mt-1 h-14 w-full rounded-md border-input bg-background px-3 text-base leading-normal text-foreground shadow-sm"
-                                        value={form.data.takeoff_id}
-                                        onChange={(event) => {
-                                            const takeoffId = event.target.value;
-                                            const used = new Set((takeoffs.find((item) => String(item.id) === takeoffId)?.used_supplier_ids ?? []).map(String));
-
-                                            if (quotation && String(quotation.takeoff_id) === takeoffId && quotation.contact_id) {
-                                                used.delete(String(quotation.contact_id));
-                                            }
-
-                                            form.setData((current) => ({
-                                                ...current,
-                                                takeoff_id: takeoffId,
-                                                quotes: current.quotes.map((quote) => ({
-                                                    ...quote,
-                                                    opening_ids: [],
-                                                    opening_lines: [],
-                                                    contact_id: used.has(quote.contact_id) ? '' : quote.contact_id,
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div>
+                                        <CreatableSelect
+                                            id="supplier-quotation-project"
+                                            label="Project"
+                                            value={projectId}
+                                            allowCreate={false}
+                                            entityLabel="project"
+                                            placeholder="Search projects"
+                                            hint="Type a project name or number. If that project has a takeoff, it is selected for you."
+                                            options={[
+                                                ...projects.map((project) => ({
+                                                    id: project.id,
+                                                    name: project.label,
                                                 })),
-                                            }));
-                                        }}
-                                    >
-                                        <option value="">Select a takeoff</option>
-                                        {takeoffs.map((takeoff) => (
-                                            <option key={takeoff.id} value={takeoff.id}>{takeoff.label}</option>
-                                        ))}
-                                    </select>
-                                    <InputError message={errors.takeoff_id} />
+                                                ...(hasUnassignedTakeoff ? [{ id: 'none', name: 'No project' }] : []),
+                                            ]}
+                                            onChange={(id) => chooseProject(id)}
+                                        />
+                                    </div>
+                                    <div>
+                                        <CreatableSelect
+                                            id="supplier-quotation-takeoff"
+                                            label="Takeoff"
+                                            value={form.data.takeoff_id}
+                                            allowCreate={false}
+                                            disabled={projectId === ''}
+                                            entityLabel="takeoff"
+                                            placeholder={projectId === '' ? 'Select a project first' : (projectTakeoffs.length === 0 ? 'No takeoff yet' : 'Search takeoffs')}
+                                            options={projectTakeoffs.map((takeoff) => ({
+                                                id: takeoff.id,
+                                                name: takeoff.title || takeoff.label,
+                                            }))}
+                                            onChange={(id) => applyTakeoff(id)}
+                                        />
+                                        {projectId !== '' && projectId !== 'none' && projectTakeoffs.length === 0 ? (
+                                            <p className="mt-1 text-sm text-muted-foreground">This project has no takeoff. You can still send the quotation request.</p>
+                                        ) : null}
+                                        <InputError message={errors.takeoff_id} />
+                                    </div>
                                 </div>
                                 <Tabs value={activeQuote} onValueChange={setActiveQuote}>
                                     <div className="flex items-center justify-between gap-3">
@@ -981,7 +1078,7 @@ export default function Form({
                                                             const takeoffOpenings = takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.openings ?? [];
                                                             const allSelected = takeoffOpenings.length > 0 && takeoffOpenings.every((opening) => quote.opening_ids.includes(String(opening.id)));
 
-                                                            if (!quote.contact_id || takeoffOpenings.length === 0) {
+                                                            if (takeoffOpenings.length === 0) {
                                                                 return null;
                                                             }
 
@@ -998,12 +1095,8 @@ export default function Form({
                                                     {(() => {
                                                         const takeoffOpenings = takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.openings ?? [];
 
-                                                        if (!quote.contact_id) {
-                                                            return <p className="mt-2 text-sm text-muted-foreground">Select a supplier first.</p>;
-                                                        }
-
                                                         if (!form.data.takeoff_id) {
-                                                            return <p className="mt-2 text-sm text-muted-foreground">Select a takeoff first.</p>;
+                                                            return <p className="mt-2 text-sm text-muted-foreground">{projectId === '' ? 'Select a project first.' : 'Select a takeoff first.'}</p>;
                                                         }
 
                                                         if (takeoffOpenings.length === 0) {
@@ -1167,27 +1260,92 @@ export default function Form({
                                                 ))}
                                             </div>
                                         </Section>
-                                        <Section title="Scope" icon={ScrollTextIcon} tone="amber">
-                                            <div className="grid gap-4">
-                                                <div>
-                                                    <InputLabel className={sectionTones.amber.title} value="Included scope" />
-                                                    <RichTextEditor id={`quote-scope-${quoteIndex}`} compact showPlaceholders={false} value={quote.included_scope} onChange={(html) => patchQuote(quoteIndex, { included_scope: html })} />
-                                                </div>
-                                                <div>
-                                                    <InputLabel className={sectionTones.amber.title} value="Exclusions" />
-                                                    <RichTextEditor id={`quote-exclusions-${quoteIndex}`} compact showPlaceholders={false} value={quote.exclusions} onChange={(html) => patchQuote(quoteIndex, { exclusions: html })} />
-                                                </div>
-                                                <div>
-                                                    <InputLabel className={sectionTones.amber.title} value="Pricing notes" />
-                                                    <RichTextEditor id={`quote-notes-${quoteIndex}`} compact showPlaceholders={false} value={quote.pricing_notes} onChange={(html) => patchQuote(quoteIndex, { pricing_notes: html })} />
-                                                </div>
-                                            </div>
-                                        </Section>
                                         </div>
                                     </TabsContent>
                                     ))}
                                 </Tabs>
                             </form>
+                            <RfqSection
+                                sender={sender}
+                                companyName={companyName}
+                                templates={emailTemplates}
+                                details={(() => {
+                                    const quote = form.data.quotes.find((item) => item.clientKey === activeQuote) ?? form.data.quotes[0];
+                                    const selectedTakeoff = takeoffs.find((item) => String(item.id) === form.data.takeoff_id);
+                                    const selectedIds = new Set(quote?.opening_ids ?? []);
+                                    const quoteIndex = Math.max(0, form.data.quotes.findIndex((item) => item.clientKey === (quote?.clientKey ?? '')));
+                                    const supplierProducts = productsFor(quote?.contact_id ?? '');
+                                    const assigned = (quote?.opening_lines ?? []).filter((line) => selectedIds.has(line.opening_id) && (line.product_id || line.service_id));
+
+                                    return {
+                                        scope: quote?.included_scope ?? '',
+                                        exclusions: quote?.exclusions ?? '',
+                                        notes: quote?.pricing_notes ?? '',
+                                        openings: (selectedTakeoff?.openings ?? []).flatMap((opening) => {
+                                            const items = assigned
+                                                .filter((line) => line.opening_id === String(opening.id))
+                                                .map((line) => {
+                                                    if (line.product_id) {
+                                                        const product = supplierProducts.find((item) => String(item.id) === line.product_id)
+                                                            ?? catalog.find((item) => String(item.id) === line.product_id);
+
+                                                        return { kind: 'Product' as const, productId: line.product_id, label: product ? productSummaryLine(product) : 'Product', price: line.unit_price, notes: line.notes ?? '' };
+                                                    }
+
+                                                    const service = serviceOptions.find((item) => String(item.id) === line.service_id);
+
+                                                    return { kind: 'Service' as const, productId: '', label: service?.name || 'Service', price: line.unit_price, notes: line.notes ?? '' };
+                                                });
+
+                                            return items.length === 0 ? [] : [{ ...opening, items }];
+                                        }),
+                                        onScope: (value: string) => patchQuote(quoteIndex, { included_scope: value }),
+                                        onExclusions: (value: string) => patchQuote(quoteIndex, { exclusions: value }),
+                                        onNotes: (value: string) => patchQuote(quoteIndex, { pricing_notes: value }),
+                                        onAttachProducts: (items: { productId: string; price: string; notes: string }[]) => {
+                                            const current = form.data.quotes[quoteIndex];
+                                            const seen = new Set((current?.products ?? []).map((product) => product.product_id));
+                                            const added = items.filter((item) => item.productId !== '' && !seen.has(item.productId));
+
+                                            if (!current || added.length === 0) {
+                                                return 0;
+                                            }
+
+                                            patchQuote(quoteIndex, {
+                                                products: [
+                                                    ...current.products,
+                                                    ...added.map((item) => ({ product_id: item.productId, unit_price: item.price, notes: item.notes })),
+                                                ],
+                                            });
+
+                                            return added.length;
+                                        },
+                                    };
+                                })()}
+                                supplier={(() => {
+                                    const quote = form.data.quotes.find((item) => item.clientKey === activeQuote) ?? form.data.quotes[0];
+                                    const chosen = suppliers.find((item) => String(item.id) === quote?.contact_id);
+
+                                    return {
+                                        company: chosen?.company || chosen?.label || quotation?.supplier_name || '',
+                                        contact: chosen?.contact || '',
+                                        email: chosen?.email || '',
+                                        emails: chosen?.emails ?? [],
+                                    };
+                                })()}
+                                quotationUuid={quotation?.uuid ?? null}
+                                quotationFile={quotation?.file_url ? { name: quotation.original_filename || 'supplier-quotation.pdf', url: quotation.file_url } : null}
+                                pendingFile={form.data.quotes.find((item) => item.clientKey === activeQuote)?.file ?? form.data.quotes[0]?.file ?? null}
+                                values={{
+                                    project_name: takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.project_name || projects.find((project) => project.id === projectId)?.name || '',
+                                    project_number: takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.project_number || projects.find((project) => project.id === projectId)?.project_number || '',
+                                    takeoff: takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.title ?? '',
+                                    supplier: quotation?.supplier_name || suppliers.find((supplier) => String(supplier.id) === form.data.quotes[0]?.contact_id)?.label || '',
+                                    quote_number: quotation?.quote_number || form.data.quotes[0]?.quote_number || '',
+                                    quote_date: quotation?.quote_date || form.data.quotes[0]?.quote_date || '',
+                                    expires_at: quotation?.expires_at || form.data.quotes[0]?.expires_at || '',
+                                }}
+                            />
                         </CardContent>
                     </Card>
                 </div>

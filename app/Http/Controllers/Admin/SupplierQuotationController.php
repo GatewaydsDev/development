@@ -2,11 +2,15 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exceptions\MicrosoftGraphException;
 use App\Http\Controllers\Controller;
+use App\Models\BidTextTemplate;
+use App\Models\Company;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\ContactDirectory\ContactDirectoryContact;
 use App\Models\Manufacturer;
 use App\Models\Product;
+use App\Models\Project;
 use App\Models\Service;
 use App\Models\SupplierQuotation;
 use App\Models\SupplierQuotationOpeningLine;
@@ -15,6 +19,11 @@ use App\Models\Takeoff;
 use App\Models\TakeoffOpening;
 use App\Models\SupplierQuotationItem;
 use App\Models\User;
+use App\Models\UserLevel;
+use App\Services\MicrosoftGraphMailService;
+use App\Support\BidApplicationText;
+use App\Support\MailboxComposition;
+use App\Support\ProjectAccess;
 use App\Support\SupplierQuotationOverview;
 use App\Support\SupplierQuotationPdfReader;
 use App\Support\TakeoffPdfScope;
@@ -113,6 +122,7 @@ class SupplierQuotationController extends Controller
             'products' => $this->products(),
             'services' => $this->services(),
             'takeoffs' => $this->takeoffs(),
+            'projects' => $this->projectChoices($request->user()),
             'suppliers' => $this->suppliers(),
             'companies' => $this->companies(),
             'manufacturers' => $this->manufacturers(),
@@ -120,6 +130,7 @@ class SupplierQuotationController extends Controller
                 ? null
                 : Takeoff::query()->where('uuid', $takeoffUuid)->value('id'),
             'nextQuoteNumber' => SupplierQuotation::nextNumber(),
+            ...$this->emailProps($request->user()),
         ]);
     }
 
@@ -166,11 +177,13 @@ class SupplierQuotationController extends Controller
             'products' => $this->products(),
             'services' => $this->services(),
             'takeoffs' => $this->takeoffs(),
+            'projects' => $this->projectChoices(request()->user()),
             'suppliers' => $this->suppliers($supplierQuotation->contact_id),
             'companies' => $this->companies(),
             'manufacturers' => $this->manufacturers(),
             'selectedTakeoffId' => $supplierQuotation->takeoff_id,
             'nextQuoteNumber' => SupplierQuotation::nextNumber(),
+            ...$this->emailProps(request()->user()),
         ]);
     }
 
@@ -208,6 +221,132 @@ class SupplierQuotationController extends Controller
         return redirect()
             ->route('admin.supplier-quotations.index')
             ->with('success', 'Supplier quotation updated.');
+    }
+
+    public function emailSales(Request $request, SupplierQuotation $supplierQuotation, MicrosoftGraphMailService $graph): RedirectResponse
+    {
+        $sender = $request->user();
+        abort_unless($sender instanceof User, 403);
+
+        $data = $request->validate([
+            'subject' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:250000'],
+            'attach_file' => ['nullable', 'boolean'],
+        ]);
+
+        $supplierQuotation->load(['takeoff.project:id,name,project_number', 'supplier.company:id,name']);
+        $attachments = $request->boolean('attach_file')
+            ? $this->quotationAttachment($supplierQuotation)
+            : [];
+
+        $this->deliverSalesMail(
+            $sender,
+            $graph,
+            $supplierQuotation->takeoff?->project,
+            $supplierQuotation,
+            $data['subject'],
+            $data['body'],
+            $attachments,
+        );
+
+        return back()->with('success', 'The quotation was sent to the sales team.');
+    }
+
+    public function requestEmail(Request $request, MicrosoftGraphMailService $graph): RedirectResponse
+    {
+        $sender = $request->user();
+        abort_unless($sender instanceof User, 403);
+
+        $data = $request->validate([
+            'project_id' => ['required', 'integer', 'exists:projects,id'],
+            'subject' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:250000'],
+        ]);
+
+        $project = Project::query()->findOrFail($data['project_id']);
+        abort_unless(ProjectAccess::canOpen($sender, $project), 403);
+
+        $this->deliverSalesMail($sender, $graph, $project, null, $data['subject'], $data['body'], []);
+
+        return back()->with('success', 'The quotation request was sent to the sales team.');
+    }
+
+    public function sendRequest(Request $request, MicrosoftGraphMailService $graph): RedirectResponse
+    {
+        $sender = $request->user();
+        abort_unless($sender instanceof User, 403);
+
+        $data = $request->validate([
+            'subject' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:250000'],
+            'recipients' => ['required', 'array', 'min:1'],
+            'recipients.*' => ['required', 'email:filter', 'max:255'],
+            'files' => ['nullable', 'array'],
+            'files.*' => ['file', 'max:'.config('takeoffs.max_kilobytes')],
+            'quotation' => ['nullable', 'uuid'],
+        ]);
+
+        $recipients = collect($data['recipients'])
+            ->map(fn (mixed $email): string => strtolower(trim((string) $email)))
+            ->filter(fn (string $email): bool => $email !== '')
+            ->unique()
+            ->values()
+            ->all();
+
+        $attachments = [];
+
+        foreach ($request->file('files', []) as $file) {
+            if (! $file instanceof UploadedFile) {
+                continue;
+            }
+
+            $bytes = $file->get();
+            $attachments[] = [
+                'name' => $file->getClientOriginalName() ?: 'attachment',
+                'contentType' => $file->getMimeType() ?: 'application/octet-stream',
+                'bytes' => is_string($bytes) ? $bytes : '',
+            ];
+        }
+
+        $quotationId = trim((string) ($data['quotation'] ?? ''));
+
+        if ($quotationId !== '') {
+            $quotation = SupplierQuotation::query()->where('uuid', $quotationId)->first();
+
+            if ($quotation instanceof SupplierQuotation) {
+                $attachments = [...$this->quotationAttachment($quotation), ...$attachments];
+            }
+        }
+
+        $total = array_sum(array_map(fn (array $file): int => strlen($file['bytes']), $attachments));
+
+        if ($total > 3_500_000) {
+            throw ValidationException::withMessages([
+                'files' => 'The attached files are too large to send.',
+            ]);
+        }
+
+        $composed = app(MailboxComposition::class)->apply($sender, $data['body'], 'Text', $attachments);
+
+        try {
+            $graph->actingAs($sender)->sendComposed(
+                '',
+                $recipients,
+                $data['subject'],
+                $composed['content'],
+                $composed['type'],
+                [],
+                [],
+                'normal',
+                $composed['attachments'],
+            );
+        } catch (MicrosoftGraphException $exception) {
+            throw ValidationException::withMessages([
+                'body' => $exception->getMessage(),
+            ]);
+        }
+
+        return back()->with('success', 'The request was sent from your Microsoft 365 mailbox.');
     }
 
     public function destroy(SupplierQuotation $supplierQuotation): RedirectResponse
@@ -1133,7 +1272,11 @@ class SupplierQuotationController extends Controller
     private function suppliers(?int $includeId = null): array
     {
         return ContactDirectoryContact::query()
-            ->with('company:id,name', 'manufacturer:id,name')
+            ->with([
+                'company:id,name',
+                'manufacturer:id,name',
+                'emailAddresses:id,contact_id,email_address,label,is_primary',
+            ])
             ->where('contact_type', 'supplier')
             ->where(function ($query) use ($includeId): void {
                 $query->where('is_active', true);
@@ -1170,10 +1313,26 @@ class SupplierQuotationController extends Controller
      */
     private function supplierOption(ContactDirectoryContact $contact): array
     {
+        $company = trim((string) $contact->supplier_name) ?: trim((string) $contact->company?->name);
+        $emails = $contact->emailAddresses
+            ->sortBy(fn ($email): string => sprintf('%d-%08d', $email->is_primary ? 0 : 1, $email->id))
+            ->map(fn ($email): array => [
+                'id' => $email->id,
+                'email' => (string) $email->email_address,
+                'label' => (string) ($email->label ?? ''),
+                'is_primary' => (bool) $email->is_primary,
+            ])
+            ->values()
+            ->all();
+
         return [
             'id' => $contact->id,
             'label' => $contact->supplierLabel(),
             'manufacturer_id' => $contact->manufacturer_id,
+            'company' => $company,
+            'contact' => $contact->fullName(),
+            'email' => (string) ($emails[0]['email'] ?? ''),
+            'emails' => $emails,
         ];
     }
 
@@ -1217,6 +1376,207 @@ class SupplierQuotationController extends Controller
     }
 
     /**
+     * @return array{emailTemplates: list<array{id: int, uuid: string, name: string, body: string}>, salesTeam: list<array{name: string, email: string}>, sender: array{name: string, title: string, phone: string, email: string}}
+     */
+    private function emailProps(?User $sender): array
+    {
+        return [
+            'sender' => [
+                'name' => (string) ($sender?->name ?? ''),
+                'title' => (string) ($sender?->job_title ?? ''),
+                'phone' => (string) ($sender?->phones()->value('phone') ?? ''),
+                'email' => (string) ($sender?->email ?? ''),
+                'mailbox' => (string) ($sender?->microsoft_mailbox ?? ''),
+            ],
+            'companyName' => $this->companyDisplayName(),
+            'emailTemplates' => BidTextTemplate::query()
+                ->where('kind', BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL)
+                ->orderBy('name')
+                ->get(['id', 'uuid', 'name', 'body'])
+                ->map(fn (BidTextTemplate $template): array => [
+                    'id' => $template->id,
+                    'uuid' => $template->uuid,
+                    'name' => $template->name,
+                    'body' => $template->body,
+                ])
+                ->values()
+                ->all(),
+            'salesTeam' => $this->salesRecipients($sender instanceof User ? $sender : null, withNames: true),
+        ];
+    }
+
+    private function companyDisplayName(): string
+    {
+        $company = Company::query()->where('is_active', true)->latest('id')->first(['name', 'legal_name']);
+        $legal = trim((string) ($company?->legal_name ?? ''));
+        $name = trim((string) ($company?->name ?? ''));
+
+        return $legal !== '' ? $legal : ($name !== '' ? $name : 'Gateway Door Systems LLC');
+    }
+
+    /**
+     * @return list<string>|list<array{name: string, email: string}>
+     */
+    private function salesRecipients(?User $sender, bool $withNames = false): array
+    {
+        $mailbox = strtolower(trim((string) ($sender?->microsoft_mailbox ?? '')));
+
+        return User::query()
+            ->with('emails:id,user_id,email,is_primary')
+            ->whereHas('level', fn ($query) => $query->where('name', UserLevel::SUPER_SALES_MANAGER))
+            ->orderBy('name')
+            ->get()
+            ->map(function (User $user) use ($mailbox, $withNames): array|string|null {
+                $email = strtolower(trim((string) (
+                    $user->emails->firstWhere('is_primary', true)?->email
+                    ?: $user->emails->first()?->email
+                    ?: $user->email
+                )));
+
+                if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false || $email === $mailbox) {
+                    return null;
+                }
+
+                return $withNames ? ['name' => $user->name, 'email' => $email] : $email;
+            })
+            ->filter()
+            ->unique(fn (array|string $recipient): string => is_array($recipient) ? $recipient['email'] : $recipient)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  list<array{name: string, contentType: string, bytes: string}>  $attachments
+     */
+    private function deliverSalesMail(
+        User $sender,
+        MicrosoftGraphMailService $graph,
+        ?Project $project,
+        ?SupplierQuotation $quotation,
+        string $subject,
+        string $body,
+        array $attachments,
+    ): void {
+        $subject = $this->fillSalesMail($subject, $project, $quotation);
+        $body = BidApplicationText::sanitize($this->fillSalesMail($body, $project, $quotation));
+
+        if ($subject === '' || $body === null) {
+            throw ValidationException::withMessages([
+                'body' => 'Write the email before sending it.',
+            ]);
+        }
+
+        preg_match_all('/\{\{\s*([a-z0-9_]+)\s*\}\}/i', $subject.' '.$body, $leftover);
+        $tokens = array_values(array_unique($leftover[1] ?? []));
+
+        if ($tokens !== []) {
+            throw ValidationException::withMessages([
+                'body' => 'Fill in or remove these placeholders before sending: {{'.implode('}}, {{', $tokens).'}}',
+            ]);
+        }
+
+        $recipients = $this->salesRecipients($sender);
+
+        if ($recipients === []) {
+            throw ValidationException::withMessages([
+                'body' => 'The sales team has no email address to receive this quotation.',
+            ]);
+        }
+
+        $composed = app(MailboxComposition::class)->apply($sender, $body, 'HTML', $attachments);
+
+        try {
+            $graph->actingAs($sender)->sendComposed(
+                '',
+                $recipients,
+                $subject,
+                $composed['content'],
+                $composed['type'],
+                [],
+                [],
+                'normal',
+                $composed['attachments'],
+            );
+        } catch (MicrosoftGraphException $exception) {
+            throw ValidationException::withMessages([
+                'body' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    private function fillSalesMail(string $text, ?Project $project, ?SupplierQuotation $quotation = null): string
+    {
+        return trim(strtr($text, [
+            '{{project_name}}' => (string) ($project?->name ?? ''),
+            '{{project_number}}' => (string) ($project?->project_number ?? ''),
+            '{{takeoff}}' => (string) ($quotation?->takeoff?->title ?? ''),
+            '{{supplier}}' => (string) ($quotation ? ($quotation->supplier?->supplierLabel() ?: $quotation->supplier_name) : ''),
+            '{{quote_number}}' => (string) ($quotation?->quote_number ?? ''),
+            '{{quote_date}}' => $quotation?->quote_date?->format('m/d/Y') ?? '',
+            '{{expires_at}}' => $quotation?->expires_at?->format('m/d/Y') ?? '',
+        ]));
+    }
+
+    /**
+     * @return list<array{id: int, name: string, project_number: string|null, label: string}>
+     */
+    private function projectChoices(mixed $user): array
+    {
+        $query = Project::query()->orderBy('name');
+
+        if ($user instanceof User) {
+            ProjectAccess::limitToAccessible($query, $user);
+        }
+
+        return $query
+            ->get(['id', 'name', 'project_number'])
+            ->map(function (Project $project): array {
+                $label = trim(($project->project_number ? $project->project_number.' — ' : '').$project->name);
+
+                return [
+                    'id' => $project->id,
+                    'name' => $project->name,
+                    'project_number' => $project->project_number,
+                    'label' => $label !== '' ? $label : 'Project',
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<array{name: string, contentType: string, bytes: string}>
+     */
+    private function quotationAttachment(SupplierQuotation $quotation): array
+    {
+        if (! is_string($quotation->storage_path) || $quotation->storage_path === '') {
+            return [];
+        }
+
+        $disk = Storage::disk(config('takeoffs.disk'));
+
+        if (! $disk->exists($quotation->storage_path)) {
+            throw ValidationException::withMessages([
+                'body' => 'The quotation file is no longer on file.',
+            ]);
+        }
+
+        $bytes = $disk->get($quotation->storage_path);
+
+        if (! is_string($bytes) || strlen($bytes) > 3_500_000) {
+            throw ValidationException::withMessages([
+                'body' => 'The quotation file is too large to attach. Uncheck the file and send the message.',
+            ]);
+        }
+
+        return [[
+            'name' => $quotation->original_filename ?: 'supplier-quotation.pdf',
+            'contentType' => 'application/pdf',
+            'bytes' => $bytes,
+        ]];
+    }
+
+    /**
      * @return list<array{id: int, label: string}>
      */
     private function takeoffs(): array
@@ -1228,7 +1588,7 @@ class SupplierQuotationController extends Controller
         return Takeoff::query()
             ->with([
                 'project:id,name,project_number',
-                'openings:id,takeoff_id,tag,opening_type',
+                'openings:id,takeoff_id,tag,opening_type,quantity,fire_requirement,ballistic_requirement,scheduled_thickness',
                 'supplierQuotations' => fn ($query) => $query->reorder()->select('id', 'takeoff_id', 'contact_id'),
             ])
             ->orderByDesc('updated_at')
@@ -1237,15 +1597,26 @@ class SupplierQuotationController extends Controller
                 $project = $takeoff->project;
                 $projectLabel = trim(($project?->project_number ? $project->project_number.' — ' : '').($project?->name ?? ''));
                 $revision = $takeoff->revision_number ? ' · Rev '.$takeoff->revision_number : '';
+                $title = trim((string) $takeoff->title.$revision) ?: 'Takeoff';
 
                 return [
                     'id' => $takeoff->id,
-                    'label' => trim(($projectLabel !== '' ? $projectLabel.' · ' : '').$takeoff->title.$revision),
+                    'label' => trim(($projectLabel !== '' ? $projectLabel.' · ' : '').$title),
+                    'title' => $title,
+                    'project_id' => $project?->id ? (int) $project->id : null,
+                    'project_label' => $projectLabel !== '' ? $projectLabel : null,
+                    'project_name' => filled($project?->name) ? (string) $project->name : null,
+                    'project_number' => filled($project?->project_number) ? (string) $project->project_number : null,
                     'openings' => $takeoff->openings
                         ->sortBy(fn (TakeoffOpening $opening): int => (int) $opening->id)
                         ->map(fn (TakeoffOpening $opening): array => [
                             'id' => $opening->id,
                             'label' => $opening->label().' · '.ucfirst((string) $opening->opening_type),
+                            'opening_type' => (string) $opening->opening_type,
+                            'quantity' => $opening->quantity !== null ? (string) $opening->quantity : null,
+                            'fire_requirement' => filled($opening->fire_requirement) ? (string) $opening->fire_requirement : null,
+                            'ballistic_requirement' => filled($opening->ballistic_requirement) ? (string) $opening->ballistic_requirement : null,
+                            'scheduled_thickness' => filled($opening->scheduled_thickness) ? (string) $opening->scheduled_thickness : null,
                         ])
                         ->values()
                         ->all(),

@@ -15,7 +15,7 @@ import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { Head, Link, router } from '@inertiajs/react';
 import { cn } from '@/lib/utils';
-import { PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { MailIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import ActionHint from '@/Components/ActionHint';
 import { money } from '@/Pages/Admin/Takeoffs/types';
@@ -187,6 +187,13 @@ export default function Index({ filters, takeoffs }: { filters: { search: string
                                                 </div>
                                             </dl>
                                             <div className="flex shrink-0 gap-1">
+                                                <ActionHint hint="Request for quote">
+                                                    <Button asChild variant="outline" size="icon" className="size-8 rounded-lg">
+                                                        <Link href={`${route('admin.supplier-quotations.edit', quotation.uuid)}#supplier-rfq`} aria-label={`Request a quote for ${quotation.supplier_name}`}>
+                                                            <MailIcon className="size-4" />
+                                                        </Link>
+                                                    </Button>
+                                                </ActionHint>
                                                 <ActionHint hint="Edit quote">
                                                     <Button asChild variant="outline" size="icon" className="size-8 rounded-lg">
                                                         <Link href={route('admin.supplier-quotations.edit', quotation.uuid)} aria-label={`Edit ${quotation.supplier_name}`}>
