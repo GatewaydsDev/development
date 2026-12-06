@@ -2551,12 +2551,27 @@ test('a takeoff can hold supplier quotations from different suppliers', function
         'products' => [
             ['product_id' => $product->id, 'unit_price' => '1600.00'],
         ],
+        'opening_ids' => [$opening->id],
+        'opening_lines' => [
+            ['opening_id' => $opening->id, 'product_id' => $product->id, 'unit_price' => '1600.00'],
+        ],
     ])->assertRedirect(route('admin.supplier-quotations.index'));
 
     expect($krieger->fresh()->supplier_name)->toBe('Krieger')
         ->and($krieger->fresh()->contact_id)->toBe($kriegerContact->id)
         ->and($krieger->fresh()->takeoff_id)->toBe($takeoff->id)
-        ->and($krieger->fresh()->items)->toHaveCount(1);
+        ->and($krieger->fresh()->items)->toHaveCount(1)
+        ->and($krieger->fresh()->openingLines)->toHaveCount(1)
+        ->and($krieger->fresh()->openingLines->first()->product_id)->toBe($product->id);
+
+    $this->actingAs($admin)->get(route('admin.supplier-quotations.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('takeoffs.data', function ($rows): bool {
+            return collect($rows)->contains(fn ($row): bool => collect($row['quotes'] ?? [])->contains(
+                fn ($quote): bool => collect($quote['product_names'] ?? [])->contains('RF door leaf')
+                    && collect($quote['openings'] ?? [])->contains(fn ($opening): bool => collect($opening['products'] ?? [])->contains('RF door leaf')),
+            ));
+        }));
 
     $this->actingAs($admin)->delete(route('admin.supplier-quotations.destroy', $krieger))
         ->assertRedirect()
@@ -3390,4 +3405,53 @@ test('a supplier request is sent from the signed-in microsoft 365 mailbox', func
             && $to === ['sales@krieger.example']
             && ($message['subject'] ?? '') === 'Material quote';
     });
+});
+
+test('a sent supplier request is listed under the quotation', function () {
+    $admin = takeoffUser();
+    $admin->forceFill(['microsoft_mailbox' => 'ricardo@gateway-ds.com', 'name' => 'Ricardo Scarpim'])->save();
+    $project = Project::create([
+        'name' => 'North wing',
+        'project_number' => 'P-44',
+        'priority' => 'normal',
+        'created_by' => $admin->id,
+    ]);
+    $takeoff = takeoffRecord($admin, $project);
+    $quotation = SupplierQuotation::query()->create([
+        'takeoff_id' => $takeoff->id,
+        'supplier_name' => 'Krieger',
+        'quote_number' => 'Q-100',
+        'created_by' => $admin->id,
+    ]);
+
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        return Http::response([], 202);
+    });
+
+    $this->actingAs($admin)
+        ->post(route('admin.supplier-quotations.send'), [
+            'subject' => 'Material quote',
+            'body' => 'Please quote the doors.',
+            'recipients' => ['sales@krieger.example'],
+            'quotation' => $quotation->uuid,
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    $this->actingAs($admin)
+        ->get(route('admin.supplier-quotations.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('takeoffs.data.0.quotes.0.sends.0.recipient', 'sales@krieger.example')
+            ->where('takeoffs.data.0.quotes.0.sends.0.subject', 'Material quote')
+            ->where('takeoffs.data.0.quotes.0.sends.0.sender', 'Ricardo Scarpim'));
 });

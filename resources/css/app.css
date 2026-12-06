@@ -1050,15 +1050,15 @@
   .rich-text-content td {
     position: relative;
     min-width: 3rem;
-    border: 1px solid #d1d5db;
+    border: 1px solid var(--border);
     padding: 0.45rem 0.6rem;
     vertical-align: middle;
     text-align: left;
   }
 
   .rich-text-content td {
-    color: #111827;
-    background-color: #ffffff;
+    color: var(--foreground);
+    background-color: var(--card);
   }
 
   .rich-text-content [data-position-canvas] td,
@@ -1072,7 +1072,7 @@
   }
 
   .rich-text-content tr:nth-child(even of tr:has(td)) td {
-    background-color: #f3f4f6;
+    background-color: color-mix(in srgb, var(--muted) 70%, var(--card));
   }
 
   .rich-text-content th p,

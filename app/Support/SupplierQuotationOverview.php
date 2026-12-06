@@ -96,8 +96,11 @@ class SupplierQuotationOverview
                 ->whereIn('takeoff_id', $ids)
                 ->get()
                 ->groupBy(fn (SupplierQuotationForm $row): int => (int) $row->takeoff_id);
+        $lines = SupplierQuotationOpeningLine::groupedFor(
+            $quotes->flatten(1)->map(fn (SupplierQuotationForm $quote): int => (int) $quote->id)->all(),
+        );
 
-        return $page->setCollection($page->getCollection()->map(function (object $row) use ($quotes): array {
+        return $page->setCollection($page->getCollection()->map(function (object $row) use ($quotes, $lines): array {
             $takeoffId = (int) $row->takeoff_id;
             /** @var \Illuminate\Support\Collection<int, SupplierQuotationForm> $rows */
             $rows = $quotes->get($takeoffId, collect());
@@ -109,7 +112,7 @@ class SupplierQuotationOverview
                 'title' => self::takeoffTitle($first?->project_number, $first?->project_name, $first?->takeoff_title),
                 'quotes' => $rows
                     ->sortBy(fn (SupplierQuotationForm $quote): array => [$quote->quote_number === null || $quote->quote_number === '', (string) $quote->quote_number, $quote->id])
-                    ->map(fn (SupplierQuotationForm $quote): array => self::summary($quote))
+                    ->map(fn (SupplierQuotationForm $quote): array => self::summary($quote, $lines[(int) $quote->id] ?? []))
                     ->values()
                     ->all(),
             ];
@@ -262,11 +265,25 @@ class SupplierQuotationOverview
     }
 
     /**
+     * @param  list<array<string, mixed>>  $lines
      * @return array<string, mixed>
      */
-    private static function summary(SupplierQuotationForm $quote): array
+    private static function summary(SupplierQuotationForm $quote, array $lines = []): array
     {
         $openings = collect($quote->openings ?? []);
+        $productsByOpening = [];
+        $lineNames = [];
+
+        foreach ($lines as $line) {
+            $name = trim((string) (($line['product_name'] ?? '') ?: ($line['service_name'] ?? '')));
+
+            if ($name === '') {
+                continue;
+            }
+
+            $productsByOpening[(int) ($line['opening_id'] ?? 0)][] = $name;
+            $lineNames[] = $name;
+        }
 
         return [
             'id' => (int) $quote->id,
@@ -288,6 +305,7 @@ class SupplierQuotationOverview
                     'id' => (int) ($opening['id'] ?? 0),
                     'label' => trim((string) ($opening['label'] ?? '')),
                     'decision' => $opening['decision'] ?? 'pending',
+                    'products' => array_values(array_unique($productsByOpening[(int) ($opening['id'] ?? 0)] ?? [])),
                 ])
                 ->filter(fn (array $opening): bool => $opening['label'] !== '')
                 ->values()
@@ -296,7 +314,9 @@ class SupplierQuotationOverview
             'total' => (int) $quote->item_count === 0 ? null : number_format((float) $quote->total, 2, '.', ''),
             'product_names' => collect($quote->items ?? [])
                 ->pluck('product_name')
+                ->merge($lineNames)
                 ->filter()
+                ->unique()
                 ->values()
                 ->all(),
             'updated_at' => $quote->updated_at,

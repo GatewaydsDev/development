@@ -916,16 +916,16 @@ export default function Form({
                 <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                     <span>Administration</span>
                     <span>/</span>
-                    <button type="button" className="transition hover:text-foreground" onClick={() => setAskSend(true)}>Supplier quotations</button>
+                    <button type="button" className="underline-offset-4 transition hover:text-foreground hover:underline" onClick={() => setAskSend(true)}>Supplier quotations</button>
                     <span>/</span>
                     <span className="text-foreground">{quotation ? 'Edit' : 'Add'}</span>
                 </nav>
                 <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                    {quotation ? 'Edit supplier quotation' : 'New supplier quotation'}
+                    {quotation ? 'Edit supplier quotation' : 'Add supplier quotation'}
                 </h2>
             </div>
         }>
-            <Head title={quotation ? 'Edit supplier quotation' : 'New supplier quotation'} />
+            <Head title={quotation ? 'Edit supplier quotation' : 'Add supplier quotation'} />
             <div className="py-3 sm:py-8">
                 <div className="w-full px-3 sm:px-6 lg:px-8">
                     <Card className="shadow-sm">
@@ -1519,18 +1519,18 @@ export default function Form({
                 </DialogContent>
             </Dialog>
             <Dialog open={askSend} onOpenChange={setAskSend}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="max-w-xl sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle>Send this quotation?</DialogTitle>
                         <DialogDescription>
                             The quotation is saved either way. Send the request now, or save it and return to the list.
                         </DialogDescription>
                     </DialogHeader>
-                    <DialogFooter className="gap-2 sm:justify-between">
-                        <Button type="button" variant="outline" onClick={() => setAskSend(false)}>Stay here</Button>
-                        <Button type="button" variant="outline" disabled={form.processing} onClick={() => postQuotation(false)}>Save and return to the list</Button>
-                        <Button type="button" disabled={form.processing} onClick={() => postQuotation(true)}>Send the quotation</Button>
-                    </DialogFooter>
+                    <div className="grid gap-2">
+                        <Button type="button" className="h-11 w-full" disabled={form.processing} onClick={() => postQuotation(true)}>Send the quotation</Button>
+                        <Button type="button" variant="outline" className="h-11 w-full" disabled={form.processing} onClick={() => postQuotation(false)}>Save and return to the list</Button>
+                        <Button type="button" variant="outline" className="h-11 w-full" onClick={() => setAskSend(false)}>Stay here</Button>
+                    </div>
                 </DialogContent>
             </Dialog>
         </AuthenticatedLayout>

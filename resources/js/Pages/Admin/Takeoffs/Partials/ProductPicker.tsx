@@ -23,7 +23,7 @@ export function productSummaryLine(product: CatalogProduct): string {
     ].filter(Boolean).join(' - ');
 }
 
-function productChoice(product: CatalogProduct) {
+export function productChoice(product: CatalogProduct) {
     const ada = product.ada === true ? 'ADA yes' : product.ada === false ? 'ADA no' : '';
 
     return {

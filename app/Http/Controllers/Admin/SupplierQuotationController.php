@@ -14,6 +14,7 @@ use App\Models\Project;
 use App\Models\Service;
 use App\Models\SupplierQuotation;
 use App\Models\SupplierQuotationOpeningLine;
+use App\Models\SupplierQuotationSend;
 use App\Models\SupplierQuotationRevision;
 use App\Models\Takeoff;
 use App\Models\TakeoffOpening;
@@ -48,7 +49,7 @@ class SupplierQuotationController extends Controller
         if (SupplierQuotationOverview::available()) {
             return Inertia::render('Admin/SupplierQuotations/Index', [
                 'filters' => ['search' => $search],
-                'takeoffs' => SupplierQuotationOverview::paginateTakeoffs($search),
+                'takeoffs' => $this->withSends(SupplierQuotationOverview::paginateTakeoffs($search)),
             ]);
         }
 
@@ -58,6 +59,8 @@ class SupplierQuotationController extends Controller
                 'supplierQuotations' => function ($query): void {
                     $query->with([
                         'items.product:id,name',
+                        'openingLines.product:id,name',
+                        'openingLines.service:id,name',
                         'supplier.company:id,name',
                         'revisions',
                         'openings',
@@ -109,7 +112,7 @@ class SupplierQuotationController extends Controller
 
         return Inertia::render('Admin/SupplierQuotations/Index', [
             'filters' => ['search' => $search],
-            'takeoffs' => $takeoffs,
+            'takeoffs' => $this->withSends($takeoffs),
         ]);
     }
 
@@ -204,8 +207,16 @@ class SupplierQuotationController extends Controller
             $this->syncRevisions($supplierQuotation, $revisions);
         }
 
+        $openingIds = $request->exists('opening_ids')
+            ? $this->openingIds($request, (int) $supplierQuotation->takeoff_id)
+            : $supplierQuotation->openings()->pluck('takeoff_openings.id')->map(fn ($id): int => (int) $id)->all();
+
         if ($request->exists('opening_ids')) {
-            $this->syncOpenings($supplierQuotation, $this->openingIds($request, (int) $supplierQuotation->takeoff_id));
+            $this->syncOpenings($supplierQuotation, $openingIds);
+        }
+
+        if ($request->exists('opening_lines')) {
+            $this->syncOpeningLines($supplierQuotation, $this->openingLineRows($request), $openingIds);
         }
 
         return $this->finishQuotation($request, $supplierQuotation->fresh() ?? $supplierQuotation, $graph, 'Supplier quotation updated.');
@@ -421,6 +432,72 @@ class SupplierQuotationController extends Controller
                 'body' => $exception->getMessage(),
             ]);
         }
+
+        if ($quotation instanceof SupplierQuotation) {
+            $this->rememberSend($quotation, $sender, $recipients, $subject);
+        }
+    }
+
+    /**
+     * @param  list<string>  $recipients
+     */
+    private function rememberSend(SupplierQuotation $quotation, User $sender, array $recipients, string $subject): void
+    {
+        $sentAt = now();
+        $mailbox = trim((string) $sender->microsoft_mailbox);
+
+        foreach ($recipients as $email) {
+            SupplierQuotationSend::query()->create([
+                'supplier_quotation_id' => $quotation->id,
+                'sent_by_id' => $sender->id,
+                'from_mailbox' => $mailbox !== '' ? $mailbox : null,
+                'recipient_email' => $email,
+                'subject' => mb_substr($subject, 0, 255),
+                'sent_at' => $sentAt,
+            ]);
+        }
+    }
+
+    private function withSends(mixed $page): mixed
+    {
+        $ids = collect($page->items())
+            ->flatMap(fn (mixed $group): array => collect(is_array($group) ? ($group['quotes'] ?? []) : [])->pluck('id')->all())
+            ->map(fn (mixed $id): int => (int) $id)
+            ->filter()
+            ->values()
+            ->all();
+
+        $sends = $ids === []
+            ? collect()
+            : SupplierQuotationSend::query()
+                ->with('sender:id,name')
+                ->whereIn('supplier_quotation_id', $ids)
+                ->orderByDesc('sent_at')
+                ->orderByDesc('id')
+                ->get()
+                ->groupBy('supplier_quotation_id');
+
+        return $page->setCollection($page->getCollection()->map(function (mixed $group) use ($sends): array {
+            $group = is_array($group) ? $group : (array) $group;
+            $group['quotes'] = collect($group['quotes'] ?? [])
+                ->map(function (mixed $quote) use ($sends): array {
+                    $quote = is_array($quote) ? $quote : (array) $quote;
+                    $rows = $sends->get((int) ($quote['id'] ?? 0), collect());
+                    $quote['sends'] = $rows->map(fn (SupplierQuotationSend $send): array => [
+                        'id' => $send->id,
+                        'sent_at' => $send->sent_at?->toIso8601String(),
+                        'recipient' => $send->recipient_email,
+                        'subject' => $send->subject,
+                        'sender' => $send->sender?->name,
+                        'mailbox' => $send->from_mailbox,
+                    ])->values()->all();
+
+                    return $quote;
+                })
+                ->all();
+
+            return $group;
+        }));
     }
 
     public function destroy(SupplierQuotation $supplierQuotation): RedirectResponse
@@ -1318,6 +1395,20 @@ class SupplierQuotationController extends Controller
     {
         $project = $quotation->takeoff?->project;
         $projectLabel = trim(($project?->project_number ? $project->project_number.' — ' : '').($project?->name ?? ''));
+        $lines = $quotation->relationLoaded('openingLines') ? $quotation->openingLines : collect();
+        $productsByOpening = [];
+        $lineNames = [];
+
+        foreach ($lines as $line) {
+            $name = trim((string) ($line->product?->name ?: $line->service?->name));
+
+            if ($name === '') {
+                continue;
+            }
+
+            $productsByOpening[(int) $line->takeoff_opening_id][] = $name;
+            $lineNames[] = $name;
+        }
 
         return [
             'id' => $quotation->id,
@@ -1339,6 +1430,7 @@ class SupplierQuotationController extends Controller
                     'id' => $opening->id,
                     'label' => trim($opening->label().' · '.ucfirst((string) $opening->opening_type)),
                     'decision' => $opening->pivot->decision ?? 'pending',
+                    'products' => array_values(array_unique($productsByOpening[(int) $opening->id] ?? [])),
                 ])
                 ->filter(fn (array $opening): bool => $opening['label'] !== '')
                 ->values()
@@ -1347,7 +1439,13 @@ class SupplierQuotationController extends Controller
             'total' => $quotation->items->isEmpty()
                 ? null
                 : number_format((float) $quotation->items->sum(fn (SupplierQuotationItem $item): float => (float) ($item->unit_price ?? 0)), 2, '.', ''),
-            'product_names' => $quotation->items->map(fn (SupplierQuotationItem $item): ?string => $item->product?->name)->filter()->values()->all(),
+            'product_names' => $quotation->items
+                ->map(fn (SupplierQuotationItem $item): ?string => $item->product?->name)
+                ->merge($lineNames)
+                ->filter()
+                ->unique()
+                ->values()
+                ->all(),
             'updated_at' => $quotation->updated_at?->toIso8601String(),
         ];
     }
@@ -1757,6 +1855,59 @@ class SupplierQuotationController extends Controller
                 ];
             })
             ->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function openingLineRows(Request $request): array
+    {
+        $rows = $request->input('opening_lines');
+
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        $seenProducts = [];
+        $seenServices = [];
+        $lines = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            if (isset($row['unit_price']) && is_string($row['unit_price'])) {
+                $row['unit_price'] = str_replace([',', '$', ' '], '', $row['unit_price']);
+            }
+
+            $productId = (int) ($row['product_id'] ?? 0);
+            $serviceId = (int) ($row['service_id'] ?? 0);
+
+            if ($productId > 0 && isset($seenProducts[$productId])) {
+                throw ValidationException::withMessages([
+                    'opening_lines.'.$index.'.product_id' => 'That product is already on another opening.',
+                ]);
+            }
+
+            if ($serviceId > 0 && isset($seenServices[$serviceId])) {
+                throw ValidationException::withMessages([
+                    'opening_lines.'.$index.'.service_id' => 'That service is already on another opening.',
+                ]);
+            }
+
+            if ($productId > 0) {
+                $seenProducts[$productId] = true;
+            }
+
+            if ($serviceId > 0) {
+                $seenServices[$serviceId] = true;
+            }
+
+            $lines[] = $row;
+        }
+
+        return $lines;
     }
 
     /**

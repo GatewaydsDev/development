@@ -10,6 +10,7 @@ type ListSearchInputProps = {
     name?: string;
     ariaLabel?: string;
     className?: string;
+    autoFocus?: boolean;
 };
 
 export const listSearchButtonClassName = 'h-11 w-full shrink-0 sm:w-auto';
@@ -23,6 +24,7 @@ export default function ListSearchInput({
     name,
     ariaLabel,
     className,
+    autoFocus,
 }: ListSearchInputProps) {
     const clear = () => {
         onChange('');
@@ -39,6 +41,7 @@ export default function ListSearchInput({
                 onChange={(event) => onChange(event.target.value)}
                 placeholder={placeholder}
                 aria-label={ariaLabel ?? placeholder}
+                autoFocus={autoFocus}
                 className="h-11 w-full rounded-md border border-border bg-background pr-9 pl-9 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             {value.trim() !== '' ? (

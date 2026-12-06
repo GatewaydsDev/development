@@ -33,7 +33,8 @@ type QuotationRow = {
     expires_at: string | null;
     expired: boolean;
     product_names: string[];
-    openings: { id?: number; label: string; decision: 'pending' | 'approved' | 'disapproved' }[];
+    sends: { id: number; sent_at: string | null; recipient: string; subject: string | null; sender: string | null; mailbox: string | null }[];
+    openings: { id?: number; label: string; decision: 'pending' | 'approved' | 'disapproved'; products?: string[] }[];
     item_count: number;
     total: string | null;
     updated_at: string | null;
@@ -45,15 +46,35 @@ function formatDate(value: string | null): string {
     return match ? `${match[2]}/${match[3]}/${match[1]}` : '—';
 }
 
-function openingGroups(openings: QuotationRow['openings']): { type: string; items: { id: number; label: string; decision: QuotationRow['openings'][number]['decision'] }[] }[] {
-    const groups = new Map<string, { id: number; label: string; decision: QuotationRow['openings'][number]['decision'] }[]>();
+function formatSent(value: string | null): string {
+    if (!value) {
+        return '—';
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return formatDate(value);
+    }
+
+    return date.toLocaleString([], {
+        month: '2-digit',
+        day: '2-digit',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    });
+}
+
+function openingGroups(openings: QuotationRow['openings']): { type: string; items: { id: number; label: string; decision: QuotationRow['openings'][number]['decision']; products: string[] }[] }[] {
+    const groups = new Map<string, { id: number; label: string; decision: QuotationRow['openings'][number]['decision']; products: string[] }[]>();
 
     openings.forEach((opening, index) => {
         const split = opening.label.lastIndexOf(' · ');
         const type = split === -1 ? 'Opening' : opening.label.slice(split + 3);
         const label = split === -1 ? opening.label : opening.label.slice(0, split);
         const items = groups.get(type) ?? [];
-        items.push({ id: opening.id ?? index, label, decision: opening.decision });
+        items.push({ id: opening.id ?? index, label, decision: opening.decision, products: opening.products ?? [] });
         groups.set(type, items);
     });
 
@@ -67,6 +88,64 @@ function openingGroups(openings: QuotationRow['openings']): { type: string; item
         .map(({ type, items }) => ({ type, items }));
 }
 
+function productGroups(quotation: QuotationRow): { type: string; rows: { opening: string; product: string }[] }[] {
+    const named = new Set<string>();
+    const groups = openingGroups(quotation.openings)
+        .map((group) => ({
+            type: group.type,
+            rows: group.items.flatMap((opening) => [...opening.products]
+                .sort((left, right) => left.localeCompare(right))
+                .map((product) => {
+                    named.add(product);
+
+                    return { opening: opening.label, product };
+                })),
+        }))
+        .filter((group) => group.rows.length > 0);
+    const loose = quotation.product_names
+        .filter((name) => !named.has(name))
+        .sort((left, right) => left.localeCompare(right))
+        .map((product) => ({ opening: '—', product }));
+
+    return loose.length > 0 ? [...groups, { type: 'Quote', rows: loose }] : groups;
+}
+
+function ProductList({ quotation }: { quotation: QuotationRow }) {
+    const groups = productGroups(quotation);
+
+    if (groups.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="mt-4">
+            <div className="relative py-3 pl-12 sm:pl-14">
+                <span aria-hidden="true" className="absolute left-5 top-0 h-1/2 border-l-2 border-emerald-600/55" />
+                <span aria-hidden="true" className="absolute left-5 top-1/2 w-5 border-t-2 border-emerald-600/55 sm:w-7" />
+                <span aria-hidden="true" className="absolute left-10 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-600/70 sm:left-12" />
+                <p className="text-sm font-medium text-foreground">Products</p>
+            </div>
+            <div className="grid gap-3 pb-1 pl-12 pr-2 sm:pl-14">
+                {groups.map((group) => (
+                    <div key={group.type}>
+                        <p className="mb-1 text-xs text-muted-foreground">{group.type}</p>
+                        <table className="w-full border-0 text-sm">
+                            <tbody>
+                                {group.rows.map((row) => (
+                                    <tr key={`${group.type}-${row.opening}-${row.product}`}>
+                                        <td className="w-28 whitespace-nowrap py-1 pr-3 text-muted-foreground">{row.opening}</td>
+                                        <td className="py-1">{row.product}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}
+
 function decisionLabel(decision: QuotationRow['openings'][number]['decision']): string {
     if (decision === 'approved') {
         return 'Approved';
@@ -77,6 +156,47 @@ function decisionLabel(decision: QuotationRow['openings'][number]['decision']): 
     }
 
     return 'Pending';
+}
+
+function SentEmails({ sends }: { sends: QuotationRow['sends'] }) {
+    return (
+        <div className="mt-4">
+            <div className="relative py-3 pl-12 sm:pl-14">
+                <span aria-hidden="true" className="absolute left-5 top-0 h-1/2 border-l-2 border-emerald-600/55" />
+                <span aria-hidden="true" className="absolute left-5 top-1/2 w-5 border-t-2 border-emerald-600/55 sm:w-7" />
+                <span aria-hidden="true" className="absolute left-10 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-600/70 sm:left-12" />
+                <p className="text-sm font-medium text-foreground">Emails sent</p>
+            </div>
+            {sends.length === 0 ? (
+                <p className="pb-1 pl-12 text-sm text-muted-foreground sm:pl-14">No emails sent.</p>
+            ) : (
+                <div className="overflow-x-auto pb-1 pl-12 pr-2 sm:pl-14">
+                    <table className="w-full min-w-[36rem] border-0 text-sm">
+                        <thead className="text-left text-xs text-muted-foreground">
+                            <tr>
+                                <th className="px-3 py-2 font-medium">Date sent</th>
+                                <th className="px-3 py-2 font-medium">To</th>
+                                <th className="px-3 py-2 font-medium">Subject</th>
+                                <th className="px-3 py-2 font-medium">Sent by</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {sends.map((send) => (
+                                <tr key={send.id}>
+                                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{formatSent(send.sent_at)}</td>
+                                    <td className="px-3 py-2">
+                                        <a href={`mailto:${send.recipient}`} className="underline-offset-4 hover:underline">{send.recipient}</a>
+                                    </td>
+                                    <td className="px-3 py-2">{send.subject || '—'}</td>
+                                    <td className="px-3 py-2">{send.sender || send.mailbox || '—'}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </div>
+    );
 }
 
 type TakeoffGroup = {
@@ -134,7 +254,7 @@ export default function Index({ filters, takeoffs }: { filters: { search: string
                 <div className="grid gap-4">
                     {takeoffs.data.map((group) => (
                         <section key={group.uuid} className="overflow-hidden rounded-lg border border-emerald-200 bg-background shadow-sm dark:border-emerald-900">
-                            <div className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950">
+                            <div className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/40">
                                 <div className="min-w-0">
                                     <Link className="font-medium text-emerald-950 underline-offset-4 hover:underline dark:text-emerald-100" href={route('admin.takeoffs.show', group.uuid)}>
                                         {group.title}
@@ -221,7 +341,7 @@ export default function Index({ filters, takeoffs }: { filters: { search: string
                                                                         key={`${opening.label}-${index}`}
                                                                         className={cn(
                                                                             'flex h-12 w-36 shrink-0 flex-col justify-center rounded-md border px-2',
-                                                                            opening.decision === 'approved' && 'border-emerald-600 bg-emerald-50 text-emerald-950',
+                                                                            opening.decision === 'approved' && 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-100',
                                                                             opening.decision === 'disapproved' && 'border-red-200 bg-destructive/10 text-red-800 dark:border-red-900 dark:text-red-200',
                                                                             opening.decision === 'pending' && 'border-input bg-background',
                                                                         )}
@@ -238,9 +358,8 @@ export default function Index({ filters, takeoffs }: { filters: { search: string
                                                 <p className="mt-1 text-sm text-muted-foreground">No openings on this quote.</p>
                                             )}
                                         </div>
-                                        {quotation.product_names.length > 0 ? (
-                                            <p className="mt-3 text-sm text-muted-foreground">Products: {quotation.product_names.join(', ')}</p>
-                                        ) : null}
+                                        <ProductList quotation={quotation} />
+                                        <SentEmails sends={quotation.sends ?? []} />
                                     </article>
                                 ))}
                             </div>

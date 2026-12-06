@@ -95,40 +95,37 @@ function withoutMaterials(html: string): string {
         .replace(/<p[^>]*>\s*<strong>Ratings\s*(?:&amp;|&)\s*thickness<\/strong>[\s\S]*?<\/p>(?:\s*<p[^>]*>\s*<strong>(?:Product|Service):<\/strong>[\s\S]*?<\/p>)*/gi, '');
 }
 
-function signatureBlock(name: string, role: string, phone: string, email: string, url: string): string {
-    const person = name.trim();
-    const position = role.trim();
-    const number = phone.trim();
-    const address = email.trim();
-    const site = url.trim();
-    const lines = ['<p>Best regards,</p>'];
-    const who = [person, position].filter(Boolean).join(' - ');
+function signatureParagraph(paragraph: string): boolean {
+    const text = paragraph
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
 
-    if (who !== '') {
-        lines.push(`<p><strong>${escapeHtml(who)}</strong></p>`);
-    }
-
-    if (number !== '') {
-        lines.push(`<p>${escapeHtml(number)}</p>`);
-    }
-
-    if (address !== '') {
-        lines.push(`<p><a href="mailto:${escapeHtml(address)}">${escapeHtml(address)}</a></p>`);
-    }
-
-    if (site !== '') {
-        const href = /^https?:\/\//i.test(site) ? site : `https://${site}`;
-        lines.push(`<p><a href="${escapeHtml(href)}">${escapeHtml(site)}</a></p>`);
-    }
-
-    return lines.join('');
+    return text !== '' && (
+        /^best regards,?$/i.test(text)
+        || /\s-\s(?:owner|employee)$/i.test(text)
+        || /^[\d()+\-.\s]{7,}$/.test(text)
+        || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)
+        || /^(?:https?:\/\/|www\.)/i.test(text)
+    );
 }
 
-function withSignature(html: string, block: string): string {
-    const marks = [...html.matchAll(/<p[^>]*>\s*Best regards,\s*<\/p>/gi)];
-    const stripped = marks.length === 0 ? html : html.slice(0, marks[marks.length - 1].index ?? html.length);
+function withoutSignature(html: string): string {
+    let current = html.replace(/<div[^>]*data-gateway-signature="sender"[^>]*>[\s\S]*?<\/div>/gi, '').trimEnd();
 
-    return `${stripped}${block}`;
+    while (true) {
+        const match = current.match(/(<p[^>]*>[\s\S]*?<\/p>)\s*$/i);
+
+        if (!match || !signatureParagraph(match[1])) {
+            break;
+        }
+
+        current = current.slice(0, match.index).trimEnd();
+    }
+
+    return current;
 }
 
 function withMaterialLine(html: string, block: string): string {
@@ -276,10 +273,7 @@ export default function RfqSection({
         : saved
             ? saved.body
             : emailHtml(generated.body);
-    const messageHtml = withSignature(
-        withMaterialLine(editedHtml ?? sourceHtml, materials),
-        signatureBlock(draft.senderName, sender.role ?? '', draft.senderPhone, draft.senderEmail, companyWebsite),
-    );
+    const messageHtml = withoutSignature(withMaterialLine(editedHtml ?? sourceHtml, materials));
     const email = {
         subject: editedSubject ?? (saved?.subject?.trim() || generated.subject),
         body: plainEmail(messageHtml, values) || generated.body,
@@ -377,7 +371,7 @@ export default function RfqSection({
             body: messageHtml,
             recipients,
             files,
-            ...(quotationFile && quotationUuid ? { quotation: quotationUuid } : {}),
+            ...(quotationUuid ? { quotation: quotationUuid } : {}),
         }, {
             forceFormData: true,
             preserveScroll: true,
@@ -558,7 +552,7 @@ export default function RfqSection({
                     setSavedId('');
                 }}>
                     <span className={cn(
-                        'flex h-11 w-full items-center justify-center rounded-full border bg-white px-2 text-center text-[11px] font-medium leading-4 text-emerald-700 shadow-sm sm:h-36 sm:rounded-[4px] sm:border-[3px] sm:p-3 sm:text-xs dark:bg-background dark:text-emerald-300',
+                        'flex h-11 w-full items-center justify-center rounded-full border bg-card px-2 text-center text-[11px] font-medium leading-4 text-emerald-700 shadow-sm sm:h-36 sm:rounded-[4px] sm:border-[3px] sm:p-3 sm:text-xs dark:text-emerald-300',
                         savedId === '' ? 'border-emerald-600 ring-2 ring-emerald-600 ring-offset-2 ring-offset-background' : 'border-emerald-600',
                     )}>
                         <span className="sm:hidden">Generated</span>
@@ -574,7 +568,7 @@ export default function RfqSection({
                         setIsSaveOpen(true);
                     }}
                 >
-                    <span className="flex h-11 w-full items-center justify-center rounded-full border border-emerald-600 bg-white shadow-sm sm:h-36 sm:rounded-[4px] sm:border-[3px] sm:p-3 dark:bg-background">
+                    <span className="flex h-11 w-full items-center justify-center rounded-full border border-emerald-600 bg-card shadow-sm sm:h-36 sm:rounded-[4px] sm:border-[3px] sm:p-3">
                         <PlusIcon className="size-4 text-emerald-600 sm:size-7 dark:text-emerald-300" />
                     </span>
                     <span className="mt-2 hidden text-xs font-medium leading-4 text-foreground sm:block">Create new</span>
@@ -585,14 +579,14 @@ export default function RfqSection({
                     return (
                         <button key={template.id} type="button" aria-pressed={selected} className="w-28 shrink-0 text-center sm:w-[7.25rem]" onClick={() => chooseTemplate(template)}>
                             <span className={cn(
-                                'relative block h-11 w-full overflow-hidden rounded-full bg-white px-3 text-[11px] font-medium leading-4 text-foreground shadow-sm sm:h-36 sm:rounded-[4px] sm:px-0 sm:text-xs dark:bg-background',
+                                'relative block h-11 w-full overflow-hidden rounded-full bg-card px-3 text-[11px] font-medium leading-4 text-foreground shadow-sm sm:h-36 sm:rounded-[4px] sm:px-0 sm:text-xs',
                                 selected ? 'ring-2 ring-emerald-600 ring-offset-2 ring-offset-background' : 'border border-border',
                             )}>
                                 <span className="flex h-full items-center justify-center sm:hidden">
                                     <span className="line-clamp-2">{template.name}</span>
                                 </span>
                                 <span
-                                    className="pointer-events-none absolute left-1.5 top-2 hidden origin-top-left text-left text-[7px] leading-[1.45] text-slate-600 sm:block dark:text-slate-300 [&_*]:mt-0 [&_p]:mb-1 [&_strong]:font-semibold"
+                                    className="pointer-events-none absolute left-1.5 top-2 hidden origin-top-left text-left text-[7px] leading-[1.45] text-muted-foreground sm:block [&_*]:mt-0 [&_p]:mb-1 [&_strong]:font-semibold"
                                     style={{ width: 196, transform: 'scale(0.52)' }}
                                     dangerouslySetInnerHTML={{ __html: template.body }}
                                 />
@@ -849,13 +843,13 @@ export default function RfqSection({
                         </Card>
                     </div>
 
-                    <Card size="sm" className="w-full overflow-hidden rounded-2xl bg-white shadow-sm xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-auto dark:bg-background">
+                    <Card size="sm" className="w-full overflow-hidden rounded-2xl bg-card text-card-foreground shadow-sm xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-auto">
                         <CardHeader className="border-b border-border pb-3">
                             <CardTitle>Email</CardTitle>
                             <CardDescription className="hidden sm:block">
                                 {saved
-                                    ? `The close of the letter shows who sends it. Save the text changes to keep this wording on “${saved.name}”.`
-                                    : 'The close of the letter shows who sends it. Save the text changes to keep this wording.'}
+                                    ? `Save the text changes to keep this wording on “${saved.name}”.`
+                                    : 'Save the text changes to keep this wording.'}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-0 px-0">
