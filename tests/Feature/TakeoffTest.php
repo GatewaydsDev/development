@@ -2,6 +2,7 @@
 
 use App\Models\BidTextTemplate;
 use App\Models\ContactDirectory\ContactDirectoryContact;
+use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Contractor;
 use App\Models\DoorConfiguration;
 use App\Models\Manufacturer;
@@ -2926,6 +2927,43 @@ test('a supplier quotation form lists each project name with its takeoffs', func
         });
 });
 
+test('a supplier quotation lists and updates the supplier email template', function () {
+    $admin = takeoffUser();
+    $template = EmailTemplate::query()->create([
+        'name' => 'Initial request',
+        'category' => 'initial_pricing_request',
+        'subject' => 'Quote please',
+        'body' => '<p>Hello</p>',
+        'is_active' => true,
+        'visibility' => 'organization',
+        'owner_id' => $admin->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.supplier-quotations.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('emailTemplates', function ($rows): bool {
+            return collect($rows)->contains(fn ($row): bool => ($row['name'] ?? '') === 'Initial request'
+                && ($row['category'] ?? '') === 'initial_pricing_request');
+        })->where('emailCategories', function ($rows): bool {
+            return collect($rows)->contains(fn ($row): bool => ($row['id'] ?? '') === 'initial_pricing_request');
+        }));
+
+    $this->actingAs($admin)
+        ->patch(route('admin.supplier-quotations.email-templates.update', $template), [
+            'name' => 'Initial request',
+            'category' => 'follow_up_no_response',
+            'subject' => 'Following up',
+            'body' => '<p>Updated body</p>',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect($template->fresh()->subject)->toBe('Following up')
+        ->and($template->fresh()->category)->toBe('follow_up_no_response')
+        ->and($template->fresh()->body)->toBe('<p>Updated body</p>');
+});
+
 test('a supplier quotation email can be saved and sent to the sales team', function () {
     $admin = takeoffUser();
     $admin->forceFill(['microsoft_mailbox' => 'ricardo@gateway-ds.com'])->save();
@@ -2978,7 +3016,20 @@ test('a supplier quotation email can be saved and sent to the sales team', funct
         ->assertSessionHas('success');
 
     expect($template->fresh()->body)->toContain('Updated review')
-        ->and($template->fresh()->subject)->toBe('Material quote for the north wing');
+        ->and($template->fresh()->subject)->toBe('Material quote for the north wing')
+        ->and($template->fresh()->category)->toBe('Supplier request');
+
+    $this->actingAs($admin)
+        ->post(route('admin.bid-text-templates.store'), [
+            'name' => 'Sales review',
+            'kind' => 'supplier_quotation_email',
+            'category' => 'Follow up',
+            'body' => '<p>Follow up on {{quote_number}}.</p>',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect(BidTextTemplate::query()->where('kind', 'supplier_quotation_email')->count())->toBe(2);
 
     $this->actingAs($admin)
         ->delete(route('admin.bid-text-templates.destroy', $template))

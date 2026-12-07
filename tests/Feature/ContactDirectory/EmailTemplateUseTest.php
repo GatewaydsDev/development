@@ -6,6 +6,7 @@ use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
@@ -74,6 +75,40 @@ it('strips active content when a template is saved', function () {
     $body = EmailTemplate::where('name', 'Safe')->value('body');
 
     expect($body)->toBe('<p>Hi</p>');
+});
+
+it('offers opening products as a repeatable email list', function () {
+    $list = collect(EmailTemplate::listCatalog())->firstWhere('key', 'opening_products');
+
+    expect($list)->not->toBeNull()
+        ->and($list['example'])->toContain('<strong>Product:</strong> D-101: Hollow metal door')
+        ->and(collect(EmailTemplate::listCatalog())->pluck('key')->all())->toContain('opening_services');
+});
+
+it('loads a text file into an email template without saving it', function () {
+    $before = EmailTemplate::count();
+    $file = UploadedFile::fake()->createWithContent('door-follow-up.txt', "Hello supplier.\n\nPlease send pricing.");
+
+    $this->actingAs($this->admin)
+        ->post(route('contact-directory.email-templates.import'), ['file' => $file])
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('imported_email_template_name', 'door follow up')
+        ->assertSessionHas('imported_email_template', fn (string $body): bool => str_contains($body, 'Hello supplier.') && str_contains($body, 'Please send pricing.'));
+
+    expect(EmailTemplate::count())->toBe($before);
+});
+
+it('saves an email template in a category added from the list', function () {
+    $this->actingAs($this->admin)->post(route('contact-directory.email-templates.store'), [
+        'name' => 'Follow up doors',
+        'category' => 'Door follow up',
+        'subject' => 'Following up',
+        'body' => '<p>Hello</p>',
+        'visibility' => 'organization',
+        'is_active' => true,
+    ])->assertSessionHasNoErrors();
+
+    expect(EmailTemplate::where('name', 'Follow up doors')->value('category'))->toBe('Door follow up');
 });
 
 it('lets a manager edit-toggle and delete templates, but not others\' private ones', function () {

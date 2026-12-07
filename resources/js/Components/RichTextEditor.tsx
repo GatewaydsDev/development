@@ -994,6 +994,8 @@ function ToolbarStyleMenu({
     );
 }
 
+export const EMAIL_FIELD_LIST_DRAG = 'application/x-gateway-field-list';
+
 type RichTextEditorProps = {
     layoutSections?: LayoutSection[];
     layoutLoad?: {
@@ -1042,6 +1044,7 @@ type RichTextEditorProps = {
             }>;
         }>;
     }>;
+    insertHtmlRef?: { current: ((html: string) => void) | null };
 };
 
 const EDITOR_PICTURE_TARGET_BYTES = 1_500_000;
@@ -1160,6 +1163,7 @@ export default function RichTextEditor({
     allowCreatePlaceholder = true,
     placeholderGroupOrder,
     placeholderPages = [],
+    insertHtmlRef,
 }: RichTextEditorProps) {
     const { i18n } = useTranslation();
     const documentLang = i18n.language?.startsWith('es') ? 'es' : 'en-US';
@@ -1186,6 +1190,7 @@ export default function RichTextEditor({
     const pictureLayout = useRef<ImageLayout>('row');
     const appendPictures = useRef(false);
     const cursorBeforePictures = useRef<number | null>(null);
+    const savedCursor = useRef<number | null>(null);
     const savedImagePos = useRef<number | null>(null);
     const [, refreshToolbar] = useReducer((tick: number) => tick + 1, 0);
     const [linkDialogOpen, setLinkDialogOpen] = useState(false);
@@ -1321,6 +1326,103 @@ export default function RichTextEditor({
         dom.setAttribute('autocapitalize', 'sentences');
         dom.setAttribute('lang', documentLang);
     }, [documentLang, editor]);
+
+    useEffect(() => {
+        if (!editor) {
+            return;
+        }
+
+        const rememberCursor = () => {
+            savedCursor.current = editor.state.selection.from;
+        };
+
+        editor.on('selectionUpdate', rememberCursor);
+        editor.on('blur', rememberCursor);
+
+        return () => {
+            editor.off('selectionUpdate', rememberCursor);
+            editor.off('blur', rememberCursor);
+        };
+    }, [editor]);
+
+    useEffect(() => {
+        if (!insertHtmlRef) {
+            return;
+        }
+
+        insertHtmlRef.current = (html: string) => {
+            if (!editor || html.trim() === '') {
+                return;
+            }
+
+            const position = savedCursor.current;
+            const chain = editor.chain().focus();
+
+            if (position !== null && position <= editor.state.doc.content.size) {
+                chain.setTextSelection(position);
+            }
+
+            chain.insertContent(html).run();
+        };
+
+        return () => {
+            insertHtmlRef.current = null;
+        };
+    }, [editor, insertHtmlRef]);
+
+    useEffect(() => {
+        if (!editor) {
+            return;
+        }
+
+        const dom = editor.view.dom;
+
+        const listHtml = (transfer: DataTransfer | null) => {
+            if (!transfer?.types.includes(EMAIL_FIELD_LIST_DRAG)) {
+                return '';
+            }
+
+            return transfer.getData(EMAIL_FIELD_LIST_DRAG);
+        };
+
+        const onDragOver = (event: DragEvent) => {
+            if (!event.dataTransfer?.types.includes(EMAIL_FIELD_LIST_DRAG)) {
+                return;
+            }
+
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+        };
+
+        const onDrop = (event: DragEvent) => {
+            const html = listHtml(event.dataTransfer);
+
+            if (html === '') {
+                return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            const coords = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+            const chain = editor.chain().focus();
+
+            if (coords) {
+                chain.setTextSelection(coords.pos);
+            }
+
+            chain.insertContent(html).run();
+            savedCursor.current = editor.state.selection.from;
+        };
+
+        dom.addEventListener('dragover', onDragOver);
+        dom.addEventListener('drop', onDrop);
+
+        return () => {
+            dom.removeEventListener('dragover', onDragOver);
+            dom.removeEventListener('drop', onDrop);
+        };
+    }, [editor]);
 
     const insertableFields = useMemo(
         () =>

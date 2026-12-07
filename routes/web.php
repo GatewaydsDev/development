@@ -372,6 +372,8 @@ Route::middleware(['auth', 'prevent-back-history', 'can:view-contacts-directory'
             Route::get('/', [EmailTemplateController::class, 'index'])->name('index');
             Route::post('/', [EmailTemplateController::class, 'store'])->name('store')
                 ->middleware('can:manage-email-templates');
+            Route::post('/import', [EmailTemplateController::class, 'import'])->name('import')
+                ->middleware('can:manage-email-templates');
             Route::patch('/{emailTemplate}', [EmailTemplateController::class, 'update'])->name('update')
                 ->middleware('can:manage-email-templates');
             Route::delete('/{emailTemplate}', [EmailTemplateController::class, 'destroy'])->name('destroy')
@@ -1066,6 +1068,15 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/supplier-quotations/send', [SupplierQuotationController::class, 'sendRequest'])
             ->middleware('can:view-takeoff-pricing')
             ->name('supplier-quotations.send');
+        Route::post('/supplier-quotations/email-templates', [SupplierQuotationController::class, 'storeEmailTemplate'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.email-templates.store');
+        Route::patch('/supplier-quotations/email-templates/{emailTemplate}', [SupplierQuotationController::class, 'updateEmailTemplate'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.email-templates.update');
+        Route::delete('/supplier-quotations/email-templates/{emailTemplate}', [SupplierQuotationController::class, 'destroyEmailTemplate'])
+            ->middleware('can:view-takeoff-pricing')
+            ->name('supplier-quotations.email-templates.destroy');
         Route::post('/supplier-quotations/suppliers', [SupplierQuotationController::class, 'storeSupplier'])
             ->middleware('can:view-takeoff-pricing')
             ->name('supplier-quotations.suppliers.store');

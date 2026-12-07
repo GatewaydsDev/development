@@ -17,7 +17,7 @@ class EmailTemplateRenderer
      */
     public function render(EmailTemplate $template, array $values): array
     {
-        $allowed = array_keys(EmailTemplate::PLACEHOLDERS);
+        $allowed = array_keys(EmailTemplate::placeholders());
 
         $subject = $template->subject;
         $body = $template->body;
@@ -81,7 +81,7 @@ class EmailTemplateRenderer
      */
     public function unresolvedPlaceholders(string $subject, string $body, array $values): array
     {
-        $allowed = array_keys(EmailTemplate::PLACEHOLDERS);
+        $allowed = array_keys(EmailTemplate::placeholders());
         $unresolved = [];
 
         $text = $subject . "\n" . $body;
@@ -122,6 +122,10 @@ class EmailTemplateRenderer
 
         return EmailTemplate::query()
             ->availableTo($user)
+            ->where(function ($query) use ($user): void {
+                $query->whereIn('visibility', ['organization', 'contact_email'])
+                    ->orWhere('owner_id', $user->id);
+            })
             ->orderBy('name')
             ->get()
             ->map(function (EmailTemplate $template) use ($values): array {
@@ -147,7 +151,7 @@ class EmailTemplateRenderer
      */
     public function leftoverPlaceholders(string $text): array
     {
-        return collect(array_keys(EmailTemplate::PLACEHOLDERS))
+        return collect(array_keys(EmailTemplate::placeholders()))
             ->filter(fn (string $key): bool => $key !== 'user_email_signature' && str_contains($text, '{{'.$key.'}}'))
             ->values()
             ->all();

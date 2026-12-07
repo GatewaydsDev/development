@@ -8,8 +8,10 @@ use App\Http\Requests\ContactDirectory\UpdateEmailTemplateRequest;
 use App\Http\Requests\ContactDirectory\PreviewEmailTemplateRequest;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
+use App\Support\BidApplicationText;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -44,9 +46,13 @@ class EmailTemplateController extends Controller
         return Inertia::render('ContactDirectory/EmailTemplates/Index', [
             'filters' => $filters,
             'templates' => $templates,
-            'categories' => EmailTemplate::CATEGORIES,
-            'placeholders' => EmailTemplate::PLACEHOLDERS,
-            'starterTemplates' => $this->starterTemplates(),
+            'categories' => EmailTemplate::categoryChoices(),
+            'placeholders' => EmailTemplate::placeholders(),
+            'fieldTables' => $request->user()?->isSuperAdmin() ? EmailTemplate::fieldTables() : [],
+            'visibilityOptions' => collect(EmailTemplate::VISIBILITY_LABELS)
+                ->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])
+                ->values()
+                ->all(),
         ]);
     }
 
@@ -60,6 +66,28 @@ class EmailTemplateController extends Controller
         ]);
 
         return redirect()->route('contact-directory.email-templates.index')->with('success', 'Template created.');
+    }
+
+    public function import(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'max:10240'],
+        ]);
+
+        $file = $request->file('file');
+        $extension = strtolower((string) $file?->getClientOriginalExtension());
+
+        if ($file === null || ! BidApplicationText::allowsImportExtension($extension)) {
+            throw ValidationException::withMessages([
+                'file' => 'Load a text file or a PDF.',
+            ]);
+        }
+
+        return back()->with([
+            'success' => 'Email text loaded.',
+            'imported_email_template' => BidApplicationText::fromUploadedFile($file),
+            'imported_email_template_name' => BidApplicationText::nameFromFilename($file->getClientOriginalName()),
+        ]);
     }
 
     public function update(UpdateEmailTemplateRequest $request, EmailTemplate $emailTemplate): mixed
@@ -84,7 +112,7 @@ class EmailTemplateController extends Controller
 
     private function canEdit(mixed $user, EmailTemplate $template): bool
     {
-        return $template->visibility === 'organization' || $template->owner_id === $user->id;
+        return $template->owner_id === $user->id || $template->visibility !== 'private';
     }
 
     public function preview(PreviewEmailTemplateRequest $request, EmailTemplate $emailTemplate, EmailTemplateRenderer $renderer): mixed
@@ -96,49 +124,5 @@ class EmailTemplateController extends Controller
         return back()->with([
             'rendered' => $rendered,
         ]);
-    }
-
-    private function starterTemplates(): array
-    {
-        return [
-            [
-                'name' => 'Initial pricing request',
-                'category' => 'initial_pricing_request',
-                'subject' => 'Pricing request: {{price_request_title}}',
-                'body' => self::paragraphs("Hi {{contact_first_name}},\n\nWe're requesting pricing for {{price_request_title}}.\n\nPlease reply with your quotation, including availability and lead time, by {{response_due_date}}.\n\nThank you,\n{{current_user_name}}"),
-            ],
-            [
-                'name' => 'Follow-up: no response',
-                'category' => 'follow_up_no_response',
-                'subject' => 'Following up on pricing for {{price_request_title}}',
-                'body' => self::paragraphs("Hi {{contact_first_name}},\n\nI wanted to follow up on the pricing request we sent for {{price_request_title}}.\n\nCould you confirm whether you can quote this, and when we might expect a response?\n\nThank you,\n{{current_user_name}}"),
-            ],
-            [
-                'name' => 'Revised pricing request',
-                'category' => 'revised_pricing_request',
-                'subject' => 'Revised pricing request: {{price_request_title}}',
-                'body' => self::paragraphs("Hi {{contact_first_name}},\n\nWe've updated the requirements for {{price_request_title}}. Please review the revised details and provide an updated quotation.\n\nThank you,\n{{current_user_name}}"),
-            ],
-            [
-                'name' => 'Lead time and availability request',
-                'category' => 'lead_time_availability_request',
-                'subject' => 'Lead time and availability: {{inquiry_title}}',
-                'body' => self::paragraphs("Hi {{contact_first_name}},\n\nCould you confirm the lead time and current availability for {{inquiry_title}}?\n\nThank you,\n{{current_user_name}}"),
-            ],
-            [
-                'name' => 'Thank you after receiving a quotation',
-                'category' => 'thank_you_after_quotation',
-                'subject' => 'Thank you for your quotation',
-                'body' => self::paragraphs("Hi {{contact_first_name}},\n\nThank you for the quotation for {{inquiry_title}}. We're reviewing it now and will follow up with any questions.\n\nBest regards,\n{{current_user_name}}"),
-            ],
-        ];
-    }
-
-    /** Turn the starter text into the HTML the rich editor stores. */
-    private static function paragraphs(string $text): string
-    {
-        return collect(preg_split('/\n{2,}/', trim($text)))
-            ->map(fn (string $block): string => '<p>'.nl2br(e($block)).'</p>')
-            ->implode('');
     }
 }

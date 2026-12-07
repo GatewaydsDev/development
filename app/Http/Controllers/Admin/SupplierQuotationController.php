@@ -4,7 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\MicrosoftGraphException;
 use App\Http\Controllers\Controller;
-use App\Models\BidTextTemplate;
+use App\Models\ContactDirectory\EmailTemplate;
+use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Models\Company;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\ContactDirectory\ContactDirectoryContact;
@@ -168,6 +169,7 @@ class SupplierQuotationController extends Controller
         }
 
         $quotation['opening_lines'] = SupplierQuotationOpeningLine::groupedFor([$supplierQuotation->id])[$supplierQuotation->id] ?? [];
+        $quotation['email_category'] = $supplierQuotation->email_category;
 
         return Inertia::render('Admin/SupplierQuotations/Form', [
             'quotation' => $quotation,
@@ -225,6 +227,7 @@ class SupplierQuotationController extends Controller
     private function finishQuotation(Request $request, ?SupplierQuotation $quotation, MicrosoftGraphMailService $graph, string $savedMessage): RedirectResponse
     {
         $this->keepEmailDraft($request);
+        $this->rememberEmailCategory($request, $quotation);
 
         if (! $request->boolean('send_request')) {
             return redirect()
@@ -252,19 +255,88 @@ class SupplierQuotationController extends Controller
             return;
         }
 
-        $template = BidTextTemplate::query()
-            ->where('uuid', $uuid)
-            ->where('kind', BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL)
-            ->first();
+        $template = EmailTemplate::query()->where('uuid', $uuid)->first();
 
-        if (! $template instanceof BidTextTemplate) {
+        if (! $template instanceof EmailTemplate) {
             return;
         }
 
         $subject = trim((string) $request->input('email_subject', ''));
+        $category = trim((string) $request->input('email_category', ''));
         $template->update([
-            'body' => BidApplicationText::sanitize($body) ?? $body,
+            'body' => app(EmailTemplateRenderer::class)->sanitize($body),
             'subject' => $subject !== '' ? mb_substr($subject, 0, 255) : $template->subject,
+            'category' => $category !== '' ? mb_substr($category, 0, 255) : $template->category,
+        ]);
+    }
+
+    public function storeEmailTemplate(Request $request): RedirectResponse
+    {
+        EmailTemplate::query()->create([
+            ...$this->emailTemplateInput($request),
+            'owner_id' => $request->user()->id,
+            'visibility' => 'organization',
+            'is_active' => true,
+        ]);
+
+        return back()->with('success', 'Email template saved.');
+    }
+
+    public function updateEmailTemplate(Request $request, EmailTemplate $emailTemplate): RedirectResponse
+    {
+        $this->authorizeEmailTemplate($request, $emailTemplate);
+        $emailTemplate->update($this->emailTemplateInput($request));
+
+        return back()->with('success', 'Email template saved.');
+    }
+
+    public function destroyEmailTemplate(Request $request, EmailTemplate $emailTemplate): RedirectResponse
+    {
+        $this->authorizeEmailTemplate($request, $emailTemplate);
+        $emailTemplate->delete();
+
+        return back()->with('success', 'Email template removed.');
+    }
+
+    /**
+     * @return array{name: string, category: string, subject: string, body: string}
+     */
+    private function emailTemplateInput(Request $request): array
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', 'string', 'max:255'],
+            'subject' => ['nullable', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:50000'],
+        ]);
+
+        return [
+            'name' => trim($data['name']),
+            'category' => trim($data['category']),
+            'subject' => trim((string) ($data['subject'] ?? '')) ?: trim($data['name']),
+            'body' => app(EmailTemplateRenderer::class)->sanitize($data['body']),
+        ];
+    }
+
+    private function authorizeEmailTemplate(Request $request, EmailTemplate $template): void
+    {
+        $user = $request->user();
+
+        abort_unless(
+            $user instanceof User && ($template->owner_id === $user->id || $template->visibility !== 'private'),
+            403,
+        );
+    }
+
+    private function rememberEmailCategory(Request $request, ?SupplierQuotation $quotation): void
+    {
+        if (! $quotation instanceof SupplierQuotation || ! $request->exists('email_category')) {
+            return;
+        }
+
+        $category = trim((string) $request->input('email_category', ''));
+        $quotation->update([
+            'email_category' => $category !== '' ? mb_substr($category, 0, 80) : null,
         ]);
     }
 
@@ -1603,19 +1675,28 @@ class SupplierQuotationController extends Controller
             ],
             'companyName' => $this->companyDisplayName(),
             'companyWebsite' => $this->companyWebsite(),
-            'emailTemplates' => BidTextTemplate::query()
-                ->where('kind', BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL)
-                ->orderBy('name')
-                ->get(['id', 'uuid', 'name', 'subject', 'body'])
-                ->map(fn (BidTextTemplate $template): array => [
-                    'id' => $template->id,
-                    'uuid' => $template->uuid,
-                    'name' => $template->name,
-                    'subject' => (string) ($template->subject ?? ''),
-                    'body' => $template->body,
-                ])
-                ->values()
-                ->all(),
+            'emailTemplates' => $sender instanceof User
+                ? EmailTemplate::query()
+                    ->forSupplierQuotations($sender)
+                    ->orderBy('category')
+                    ->orderBy('name')
+                    ->get(['id', 'uuid', 'name', 'subject', 'category', 'body'])
+                    ->map(function (EmailTemplate $template): array {
+                        $renderer = app(EmailTemplateRenderer::class);
+
+                        return [
+                            'id' => $template->id,
+                            'uuid' => $template->uuid,
+                            'name' => $template->name,
+                            'subject' => (string) $template->subject,
+                            'category' => (string) $template->category,
+                            'body' => $renderer->toHtml((string) $template->body),
+                        ];
+                    })
+                    ->values()
+                    ->all()
+                : [],
+            'emailCategories' => EmailTemplate::categoryOptionList(),
             'salesTeam' => $this->salesRecipients($sender instanceof User ? $sender : null, withNames: true),
         ];
     }

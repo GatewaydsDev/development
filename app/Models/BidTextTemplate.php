@@ -24,6 +24,8 @@ class BidTextTemplate extends Model
 
     public const KIND_SUPPLIER_QUOTATION_EMAIL = 'supplier_quotation_email';
 
+    public const CATEGORY_SUPPLIER_REQUEST = 'Supplier request';
+
     public const KINDS = [
         self::KIND_SCOPE,
         self::KIND_SHIPPING,
@@ -69,6 +71,7 @@ HTML;
         'kind',
         'name',
         'subject',
+        'category',
         'body',
     ];
 

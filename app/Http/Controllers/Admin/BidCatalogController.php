@@ -211,15 +211,12 @@ class BidCatalogController extends Controller
     {
         $this->authorizeCatalog($request);
 
-        [$name, $body, $kind, $subject] = $this->validatedTextTemplate($request);
+        [$name, $body, $kind, $subject, $category] = $this->validatedTextTemplate($request);
 
-        $existing = BidTextTemplate::query()
-            ->where('kind', $kind)
-            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
-            ->first();
+        $existing = $this->templateNamed($kind, $name, $category);
 
         if ($existing) {
-            $existing->update(['body' => $body, 'subject' => $subject]);
+            $existing->update(['body' => $body, 'subject' => $subject, 'category' => $category]);
 
             return back()->with('success', $this->textTemplateSavedMessage($kind, updated: true));
         }
@@ -228,6 +225,7 @@ class BidCatalogController extends Controller
             'kind' => $kind,
             'name' => $name,
             'subject' => $subject,
+            'category' => $category,
             'body' => $body,
         ]);
 
@@ -238,13 +236,9 @@ class BidCatalogController extends Controller
     {
         $this->authorizeCatalog($request);
 
-        [$name, $body, $kind, $subject] = $this->validatedTextTemplate($request);
+        [$name, $body, $kind, $subject, $category] = $this->validatedTextTemplate($request);
 
-        $duplicate = BidTextTemplate::query()
-            ->where('kind', $kind)
-            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
-            ->whereKeyNot($bidTextTemplate->id)
-            ->exists();
+        $duplicate = $this->templateNamed($kind, $name, $category)?->isNot($bidTextTemplate) ?? false;
 
         if ($duplicate) {
             return back()->withErrors([
@@ -263,6 +257,7 @@ class BidCatalogController extends Controller
             'kind' => $kind,
             'name' => $name,
             'subject' => $subject,
+            'category' => $category,
             'body' => $body,
         ]);
 
@@ -309,22 +304,23 @@ class BidCatalogController extends Controller
         }
 
         $kind = $this->textTemplateKind($request);
+        $category = $kind === BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL
+            ? $this->emailCategory($request)
+            : '';
         $save = $request->boolean('save', true);
         $templateId = null;
 
         if ($save) {
-            $existing = BidTextTemplate::query()
-                ->where('kind', $kind)
-                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
-                ->first();
+            $existing = $this->templateNamed($kind, $name, $category);
 
             if ($existing) {
-                $existing->update(['body' => $body]);
+                $existing->update(['body' => $body, 'category' => $category]);
                 $templateId = $existing->id;
             } else {
                 $templateId = BidTextTemplate::create([
                     'kind' => $kind,
                     'name' => $name,
+                    'category' => $category,
                     'body' => $body,
                 ])->id;
             }
@@ -368,8 +364,33 @@ class BidCatalogController extends Controller
         return $existing ? null : $name;
     }
 
+    private function templateNamed(string $kind, string $name, ?string $category): ?BidTextTemplate
+    {
+        return BidTextTemplate::query()
+            ->where('kind', $kind)
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->when(
+                $kind === BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL,
+                fn ($query) => $query->where('category', $category),
+            )
+            ->first();
+    }
+
+    private function emailCategory(Request $request): string
+    {
+        $category = trim((string) $request->input('category', ''));
+
+        if (mb_strlen($category) > 80) {
+            throw ValidationException::withMessages([
+                'category' => 'The email category may not be greater than 80 characters.',
+            ]);
+        }
+
+        return $category !== '' ? $category : BidTextTemplate::CATEGORY_SUPPLIER_REQUEST;
+    }
+
     /**
-     * @return array{0: string, 1: string, 2: string, 3: ?string}
+     * @return array{0: string, 1: string, 2: string, 3: ?string, 4: ?string}
      */
     private function validatedTextTemplate(Request $request): array
     {
@@ -381,6 +402,9 @@ class BidCatalogController extends Controller
         ]);
 
         $kind = $this->textTemplateKind($request);
+        $category = $kind === BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL
+            ? $this->emailCategory($request)
+            : '';
         $body = BidApplicationText::sanitize($validated['body'] ?? null);
 
         if ($body === null) {
@@ -408,7 +432,7 @@ class BidCatalogController extends Controller
 
         $subject = trim((string) ($validated['subject'] ?? ''));
 
-        return [trim($validated['name']), $body, $kind, $subject !== '' ? $subject : null];
+        return [trim($validated['name']), $body, $kind, $subject !== '' ? $subject : null, $category];
     }
 
     private function textTemplateSavedMessage(string $kind, bool $updated): string

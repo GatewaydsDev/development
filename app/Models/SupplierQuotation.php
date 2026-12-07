@@ -31,6 +31,7 @@ class SupplierQuotation extends Model
         'included_scope',
         'exclusions',
         'pricing_notes',
+        'email_category',
         'created_by',
     ];
 

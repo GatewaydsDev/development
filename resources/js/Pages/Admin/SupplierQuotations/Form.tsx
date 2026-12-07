@@ -92,6 +92,7 @@ type Quotation = {
     file_url: string | null;
     products: { product_id: number; product_name: string | null; unit_price: string; notes: string | null }[];
     opening_lines?: { opening_id: number; product_id: number | null; service_id: number | null; unit_price: string; notes: string | null }[];
+    email_category?: string | null;
 };
 
 const fieldClass = 'mt-1 h-11 w-full text-sm';
@@ -362,6 +363,7 @@ export default function Form({
     selectedTakeoffId = null,
     nextQuoteNumber = '',
     emailTemplates = [],
+    emailCategories = [],
     projects: availableProjects = [],
     companyName = '',
     companyWebsite = '',
@@ -376,14 +378,15 @@ export default function Form({
     manufacturers: ManufacturerOption[];
     selectedTakeoffId?: number | null;
     nextQuoteNumber?: string;
-    emailTemplates?: { id: number; uuid: string; name: string; subject?: string | null; body: string }[];
+    emailTemplates?: { id: number; uuid: string; name: string; subject?: string | null; category?: string | null; body: string }[];
+    emailCategories?: { id: string; name: string }[];
     companyName?: string;
     companyWebsite?: string;
     projects?: { id: number; name: string; project_number: string | null; label: string }[];
     sender?: { name: string; title: string; phone: string; email: string; mailbox?: string; role?: string };
 }) {
     const revisedByName = usePage<PageProps>().props.auth.user.name;
-    const letterRef = useRef<{ subject: string; body: string; recipients: string[]; templateUuid: string | null; files: File[] } | null>(null);
+    const letterRef = useRef<{ subject: string; body: string; recipients: string[]; templateUuid: string | null; files: File[]; category: string } | null>(null);
     const sendChoice = useRef(false);
     const [askSend, setAskSend] = useState(false);
     const [suppliers, setSuppliers] = useState(supplierOptions);
@@ -546,6 +549,7 @@ export default function Form({
                 email_body: letter?.body ?? '',
                 email_recipients: letter?.recipients ?? [],
                 email_template: letter?.templateUuid ?? '',
+                email_category: letter?.category ?? '',
                 email_files: letter?.files ?? [],
                 send_request: sendChoice.current ? 1 : 0,
             };
@@ -1304,6 +1308,8 @@ export default function Form({
                                     letterRef.current = letter;
                                 }}
                                 templates={emailTemplates}
+                                categories={emailCategories}
+                                emailCategory={quotation?.email_category ?? ''}
                                 details={(() => {
                                     const quote = form.data.quotes.find((item) => item.clientKey === activeQuote) ?? form.data.quotes[0];
                                     const selectedTakeoff = takeoffs.find((item) => String(item.id) === form.data.takeoff_id);

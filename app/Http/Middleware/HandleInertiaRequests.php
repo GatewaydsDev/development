@@ -90,6 +90,8 @@ class HandleInertiaRequests extends Middleware
                 'importedQuotationPricingTextTemplateId' => $request->session()->get('imported_quotation_pricing_text_template_id'),
                 'importedQuotationPricingBasisText' => $request->session()->get('imported_quotation_pricing_basis_text'),
                 'importedQuotationPricingBasisTextTemplateId' => $request->session()->get('imported_quotation_pricing_basis_text_template_id'),
+                'importedEmailTemplate' => $request->session()->get('imported_email_template'),
+                'importedEmailTemplateName' => $request->session()->get('imported_email_template_name'),
                 'importedSupplierQuotationEmail' => $request->session()->get('imported_supplier_quotation_email'),
                 'importedSupplierQuotationEmailTemplateId' => $request->session()->get('imported_supplier_quotation_email_template_id'),
                 'createdTextField' => $request->session()->get('created_text_field'),

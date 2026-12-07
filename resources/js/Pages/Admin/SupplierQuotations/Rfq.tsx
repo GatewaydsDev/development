@@ -1,4 +1,5 @@
 import Checkbox from '@/Components/Checkbox';
+import { type CreatableOption } from '@/Components/CreatableSelect';
 import InputLabel from '@/Components/InputLabel';
 import RichTextEditor from '@/Components/RichTextEditor';
 import TextInput from '@/Components/TextInput';
@@ -13,6 +14,7 @@ import {
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
 import { Button } from '@/Components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
 import { cn } from '@/lib/utils';
 import { formatPhoneDisplay } from '@/lib/phoneFormatting';
@@ -20,7 +22,7 @@ import { notesToHtml } from '@/lib/notesHtml';
 import { buildSupplierRfq, emptyRfqProject, performanceSummary, plainEmail, type OpeningPerformance, type RfqDraft, type RfqProject } from '@/lib/supplierRfqEmail';
 import { PageProps } from '@/types';
 import { router } from '@inertiajs/react';
-import { CopyIcon, FileUpIcon, MailIcon, PaperclipIcon, PlusIcon, SaveIcon, Trash2Icon } from 'lucide-react';
+import { CheckIcon, CopyIcon, EyeIcon, FileUpIcon, MailIcon, PaperclipIcon, PlusIcon, SaveIcon, Trash2Icon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -29,6 +31,7 @@ type SavedEmail = {
     uuid: string;
     name: string;
     subject?: string | null;
+    category?: string | null;
     body: string;
 };
 
@@ -56,7 +59,26 @@ function chosenEmailIds(emails: SupplierEmail[]): string[] {
     return (primary.length > 0 ? primary : emails.slice(0, 1)).map((item) => String(item.id));
 }
 
-const EMAIL_KIND = 'supplier_quotation_email';
+function deliveryRecipients(emails: SupplierEmail[], selectedIds: string[], added: { email: string; checked: boolean }[]): string[] {
+    const seen = new Set<string>();
+
+    return [
+        ...emails.filter((item) => selectedIds.includes(String(item.id))).map((item) => item.email.trim()),
+        ...added.filter((item) => item.checked).map((item) => item.email.trim()),
+    ].filter((email) => {
+        const key = email.toLowerCase();
+
+        if (key === '' || seen.has(key)) {
+            return false;
+        }
+
+        seen.add(key);
+
+        return true;
+    });
+}
+
+const DEFAULT_CATEGORY = 'initial_pricing_request';
 
 function emailHtml(text: string): string {
     return text
@@ -128,6 +150,42 @@ function withoutSignature(html: string): string {
     return current;
 }
 
+function openingListLines(openings: { label?: string; items?: { kind: string; label: string }[] }[], kind: 'Product' | 'Service'): string {
+    return openings.flatMap((opening) => (opening.items ?? [])
+        .filter((item) => (kind === 'Service' ? item.kind === 'Service' : item.kind !== 'Service'))
+        .map((item) => `<p><strong>${kind}:</strong> ${escapeHtml(opening.label || 'Opening')}: ${escapeHtml(item.label)}</p>`))
+        .join('');
+}
+
+function fillEmailLists(html: string, openings: { label?: string; items?: { kind: string; label: string }[] }[], summary: string): string {
+    const blocks: Record<string, string> = {
+        opening_products: openingListLines(openings, 'Product'),
+        opening_services: openingListLines(openings, 'Service'),
+    };
+    const ratings = Object.values(blocks).some((lines) => lines !== '')
+        ? `<p><strong>Ratings &amp; thickness</strong>${summary ? ` ${escapeHtml(summary)}` : ''}</p>`
+        : '';
+    let ratingsPlaced = false;
+    let next = html;
+
+    Object.entries(blocks).forEach(([key, lines]) => {
+        if (!next.includes(`{{${key}}}`)) {
+            return;
+        }
+
+        const block = lines === '' ? '' : `${ratingsPlaced ? '' : ratings}${lines}`;
+        if (lines !== '') {
+            ratingsPlaced = true;
+        }
+
+        next = next
+            .replace(new RegExp(`<p[^>]*>\\s*\\{\\{${key}\\}\\}\\s*</p>`, 'gi'), block)
+            .replaceAll(`{{${key}}}`, block);
+    });
+
+    return next;
+}
+
 function withMaterialLine(html: string, block: string): string {
     const stripped = withoutMaterials(html);
 
@@ -188,6 +246,8 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 export default function RfqSection({
     sender,
     templates = [],
+    categories = [],
+    emailCategory = '',
     values = {},
     supplier = { company: '', contact: '', email: '', emails: [] },
     companyName = '',
@@ -200,6 +260,8 @@ export default function RfqSection({
 }: {
     sender: Sender;
     templates?: SavedEmail[];
+    categories?: CreatableOption[];
+    emailCategory?: string;
     values?: Record<string, string>;
     supplier?: { company: string; contact: string; email: string; emails?: SupplierEmail[] };
     companyName?: string;
@@ -207,7 +269,7 @@ export default function RfqSection({
     quotationFile?: { name: string; url: string } | null;
     pendingFile?: File | null;
     quotationUuid?: string | null;
-    onLetter?: (letter: { subject: string; body: string; recipients: string[]; templateUuid: string | null; files: File[] }) => void;
+    onLetter?: (letter: { subject: string; body: string; recipients: string[]; templateUuid: string | null; files: File[]; category: string }) => void;
     details?: {
         scope: string;
         exclusions: string;
@@ -222,6 +284,10 @@ export default function RfqSection({
     const emails = supplier.emails ?? [];
     const [draft, setDraft] = useState(() => startingDraft(sender, values));
     const [savedId, setSavedId] = useState('');
+    const [cleanHtml, setCleanHtml] = useState<string | null>(null);
+    const [cleanSubject, setCleanSubject] = useState<string | null>(null);
+    const [category, setCategory] = useState(() => emailCategory.trim() || DEFAULT_CATEGORY);
+    const [picked, setPicked] = useState<'category' | 'generated' | 'email'>('category');
     const [customBody, setCustomBody] = useState<string | null>(null);
     const [editedHtml, setEditedHtml] = useState<string | null>(null);
     const [editedSubject, setEditedSubject] = useState<string | null>(null);
@@ -229,6 +295,7 @@ export default function RfqSection({
     const [isSaveOpen, setIsSaveOpen] = useState(false);
     const [isImportOpen, setIsImportOpen] = useState(false);
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+    const [preview, setPreview] = useState<{ name: string; subject: string; body: string }[] | null>(null);
     const [templateName, setTemplateName] = useState('');
     const [importName, setImportName] = useState('');
     const [importFile, setImportFile] = useState<File | null>(null);
@@ -238,16 +305,33 @@ export default function RfqSection({
     const [isDeleting, setIsDeleting] = useState(false);
     const [extraEmail, setExtraEmail] = useState('');
     const [extraEmailError, setExtraEmailError] = useState('');
-    const [extraEmails, setExtraEmails] = useState<string[]>([]);
+    const [extraEmails, setExtraEmails] = useState<{ email: string; checked: boolean }[]>([]);
     const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
     const [isSending, setIsSending] = useState(false);
     const importInputRef = useRef<HTMLInputElement>(null);
     const [selectedEmailIds, setSelectedEmailIds] = useState<string[]>(() => chosenEmailIds(emails));
-    const emailKey = emails.map((item) => item.id).join(',');
+    const emailKey = emails.map((item) => String(item.id)).sort().join(',');
+    const previousEmailKey = useRef(emailKey);
 
     useEffect(() => {
-        setSelectedEmailIds(chosenEmailIds(emails));
-    }, [emailKey]);
+        if (previousEmailKey.current === emailKey) {
+            return;
+        }
+
+        const previousIds = previousEmailKey.current === '' ? [] : previousEmailKey.current.split(',');
+        const nextIds = emailKey === '' ? [] : emailKey.split(',');
+        const sameSupplier = nextIds.some((id) => previousIds.includes(id));
+        previousEmailKey.current = emailKey;
+
+        if (!sameSupplier) {
+            setSelectedEmailIds(chosenEmailIds(emails));
+            setExtraEmails([]);
+
+            return;
+        }
+
+        setSelectedEmailIds((current) => current.filter((id) => nextIds.includes(id)));
+    }, [emailKey, emails]);
     const selectedProject = values.project_name?.trim() ?? '';
     const ratingSummary = performanceSummary(details.openings);
     const materials = materialParagraphs(details.openings, ratingSummary);
@@ -267,13 +351,32 @@ export default function RfqSection({
         )),
     }), [companyName, details.exclusions, details.notes, details.scope, draft, selectedProject, supplier.company, supplier.contact, supplier.email]);
     const generated = useMemo(() => buildSupplierRfq(addressed), [addressed]);
-    const saved = templates.find((template) => String(template.id) === savedId);
+    const categoryOptions = useMemo<CreatableOption[]>(() => {
+        const names = new Map<string, string>();
+
+        categories.forEach((option) => names.set(String(option.id), option.name));
+        templates.forEach((template) => {
+            const id = (template.category || DEFAULT_CATEGORY).trim() || DEFAULT_CATEGORY;
+            if (!names.has(id)) {
+                names.set(id, id);
+            }
+        });
+        return [...names.entries()].map(([id, name]) => ({ id, name }));
+    }, [categories, templates]);
+    const visibleTemplates = templates.filter((template) => (template.category || DEFAULT_CATEGORY) === (category.trim() || DEFAULT_CATEGORY));
+    const saved = visibleTemplates.find((template) => String(template.id) === savedId);
+    const selectedTemplate = picked === 'email' ? saved : undefined;
     const sourceHtml = customBody !== null
         ? customBody
         : saved
             ? saved.body
             : emailHtml(generated.body);
-    const messageHtml = withoutSignature(withMaterialLine(editedHtml ?? sourceHtml, materials));
+    const composeLetter = (html: string) => {
+        const usesList = /\{\{opening_(products|services)\}\}/.test(html);
+
+        return withoutSignature(usesList ? fillEmailLists(html, details.openings, ratingSummary) : withMaterialLine(html, materials));
+    };
+    const messageHtml = composeLetter(editedHtml ?? sourceHtml);
     const email = {
         subject: editedSubject ?? (saved?.subject?.trim() || generated.subject),
         body: plainEmail(messageHtml, values) || generated.body,
@@ -282,20 +385,16 @@ export default function RfqSection({
         setEditedHtml(null);
         setEditedSubject(null);
     };
-    const recipients = [
-        ...emails.filter((item) => selectedEmailIds.includes(String(item.id))).map((item) => item.email.trim()),
-        ...extraEmails,
-    ].filter(Boolean);
+    const recipients = deliveryRecipients(emails, selectedEmailIds, extraEmails);
 
-    useEffect(() => {
-        onLetter?.({
-            subject: email.subject,
-            body: messageHtml,
-            recipients,
-            templateUuid: saved?.uuid ?? null,
-            files: [...attachmentFiles, ...(pendingFile instanceof File ? [pendingFile] : [])],
-        });
-    }, [attachmentFiles, email.subject, messageHtml, onLetter, pendingFile, recipients, saved?.uuid]);
+    onLetter?.({
+        subject: email.subject,
+        body: messageHtml,
+        recipients,
+        templateUuid: saved?.uuid ?? null,
+        files: [...attachmentFiles, ...(pendingFile instanceof File ? [pendingFile] : [])],
+        category: category.trim() || DEFAULT_CATEGORY,
+    });
 
     const patch = (next: Partial<RfqDraft>) => setDraft((current) => ({ ...current, ...next }));
 
@@ -325,14 +424,14 @@ export default function RfqSection({
             return;
         }
 
-        const alreadyListed = extraEmails.includes(value) || emails.some((item) => item.email.trim().toLowerCase() === value);
+        const alreadyListed = extraEmails.some((item) => item.email === value) || emails.some((item) => item.email.trim().toLowerCase() === value);
 
         if (alreadyListed) {
             setExtraEmailError('That email is already on the list.');
             return;
         }
 
-        setExtraEmails((current) => [...current, value]);
+        setExtraEmails((current) => [...current, { email: value, checked: true }]);
         setExtraEmail('');
         setExtraEmailError('');
     };
@@ -385,20 +484,26 @@ export default function RfqSection({
 
     const chooseTemplate = (template: SavedEmail) => {
         setCustomBody(null);
+        setCleanHtml(null);
+        setCleanSubject(null);
         resetEdits();
         setSavedId(String(template.id));
         toast.success(`Using “${template.name}”.`);
     };
 
-    const rememberSaved = (name: string) => {
+    const rememberSaved = (name: string, body: string, subject: string) => {
         router.reload({
             only: ['emailTemplates'],
             onSuccess: (page) => {
-                const created = ((page.props.emailTemplates ?? []) as SavedEmail[])
-                    .find((template) => template.name.toLowerCase() === name.toLowerCase());
+                const matches = ((page.props.emailTemplates ?? []) as SavedEmail[])
+                    .filter((template) => template.name.toLowerCase() === name.toLowerCase() && (template.category || DEFAULT_CATEGORY) === (category.trim() || DEFAULT_CATEGORY));
+                const created = matches.sort((left, right) => Number(right.id) - Number(left.id))[0];
 
                 if (created) {
+                    setPicked('email');
                     setSavedId(String(created.id));
+                    setCleanHtml(body);
+                    setCleanSubject(subject);
                     setEditedHtml(null);
                     setEditedSubject(null);
                 }
@@ -420,12 +525,17 @@ export default function RfqSection({
         }
 
         setIsSaving(true);
+        const body = messageHtml;
+        const subject = email.subject.trim();
         const payload = {
             name: resolvedName,
-            subject: email.subject,
-            body: messageHtml,
-            kind: EMAIL_KIND,
+            subject,
+            body,
+            category: category.trim() || DEFAULT_CATEGORY,
         };
+        const namedTemplate = saved && saved.name.toLowerCase() === resolvedName.toLowerCase()
+            ? saved
+            : visibleTemplates.find((template) => template.name.toLowerCase() === resolvedName.toLowerCase());
         const visit = {
             preserveScroll: true,
             preserveState: true,
@@ -436,16 +546,20 @@ export default function RfqSection({
             onSuccess: () => {
                 setIsSaving(false);
                 setIsSaveOpen(false);
-                rememberSaved(resolvedName);
+                setCleanHtml(body);
+                setCleanSubject(subject);
+                setCustomBody(body);
+                resetEdits();
+                rememberSaved(resolvedName, body, subject);
             },
         };
 
-        if (saved && saved.name.toLowerCase() === resolvedName.toLowerCase()) {
-            router.patch(route('admin.bid-text-templates.update', saved.uuid), payload, visit);
+        if (namedTemplate) {
+            router.patch(route('admin.supplier-quotations.email-templates.update', namedTemplate.uuid), payload, visit);
             return;
         }
 
-        router.post(route('admin.bid-text-templates.store'), payload, visit);
+        router.post(route('admin.supplier-quotations.email-templates.store'), payload, visit);
     };
 
     const resetImport = () => {
@@ -466,11 +580,13 @@ export default function RfqSection({
         }
 
         setIsImporting(true);
+        const importedName = importName.trim();
+        const keepTemplate = saveImported;
         router.post(route('admin.bid-text-templates.import'), {
             file: importFile,
-            name: importName.trim(),
-            save: saveImported ? 1 : 0,
-            kind: EMAIL_KIND,
+            name: importedName,
+            save: 0,
+            kind: 'supplier_quotation_email',
         }, {
             forceFormData: true,
             preserveScroll: true,
@@ -480,35 +596,51 @@ export default function RfqSection({
                 toast.error(Object.values(errors)[0] || 'The file could not be imported.');
             },
             onSuccess: (page) => {
-                setIsImporting(false);
-                const flash = (page.props as PageProps).flash;
+                const body = (page.props as PageProps).flash?.importedSupplierQuotationEmail;
 
-                if (flash?.importedSupplierQuotationEmail) {
+                if (!body) {
+                    setIsImporting(false);
+                    setIsImportOpen(false);
+                    resetImport();
+                    return;
+                }
+
+                if (!keepTemplate) {
+                    setIsImporting(false);
                     resetEdits();
-                    setCustomBody(flash.importedSupplierQuotationEmail);
+                    setCustomBody(body);
                     setSavedId('');
+                    setIsImportOpen(false);
+                    resetImport();
+                    return;
                 }
 
-                if (flash?.importedSupplierQuotationEmailTemplateId) {
-                    resetEdits();
-                    setCustomBody(null);
-                    setSavedId(String(flash.importedSupplierQuotationEmailTemplateId));
-                    router.reload({ only: ['emailTemplates'] });
-                }
-
-                setIsImportOpen(false);
-                resetImport();
+                router.post(route('admin.supplier-quotations.email-templates.store'), {
+                    name: importedName || 'Imported email',
+                    subject: email.subject,
+                    body,
+                    category: category.trim() || DEFAULT_CATEGORY,
+                }, {
+                    preserveScroll: true,
+                    preserveState: true,
+                    onFinish: () => setIsImporting(false),
+                    onSuccess: () => {
+                        setIsImportOpen(false);
+                        resetImport();
+                        rememberSaved(importedName || 'Imported email', body, email.subject.trim());
+                    },
+                });
             },
         });
     };
 
     const deleteTemplate = () => {
-        if (!saved) {
+        if (!selectedTemplate) {
             return;
         }
 
         setIsDeleting(true);
-        router.delete(route('admin.bid-text-templates.destroy', saved.uuid), {
+        router.delete(route('admin.supplier-quotations.email-templates.destroy', selectedTemplate.uuid), {
             preserveScroll: true,
             preserveState: true,
             onError: () => {
@@ -525,16 +657,26 @@ export default function RfqSection({
         });
     };
 
+    const baselineHtml = composeLetter(sourceHtml);
+    const baselineSubject = (saved?.subject?.trim() || generated.subject).trim();
+    const textChanged = cleanHtml !== null
+        ? (plainEmail(messageHtml) !== plainEmail(cleanHtml) || email.subject.trim() !== (cleanSubject ?? ''))
+        : (plainEmail(messageHtml) !== plainEmail(baselineHtml) || email.subject.trim() !== baselineSubject);
     const saveTextChanges = () => {
+        if (!textChanged) {
+            toast.error('There are no text changes to save.');
+            return;
+        }
+
         if (saved) {
             saveTemplate(saved.name);
             return;
         }
 
-        setTemplateName('');
+        const suggested = categoryOptions.find((option) => String(option.id) === (category.trim() || DEFAULT_CATEGORY))?.name ?? 'Supplier request';
+        setTemplateName(suggested);
         setIsSaveOpen(true);
     };
-    const textChanged = editedHtml !== null || editedSubject !== null;
 
     return (
         <section id="supplier-rfq" className="scroll-mt-24 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 sm:p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
@@ -544,55 +686,103 @@ export default function RfqSection({
                 </span>
                 Supplier request for quote
             </h3>
-            <p className="mb-3 hidden text-sm text-muted-foreground sm:block">Click a saved email to use it. Create, update, and remove emails the same way as bids and quotations.</p>
-            <div className="-mx-1 flex min-w-0 items-start gap-2 overflow-x-auto overscroll-x-contain px-1 pb-2 sm:mt-4 sm:gap-4 sm:pt-2 sm:pb-3">
-                <button type="button" className="w-24 shrink-0 text-center sm:w-[7.25rem]" onClick={() => {
-                    setCustomBody(null);
-                    resetEdits();
-                    setSavedId('');
-                }}>
-                    <span className={cn(
-                        'flex h-11 w-full items-center justify-center rounded-full border bg-card px-2 text-center text-[11px] font-medium leading-4 text-emerald-700 shadow-sm sm:h-36 sm:rounded-[4px] sm:border-[3px] sm:p-3 sm:text-xs dark:text-emerald-300',
-                        savedId === '' ? 'border-emerald-600 ring-2 ring-emerald-600 ring-offset-2 ring-offset-background' : 'border-emerald-600',
-                    )}>
-                        <span className="sm:hidden">Generated</span>
-                        <span className="hidden sm:inline">Generated request</span>
-                    </span>
-                    <span className="mt-2 hidden text-xs font-medium leading-4 text-foreground sm:block">From these fields</span>
-                </button>
+            <p className="mb-3 hidden text-sm text-muted-foreground sm:block">Click a category to load its emails. Every category stays here.</p>
+            <div className="flex gap-2 overflow-x-auto overscroll-x-contain px-0.5 py-2">
+                {categoryOptions.map((option) => {
+                    const selected = String(option.id) === (category.trim() || DEFAULT_CATEGORY);
+                    const emails = templates.filter((template) => (template.category || DEFAULT_CATEGORY) === String(option.id));
+
+                    return (
+                        <div key={option.id} className="w-[5.25rem] shrink-0 text-center">
+                            <button
+                                type="button"
+                                aria-pressed={selected}
+                                className="w-full"
+                                onClick={() => {
+                                    const nextId = String(option.id);
+                                    const first = emails[0];
+                                    setCategory(nextId);
+                                    setPicked('category');
+                                    setCustomBody(null);
+                                    setCleanHtml(null);
+                                    setCleanSubject(null);
+                                    resetEdits();
+                                    setSavedId(first ? String(first.id) : '');
+                                }}
+                            >
+                                <span className={cn(
+                                    'relative flex h-12 w-full items-center justify-center rounded-md border bg-card px-1.5 text-center text-[11px] font-medium leading-4 text-foreground',
+                                    selected && picked === 'category' ? 'border-2 border-emerald-600' : 'border-emerald-600',
+                                )}>
+                                    {selected && picked === 'category' ? <CheckIcon className="absolute top-1 right-1 size-3.5 text-emerald-600" /> : null}
+                                    <span className="line-clamp-1">{option.name}</span>
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                className="mt-1 inline-flex min-h-8 items-center gap-1 px-1 text-[11px] font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
+                                onClick={() => setPreview(emails.map((template) => ({ name: template.name, subject: template.subject ?? '', body: template.body })))}
+                            >
+                                <EyeIcon className="size-3" />
+                                Preview
+                            </button>
+                        </div>
+                    );
+                })}
+                <div className="w-[5.25rem] shrink-0 text-center">
+                    <button type="button" className="w-full" onClick={() => {
+                        setPicked('generated');
+                        setCustomBody(null);
+                        setCleanHtml(null);
+                        setCleanSubject(null);
+                        resetEdits();
+                        setSavedId('');
+                    }}>
+                        <span className={cn(
+                            'relative flex h-12 w-full items-center justify-center rounded-md border bg-card px-1.5 text-center text-[11px] font-medium leading-4 text-emerald-700 dark:text-emerald-300',
+                            picked === 'generated' ? 'border-2 border-emerald-600' : 'border-emerald-600',
+                        )}>
+                            {picked === 'generated' ? <CheckIcon className="absolute top-1 right-1 size-3.5 text-emerald-600" /> : null}
+                            Generated
+                        </span>
+                    </button>
+                    <button type="button" className="mt-1 inline-flex min-h-8 items-center gap-1 px-1 text-[11px] font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300" onClick={() => setPreview([{ name: 'Generated request', subject: email.subject, body: messageHtml }])}>
+                        <EyeIcon className="size-3" />
+                        Preview
+                    </button>
+                </div>
                 <button
                     type="button"
-                    className="w-14 shrink-0 text-center sm:w-[7.25rem]"
+                    className="w-[5.25rem] shrink-0 text-center"
                     onClick={() => {
                         setTemplateName('');
                         setIsSaveOpen(true);
                     }}
                 >
-                    <span className="flex h-11 w-full items-center justify-center rounded-full border border-emerald-600 bg-card shadow-sm sm:h-36 sm:rounded-[4px] sm:border-[3px] sm:p-3">
-                        <PlusIcon className="size-4 text-emerald-600 sm:size-7 dark:text-emerald-300" />
+                    <span className="flex h-12 w-full items-center justify-center rounded-md border border-emerald-600 bg-card">
+                        <PlusIcon className="size-4 text-emerald-600 dark:text-emerald-300" />
                     </span>
-                    <span className="mt-2 hidden text-xs font-medium leading-4 text-foreground sm:block">Create new</span>
+                    <span className="mt-1 block text-[10px] font-medium leading-4 text-foreground">Create new</span>
                 </button>
-                {templates.map((template) => {
+                {visibleTemplates.map((template) => {
                     const selected = String(template.id) === savedId;
 
                     return (
-                        <button key={template.id} type="button" aria-pressed={selected} className="w-28 shrink-0 text-center sm:w-[7.25rem]" onClick={() => chooseTemplate(template)}>
-                            <span className={cn(
-                                'relative block h-11 w-full overflow-hidden rounded-full bg-card px-3 text-[11px] font-medium leading-4 text-foreground shadow-sm sm:h-36 sm:rounded-[4px] sm:px-0 sm:text-xs',
-                                selected ? 'ring-2 ring-emerald-600 ring-offset-2 ring-offset-background' : 'border border-border',
-                            )}>
-                                <span className="flex h-full items-center justify-center sm:hidden">
-                                    <span className="line-clamp-2">{template.name}</span>
+                        <div key={template.id} className="w-[5.25rem] shrink-0 text-center">
+                            <button type="button" aria-pressed={selected && picked === 'email'} className="w-full" onClick={() => { setPicked('email'); chooseTemplate(template); }}>
+                                <span className={cn(
+                                    'relative flex h-12 w-full items-center justify-center rounded-md bg-card px-1.5 text-center text-[11px] font-medium leading-4 text-foreground',
+                                    selected && picked === 'email' ? 'border-2 border-emerald-600' : 'border border-border',
+                                )}>
+                                    {selected && picked === 'email' ? <CheckIcon className="absolute top-1 right-1 size-3.5 text-emerald-600" /> : null}
+                                    <span className="line-clamp-1">{template.name}</span>
                                 </span>
-                                <span
-                                    className="pointer-events-none absolute left-1.5 top-2 hidden origin-top-left text-left text-[7px] leading-[1.45] text-muted-foreground sm:block [&_*]:mt-0 [&_p]:mb-1 [&_strong]:font-semibold"
-                                    style={{ width: 196, transform: 'scale(0.52)' }}
-                                    dangerouslySetInnerHTML={{ __html: template.body }}
-                                />
-                            </span>
-                            <span className="mt-2 hidden text-xs font-medium leading-4 text-muted-foreground sm:block">{template.name}</span>
-                        </button>
+                            </button>
+                            <button type="button" className="mt-1 inline-flex min-h-8 items-center gap-1 px-1 text-[11px] font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300" onClick={() => setPreview([{ name: template.name, subject: template.subject ?? '', body: template.body }])}>
+                                <EyeIcon className="size-3" />
+                                Preview
+                            </button>
+                        </div>
                     );
                 })}
             </div>
@@ -605,7 +795,7 @@ export default function RfqSection({
                     <SaveIcon data-icon="inline-start" />
                     {isSaving ? 'Saving…' : 'Save the text changes'}
                 </Button>
-                <Button type="button" variant="outline" size="sm" className="h-10 shrink-0 sm:h-8" disabled={!saved} onClick={() => setIsDeleteOpen(true)}>
+                <Button type="button" variant="outline" size="sm" className="h-10 shrink-0 sm:h-8" disabled={!selectedTemplate} onClick={() => setIsDeleteOpen(true)}>
                     <Trash2Icon data-icon="inline-start" />
                     Delete
                 </Button>
@@ -635,6 +825,7 @@ export default function RfqSection({
                             <CardContent className="grid gap-4">
                                 <div>
                                     <InputLabel className="text-emerald-700 dark:text-emerald-300" value="Send to" />
+                                    <p className="mt-1 text-xs text-muted-foreground">Only checked addresses receive this email.</p>
                                     {emails.length === 0 ? (
                                         <p className="mt-2 text-sm text-muted-foreground">Select a supplier above to choose an email address.</p>
                                     ) : (
@@ -685,11 +876,14 @@ export default function RfqSection({
                                     </div>
                                     {extraEmails.length > 0 ? (
                                         <div className="mt-2 grid gap-2">
-                                            {extraEmails.map((address) => (
-                                                <label key={address} className="flex items-center gap-2 text-sm text-foreground">
-                                                    <Checkbox checked disabled />
-                                                    <span>{address}</span>
-                                                    <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setExtraEmails((current) => current.filter((item) => item !== address))}>
+                                            {extraEmails.map((item) => (
+                                                <label key={item.email} className="flex items-center gap-2 text-sm text-foreground">
+                                                    <Checkbox
+                                                        checked={item.checked}
+                                                        onChange={(event) => setExtraEmails((current) => current.map((row) => row.email === item.email ? { ...row, checked: event.target.checked } : row))}
+                                                    />
+                                                    <span>{item.email}</span>
+                                                    <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setExtraEmails((current) => current.filter((row) => row.email !== item.email))}>
                                                         Remove
                                                     </button>
                                                 </label>
@@ -847,9 +1041,9 @@ export default function RfqSection({
                         <CardHeader className="border-b border-border pb-3">
                             <CardTitle>Email</CardTitle>
                             <CardDescription className="hidden sm:block">
-                                {saved
-                                    ? `Save the text changes to keep this wording on “${saved.name}”.`
-                                    : 'Save the text changes to keep this wording.'}
+                                {selectedTemplate
+                                    ? `Save the text changes to keep this wording on “${selectedTemplate.name}”.`
+                                    : 'Save the text changes to keep this wording as a new email.'}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-0 px-0">
@@ -950,12 +1144,31 @@ export default function RfqSection({
                         </CardContent>
                     </Card>
                 </div>
+            <Dialog open={preview !== null} onOpenChange={(open) => { if (!open) { setPreview(null); } }}>
+                <DialogContent className="max-w-xl">
+                    <DialogHeader>
+                        <DialogTitle>{preview?.length === 1 ? preview[0].name : 'Email preview'}</DialogTitle>
+                        <DialogDescription>{preview?.length === 1 ? (preview[0].subject || 'Saved email') : `${preview?.length ?? 0} emails`}</DialogDescription>
+                    </DialogHeader>
+                    <div className="grid max-h-96 gap-3 overflow-y-auto">
+                        {preview?.length ? preview.map((item) => (
+                            <div key={`${item.name}-${item.subject}`} className="rounded-md border border-border bg-card p-4 text-card-foreground">
+                                {preview.length > 1 ? <p className="text-sm font-medium">{item.name}</p> : null}
+                                {item.subject ? <p className="text-xs text-muted-foreground">{item.subject}</p> : null}
+                                <div className="rich-text-content mt-2 text-sm" dangerouslySetInnerHTML={{ __html: item.body }} />
+                            </div>
+                        )) : (
+                            <p className="text-sm text-muted-foreground">No emails in this category yet.</p>
+                        )}
+                    </div>
+                </DialogContent>
+            </Dialog>
             <AlertDialog open={isSaveOpen} onOpenChange={setIsSaveOpen}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>{saved && templateName.trim().toLowerCase() === saved.name.toLowerCase() ? 'Update saved email' : 'Save reusable email'}</AlertDialogTitle>
+                        <AlertDialogTitle>{selectedTemplate && templateName.trim().toLowerCase() === selectedTemplate.name.toLowerCase() ? 'Update saved email' : 'Save reusable email'}</AlertDialogTitle>
                         <AlertDialogDescription>
-                            This saves a named card you can click to change the email. If the name already exists, that saved email is updated.
+                            This saves a named card in {category.trim() || DEFAULT_CATEGORY}. If that name already exists in this category, that saved email is updated.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <div className="flex flex-col gap-3">
@@ -1027,7 +1240,7 @@ export default function RfqSection({
                     <AlertDialogHeader>
                         <AlertDialogTitle>Delete this saved email?</AlertDialogTitle>
                         <AlertDialogDescription>
-                            “{saved?.name ?? 'This email'}” will be removed from the library. The request built from these fields stays available.
+                            “{selectedTemplate?.name ?? 'This email'}” will be removed from the library. The request built from these fields stays available.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
