@@ -44,11 +44,41 @@ class EmailTemplateRenderer
             $body = str_replace($token, $bodyValue, $body);
         }
 
+        $body = $this->tidyContactLines($body);
+
         return [
             'subject' => $subject,
             'body' => $body,
             'unresolved' => $this->unresolvedPlaceholders($subject, $body, $values),
         ];
+    }
+
+    /**
+     * Drop signature lines that are empty after the sender or company details are filled in.
+     */
+    private function tidyContactLines(string $html): string
+    {
+        $html = preg_replace_callback('/<p>(.*?)<\/p>/is', function (array $match): string {
+            $inner = $match[1];
+            $text = trim(html_entity_decode(strip_tags(str_replace(['<br>', '<br/>', '<br />'], ' ', $inner))));
+            $cleaned = trim($text, " \t\n\r\0\x0B|·");
+
+            if ($cleaned === '') {
+                return '';
+            }
+
+            if ($cleaned === $text) {
+                return $match[0];
+            }
+
+            $formatted = preg_replace('/<strong>\s*<\/strong>/i', '', $inner) ?? $inner;
+            $formatted = preg_replace('/^\s*(?:\|\s*|·\s*)+|(?:\s*\|\s*|\s*·\s*)+$/u', '', $formatted) ?? $formatted;
+            $formatted = trim($formatted);
+
+            return $formatted === '' ? '' : '<p>'.$formatted.'</p>';
+        }, $html) ?? $html;
+
+        return $html;
     }
 
     /**

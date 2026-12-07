@@ -106,6 +106,34 @@ function fillTokens(text: string, fields: Record<string, string>, escape: boolea
     });
 }
 
+function tidyContactLines(html: string): string {
+    return html.replace(/<p>([\s\S]*?)<\/p>/gi, (paragraph, inner: string) => {
+        const text = inner
+            .replace(/<strong>\s*<\/strong>/gi, '')
+            .replace(/<br\s*\/?>/gi, ' ')
+            .replace(/<[^>]+>/g, '')
+            .replace(/&nbsp;/g, ' ')
+            .trim();
+        const cleaned = text.replace(/^[\s|·]+|[\s|·]+$/g, '').trim();
+
+        if (cleaned === '') {
+            return '';
+        }
+
+        if (text === cleaned) {
+            return paragraph;
+        }
+
+        const formatted = inner
+            .replace(/<strong>\s*<\/strong>/gi, '')
+            .replace(/^\s*(?:\|\s*|·\s*)+/, '')
+            .replace(/(?:\s*\|\s*|\s*·\s*)+$/g, '')
+            .trim();
+
+        return formatted === '' ? '' : `<p>${formatted}</p>`;
+    });
+}
+
 function materialParagraphs(openings: { label?: string; items?: { kind: string; label: string }[] }[], summary: string): string {
     const products = openings.flatMap((opening) => (opening.items ?? []).map((item) => {
         const kind = item.kind === 'Service' ? 'Service' : 'Product';
@@ -401,7 +429,7 @@ export default function RfqSection({
         const usesList = /\{\{opening_(products|services)\}\}/.test(html);
         const letter = withoutSignature(usesList ? fillEmailLists(html, details.openings, ratingSummary) : withMaterialLine(html, materials));
 
-        return fillTokens(letter, knownFields, true);
+        return tidyContactLines(fillTokens(letter, knownFields, true));
     };
     const messageHtml = composeLetter(editedHtml ?? sourceHtml);
     const email = {
