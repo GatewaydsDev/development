@@ -14,6 +14,7 @@ class MicrosoftGraphPageCursor
         string $folder,
         ?string $nextLink,
         string $status = 'all',
+        string $query = '',
     ): ?string {
         if ($nextLink === null || $nextLink === '') {
             return null;
@@ -27,6 +28,7 @@ class MicrosoftGraphPageCursor
             'mailbox' => strtolower($mailbox),
             'folder' => $folder,
             'status' => $status,
+            'query' => $query,
             'url' => $nextLink,
         ], now()->addMinutes(20));
 
@@ -39,6 +41,7 @@ class MicrosoftGraphPageCursor
         string $folder,
         string $token,
         string $status = 'all',
+        string $query = '',
     ): string {
         $payload = Cache::get($this->key($token));
 
@@ -48,6 +51,7 @@ class MicrosoftGraphPageCursor
             || ($payload['mailbox'] ?? null) !== strtolower($mailbox)
             || ($payload['folder'] ?? null) !== $folder
             || ($payload['status'] ?? 'all') !== $status
+            || ($payload['query'] ?? '') !== $query
             || ! is_string($payload['url'] ?? null)
         ) {
             throw new MicrosoftGraphException('That mail page is no longer available. Refresh the folder and try again.');

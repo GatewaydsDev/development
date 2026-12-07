@@ -1,0 +1,12 @@
+---
+description: When the user asks to commit and push, include every changed project file
+alwaysApply: true
+---
+
+# Commit every changed file
+
+When the user asks to commit, push, or run the commit-and-push action, stage every changed and untracked project file in that commit.
+
+Leave out only secrets and generated debug output: `.env`, `.env.*`, `,env.save`, credential files, and `storage/debugbar/`.
+
+Do not leave other modified or untracked source files uncommitted for a later commit.

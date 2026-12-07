@@ -35,6 +35,7 @@ class MailboxController extends Controller
         $mailbox = $this->mailbox($user?->microsoft_mailbox);
         $folder = $this->folder($request->query('folder'));
         $status = $this->status($folder, $request->query('status'));
+        $query = $this->searchQuery($request->query('q'));
         $messageToken = $request->query('message');
 
         $savedRecipients = $this->savedRecipients($user);
@@ -52,6 +53,7 @@ class MailboxController extends Controller
                 null,
                 $savedRecipients,
                 status: $status,
+                query: $query,
             ));
         }
 
@@ -59,9 +61,9 @@ class MailboxController extends Controller
 
         try {
             $nextUrl = is_string($cursor) && $cursor !== ''
-                ? $cursors->resolve($user->id, $mailbox, $folder, $cursor, $status)
+                ? $cursors->resolve($user->id, $mailbox, $folder, $cursor, $status, $query)
                 : null;
-            $page = $graph->actingAs($user)->listFolder($mailbox, $folder, $nextUrl, $status);
+            $page = $graph->actingAs($user)->listFolder($mailbox, $folder, $nextUrl, $status, $query);
         } catch (MicrosoftGraphException $exception) {
             return Inertia::render('Email/Index', $this->props(
                 $mailbox,
@@ -74,6 +76,7 @@ class MailboxController extends Controller
                 $user,
                 $this->unreadTotal($user, $mailbox, $graph, $states),
                 status: $status,
+                query: $query,
             ));
         }
 
@@ -113,7 +116,7 @@ class MailboxController extends Controller
         }
 
         try {
-            $nextCursor = $cursors->store($user->id, $mailbox, $folder, $page['nextLink'], $status);
+            $nextCursor = $cursors->store($user->id, $mailbox, $folder, $page['nextLink'], $status, $query);
         } catch (MicrosoftGraphException $exception) {
             report($exception);
             $nextCursor = null;
@@ -131,6 +134,7 @@ class MailboxController extends Controller
             $this->unreadFloor($folder, $messages, $this->unreadTotal($user, $mailbox, $graph, $states)),
             $folder === 'inbox' ? $this->unreadSnapshot($user, $mailbox, $graph, $states)['blocked'] : 0,
             $status,
+            $query,
         ));
     }
 
@@ -628,6 +632,14 @@ class MailboxController extends Controller
         return in_array($status, ['read', 'unread'], true) ? $status : 'all';
     }
 
+    private function searchQuery(mixed $query): string
+    {
+        $query = trim(preg_replace('/\s+/u', ' ', (string) $query) ?? '');
+        $query = str_replace(['"', '\\'], '', $query);
+
+        return mb_substr(trim($query), 0, 80);
+    }
+
     /**
      * @param  list<array<string, mixed>>  $messages
      * @param  array<string, mixed>|null  $message
@@ -646,11 +658,13 @@ class MailboxController extends Controller
         int $unreadCount = 0,
         int $blockedCount = 0,
         string $status = 'all',
+        string $query = '',
     ): array {
         return [
             'mailbox' => $mailbox,
             'folder' => $folder,
             'status' => $status,
+            'query' => $query,
             'messages' => $messages,
             'nextCursor' => $nextCursor,
             'message' => $message,

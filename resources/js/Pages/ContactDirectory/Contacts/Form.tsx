@@ -3,9 +3,7 @@ import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSel
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import ContactMethodFields, { contactMethodsPayload, emailRows, phoneRow, withPrimary } from '@/Components/ContactDirectory/ContactMethodFields';
-import PhoneInput from '@/Components/PhoneInput';
 import TextInput from '@/Components/TextInput';
-import type { UserContactRow } from '@/Pages/Admin/Users/Partials/UserContactFields';
 import FormSection from '@/Components/ContactDirectory/FormSection';
 import { NotebookPenIcon, PackageIcon, PlusIcon, Trash2Icon, UserRoundIcon } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
@@ -49,16 +47,7 @@ export default function ContactForm({ contact, companies, users, contactTypes = 
     });
     const errors = form.errors as Record<string, string | undefined>;
     const supplier = form.data.contact_type === 'supplier';
-    const phoneIndex = Math.max(0, form.data.phones.findIndex((phone) => phone.is_primary));
-    const emailIndex = Math.max(0, form.data.emails.findIndex((email) => email.is_primary));
-    const supplierPhone = form.data.phones[phoneIndex] ?? { value: '', country: 'US', label: 'office', extension: '', is_primary: true };
-    const supplierEmail = form.data.emails[emailIndex] ?? { value: '', label: 'main', is_primary: true };
     const contactName = [form.data.first_name, form.data.last_name].filter(Boolean).join(' ');
-    const setMethodRow = (field: 'phones' | 'emails', index: number, row: UserContactRow) => {
-        const rows = form.data[field].length > 0 ? [...form.data[field]] : [row];
-        rows[Math.min(index, rows.length - 1)] = { ...rows[Math.min(index, rows.length - 1)], ...row, is_primary: rows.length === 1 ? true : row.is_primary };
-        form.setData(field, rows);
-    };
     const submit = (event: FormEvent) => {
         event.preventDefault();
         // Keep row indexes aligned with server validation. Added rows must be
@@ -72,10 +61,7 @@ export default function ContactForm({ contact, companies, users, contactTypes = 
                 website: supplierContact ? data.website : '',
                 offerings: supplierContact ? data.offerings : [],
                 company_id: supplierContact ? null : (data.company_id || null),
-                ...contactMethodsPayload(
-                    supplierContact ? phones.filter((phone) => phone.value.trim() !== '') : phones,
-                    supplierContact ? emails.filter((email) => email.value.trim() !== '') : emails,
-                ),
+                ...contactMethodsPayload(phones, emails),
             };
         });
         const options = { onError: () => requestAnimationFrame(() => document.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })) };
@@ -99,7 +85,7 @@ export default function ContactForm({ contact, companies, users, contactTypes = 
                             {Object.keys(errors).length > 0 && <div role="alert" className="rounded-lg border border-destructive/50 bg-destructive/5 p-4 text-sm text-destructive">Please correct the highlighted fields before saving.</div>}
                             <FormSection
                                 title="Contact information"
-                                description={supplier ? 'A supplier has a supplier name, website, and one contact: name, phone, and email.' : 'Save the person’s details, then add their phone numbers and email addresses below.'}
+                                description={supplier ? 'Save the supplier name and the person’s details, then add phone numbers and email addresses below.' : 'Save the person’s details, then add their phone numbers and email addresses below.'}
                                 icon={UserRoundIcon}
                                 action={(
                                     <label className="flex items-center gap-2 pt-1 text-sm text-foreground">
@@ -155,24 +141,6 @@ export default function ContactForm({ contact, companies, users, contactTypes = 
                                                 <InputError message={errors.job_title} />
                                             </div>
                                             <div className="space-y-2">
-                                                <InputLabel htmlFor="contact-phone" value="Phone number" className={labelClass} />
-                                                <PhoneInput
-                                                    id="contact-phone"
-                                                    value={supplierPhone.value}
-                                                    country={supplierPhone.country || 'US'}
-                                                    onValueChange={(value) => setMethodRow('phones', phoneIndex, { ...supplierPhone, value })}
-                                                    onCountryChange={(country) => setMethodRow('phones', phoneIndex, { ...supplierPhone, country })}
-                                                    stackOnMobile
-                                                    className="sm:h-11"
-                                                />
-                                                <InputError message={errors['phone_numbers.0.phone_number'] || errors[`phone_numbers.${phoneIndex}.phone_number`]} />
-                                            </div>
-                                            <div className="space-y-2">
-                                                <InputLabel htmlFor="contact-email" value="Email" className={labelClass} />
-                                                <TextInput id="contact-email" type="email" maxLength={255} value={supplierEmail.value} className={inputClass} onChange={(event) => setMethodRow('emails', emailIndex, { ...supplierEmail, value: event.target.value })} />
-                                                <InputError message={errors['email_addresses.0.email_address'] || errors[`email_addresses.${emailIndex}.email_address`]} />
-                                            </div>
-                                            <div className="space-y-2">
                                                 <InputLabel htmlFor="contact-owner" value="Contact owner" className={labelClass} />
                                                 <select id="contact-owner" required className={inputClass} value={form.data.owner_id} onChange={(event) => form.setData('owner_id', event.target.value)}>
                                                     {users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
@@ -213,7 +181,7 @@ export default function ContactForm({ contact, companies, users, contactTypes = 
                                 )}
                             </div>
                             </FormSection>
-                            {supplier ? null : <ContactMethodFields phones={form.data.phones} emails={form.data.emails} setRows={(field, rows) => form.setData(field, rows)} errors={errors} phoneLabels={phoneLabels} />}
+                            <ContactMethodFields phones={form.data.phones} emails={form.data.emails} setRows={(field, rows) => form.setData(field, rows)} errors={errors} phoneLabels={phoneLabels} />
                             {supplier ? (
                                 <FormSection
                                     title="Products and services"

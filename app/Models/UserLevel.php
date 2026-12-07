@@ -194,6 +194,27 @@ class UserLevel extends Model
         return in_array($name, self::SUPER_ADMIN_ALIASES, true);
     }
 
+    /**
+     * @return list<array{id: int, uuid: string, name: string, parent_id: int|null, parent_name: string|null}>
+     */
+    public static function dropdownChoices(bool $includeSuperAdministrators = true): array
+    {
+        return self::query()
+            ->with('parent:id,name')
+            ->orderBy('id')
+            ->get()
+            ->reject(fn (self $level): bool => ! $includeSuperAdministrators && $level->isSuperAdminLevel())
+            ->map(fn (self $level): array => [
+                'id' => $level->id,
+                'uuid' => $level->uuid,
+                'name' => $level->name,
+                'parent_id' => $level->parent_id === null ? null : (int) $level->parent_id,
+                'parent_name' => $level->parent?->name,
+            ])
+            ->values()
+            ->all();
+    }
+
     public function isSuperAdminLevel(): bool
     {
         return self::isSuperAdminName($this->name);

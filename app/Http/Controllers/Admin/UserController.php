@@ -1197,22 +1197,7 @@ class UserController extends Controller
      */
     private function levels(): array
     {
-        if ($levels = UserViews::levelChoices()) {
-            return $levels;
-        }
-
-        return UserLevel::query()
-            ->with('parent:id,name')
-            ->orderBy('id')
-            ->get(['id', 'uuid', 'name', 'parent_id'])
-            ->map(fn (UserLevel $level): array => [
-                'id' => $level->id,
-                'uuid' => $level->uuid,
-                'name' => $level->name,
-                'parent_id' => $level->parent_id,
-                'parent_name' => $level->parent?->name,
-            ])
-            ->all();
+        return UserLevel::dropdownChoices();
     }
 
     /**

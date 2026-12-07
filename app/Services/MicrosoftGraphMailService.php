@@ -268,12 +268,13 @@ class MicrosoftGraphMailService
         string $folder,
         ?string $nextUrl = null,
         string $status = 'all',
+        string $query = '',
     ): array {
         if (! $this->readsRemoteMail()) {
             return ['messages' => [], 'nextLink' => null];
         }
 
-        $url = $nextUrl ?? $this->folderUrl($mailbox, $folder, $status);
+        $url = $nextUrl ?? $this->folderUrl($mailbox, $folder, $status, $query);
 
         if ($nextUrl !== null) {
             app(MicrosoftGraphPageCursor::class)->assertLink($nextUrl, $mailbox, $folder);
@@ -1627,7 +1628,7 @@ class MicrosoftGraphMailService
         return trim($detail);
     }
 
-    private function folderUrl(string $mailbox, string $folder, string $status = 'all'): string
+    private function folderUrl(string $mailbox, string $folder, string $status = 'all', string $query = ''): string
     {
         $graphFolder = match ($folder) {
             'sent' => 'sentitems',
@@ -1640,15 +1641,36 @@ class MicrosoftGraphMailService
             'drafts' => 'lastModifiedDateTime desc',
             default => 'receivedDateTime desc',
         };
-        $query = http_build_query([
+        $search = $this->searchExpression($query);
+        $parameters = [
             '$select' => 'id,subject,from,toRecipients,receivedDateTime,sentDateTime,lastModifiedDateTime,bodyPreview,isRead,hasAttachments',
             '$top' => 25,
-            '$orderby' => $order,
-        ] + ($folder === 'inbox' && in_array($status, ['read', 'unread'], true)
-            ? ['$filter' => 'receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq '.($status === 'read' ? 'true' : 'false')]
-            : []));
+        ];
 
-        return $this->userUrl($mailbox)."/mailFolders/{$graphFolder}/messages?{$query}";
+        if ($search !== null) {
+            $parameters['$search'] = '"'.$search.'"';
+        } else {
+            $parameters['$orderby'] = $order;
+
+            if ($folder === 'inbox' && in_array($status, ['read', 'unread'], true)) {
+                $parameters['$filter'] = 'receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq '.($status === 'read' ? 'true' : 'false');
+            }
+        }
+
+        return $this->userUrl($mailbox)."/mailFolders/{$graphFolder}/messages?".http_build_query($parameters);
+    }
+
+    private function searchExpression(string $query): ?string
+    {
+        $query = trim(preg_replace('/\s+/u', ' ', $query) ?? '');
+        $query = str_replace(['"', '\\'], '', $query);
+        $query = trim($query);
+
+        if ($query === '') {
+            return null;
+        }
+
+        return mb_substr($query, 0, 80);
     }
 
     private function userUrl(string $mailbox): string

@@ -35,8 +35,11 @@ class SystemUpdateController extends Controller
         return Inertia::render('Admin/SystemUpdates/Index', [
             'updates' => $updates,
             'levels' => $canManage
-                ? UserLevel::query()->orderBy('name')->get(['id', 'name'])
-                    ->reject(fn (UserLevel $level): bool => in_array($level->name, UserLevel::SUPER_ADMIN_ALIASES, true))
+                ? collect(UserLevel::dropdownChoices(includeSuperAdministrators: false))
+                    ->map(fn (array $level): array => [
+                        'id' => $level['id'],
+                        'name' => $level['name'],
+                    ])
                     ->values()
                 : [],
             'categories' => SystemUpdate::CATEGORIES,
@@ -97,7 +100,7 @@ class SystemUpdateController extends Controller
         $levelIds = UserLevel::query()
             ->whereIn('id', $data['level_ids'])
             ->get()
-            ->reject(fn (UserLevel $level): bool => in_array($level->name, UserLevel::SUPER_ADMIN_ALIASES, true))
+            ->reject(fn (UserLevel $level): bool => $level->isSuperAdminLevel())
             ->pluck('id')
             ->all();
         $exact = ($data['mode'] ?? 'add') === 'set';

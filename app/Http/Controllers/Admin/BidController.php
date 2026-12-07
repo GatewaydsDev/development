@@ -25,7 +25,6 @@ use App\Models\ProjectScopeType;
 use App\Models\Quotation;
 use App\Models\Service;
 use App\Models\User;
-use App\Models\UserLevel;
 use App\Support\BidAccess;
 use App\Support\BidApplicationText;
 use App\Support\BidDocument;
@@ -323,7 +322,7 @@ class BidController extends Controller
                     fn ($query) => $query->where('project_id', $request->input('project_id')),
                 ),
             ],
-            'assigned_to' => ['nullable', 'integer', Rule::exists(User::class, 'id')],
+            'assigned_to' => ['nullable', 'integer', Rule::exists(User::class, 'id')->where(fn ($query) => $query->whereIn('id', User::query()->superAdministrators()->select('users.id')))],
             'notes' => ['nullable', 'string', 'max:250000'],
             'bid_shipping_text_template_id' => [
                 'nullable',
@@ -1446,21 +1445,7 @@ class BidController extends Controller
                     ->values()
                     ->all()
                 : [],
-            'assignees' => User::query()
-                ->whereHas('level', fn ($query) => $query->whereIn('name', [
-                    UserLevel::SUPER_ADMIN,
-                    UserLevel::ADMINISTRATOR,
-                    UserLevel::ADMIN,
-                    UserLevel::PROJECT_MANAGER,
-                ]))
-                ->visibleTo(auth()->user())
-                ->orderBy('name')
-                ->get(['id', 'name'])
-                ->map(fn (User $assignee): array => [
-                    'id' => $assignee->id,
-                    'name' => $assignee->name,
-                ])
-                ->all(),
+            'assignees' => User::superAdministratorOptions(),
             'can' => [
                 'create' => $user ? BidAccess::canCreate($user) : false,
                 'update' => $user ? BidAccess::canUpdate($user) : false,

@@ -47,20 +47,7 @@ class UserDefaultsController extends Controller
      */
     private function levels(): array
     {
-        $levels = UserViews::levelChoices();
-
-        if ($levels === null) {
-            $levels = UserLevel::query()
-                ->with('parent:id,name')
-                ->get(['id', 'name', 'parent_id'])
-                ->map(fn (UserLevel $level): array => [
-                    'id' => $level->id,
-                    'name' => $level->name,
-                    'parent_id' => $level->parent_id ? (int) $level->parent_id : null,
-                    'parent_name' => $level->parent?->name,
-                ])
-                ->all();
-        }
+        $levels = UserLevel::dropdownChoices();
 
         return $this->orderedLevels(collect($levels)->map(function (array $level): array {
             $parentId = isset($level['parent_id']) && $level['parent_id'] !== null

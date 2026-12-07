@@ -24,8 +24,8 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/Components/ui/dropdown-menu';
-import { ArchiveIcon, ArrowLeftIcon, ChevronDownIcon, DownloadIcon, FilePenLineIcon, ForwardIcon, MailIcon, MailOpenIcon, MoreVerticalIcon, PaperclipIcon, RefreshCwIcon, ReplyAllIcon, ReplyIcon, SendIcon, SquarePenIcon, XIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArchiveIcon, ArrowLeftIcon, ChevronDownIcon, DownloadIcon, FilePenLineIcon, ForwardIcon, MailIcon, MailOpenIcon, MoreVerticalIcon, PaperclipIcon, RefreshCwIcon, ReplyAllIcon, ReplyIcon, SearchIcon, SendIcon, SquarePenIcon, XIcon } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { emptyStationery, type MailStationeryData } from '@/Pages/Email/mailLayouts';
 
@@ -77,6 +77,7 @@ type Props = {
     mailbox: string | null;
     folder: MailFolder;
     status: 'all' | 'unread' | 'read';
+    query?: string;
     messages: MailSummary[];
     nextCursor: string | null;
     message: MailMessage | null;
@@ -534,6 +535,7 @@ export default function Index({
     mailbox,
     folder,
     status,
+    query = '',
     messages,
     nextCursor,
     message,
@@ -550,7 +552,8 @@ export default function Index({
     const page = usePage();
     const flash = page.props.flash as { success?: string | null; error?: string | null } | undefined;
     const currentCursor = new URLSearchParams(page.url.split('?')[1] ?? '').get('cursor');
-    const listScrollKey = `mailbox-list-scroll:${folder}:${status}:${currentCursor ?? 'first'}`;
+    const listScrollKey = `mailbox-list-scroll:${folder}:${status}:${query}:${currentCursor ?? 'first'}`;
+    const [searchTerm, setSearchTerm] = useState(query);
     const [refreshing, setRefreshing] = useState(false);
     const composeRequested = new URLSearchParams(page.url.split('?')[1] ?? '').get('compose') === '1';
     const [showCompose, setShowCompose] = useState(composeRequested);
@@ -571,6 +574,10 @@ export default function Index({
 
         setUnreadMail(Math.max(unreadCount, visible));
     }, [unreadCount, folder, list]);
+
+    useEffect(() => {
+        setSearchTerm(query);
+    }, [query]);
 
     useEffect(() => {
         if (composeRequested) {
@@ -629,12 +636,28 @@ export default function Index({
         nextFolder: MailFolder,
         cursor?: string | null,
         nextStatus: 'all' | 'unread' | 'read' = nextFolder === 'inbox' ? status : 'all',
+        nextQuery: string = query,
     ) =>
         route('mailbox.index', {
             folder: nextFolder,
             ...(nextFolder === 'inbox' && nextStatus !== 'all' ? { status: nextStatus } : {}),
+            ...(nextQuery.trim() !== '' ? { q: nextQuery.trim() } : {}),
             ...(cursor ? { cursor } : {}),
         });
+
+    const searchMail = (event: FormEvent) => {
+        event.preventDefault();
+        const term = searchTerm.trim();
+
+        router.get(
+            route('mailbox.index', {
+                folder,
+                ...(term !== '' ? { q: term } : {}),
+            }),
+            {},
+            { preserveScroll: true, replace: true },
+        );
+    };
 
     const refresh = () => {
         setRefreshing(true);
@@ -859,6 +882,28 @@ export default function Index({
                                 )}>
                                     <CardHeader className="shrink-0 gap-3 border-b p-3">
                                         <CardTitle>{folderTitle}</CardTitle>
+                                        <form className="grid gap-2" onSubmit={searchMail}>
+                                            <label className="sr-only" htmlFor="mailbox-search">{t('searchEmails')}</label>
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    id="mailbox-search"
+                                                    value={searchTerm}
+                                                    onChange={(event) => setSearchTerm(event.target.value)}
+                                                    placeholder={t('searchEmails')}
+                                                    className="h-11 min-w-0 flex-1 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                />
+                                                <Button type="submit" variant="outline" className="h-11 shrink-0 touch-manipulation">
+                                                    <SearchIcon className="size-4" />
+                                                    {t('search')}
+                                                </Button>
+                                                {query.trim() !== '' ? (
+                                                    <Button type="button" variant="ghost" className="h-11 shrink-0 touch-manipulation" asChild>
+                                                        <Link href={route('mailbox.index', { folder })}>{t('clearSearch')}</Link>
+                                                    </Button>
+                                                ) : null}
+                                            </div>
+                                            <p className="text-xs text-muted-foreground">{t('searchEmailsHint')}</p>
+                                        </form>
                                         {folder === 'inbox' ? (
                                             <div className="grid gap-2 pt-1">
                                                 <div
@@ -868,7 +913,7 @@ export default function Index({
                                                     {(['all', 'unread', 'read'] as const).map((nextStatus) => (
                                                         <Link
                                                             key={nextStatus}
-                                                            href={folderHref('inbox', null, nextStatus)}
+                                                            href={folderHref('inbox', null, nextStatus, '')}
                                                             aria-current={status === nextStatus ? 'page' : undefined}
                                                             className={cn(
                                                                 'flex h-11 min-w-0 items-center justify-center gap-1 rounded-md border px-1 text-center text-xs font-medium leading-none touch-manipulation sm:text-sm',
@@ -930,7 +975,7 @@ export default function Index({
                                             className="grid content-start gap-2 p-2 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-y-contain"
                                         >
                                         {list.length === 0 ? (
-                                            <p className="text-sm text-muted-foreground">{t('empty')}</p>
+                                            <p className="text-sm text-muted-foreground">{query.trim() !== '' ? t('noSearchMatches') : t('empty')}</p>
                                         ) : (
                                             list.map((item) => {
                                                 const reading = message?.id === item.id;
@@ -960,6 +1005,7 @@ export default function Index({
                                                     href={route('mailbox.index', {
                                                         folder,
                                                         ...(folder === 'inbox' && status !== 'all' ? { status } : {}),
+                                                        ...(query.trim() !== '' ? { q: query.trim() } : {}),
                                                         ...(currentCursor ? { cursor: currentCursor } : {}),
                                                         message: item.id,
                                                     })}

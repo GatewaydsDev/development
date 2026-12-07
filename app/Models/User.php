@@ -378,6 +378,37 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
      * @param  Builder<User>  $query
      * @return Builder<User>
      */
+    public function scopeSuperAdministrators(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query): void {
+            $query->where('is_master', true)
+                ->orWhereRaw('LOWER(role) in (?, ?)', ['super_admin', 'super_administrator'])
+                ->orWhereHas('level', fn (Builder $level) => $level->whereIn('name', UserLevel::SUPER_ADMIN_ALIASES));
+        });
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    public static function superAdministratorOptions(): array
+    {
+        return self::query()
+            ->superAdministrators()
+            ->visibleTo(auth()->user())
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (self $user): array => [
+                'id' => $user->id,
+                'name' => $user->name,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
     public function scopeVisibleTo(Builder $query, ?self $viewer): Builder
     {
         if ($viewer?->isPrivateAccountOwner()) {

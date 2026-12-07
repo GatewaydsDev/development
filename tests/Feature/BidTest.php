@@ -77,6 +77,14 @@ function bidScopeType(string $name = 'Blast'): ProjectScopeType
 
 test('the create bid page includes stages scopes and pricing catalogs', function () {
     $admin = bidAdmin();
+    $superAdministrator = User::factory()->create([
+        'name' => 'Pat Super',
+        'level_id' => UserLevel::firstOrCreate(['name' => 'Super Administrator'])->id,
+    ]);
+    $projectManager = User::factory()->create([
+        'name' => 'Not A Super',
+        'level_id' => UserLevel::firstOrCreate(['name' => UserLevel::PROJECT_MANAGER])->id,
+    ]);
     $project = bidProject($admin, 'Scoped Bid Project');
     $door = Product::create(['name' => 'RF door leaf', 'kind' => Product::KIND_DOOR]);
     $service = bidService();
@@ -123,7 +131,9 @@ test('the create bid page includes stages scopes and pricing catalogs', function
                 ),
             )
             ->has('options.company')
-            ->has('options.assignees')
+            ->where('options.assignees', fn ($users) => collect($users)->pluck('id')->contains($admin->id)
+                && collect($users)->pluck('id')->contains($superAdministrator->id)
+                && ! collect($users)->pluck('id')->contains($projectManager->id))
         );
 });
 

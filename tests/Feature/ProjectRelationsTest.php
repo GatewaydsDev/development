@@ -36,6 +36,13 @@ function projectStatusId(string $slug = 'lead'): int
 
 test('the create project page includes contractor scopes and revisions fields', function () {
     $admin = projectAdmin();
+    $superAdministrator = User::factory()->create([
+        'name' => 'Pat Super',
+        'level_id' => UserLevel::firstOrCreate(['name' => 'Super Administrator'])->id,
+    ]);
+    $projectManager = User::factory()->create([
+        'level_id' => UserLevel::firstOrCreate(['name' => UserLevel::PROJECT_MANAGER])->id,
+    ]);
 
     $this->actingAs($admin)
         ->get(route('admin.projects.create'))
@@ -48,6 +55,9 @@ test('the create project page includes contractor scopes and revisions fields', 
             ->has('options.products')
             ->has('options.services')
             ->where('options.nextProjectNumber', Project::nextNumber())
+            ->where('options.assignees', fn ($users) => collect($users)->pluck('id')->contains($admin->id)
+                && collect($users)->pluck('id')->contains($superAdministrator->id)
+                && ! collect($users)->pluck('id')->contains($projectManager->id))
         );
 });
 

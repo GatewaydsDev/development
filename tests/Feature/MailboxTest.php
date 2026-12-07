@@ -31,6 +31,7 @@ function mailboxUser(?string $mailbox = 'ricardo@gateway-ds.com'): User
 {
     return User::factory()->create([
         'microsoft_mailbox' => $mailbox,
+        'permission_overrides' => ['view-mailbox' => true],
     ]);
 }
 
@@ -772,6 +773,53 @@ test('inbox status filters use graph and stay bound to their pagination cursor',
         ->get(route('mailbox.index', ['folder' => 'sent', 'status' => 'read']))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('status', 'all'));
+});
+
+test('mailbox search looks through the subject and the message text', function () {
+    $user = mailboxUser();
+    $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('ricardo@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=search-page-2';
+    fakeMailboxGraph(['nextLink' => $next]);
+
+    $cursor = null;
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['q' => 'door "invoice"']))
+        ->assertOk()
+        ->assertInertia(function (Assert $page) use (&$cursor) {
+            $page->where('query', 'door invoice')
+                ->where('folder', 'inbox');
+
+            $cursor = $page->toArray()['props']['nextCursor'];
+        });
+
+    expect($cursor)->toBeString()->not->toBe('');
+
+    Http::assertSent(function ($request) {
+        if (! str_contains($request->url(), '/mailFolders/inbox/messages')) {
+            return false;
+        }
+
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+        return ($query['$search'] ?? null) === '"door invoice"'
+            && ! array_key_exists('$orderby', $query)
+            && ! array_key_exists('$filter', $query);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['q' => 'door invoice', 'cursor' => $cursor]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('query', 'door invoice')->where('graphError', null));
+
+    Http::assertSent(fn ($request) => $request->url() === $next);
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['cursor' => $cursor]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('query', '')
+            ->where('graphError', fn ($error) => is_string($error) && $error !== '')
+        );
 });
 
 test('a message that cannot be opened leaves the rest of the folder on screen', function () {

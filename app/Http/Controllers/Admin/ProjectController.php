@@ -791,7 +791,7 @@ class ProjectController extends Controller
         $rules = [
             'status_id' => ['required', 'integer', Rule::exists(ProjectStatus::class, 'id')],
             'priority' => ['required', 'string', 'max:255', Rule::exists(ProjectPriority::class, 'slug')],
-            'assigned_to' => ['sometimes', 'nullable', 'integer', Rule::exists(User::class, 'id')],
+            'assigned_to' => ['sometimes', 'nullable', 'integer', Rule::exists(User::class, 'id')->where(fn ($query) => $query->whereIn('id', User::query()->superAdministrators()->select('users.id')))],
             'access_user_ids' => ['sometimes', 'array'],
             'access_user_ids.*' => ['integer', 'distinct', Rule::exists(User::class, 'id')],
             'estimated_start_date' => ['nullable', 'date'],
@@ -1951,21 +1951,7 @@ class ProjectController extends Controller
                 ])
                 ->all(),
             'accessUsers' => $withAccessUsers ? $this->accessUserOptions($user, $project) : [],
-            'assignees' => User::query()
-                ->whereHas('level', fn ($query) => $query->whereIn('name', [
-                    UserLevel::SUPER_ADMIN,
-                    UserLevel::ADMINISTRATOR,
-                    UserLevel::ADMIN,
-                    UserLevel::PROJECT_MANAGER,
-                ]))
-                ->visibleTo(auth()->user())
-                ->orderBy('name')
-                ->get(['id', 'name'])
-                ->map(fn (User $assignee): array => [
-                    'id' => $assignee->id,
-                    'name' => $assignee->name,
-                ])
-                ->all(),
+            'assignees' => User::superAdministratorOptions(),
             'can' => $this->capabilities($user),
             'nextProjectNumber' => Project::nextNumber(),
         ];
