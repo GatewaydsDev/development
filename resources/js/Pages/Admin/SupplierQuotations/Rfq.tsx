@@ -78,7 +78,7 @@ function deliveryRecipients(emails: SupplierEmail[], selectedIds: string[], adde
     });
 }
 
-const DEFAULT_CATEGORY = 'initial_pricing_request';
+const DEFAULT_CATEGORY = '';
 
 function emailHtml(text: string): string {
     return text

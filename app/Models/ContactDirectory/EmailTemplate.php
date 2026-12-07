@@ -15,23 +15,9 @@ class EmailTemplate extends Model
 
     protected $table = 'contact_directory_email_templates';
 
-    public const CATEGORIES = [
-        'initial_pricing_request',
-        'follow_up_no_response',
-        'revised_pricing_request',
-        'lead_time_availability_request',
-        'thank_you_after_quotation',
-        'general',
-    ];
+    public const CATEGORIES = [];
 
-    public const CATEGORY_LABELS = [
-        'initial_pricing_request' => 'Initial pricing request',
-        'follow_up_no_response' => 'Follow-up with no response',
-        'revised_pricing_request' => 'Revised pricing request',
-        'lead_time_availability_request' => 'Lead time or availability request',
-        'thank_you_after_quotation' => 'Thank-you after receiving a quotation',
-        'general' => 'General',
-    ];
+    public const CATEGORY_LABELS = [];
 
     /**
      * @return list<array{id: string, name: string}>

@@ -51,14 +51,7 @@ type Props = PageProps<{
     visibilityOptions?: { value: string; label: string }[];
 }>;
 
-const CATEGORY_LABELS: Record<string, string> = {
-    initial_pricing_request: 'Initial pricing request',
-    follow_up_no_response: 'Follow-up with no response',
-    revised_pricing_request: 'Revised pricing request',
-    lead_time_availability_request: 'Lead time or availability request',
-    thank_you_after_quotation: 'Thank-you after receiving a quotation',
-    general: 'General',
-};
+const CATEGORY_LABELS: Record<string, string> = {};
 
 export default function EmailTemplatesIndex({
     filters,
