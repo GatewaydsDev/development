@@ -367,6 +367,7 @@ export default function Form({
     projects: availableProjects = [],
     companyName = '',
     companyWebsite = '',
+    companyAddress = '',
     sender = { name: '', title: '', phone: '', email: '' },
 }: {
     quotation: Quotation | null;
@@ -382,7 +383,8 @@ export default function Form({
     emailCategories?: { id: string; name: string }[];
     companyName?: string;
     companyWebsite?: string;
-    projects?: { id: number; name: string; project_number: string | null; label: string }[];
+    companyAddress?: string;
+    projects?: { id: number; name: string; project_number: string | null; label: string; address?: string | null }[];
     sender?: { name: string; title: string; phone: string; email: string; mailbox?: string; role?: string };
 }) {
     const revisedByName = usePage<PageProps>().props.auth.user.name;
@@ -421,7 +423,7 @@ export default function Form({
     });
     const errors = form.errors as Record<string, string | undefined>;
     const projects = useMemo(() => {
-        const rows = new Map<string, { id: string; label: string; name: string; project_number: string }>();
+        const rows = new Map<string, { id: string; label: string; name: string; project_number: string; address: string }>();
 
         availableProjects.forEach((project) => {
             rows.set(String(project.id), {
@@ -429,6 +431,7 @@ export default function Form({
                 label: project.label,
                 name: project.name,
                 project_number: project.project_number ?? '',
+                address: project.address ?? '',
             });
         });
 
@@ -442,6 +445,7 @@ export default function Form({
                 label: takeoff.project_label || takeoff.project_name || 'Project',
                 name: takeoff.project_name ?? '',
                 project_number: takeoff.project_number ?? '',
+                address: '',
             });
         });
 
@@ -1304,6 +1308,7 @@ export default function Form({
                                 sender={sender}
                                 companyName={companyName}
                                 companyWebsite={companyWebsite}
+                                companyAddress={companyAddress}
                                 onLetter={(letter) => {
                                     letterRef.current = letter;
                                 }}
@@ -1379,6 +1384,7 @@ export default function Form({
                                 pendingFile={form.data.quotes.find((item) => item.clientKey === activeQuote)?.file ?? form.data.quotes[0]?.file ?? null}
                                 values={{
                                     project_name: takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.project_name || projects.find((project) => project.id === projectId)?.name || '',
+                                    project_address: projects.find((project) => project.id === projectId)?.address || '',
                                     project_number: takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.project_number || projects.find((project) => project.id === projectId)?.project_number || '',
                                     takeoff: takeoffs.find((item) => String(item.id) === form.data.takeoff_id)?.title ?? '',
                                     supplier: quotation?.supplier_name || suppliers.find((supplier) => String(supplier.id) === form.data.quotes[0]?.contact_id)?.label || '',

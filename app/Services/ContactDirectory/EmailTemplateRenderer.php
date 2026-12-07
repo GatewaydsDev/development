@@ -2,6 +2,7 @@
 
 namespace App\Services\ContactDirectory;
 
+use App\Models\Company;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\User;
 use InvalidArgumentException;
@@ -104,9 +105,31 @@ class EmailTemplateRenderer
      */
     public function senderValues(User $user): array
     {
+        $user->loadMissing(['phones', 'emails']);
+        $company = Company::query()
+            ->where('is_active', true)
+            ->latest('id')
+            ->first(['name', 'legal_name', 'email', 'phone_number', 'address_line_1', 'address_line_2', 'city', 'state', 'postal_code', 'website_url']);
+        $legal = trim((string) ($company?->legal_name ?? ''));
+        $name = trim((string) ($company?->name ?? ''));
+        $cityLine = collect([$company?->city, $company?->state])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', ');
+        $postal = trim((string) ($company?->postal_code ?? ''));
+
         return [
             'current_user_name' => $user->name,
+            'user_title' => trim((string) ($user->profile_title ?: $user->job_title)),
+            'user_email' => trim((string) ($user->emails->first()?->email ?: $user->email)),
+            'user_phone' => trim((string) ($user->phones->first()?->phone ?? '')),
             'user_email_signature' => (string) ($user->mail_signature ?? ''),
+            'company_name' => $legal !== '' ? $legal : $name,
+            'company_email' => trim((string) ($company?->email ?? '')),
+            'company_phone' => trim((string) ($company?->phone_number ?? '')),
+            'company_website' => trim((string) ($company?->website_url ?? '')),
+            'company_address' => collect([
+                $company?->address_line_1,
+                $company?->address_line_2,
+                trim($cityLine.($postal !== '' ? ' '.$postal : '')),
+            ])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', '),
         ];
     }
 
@@ -167,6 +190,11 @@ class EmailTemplateRenderer
             'project_name' => $context['project_name'] ?? 'Riverside Tower',
             'response_due_date' => $context['response_due_date'] ?? now()->addDays(5)->format('M j, Y'),
             'current_user_name' => $actor->name,
+            'user_title' => $context['user_title'] ?? trim((string) ($actor->profile_title ?: $actor->job_title)),
+            'user_email' => $context['user_email'] ?? (string) $actor->email,
+            'user_phone' => $context['user_phone'] ?? '',
+            'company_address' => $context['company_address'] ?? '',
+            'company_website' => $context['company_website'] ?? '',
             'user_email_signature' => $context['user_email_signature'] ?? '',
         ];
     }

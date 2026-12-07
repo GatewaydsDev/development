@@ -24,7 +24,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/Components/ui/dropdown-menu';
-import { ArchiveIcon, ArrowLeftIcon, ChevronDownIcon, DownloadIcon, FilePenLineIcon, ForwardIcon, MailIcon, MailOpenIcon, MoreVerticalIcon, PaperclipIcon, RefreshCwIcon, ReplyAllIcon, ReplyIcon, SearchIcon, SendIcon, SquarePenIcon, XIcon } from 'lucide-react';
+import { ArchiveIcon, ArrowLeftIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronsLeftIcon, DownloadIcon, FilePenLineIcon, ForwardIcon, InboxIcon, MailIcon, MailOpenIcon, MoreVerticalIcon, PaperclipIcon, RefreshCwIcon, ReplyAllIcon, ReplyIcon, SearchIcon, SendIcon, SquarePenIcon, XIcon } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { emptyStationery, type MailStationeryData } from '@/Pages/Email/mailLayouts';
@@ -659,6 +659,16 @@ export default function Index({
         );
     };
 
+    const clearSearch = () => {
+        setSearchTerm('');
+
+        if (query.trim() === '') {
+            return;
+        }
+
+        router.get(folderHref(folder, null, status, ''), {}, { preserveScroll: true, replace: true });
+    };
+
     const refresh = () => {
         setRefreshing(true);
         router.get(
@@ -829,16 +839,16 @@ export default function Index({
 
                             <div className="hidden flex-wrap items-center gap-2 sm:flex">
                                 <Button className="min-h-11 touch-manipulation" variant={folder === 'inbox' ? 'default' : 'outline'} asChild>
-                                    <Link href={folderHref('inbox')}>{t('inbox')}</Link>
+                                    <Link href={folderHref('inbox')}><InboxIcon className="size-4" />{t('inbox')}</Link>
                                 </Button>
                                 <Button className="min-h-11 touch-manipulation" variant={folder === 'drafts' ? 'default' : 'outline'} asChild>
-                                    <Link href={folderHref('drafts')}>{t('drafts')}</Link>
+                                    <Link href={folderHref('drafts')}><FilePenLineIcon className="size-4" />{t('drafts')}</Link>
                                 </Button>
                                 <Button className="min-h-11 touch-manipulation" variant={folder === 'sent' ? 'default' : 'outline'} asChild>
-                                    <Link href={folderHref('sent')}>{t('sent')}</Link>
+                                    <Link href={folderHref('sent')}><SendIcon className="size-4" />{t('sent')}</Link>
                                 </Button>
                                 <Button className="min-h-11 touch-manipulation" variant={folder === 'archive' ? 'default' : 'outline'} asChild>
-                                    <Link href={folderHref('archive')}>{t('archive')}</Link>
+                                    <Link href={folderHref('archive')}><ArchiveIcon className="size-4" />{t('archive')}</Link>
                                 </Button>
                                 <Button
                                     className="min-h-11 touch-manipulation"
@@ -847,6 +857,7 @@ export default function Index({
                                     aria-pressed={showCompose}
                                     onClick={() => openCompose()}
                                 >
+                                    <SquarePenIcon className="size-4" />
                                     {t('compose')}
                                 </Button>
                                 <Button className="min-h-11 touch-manipulation" type="button" variant="outline" onClick={refresh} disabled={refreshing}>
@@ -885,22 +896,29 @@ export default function Index({
                                         <form className="grid gap-2" onSubmit={searchMail}>
                                             <label className="sr-only" htmlFor="mailbox-search">{t('searchEmails')}</label>
                                             <div className="flex items-center gap-2">
-                                                <input
-                                                    id="mailbox-search"
-                                                    value={searchTerm}
-                                                    onChange={(event) => setSearchTerm(event.target.value)}
-                                                    placeholder={t('searchEmails')}
-                                                    className="h-11 min-w-0 flex-1 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                                />
+                                                <div className="relative min-w-0 flex-1">
+                                                    <input
+                                                        id="mailbox-search"
+                                                        value={searchTerm}
+                                                        onChange={(event) => setSearchTerm(event.target.value)}
+                                                        placeholder={t('searchEmails')}
+                                                        className="h-11 w-full rounded-md border border-border bg-background px-3 pr-10 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                    />
+                                                    {searchTerm.trim() !== '' || query.trim() !== '' ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={clearSearch}
+                                                            aria-label={t('clearSearch')}
+                                                            className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-md border border-border bg-background text-foreground shadow-sm hover:bg-muted"
+                                                        >
+                                                            <XIcon className="size-4" />
+                                                        </button>
+                                                    ) : null}
+                                                </div>
                                                 <Button type="submit" variant="outline" className="h-11 shrink-0 touch-manipulation">
                                                     <SearchIcon className="size-4" />
                                                     {t('search')}
                                                 </Button>
-                                                {query.trim() !== '' ? (
-                                                    <Button type="button" variant="ghost" className="h-11 shrink-0 touch-manipulation" asChild>
-                                                        <Link href={route('mailbox.index', { folder })}>{t('clearSearch')}</Link>
-                                                    </Button>
-                                                ) : null}
                                             </div>
                                             <p className="text-xs text-muted-foreground">{t('searchEmailsHint')}</p>
                                         </form>
@@ -922,6 +940,7 @@ export default function Index({
                                                                     : 'border-border bg-background text-muted-foreground hover:border-emerald-500 hover:text-foreground',
                                                             )}
                                                         >
+                                                            {nextStatus === 'all' ? <InboxIcon className="size-3.5 shrink-0" /> : nextStatus === 'unread' ? <MailIcon className="size-3.5 shrink-0" /> : <MailOpenIcon className="size-3.5 shrink-0" />}
                                                             <span className="truncate">
                                                                 {t(
                                                                     nextStatus === 'all'
@@ -954,6 +973,7 @@ export default function Index({
                                                         disabled={bulkActing}
                                                         onClick={() => setBulkConfirmation(true)}
                                                     >
+                                                        <MailOpenIcon className="size-3.5 shrink-0" />
                                                         <span className="truncate">{t('markAllRead')}</span>
                                                     </Button>
                                                     <Button
@@ -963,6 +983,7 @@ export default function Index({
                                                         disabled={bulkActing}
                                                         onClick={() => setBulkConfirmation(false)}
                                                     >
+                                                        <MailIcon className="size-3.5 shrink-0" />
                                                         <span className="truncate">{t('markAllUnread')}</span>
                                                     </Button>
                                                 </div>
@@ -1059,11 +1080,11 @@ export default function Index({
                                         <div className="grid grid-cols-2 gap-2 pt-2 sm:flex">
                                             {nextCursor ? (
                                                 <Button variant="outline" className="min-h-11 touch-manipulation" asChild>
-                                                    <Link href={folderHref(folder, nextCursor)}>{t('next')}</Link>
+                                                    <Link href={folderHref(folder, nextCursor)}>{t('next')}<ChevronRightIcon className="size-4" /></Link>
                                                 </Button>
                                             ) : null}
                                             <Button variant="outline" className="min-h-11 touch-manipulation" asChild>
-                                                <Link href={folderHref(folder)}>{t('first')}</Link>
+                                                <Link href={folderHref(folder)}><ChevronsLeftIcon className="size-4" />{t('first')}</Link>
                                             </Button>
                                         </div>
                                         </div>
@@ -1429,6 +1450,7 @@ export default function Index({
                                 className="min-h-11 touch-manipulation"
                                 onClick={() => setBulkConfirmation(null)}
                             >
+                                <XIcon className="size-4" />
                                 {t('cancel')}
                             </Button>
                             <Button
@@ -1436,6 +1458,7 @@ export default function Index({
                                 className="min-h-11 bg-emerald-700 text-white touch-manipulation hover:bg-emerald-800"
                                 onClick={() => changeAllRead(bulkConfirmation !== false)}
                             >
+                                <CheckIcon className="size-4" />
                                 {bulkConfirmation === false ? t('markAllUnread') : t('markAllRead')}
                             </Button>
                         </div>

@@ -94,6 +94,18 @@ function escapeHtml(value: string): string {
     return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function fillTokens(text: string, fields: Record<string, string>, escape: boolean): string {
+    return text.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (token, key: string) => {
+        if (!Object.prototype.hasOwnProperty.call(fields, key)) {
+            return token;
+        }
+
+        const value = fields[key] ?? '';
+
+        return escape ? escapeHtml(value) : value;
+    });
+}
+
 function materialParagraphs(openings: { label?: string; items?: { kind: string; label: string }[] }[], summary: string): string {
     const products = openings.flatMap((opening) => (opening.items ?? []).map((item) => {
         const kind = item.kind === 'Service' ? 'Service' : 'Product';
@@ -252,6 +264,7 @@ export default function RfqSection({
     supplier = { company: '', contact: '', email: '', emails: [] },
     companyName = '',
     companyWebsite = '',
+    companyAddress = '',
     details = { scope: '', exclusions: '', notes: '', openings: [] },
     quotationFile = null,
     pendingFile = null,
@@ -266,6 +279,7 @@ export default function RfqSection({
     supplier?: { company: string; contact: string; email: string; emails?: SupplierEmail[] };
     companyName?: string;
     companyWebsite?: string;
+    companyAddress?: string;
     quotationFile?: { name: string; url: string } | null;
     pendingFile?: File | null;
     quotationUuid?: string | null;
@@ -371,14 +385,27 @@ export default function RfqSection({
         : saved
             ? saved.body
             : emailHtml(generated.body);
+    const knownFields: Record<string, string> = {
+        company_name: companyName,
+        company_website: companyWebsite,
+        company_address: companyAddress,
+        current_user_name: draft.senderName,
+        user_title: draft.senderTitle,
+        user_phone: draft.senderPhone,
+        user_email: draft.senderEmail,
+        project_name: selectedProject || values.project_name || '',
+        project_number: values.project_number || '',
+        project_address: values.project_address || '',
+    };
     const composeLetter = (html: string) => {
         const usesList = /\{\{opening_(products|services)\}\}/.test(html);
+        const letter = withoutSignature(usesList ? fillEmailLists(html, details.openings, ratingSummary) : withMaterialLine(html, materials));
 
-        return withoutSignature(usesList ? fillEmailLists(html, details.openings, ratingSummary) : withMaterialLine(html, materials));
+        return fillTokens(letter, knownFields, true);
     };
     const messageHtml = composeLetter(editedHtml ?? sourceHtml);
     const email = {
-        subject: editedSubject ?? (saved?.subject?.trim() || generated.subject),
+        subject: fillTokens(editedSubject ?? (saved?.subject?.trim() || generated.subject), knownFields, false),
         body: plainEmail(messageHtml, values) || generated.body,
     };
     const resetEdits = () => {

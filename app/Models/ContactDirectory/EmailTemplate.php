@@ -77,6 +77,7 @@ class EmailTemplate extends Model
         ],
         'Companies' => [
             'company_name' => 'Name',
+            'company_address' => 'Address',
             'company_website' => 'Website',
             'company_phone' => 'Phone',
             'company_email' => 'Email',
@@ -97,6 +98,7 @@ class EmailTemplate extends Model
         ],
         'Users' => [
             'current_user_name' => 'Name',
+            'user_title' => 'Title',
             'user_email' => 'Email',
             'user_phone' => 'Phone',
             'user_email_signature' => 'Email signature',

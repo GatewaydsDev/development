@@ -1675,6 +1675,7 @@ class SupplierQuotationController extends Controller
             ],
             'companyName' => $this->companyDisplayName(),
             'companyWebsite' => $this->companyWebsite(),
+            'companyAddress' => $this->companyAddress(),
             'emailTemplates' => $sender instanceof User
                 ? EmailTemplate::query()
                     ->forSupplierQuotations($sender)
@@ -1715,9 +1716,24 @@ class SupplierQuotationController extends Controller
         return trim((string) ($this->activeCompany()?->website_url ?? ''));
     }
 
+    private function companyAddress(): string
+    {
+        $company = $this->activeCompany();
+        $cityLine = collect([$company?->city, $company?->state])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', ');
+        $postal = trim((string) ($company?->postal_code ?? ''));
+
+        return collect([
+            $company?->address_line_1,
+            $company?->address_line_2,
+            trim($cityLine.($postal !== '' ? ' '.$postal : '')),
+        ])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', ');
+    }
+
     private function activeCompany(): ?Company
     {
-        return Company::query()->where('is_active', true)->latest('id')->first(['name', 'legal_name', 'website_url', 'contact_url']);
+        return Company::query()->where('is_active', true)->latest('id')->first([
+            'name', 'legal_name', 'website_url', 'contact_url', 'address_line_1', 'address_line_2', 'city', 'state', 'postal_code',
+        ]);
     }
 
     /**
@@ -1835,14 +1851,21 @@ class SupplierQuotationController extends Controller
         }
 
         return $query
-            ->get(['id', 'name', 'project_number'])
+            ->get(['id', 'name', 'project_number', 'site_address_line_1', 'site_address_line_2', 'site_city', 'site_state', 'site_postal_code'])
             ->map(function (Project $project): array {
                 $label = trim(($project->project_number ? $project->project_number.' — ' : '').$project->name);
+                $cityLine = collect([$project->site_city, $project->site_state])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', ');
+                $postal = trim((string) $project->site_postal_code);
 
                 return [
                     'id' => $project->id,
                     'name' => $project->name,
                     'project_number' => $project->project_number,
+                    'address' => collect([
+                        $project->site_address_line_1,
+                        $project->site_address_line_2,
+                        trim($cityLine.($postal !== '' ? ' '.$postal : '')),
+                    ])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', '),
                     'label' => $label !== '' ? $label : 'Project',
                 ];
             })
