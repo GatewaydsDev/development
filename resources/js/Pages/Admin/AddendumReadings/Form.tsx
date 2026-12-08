@@ -27,6 +27,23 @@ function cleanWord(value: string): string {
     return value.replace(/\s+/g, ' ').trim();
 }
 
+function keywordPanel(label: string): string {
+    switch (label) {
+        case 'Normal doors':
+            return 'border-[#6ee7b7] bg-[#d1fae5] dark:border-[#34d399] dark:bg-[#064e3b]';
+        case 'Special doors':
+            return 'border-[#fda4af] bg-[#ffe4e6] dark:border-[#fb7185] dark:bg-[#881337]';
+        case 'Door parts':
+            return 'border-[#7dd3fc] bg-[#e0f2fe] dark:border-[#38bdf8] dark:bg-[#0c4a6e]';
+        case 'Windows':
+            return 'border-[#c4b5fd] bg-[#ede9fe] dark:border-[#a78bfa] dark:bg-[#4c1d95]';
+        case 'Window parts':
+            return 'border-[#fcd34d] bg-[#fef3c7] dark:border-[#fbbf24] dark:bg-[#78350f]';
+        default:
+            return 'border-[#6ee7b7] bg-[#d1fae5] dark:border-[#34d399] dark:bg-[#064e3b]';
+    }
+}
+
 function uniqueWords(words: string[]): string[] {
     const seen = new Set<string>();
 
@@ -138,16 +155,16 @@ export default function Form({ reading, scanner, savedKeywords = [] }: Props) {
                                 <div className="space-y-3">
                                     <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
                                         {(scanner.keywordGroups ?? []).map((group) => (
-                                            <div key={group.label} className="min-w-0">
+                                            <div key={group.label} className={`min-w-0 rounded-md border p-2 ${keywordPanel(group.label)}`}>
                                                 <div className="flex items-center justify-between gap-1">
                                                     <p className="truncate text-xs font-medium">{group.label}</p>
-                                                    <Button type="button" variant="outline" size="sm" className="h-6 px-1.5 text-[11px]" onClick={() => insertKeywords(group.words)}>
+                                                    <Button type="button" variant="outline" size="sm" className="h-6 bg-white/80 px-1.5 text-[11px] dark:bg-black/30" onClick={() => insertKeywords(group.words)}>
                                                         Add all
                                                     </Button>
                                                 </div>
                                                 <div className="mt-1 flex max-h-24 flex-wrap content-start gap-1 overflow-y-auto">
                                                     {group.words.map((word) => (
-                                                        <button key={word} type="button" className="rounded border bg-background px-1.5 py-0 text-[11px] leading-5 hover:bg-amber-100 dark:hover:bg-amber-950" onClick={() => insertKeyword(word)}>
+                                                        <button key={word} type="button" className="rounded border border-black/10 bg-white/45 px-1.5 py-0 text-[11px] leading-5 hover:bg-white dark:border-white/15 dark:bg-black/20 dark:hover:bg-black/40" onClick={() => insertKeyword(word)}>
                                                             {word}
                                                         </button>
                                                     ))}
