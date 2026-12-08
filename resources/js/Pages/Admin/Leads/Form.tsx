@@ -10,7 +10,7 @@ import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { BookmarkIcon, BriefcaseIcon, Building2Icon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
+import { ArrowLeftIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 type Choice = { value: string; label: string };
@@ -271,11 +271,26 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
         form.post(route('admin.leads.store'), options);
     };
 
+    const goBack = () => {
+        if (window.history.length > 1) {
+            window.history.back();
+            return;
+        }
+
+        router.visit(cancelHref);
+    };
+
     return (
         <AuthenticatedLayout
             fullWidth
+            pinnedAction={(
+                <Button type="button" variant="outline" className="bg-background shadow-md" onClick={goBack}>
+                    <ArrowLeftIcon className="size-4" />
+                    Back
+                </Button>
+            )}
             header={(
-                <div>
+                <div className="pr-28">
                     <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                         <span>Work</span>
                         <span>/</span>

@@ -26,25 +26,34 @@ type Props = {
     canCompose: boolean;
 };
 
+function composeHref(leadUuid: string, template: LeadEmailTemplate, recipient?: string | null): string {
+    return route('mailbox.index', {
+        compose: 1,
+        template: template.uuid,
+        to: recipient || undefined,
+        lead: leadUuid,
+    });
+}
+
 export default function MailPicker({ leadUuid, kind, defaultCategory, templates, categories, selectedId, recipient, canCompose }: Props) {
     const selected = templates.find((template) => template.id === selectedId);
     const [category, setCategory] = useState(selected?.category || defaultCategory);
     const visible = templates.filter((template) => (template.category || defaultCategory) === category);
-    const composeHref = selected
-        ? route('mailbox.index', {
-            compose: 1,
-            template: selected.uuid,
-            to: recipient || undefined,
-            lead: leadUuid,
-        })
-        : route('mailbox.index', { compose: 1, lead: leadUuid });
+    const href = selected ? composeHref(leadUuid, selected, recipient) : null;
 
-    const choose = (template: LeadEmailTemplate) => {
+    const openMail = (template: LeadEmailTemplate) => {
         setCategory(template.category || defaultCategory);
         router.patch(route('admin.leads.email', leadUuid), {
             kind,
             email_template_id: template.id,
-        }, { preserveScroll: true });
+        }, {
+            preserveScroll: true,
+            onSuccess: () => {
+                if (canCompose) {
+                    router.visit(composeHref(leadUuid, template, recipient));
+                }
+            },
+        });
     };
 
     return (
@@ -54,7 +63,15 @@ export default function MailPicker({ leadUuid, kind, defaultCategory, templates,
                     const active = option.id === category;
 
                     return (
-                        <button key={option.id} type="button" aria-pressed={active} className="w-[7.5rem] shrink-0" onClick={() => setCategory(option.id)}>
+                        <button key={option.id} type="button" aria-pressed={active} className="w-[7.5rem] shrink-0" onClick={() => {
+                            setCategory(option.id);
+                            const inCategory = templates.filter((template) => (template.category || defaultCategory) === option.id);
+                            const chosen = inCategory.find((template) => template.id === selectedId) ?? inCategory[0];
+
+                            if (chosen && option.id === defaultCategory) {
+                                openMail(chosen);
+                            }
+                        }}>
                             <span className={cn(
                                 'flex h-12 w-full items-center justify-center rounded-md border bg-card px-2 text-center text-xs font-medium leading-4',
                                 active ? 'border-2 border-emerald-600' : 'border-emerald-600',
@@ -68,7 +85,7 @@ export default function MailPicker({ leadUuid, kind, defaultCategory, templates,
                     const active = template.id === selectedId;
 
                     return (
-                        <button key={template.id} type="button" aria-pressed={active} className="w-[7.5rem] shrink-0" onClick={() => choose(template)}>
+                        <button key={template.id} type="button" aria-pressed={active} className="w-[7.5rem] shrink-0" onClick={() => openMail(template)}>
                             <span className={cn(
                                 'relative flex h-12 w-full items-center justify-center rounded-md bg-card px-2 text-center text-xs font-medium leading-4',
                                 active ? 'border-2 border-emerald-600' : 'border border-border',
@@ -89,11 +106,11 @@ export default function MailPicker({ leadUuid, kind, defaultCategory, templates,
                     <p className="mt-1 text-muted-foreground">{selected.subject || 'No subject yet.'}</p>
                 </div>
             ) : null}
-            {canCompose && selected ? (
+            {canCompose && href ? (
                 <Button asChild>
-                    <Link href={composeHref}>
+                    <Link href={href}>
                         <SquarePenIcon className="size-4" />
-                        Write this email
+                        Send this email
                     </Link>
                 </Button>
             ) : null}

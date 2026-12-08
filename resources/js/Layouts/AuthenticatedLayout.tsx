@@ -68,6 +68,7 @@ export default function Authenticated({
     header,
     stickyTitle,
     stickyActions,
+    pinnedAction,
     // Kept for API compatibility; all app pages now use the full width after the sidebar.
     fullWidth: _fullWidth = false,
     children,
@@ -75,6 +76,7 @@ export default function Authenticated({
     header?: ReactNode;
     stickyTitle?: string;
     stickyActions?: ReactNode;
+    pinnedAction?: ReactNode;
     fullWidth?: boolean;
 }>) {
     const page = usePage<PageProps>();
@@ -833,7 +835,7 @@ export default function Authenticated({
                             )}
                             style={{ top: navHeight }}
                         >
-                            <div className="mx-auto flex w-full flex-col gap-2 px-4 py-2 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+                            <div className={cn('mx-auto flex w-full flex-col gap-2 px-4 py-2 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8', pinnedAction && 'lg:pr-40')}>
                                 <div className="grid min-w-0 flex-1 gap-0.5">
                                     {headerBreadcrumb.length > 0 ? (
                                         <nav
@@ -876,6 +878,15 @@ export default function Authenticated({
                             </div>
                         </div>
                     )}
+
+                    {pinnedAction ? (
+                        <div
+                            className="fixed z-[45]"
+                            style={{ top: navHeight + 12, right: 24 }}
+                        >
+                            {pinnedAction}
+                        </div>
+                    ) : null}
 
                     <main className="relative z-0 min-w-0 flex-1 overflow-x-clip">{children}</main>
                 </div>

@@ -54,6 +54,7 @@ class MailboxController extends Controller
                 null,
                 null,
                 $savedRecipients,
+                $user,
                 status: $status,
                 query: $query,
             ));
@@ -706,7 +707,11 @@ class MailboxController extends Controller
             'footerColors' => $user?->mailFooterColors() ?? [],
             'stationery' => app(MailStationery::class)->payload($user),
             'emailTemplates' => $user
-                ? app(EmailTemplateRenderer::class)->availableFor($user, $this->leadContext($user))
+                ? app(EmailTemplateRenderer::class)->availableFor(
+                    $user,
+                    $this->leadContext($user),
+                    is_string(request()->query('template')) ? request()->query('template') : null,
+                )
                 : [],
             'unreadCount' => $unreadCount,
             'blockedCount' => $blockedCount,

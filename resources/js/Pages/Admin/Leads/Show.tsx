@@ -126,6 +126,16 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
     const [detailError, setDetailError] = useState('');
     const [savingDetail, setSavingDetail] = useState(false);
     const canCompose = Boolean(usePage().props.can?.viewMailbox);
+    const introductionTemplate = emailTemplates.find((template) => template.id === lead.introduction_template_id)
+        ?? emailTemplates.find((template) => template.category === 'Introduction email');
+    const introductionCompose = canCompose && introductionTemplate
+        ? route('mailbox.index', {
+            compose: 1,
+            template: introductionTemplate.uuid,
+            to: lead.email || undefined,
+            lead: lead.uuid,
+        })
+        : null;
     const sender = lead.sender_name || 'Lead';
     const step = nextStep[lead.status] ?? nextStep.new;
     const stepHref = step.href.startsWith('#')
@@ -178,9 +188,9 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
     };
 
     const returnButton = (
-        <Button type="button" variant="outline" onClick={goBack}>
+        <Button type="button" variant="outline" className="bg-background shadow-md" onClick={goBack}>
             <ArrowLeftIcon className="size-4" />
-            Return
+            Back
         </Button>
     );
 
@@ -202,14 +212,10 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
     return (
         <AuthenticatedLayout
             stickyTitle={sender}
-            stickyActions={(
-                <>
-                    {leadActions}
-                    {returnButton}
-                </>
-            )}
+            stickyActions={leadActions}
+            pinnedAction={returnButton}
             header={(
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start justify-between gap-3 pr-28">
                     <div className="min-w-0">
                         <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:mb-2 sm:gap-2 sm:text-sm">
                             <span>Work</span>
@@ -220,7 +226,6 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                         </nav>
                         <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{sender}</h2>
                     </div>
-                    {returnButton}
                 </div>
             )}
         >
@@ -267,7 +272,12 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                     <section className="flex flex-col gap-3 rounded-lg border border-sky-200 bg-sky-50/70 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4 dark:border-sky-900 dark:bg-sky-950/30">
                         <p className="text-sm text-sky-950 dark:text-sky-100">{step.text}</p>
                         <Button asChild className="shrink-0">
-                            {step.href.startsWith('#') ? (
+                            {introductionCompose && step.href === '#introduction-email' ? (
+                                <Link href={introductionCompose}>
+                                    <SquarePenIcon className="size-4" />
+                                    {step.label}
+                                </Link>
+                            ) : step.href.startsWith('#') ? (
                                 <a href={stepHref}>
                                     <SquarePenIcon className="size-4" />
                                     {step.label}
@@ -281,7 +291,7 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                         </Button>
                     </section>
                     <div id="introduction-email" className="scroll-mt-24">
-                    <FormSection title="Introduction email" icon={MailIcon} tone="sky" description="Pick a saved email, then write it to this lead. Ask for the drawings and the addendums.">
+                    <FormSection title="Introduction email" icon={MailIcon} tone="sky" description="Click Introduction email, or a saved letter, to open it in the mailbox ready to send. Ask for the drawings and the addendums.">
                         <MailPicker
                             leadUuid={lead.uuid}
                             kind="introduction"
@@ -295,7 +305,7 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                     </FormSection>
                     </div>
                     <div id="follow-up-email" className="scroll-mt-24">
-                    <FormSection title="Follow up email" icon={MailIcon} tone="violet" description="Pick the email to send when this lead needs another note.">
+                    <FormSection title="Follow up email" icon={MailIcon} tone="violet" description="Click Follow up email, or a saved letter, to open it in the mailbox ready to send.">
                         <MailPicker
                             leadUuid={lead.uuid}
                             kind="follow_up"

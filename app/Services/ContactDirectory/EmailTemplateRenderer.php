@@ -169,18 +169,28 @@ class EmailTemplateRenderer
      * @param  array<string, string|null>  $context
      * @return list<array<string, mixed>>
      */
-    public function availableFor(User $user, array $context = []): array
+    public function availableFor(User $user, array $context = [], ?string $includeUuid = null): array
     {
         $values = [...$context, ...$this->senderValues($user)];
 
-        return EmailTemplate::query()
+        $templates = EmailTemplate::query()
             ->availableTo($user)
             ->where(function ($query) use ($user): void {
                 $query->whereIn('visibility', ['organization', 'contact_email'])
                     ->orWhere('owner_id', $user->id);
             })
             ->orderBy('name')
-            ->get()
+            ->get();
+
+        if (is_string($includeUuid) && $includeUuid !== '' && $templates->doesntContain(fn (EmailTemplate $template): bool => $template->uuid === $includeUuid)) {
+            $requested = EmailTemplate::query()->availableTo($user)->where('uuid', $includeUuid)->first();
+
+            if ($requested instanceof EmailTemplate) {
+                $templates->push($requested);
+            }
+        }
+
+        return $templates
             ->map(function (EmailTemplate $template) use ($values): array {
                 $rendered = $this->render($template, $values);
                 $body = $this->toHtml($rendered['body']);

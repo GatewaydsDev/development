@@ -558,9 +558,10 @@ export default function Index({
     const composeParams = new URLSearchParams(page.url.split('?')[1] ?? '');
     const composeRequested = composeParams.get('compose') === '1';
     const composeTemplate = emailTemplates.find((template) => template.uuid === composeParams.get('template'));
+    const composeApplied = useRef(false);
     const [showCompose, setShowCompose] = useState(composeRequested);
     const [draft, setDraft] = useState<ComposeDraft | undefined>(() => {
-        if (!composeRequested || (composeParams.get('to') ?? '') === '' && !composeTemplate) {
+        if (!composeRequested || ((composeParams.get('to') ?? '') === '' && !composeTemplate)) {
             return undefined;
         }
 
@@ -595,10 +596,40 @@ export default function Index({
     }, [query]);
 
     useEffect(() => {
-        if (composeRequested) {
-            setShowCompose(true);
+        if (!composeRequested) {
+            return;
         }
-    }, [composeRequested]);
+
+        setShowCompose(true);
+
+        if (composeApplied.current) {
+            return;
+        }
+
+        const params = new URLSearchParams(window.location.search);
+        const templateId = params.get('template') ?? '';
+        const template = emailTemplates.find((item) => item.uuid === templateId);
+
+        if (templateId !== '' && !template) {
+            return;
+        }
+
+        if (!template && (params.get('to') ?? '') === '') {
+            composeApplied.current = true;
+            return;
+        }
+
+        composeApplied.current = true;
+        setDraft({
+            saved: true,
+            to: params.get('to') ?? '',
+            cc: '',
+            bcc: '',
+            subject: template?.subject ?? '',
+            body: template?.body ?? '',
+        });
+        setDraftKey((key) => key + 1);
+    }, [composeRequested, emailTemplates]);
 
     useEffect(() => {
         if (folder !== 'inbox' || message === null) {
