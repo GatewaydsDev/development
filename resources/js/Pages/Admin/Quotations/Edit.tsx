@@ -1,7 +1,18 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/Components/ui/alert-dialog';
 import { Button } from '@/Components/ui/button';
-import { Head, Link } from '@inertiajs/react';
-import { EyeIcon, FileTextIcon, PrinterIcon } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { EyeIcon, FileTextIcon, PrinterIcon, Trash2Icon } from 'lucide-react';
+import { useState } from 'react';
 import QuotationForm from './Partials/QuotationForm';
 import {
     DEFAULT_PROPOSAL_TITLE,
@@ -18,6 +29,7 @@ type EditProps = {
 export default function Edit({ quotation, options }: EditProps) {
     const proposalTitle =
         quotation.proposal_title?.trim() || DEFAULT_PROPOSAL_TITLE;
+    const [confirmDelete, setConfirmDelete] = useState(false);
 
     return (
         <AuthenticatedLayout
@@ -82,6 +94,12 @@ export default function Edit({ quotation, options }: EditProps) {
                                 View
                             </Link>
                         </Button>
+                        {options.can.delete && (
+                            <Button variant="outline" onClick={() => setConfirmDelete(true)}>
+                                <Trash2Icon className="size-4" />
+                                Delete
+                            </Button>
+                        )}
                     </div>
                 </div>
             }
@@ -100,6 +118,28 @@ export default function Edit({ quotation, options }: EditProps) {
                     />
                 </div>
             </div>
+            <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Delete this quotation?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {quotation.quotation_number} will be removed. This cannot be undone.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>No, keep it</AlertDialogCancel>
+                        <AlertDialogAction
+                            variant="destructive"
+                            onClick={(event) => {
+                                event.preventDefault();
+                                router.delete(route('admin.quotations.destroy', quotation.uuid));
+                            }}
+                        >
+                            Yes, delete
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </AuthenticatedLayout>
     );
 }

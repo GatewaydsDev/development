@@ -24,6 +24,7 @@ use App\Http\Controllers\Admin\EmployeeWorkScheduleController;
 use App\Http\Controllers\Admin\ExpenseController;
 use App\Http\Controllers\Admin\ImpersonationController;
 use App\Http\Controllers\Admin\JobProgressController;
+use App\Http\Controllers\Admin\LeadController;
 use App\Http\Controllers\Admin\JobTitleController;
 use App\Http\Controllers\Admin\LanguageController;
 use App\Http\Controllers\Admin\ManufacturerRfqController;
@@ -586,6 +587,8 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('contractors.create');
         Route::post('/contractors', [ContractorController::class, 'store'])
             ->name('contractors.store');
+        Route::post('/contractors/inline', [ContractorController::class, 'storeInline'])
+            ->name('contractors.inline');
         Route::post('/contractors/{contractor}/contacts', [ContractorController::class, 'storeContact'])
             ->name('contractors.contacts.store');
         Route::get('/contractors/{contractor}/edit', [ContractorController::class, 'edit'])
@@ -1348,6 +1351,30 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::delete('/contract-signings/{signing}', [ContractSigningController::class, 'destroy'])
             ->middleware('can:view-projects')
             ->name('contract-signings.destroy');
+        Route::get('/leads', [LeadController::class, 'index'])
+            ->middleware('can:view-projects')
+            ->name('leads.index');
+        Route::get('/leads/create', [LeadController::class, 'create'])
+            ->middleware('can:view-projects')
+            ->name('leads.create');
+        Route::post('/leads', [LeadController::class, 'store'])
+            ->middleware('can:view-projects')
+            ->name('leads.store');
+        Route::post('/leads/senders', [LeadController::class, 'storeSender'])
+            ->middleware('can:view-projects')
+            ->name('leads.senders.store');
+        Route::get('/leads/{lead}', [LeadController::class, 'show'])
+            ->middleware('can:view-projects')
+            ->name('leads.show');
+        Route::get('/leads/{lead}/edit', [LeadController::class, 'edit'])
+            ->middleware('can:view-projects')
+            ->name('leads.edit');
+        Route::patch('/leads/{lead}', [LeadController::class, 'update'])
+            ->middleware('can:view-projects')
+            ->name('leads.update');
+        Route::delete('/leads/{lead}', [LeadController::class, 'destroy'])
+            ->middleware('can:view-projects')
+            ->name('leads.destroy');
         Route::get('/projects', [ProjectController::class, 'index'])
             ->middleware('can:view-projects')
             ->name('projects.index');

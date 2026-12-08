@@ -1,0 +1,88 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\HasUuidRouteKey;
+use App\Models\Concerns\UsesLeadView;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class Lead extends Model
+{
+    use HasUuidRouteKey;
+    use UsesLeadView;
+
+    public const STATUSES = [
+        'new' => 'New',
+        'introduction_sent' => 'Introduction sent',
+        'waiting_drawings' => 'Waiting for drawings',
+        'project' => 'Project started',
+        'lost' => 'Lost',
+    ];
+
+    public const SOURCES = [
+        'phone' => 'Phone',
+        'email' => 'Email',
+        'website' => 'Website',
+        'referral' => 'Referral',
+        'other' => 'Other',
+    ];
+
+    protected $fillable = [
+        'user_id',
+        'lead_sender_id',
+        'project_id',
+        'contractor_id',
+        'contractor_contact_id',
+        'source',
+        'job_name',
+        'city',
+        'information',
+        'arrival_phone',
+        'email_from',
+        'email_sent_at',
+        'email_to',
+        'email_cc',
+        'email_subject',
+        'arrival_website',
+        'referred_by',
+        'arrival_detail',
+        'message',
+        'notes',
+        'status',
+        'received_on',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'received_on' => 'date',
+            'email_sent_at' => 'datetime',
+        ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function sender(): BelongsTo
+    {
+        return $this->belongsTo(LeadSender::class, 'lead_sender_id');
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    public function contractor(): BelongsTo
+    {
+        return $this->belongsTo(Contractor::class);
+    }
+
+    public function contractorContact(): BelongsTo
+    {
+        return $this->belongsTo(ContractorContact::class);
+    }
+}

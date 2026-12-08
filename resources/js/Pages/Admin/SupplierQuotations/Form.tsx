@@ -6,6 +6,16 @@ import MaskedDecimalInput from '@/Components/MaskedDecimalInput';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/Components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/Components/ui/tabs';
 import { cn } from '@/lib/utils';
@@ -420,6 +430,7 @@ export default function Form({
     const letterRef = useRef<{ subject: string; body: string; recipients: string[]; templateUuid: string | null; files: File[]; category: string } | null>(null);
     const sendChoice = useRef(false);
     const [askSend, setAskSend] = useState(false);
+    const [confirmDelete, setConfirmDelete] = useState(false);
     const [suppliers, setSuppliers] = useState(supplierOptions);
     const [manufacturers, setManufacturers] = useState(manufacturerOptions);
     const [catalog, setCatalog] = useState<CatalogItem[]>(products);
@@ -949,17 +960,25 @@ export default function Form({
 
     return (
         <AuthenticatedLayout header={
-            <div>
-                <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                    <span>Administration</span>
-                    <span>/</span>
-                    <button type="button" className="underline-offset-4 transition hover:text-foreground hover:underline" onClick={() => setAskSend(true)}>Supplier quotations</button>
-                    <span>/</span>
-                    <span className="text-foreground">{quotation ? 'Edit' : 'Add'}</span>
-                </nav>
-                <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                    {quotation ? 'Edit supplier quotation' : 'Add supplier quotation'}
-                </h2>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                    <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                        <span>Administration</span>
+                        <span>/</span>
+                        <button type="button" className="underline-offset-4 transition hover:text-foreground hover:underline" onClick={() => setAskSend(true)}>Supplier quotations</button>
+                        <span>/</span>
+                        <span className="text-foreground">{quotation ? 'Edit' : 'Add'}</span>
+                    </nav>
+                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                        {quotation ? 'Edit supplier quotation' : 'Add supplier quotation'}
+                    </h2>
+                </div>
+                {quotation ? (
+                    <Button type="button" variant="outline" onClick={() => setConfirmDelete(true)}>
+                        <Trash2Icon className="size-4" />
+                        Delete
+                    </Button>
+                ) : null}
             </div>
         }>
             <Head title={quotation ? 'Edit supplier quotation' : 'Add supplier quotation'} />
@@ -1609,6 +1628,30 @@ export default function Form({
                     </div>
                 </DialogContent>
             </Dialog>
+            {quotation ? (
+                <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>Delete this quotation?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                {[quotation.supplier_name, quotation.quote_number].filter(Boolean).join(' ') || 'This quotation'} will be removed. This cannot be undone.
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>No, keep it</AlertDialogCancel>
+                            <AlertDialogAction
+                                variant="destructive"
+                                onClick={(event) => {
+                                    event.preventDefault();
+                                    router.delete(route('admin.supplier-quotations.destroy', quotation.uuid));
+                                }}
+                            >
+                                Yes, delete
+                            </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+            ) : null}
         </AuthenticatedLayout>
     );
 }

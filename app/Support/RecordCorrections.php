@@ -77,6 +77,7 @@ class RecordCorrections
                 self::field('name', 'Name', required: true),
                 self::field('role', 'Role', 'select', true, [
                     ['value' => Contractor::ROLE_CONTRACTOR, 'label' => 'Contractor'],
+                    ['value' => Contractor::ROLE_SUBCONTRACTOR, 'label' => 'Subcontractor'],
                     ['value' => Contractor::ROLE_OWNER, 'label' => 'Owner of the project'],
                 ]),
                 self::field('website', 'Website'),

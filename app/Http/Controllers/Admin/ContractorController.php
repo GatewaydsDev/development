@@ -99,6 +99,35 @@ class ContractorController extends Controller
             ->with('success', $this->savedMessage($contractor->role, created: true));
     }
 
+    public function storeInline(Request $request): RedirectResponse
+    {
+        abort_unless(
+            ProjectAccess::canView($request->user())
+            || ProjectAccess::canCreate($request->user())
+            || ProjectAccess::canUpdate($request->user())
+            || ContractorAccess::canCreate($request->user())
+            || QuotationAccess::canCreate($request->user())
+            || QuotationAccess::canUpdate($request->user()),
+            403,
+        );
+
+        $validated = $this->validatedContractor($request);
+        $this->validateContactUniqueness($validated['contacts'] ?? []);
+
+        DB::transaction(function () use ($validated): void {
+            $contractor = Contractor::create([
+                ...$this->contractorAttributes($validated),
+            ]);
+
+            $this->syncContacts($contractor, $validated['contacts'] ?? []);
+        });
+
+        return back()->with(
+            'success',
+            $this->savedMessage($validated['role'] ?? Contractor::ROLE_CONTRACTOR, created: true),
+        );
+    }
+
     public function edit(Request $request, Contractor $contractor): Response
     {
         abort_unless(ContractorAccess::canUpdate($request->user()), 403);
@@ -187,7 +216,8 @@ class ContractorController extends Controller
     private function storeFromCatalog(Request $request): RedirectResponse
     {
         abort_unless(
-            ProjectAccess::canCreate($request->user())
+            ProjectAccess::canView($request->user())
+            || ProjectAccess::canCreate($request->user())
             || ProjectAccess::canUpdate($request->user())
             || ContractorAccess::canCreate($request->user())
             || QuotationAccess::canCreate($request->user())
@@ -503,6 +533,12 @@ class ContractorController extends Controller
             return $created
                 ? 'Owner added successfully.'
                 : 'Owner updated successfully.';
+        }
+
+        if ($role === Contractor::ROLE_SUBCONTRACTOR) {
+            return $created
+                ? 'Subcontractor created successfully.'
+                : 'Subcontractor updated successfully.';
         }
 
         return $created

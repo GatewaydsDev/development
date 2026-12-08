@@ -37,6 +37,7 @@ import {
     PlusIcon,
     PrinterIcon,
     SearchIcon,
+    Trash2Icon,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -82,6 +83,7 @@ export default function Index({
     const [search, setSearch] = useState(filters.search ?? '');
     const [pendingQuotation, setPendingQuotation] =
         useState<QuotationPayload | null>(null);
+    const [pendingDelete, setPendingDelete] = useState<QuotationPayload | null>(null);
     const highlightedUuid = filters.highlight ?? null;
 
     useEffect(() => {
@@ -441,6 +443,19 @@ export default function Index({
                                                                 </Button>
                                                             </ActionHint>
                                                         )}
+                                                        {options.can.delete && (
+                                                            <ActionHint hint="Delete this quotation">
+                                                                <Button
+                                                                    variant="outline"
+                                                                    size="icon-sm"
+                                                                    className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-800/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                                                                    aria-label="Delete this quotation"
+                                                                    onClick={() => setPendingDelete(quotation)}
+                                                                >
+                                                                    <Trash2Icon className="size-4" />
+                                                                </Button>
+                                                            </ActionHint>
+                                                        )}
                                                         {quotation.converted_bid ? (
                                                             <ActionHint hint="Open converted bid">
                                                                 <Button
@@ -630,6 +645,41 @@ export default function Index({
                         <AlertDialogCancel>No, go back</AlertDialogCancel>
                         <AlertDialogAction onClick={confirmConvertToBid}>
                             Yes, create bid
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            <AlertDialog
+                open={pendingDelete !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setPendingDelete(null);
+                    }
+                }}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Delete this quotation?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {pendingDelete?.quotation_number ?? 'This quotation'} will be removed. This cannot be undone.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>No, keep it</AlertDialogCancel>
+                        <AlertDialogAction
+                            variant="destructive"
+                            onClick={(event) => {
+                                event.preventDefault();
+                                if (!pendingDelete) {
+                                    return;
+                                }
+                                router.delete(route('admin.quotations.destroy', pendingDelete.uuid), {
+                                    onFinish: () => setPendingDelete(null),
+                                });
+                            }}
+                        >
+                            Yes, delete
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

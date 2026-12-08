@@ -63,6 +63,7 @@ import {
     ShieldCheckIcon,
     SunIcon,
     UserCogIcon,
+    UserPlusIcon,
     UsersIcon,
     WrenchIcon,
     type LucideIcon,
@@ -390,22 +391,30 @@ export default function DashboardSidebar({
                 ...(canViewProjects
                     ? [
                           {
+                              title: 'Leads',
+                              href: route('admin.leads.index'),
+                              icon: UserPlusIcon,
+                              active: isRouteActive('admin.leads.*'),
+                          },
+                      ]
+                    : []),
+                ...(canViewProjects && !isClientOnly && Boolean(can.viewMailbox)
+                    ? [
+                          {
+                              title: 'Introduction email',
+                              href: route('mailbox.index', { compose: 1 }),
+                              icon: SquarePenIcon,
+                              active: onMailbox && composingMail,
+                          },
+                      ]
+                    : []),
+                ...(canViewProjects
+                    ? [
+                          {
                               title: 'Projects',
                               href: route('admin.projects.index'),
                               icon: BriefcaseIcon,
                               active: isRouteActive('admin.projects.*'),
-                          },
-                          {
-                              title: 'Contracts',
-                              href: route('admin.contracts.index'),
-                              icon: FileSignatureIcon,
-                              active: isRouteActive('admin.contracts.*'),
-                          },
-                          {
-                              title: 'Contract signing',
-                              href: route('admin.contract-signings.index'),
-                              icon: SendIcon,
-                              active: isRouteActive('admin.contract-signings.*'),
                           },
                           {
                               title: 'Document Scanner',
@@ -415,48 +424,18 @@ export default function DashboardSidebar({
                                   || isRouteActive('admin.drawing-scans.*'),
                               children: [
                                   {
-                                      title: 'Addendum Scanner',
-                                      href: route('admin.addendum-readings.index'),
-                                      icon: FileSearchIcon,
-                                      active: isRouteActive('admin.addendum-readings.*'),
-                                  },
-                                  {
                                       title: 'Drawing Scanner',
                                       href: route('admin.drawing-scans.index'),
                                       icon: FileScanIcon,
                                       active: isRouteActive('admin.drawing-scans.*'),
                                   },
+                                  {
+                                      title: 'Addendum Scanner',
+                                      href: route('admin.addendum-readings.index'),
+                                      icon: FileSearchIcon,
+                                      active: isRouteActive('admin.addendum-readings.*'),
+                                  },
                               ],
-                          },
-                      ]
-                    : []),
-                ...(canManageProjectControl
-                    ? [
-                          {
-                              title: 'Project control',
-                              href: route('admin.project-control.index'),
-                              icon: ChartLineIcon,
-                              active: isRouteActive('admin.project-control.*'),
-                          },
-                      ]
-                    : []),
-                ...(canViewBids
-                    ? [
-                          {
-                              title: 'Bids',
-                              href: route('admin.bids.index'),
-                              icon: ClipboardListIcon,
-                              active: isRouteActive('admin.bids.*'),
-                          },
-                      ]
-                    : []),
-                ...(canViewQuotations
-                    ? [
-                          {
-                              title: 'Quotations',
-                              href: route('admin.quotations.index'),
-                              icon: FileSpreadsheetIcon,
-                              active: isRouteActive('admin.quotations.*'),
                           },
                       ]
                     : []),
@@ -477,6 +456,52 @@ export default function DashboardSidebar({
                               href: route('admin.supplier-quotations.index'),
                               icon: ReceiptIcon,
                               active: isRouteActive('admin.supplier-quotations.*'),
+                          },
+                      ]
+                    : []),
+                ...(canViewQuotations
+                    ? [
+                          {
+                              title: 'Quotations',
+                              href: route('admin.quotations.index'),
+                              icon: FileSpreadsheetIcon,
+                              active: isRouteActive('admin.quotations.*'),
+                          },
+                      ]
+                    : []),
+                ...(canViewBids
+                    ? [
+                          {
+                              title: 'Bids',
+                              href: route('admin.bids.index'),
+                              icon: ClipboardListIcon,
+                              active: isRouteActive('admin.bids.*'),
+                          },
+                      ]
+                    : []),
+                ...(canViewProjects
+                    ? [
+                          {
+                              title: 'Contract signing',
+                              href: route('admin.contract-signings.index'),
+                              icon: SendIcon,
+                              active: isRouteActive('admin.contract-signings.*'),
+                          },
+                          {
+                              title: 'Contracts',
+                              href: route('admin.contracts.index'),
+                              icon: FileSignatureIcon,
+                              active: isRouteActive('admin.contracts.*'),
+                          },
+                      ]
+                    : []),
+                ...(canManageProjectControl
+                    ? [
+                          {
+                              title: 'Project control',
+                              href: route('admin.project-control.index'),
+                              icon: ChartLineIcon,
+                              active: isRouteActive('admin.project-control.*'),
                           },
                       ]
                     : []),

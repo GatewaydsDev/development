@@ -14,10 +14,13 @@ class Contractor extends Model
 
     public const ROLE_CONTRACTOR = 'contractor';
 
+    public const ROLE_SUBCONTRACTOR = 'subcontractor';
+
     public const ROLE_OWNER = 'owner';
 
     public const ROLES = [
         self::ROLE_CONTRACTOR,
+        self::ROLE_SUBCONTRACTOR,
         self::ROLE_OWNER,
     ];
 
@@ -52,9 +55,11 @@ class Contractor extends Model
 
     public static function roleLabel(?string $role): string
     {
-        return $role === self::ROLE_OWNER
-            ? 'Owner of the project'
-            : 'Contractor';
+        return match ($role) {
+            self::ROLE_OWNER => 'Owner of the project',
+            self::ROLE_SUBCONTRACTOR => 'Subcontractor',
+            default => 'Contractor',
+        };
     }
 
     public function contacts(): HasMany

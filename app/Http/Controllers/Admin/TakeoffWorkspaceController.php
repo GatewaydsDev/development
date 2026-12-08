@@ -1194,7 +1194,7 @@ class TakeoffWorkspaceController extends Controller
         DB::transaction(function () use ($takeoff, $opening, $quotation, $user, $decision): void {
             if ($decision === 'approved') {
                 $opening->supplierQuotations()
-                    ->where('supplier_quotations.id', '!=', $quotation->id)
+                    ->whereKeyNot($quotation->id)
                     ->wherePivot('decision', 'approved')
                     ->get()
                     ->each(function (SupplierQuotation $other) use ($opening, $user): void {

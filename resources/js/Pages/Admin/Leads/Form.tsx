@@ -1,0 +1,547 @@
+import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSelect';
+import FormActionFab from '@/Components/FormActionFab';
+import FormSection from '@/Components/ContactDirectory/FormSection';
+import InputError from '@/Components/InputError';
+import InputLabel from '@/Components/InputLabel';
+import PhoneInput from '@/Components/PhoneInput';
+import TextInput from '@/Components/TextInput';
+import { Button } from '@/Components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { BriefcaseIcon, Building2Icon, NotebookPenIcon, PlusIcon, UserPlusIcon } from 'lucide-react';
+import { FormEvent, useState } from 'react';
+
+type Choice = { value: string; label: string };
+type ProjectChoice = { id: number; label: string };
+type ContractorChoice = CreatableOption & {
+    role?: string | null;
+    contact_name?: string | null;
+    email?: string | null;
+    phone_number?: string | null;
+};
+
+type Lead = {
+    uuid: string;
+    lead_sender_id?: number | null;
+    sender_name?: string | null;
+    contractor_id?: number | null;
+    company_name?: string | null;
+    party_role?: string | null;
+    contact_name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    source: string;
+    job_name?: string | null;
+    city?: string | null;
+    information?: string | null;
+    arrival_phone?: string | null;
+    email_from?: string | null;
+    email_sent_at?: string | null;
+    email_to?: string | null;
+    email_cc?: string | null;
+    email_subject?: string | null;
+    arrival_website?: string | null;
+    referred_by?: string | null;
+    arrival_detail?: string | null;
+    message?: string | null;
+    notes?: string | null;
+    status: string;
+    received_on: string;
+    project_id?: number | null;
+};
+
+type Props = {
+    lead: Lead | null;
+    today: string;
+    sources: Choice[];
+    statuses: Choice[];
+    partyRoles: Choice[];
+    senders: CreatableOption[];
+    contractors: ContractorChoice[];
+    phoneTypes: string[];
+    projects: ProjectChoice[];
+};
+
+type ContractorDraft = {
+    role: string;
+    name: string;
+    website: string;
+    address_line_1: string;
+    city: string;
+    state: string;
+    postal_code: string;
+    contact_name: string;
+    email: string;
+    phone: string;
+    phone_type: string;
+};
+
+const emptyContractorDraft = (role: string): ContractorDraft => ({
+    role: role === 'subcontractor' ? 'subcontractor' : 'contractor',
+    name: '',
+    website: '',
+    address_line_1: '',
+    city: '',
+    state: '',
+    postal_code: '',
+    contact_name: '',
+    email: '',
+    phone: '',
+    phone_type: 'office',
+});
+
+function roleLabel(role?: string | null): string {
+    if (role === 'subcontractor') {
+        return 'Subcontractor';
+    }
+    if (role === 'owner') {
+        return 'Owner of the project';
+    }
+    return 'Contractor';
+}
+
+const fieldClass = 'h-11 w-full';
+const areaClass = 'min-h-28 w-full rounded-md border-input bg-background text-foreground shadow-sm placeholder:text-muted-foreground focus:border-ring focus:ring-ring';
+
+export default function Form({ lead, today, sources, statuses, partyRoles, senders, contractors, phoneTypes, projects }: Props) {
+    const editing = lead !== null;
+    const form = useForm({
+        lead_sender_id: lead?.lead_sender_id ? String(lead.lead_sender_id) : '',
+        party_role: lead?.party_role === 'subcontractor' ? 'subcontractor' : 'contractor',
+        contractor_id: lead?.contractor_id ? String(lead.contractor_id) : '',
+        company_name: lead?.company_name ?? '',
+        contact_name: lead?.contact_name ?? '',
+        email: lead?.email ?? '',
+        phone: lead?.phone ?? '',
+        source: lead?.source ?? 'phone',
+        job_name: lead?.job_name ?? '',
+        city: lead?.city ?? '',
+        information: lead?.information ?? '',
+        arrival_phone: lead?.arrival_phone ?? '',
+        email_from: lead?.email_from ?? '',
+        email_sent_at: lead?.email_sent_at ?? '',
+        email_to: lead?.email_to ?? '',
+        email_cc: lead?.email_cc ?? '',
+        email_subject: lead?.email_subject ?? '',
+        arrival_website: lead?.arrival_website ?? '',
+        referred_by: lead?.referred_by ?? '',
+        arrival_detail: lead?.arrival_detail ?? '',
+        message: lead?.message ?? '',
+        notes: lead?.notes ?? '',
+        status: lead?.status ?? 'new',
+        received_on: lead?.received_on ?? today,
+        project_id: lead?.project_id ? String(lead.project_id) : '',
+    });
+    const errors = form.errors as Record<string, string | undefined>;
+    const cancelHref = lead ? route('admin.leads.show', lead.uuid) : route('admin.leads.index');
+    const [contractorOpen, setContractorOpen] = useState(false);
+    const [contractorSaving, setContractorSaving] = useState(false);
+    const [contractorDraft, setContractorDraft] = useState<ContractorDraft>(() => emptyContractorDraft(form.data.party_role));
+    const [contractorErrors, setContractorErrors] = useState<Record<string, string>>({});
+    const selectedContractor = contractors.find((item) => String(item.id) === form.data.contractor_id);
+
+    const applyContractor = (contractorId: string, option?: ContractorChoice) => {
+        if (contractorId === '') {
+            form.setData((data) => ({
+                ...data,
+                contractor_id: '',
+                company_name: '',
+                contact_name: '',
+                email: '',
+                phone: '',
+            }));
+            return;
+        }
+        const chosen = contractors.find((item) => String(item.id) === contractorId) ?? option;
+        form.setData((data) => ({
+            ...data,
+            contractor_id: contractorId,
+            company_name: chosen?.name ?? '',
+            party_role: chosen?.role === 'subcontractor' ? 'subcontractor' : 'contractor',
+            contact_name: chosen?.contact_name ?? '',
+            email: chosen?.email ?? '',
+            phone: chosen?.phone_number ?? '',
+        }));
+    };
+
+    const openContractorDialog = () => {
+        setContractorDraft(emptyContractorDraft(form.data.party_role));
+        setContractorErrors({});
+        setContractorOpen(true);
+    };
+
+    const saveContractor = () => {
+        const name = contractorDraft.name.trim();
+        if (name === '') {
+            setContractorErrors({ name: 'Enter a company name.' });
+            return;
+        }
+        if (contractorDraft.phone.trim() !== '' && contractorDraft.phone_type === '') {
+            setContractorErrors({ 'contacts.0.phone_type': 'Select a phone type.' });
+            return;
+        }
+
+        const hasContact = contractorDraft.contact_name.trim() !== '' || contractorDraft.email.trim() !== '' || contractorDraft.phone.trim() !== '';
+        setContractorSaving(true);
+        setContractorErrors({});
+        router.post(route('admin.contractors.inline'), {
+            name,
+            role: contractorDraft.role,
+            website: contractorDraft.website.trim() || null,
+            address_line_1: contractorDraft.address_line_1.trim() || null,
+            city: contractorDraft.city.trim() || null,
+            state: contractorDraft.state.trim() || null,
+            postal_code: contractorDraft.postal_code.trim() || null,
+            contacts: hasContact ? [{
+                name: contractorDraft.contact_name.trim(),
+                email: contractorDraft.email.trim() || null,
+                phone_number: contractorDraft.phone.trim() || null,
+                phone_type: contractorDraft.phone.trim() ? contractorDraft.phone_type : null,
+                is_primary: true,
+            }] : [],
+        }, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                router.reload({
+                    only: ['contractors'],
+                    onSuccess: (page) => {
+                        const list = (page.props.contractors ?? []) as ContractorChoice[];
+                        const created = list.find((item) => item.name.toLowerCase() === name.toLowerCase());
+                        if (created) {
+                            applyContractor(String(created.id), created);
+                        }
+                        setContractorOpen(false);
+                    },
+                });
+            },
+            onError: (responseErrors) => {
+                const next: Record<string, string> = {};
+                Object.entries(responseErrors).forEach(([key, message]) => {
+                    next[key] = Array.isArray(message) ? String(message[0]) : String(message);
+                });
+                setContractorErrors(next);
+            },
+            onFinish: () => setContractorSaving(false),
+        });
+    };
+
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        form.transform((data) => ({
+            ...data,
+            lead_sender_id: data.lead_sender_id || null,
+            contractor_id: data.contractor_id || null,
+            company_name: data.company_name || null,
+            contact_name: data.contact_name || null,
+            email: data.email || null,
+            phone: data.phone || null,
+            job_name: data.job_name || null,
+            city: data.city || null,
+            information: data.information || null,
+            arrival_phone: data.source === 'phone' ? (data.arrival_phone || null) : null,
+            email_from: data.source === 'email' ? (data.email_from || null) : null,
+            email_sent_at: data.source === 'email' ? (data.email_sent_at || null) : null,
+            email_to: data.source === 'email' ? (data.email_to || null) : null,
+            email_cc: data.source === 'email' ? (data.email_cc || null) : null,
+            email_subject: data.source === 'email' ? (data.email_subject || null) : null,
+            arrival_website: data.source === 'website' ? (data.arrival_website || null) : null,
+            referred_by: data.source === 'referral' ? (data.referred_by || null) : null,
+            arrival_detail: data.source === 'other' ? (data.arrival_detail || null) : null,
+            message: data.message || null,
+            notes: data.notes || null,
+            project_id: data.project_id || null,
+        }));
+        const options = { onError: () => requestAnimationFrame(() => document.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })) };
+        if (lead) {
+            form.patch(route('admin.leads.update', lead.uuid), options);
+            return;
+        }
+        form.post(route('admin.leads.store'), options);
+    };
+
+    return (
+        <AuthenticatedLayout
+            fullWidth
+            header={(
+                <div>
+                    <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                        <span>Work</span>
+                        <span>/</span>
+                        <Link href={route('admin.leads.index')} className="transition hover:text-foreground">Leads</Link>
+                        <span>/</span>
+                        <span className="text-foreground">{editing ? 'Edit' : 'Add'}</span>
+                    </nav>
+                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{editing ? 'Edit lead' : 'Add lead'}</h2>
+                </div>
+            )}
+        >
+            <Head title={editing ? 'Edit lead' : 'Add lead'} />
+            <div className="w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+                <form id="lead-form" onSubmit={submit} className="mx-auto flex w-full min-w-0 max-w-screen-2xl flex-col gap-4 pb-28 sm:pb-6">
+                    <FormActionFab form="lead-form" cancelHref={cancelHref} saveLabel={editing ? 'Save changes' : 'Save lead'} disabled={form.processing} />
+                    {Object.keys(errors).length > 0 && (
+                        <div role="alert" className="rounded-lg border border-destructive/50 bg-destructive/5 p-4 text-sm text-destructive">
+                            Please correct the highlighted fields before saving.
+                        </div>
+                    )}
+                    <FormSection title="Who sent the lead" description="One sender for this lead. Type a new name to save it, then add any other information." icon={UserPlusIcon} tone="sky">
+                        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                            <CreatableSelect
+                                id="lead-sender"
+                                label="Name"
+                                compact
+                                value={form.data.lead_sender_id}
+                                options={senders}
+                                optionsProp="senders"
+                                createRoute={route('admin.leads.senders.store')}
+                                entityLabel="sender"
+                                placeholder="Type a name to search or add"
+                                error={errors.lead_sender_id}
+                                autoFocus
+                                onChange={(senderId) => form.setData('lead_sender_id', senderId)}
+                            />
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="source" value="How it arrived" />
+                                <select id="source" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.data.source} onChange={(event) => form.setData('source', event.target.value)}>
+                                    {sources.map((source) => <option key={source.value} value={source.value}>{source.label}</option>)}
+                                </select>
+                                <InputError message={errors.source} />
+                            </div>
+                            {form.data.source === 'phone' ? (
+                                <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                    <InputLabel htmlFor="arrival_phone" value="Phone" />
+                                    <PhoneInput id="arrival_phone" value={form.data.arrival_phone} className={fieldClass} onValueChange={(phone) => form.setData('arrival_phone', phone)} />
+                                    <InputError message={errors.arrival_phone} />
+                                </div>
+                            ) : null}
+                            {form.data.source === 'email' ? (
+                                <>
+                                    <div className="space-y-2 md:col-span-2">
+                                        <InputLabel htmlFor="email_from" value="From" />
+                                        <TextInput id="email_from" value={form.data.email_from} className={fieldClass} onChange={(event) => form.setData('email_from', event.target.value)} />
+                                        <InputError message={errors.email_from} />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <InputLabel htmlFor="email_sent_at" value="Received" />
+                                        <TextInput id="email_sent_at" type="datetime-local" value={form.data.email_sent_at} className={fieldClass} onChange={(event) => form.setData('email_sent_at', event.target.value)} />
+                                        <InputError message={errors.email_sent_at} />
+                                    </div>
+                                    <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                        <InputLabel htmlFor="email_to" value="To" />
+                                        <TextInput id="email_to" value={form.data.email_to} className={fieldClass} onChange={(event) => form.setData('email_to', event.target.value)} />
+                                        <InputError message={errors.email_to} />
+                                    </div>
+                                    <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                        <InputLabel htmlFor="email_cc" value="Cc" />
+                                        <TextInput id="email_cc" value={form.data.email_cc} className={fieldClass} onChange={(event) => form.setData('email_cc', event.target.value)} />
+                                        <InputError message={errors.email_cc} />
+                                    </div>
+                                    <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                        <InputLabel htmlFor="email_subject" value="Subject" />
+                                        <TextInput id="email_subject" value={form.data.email_subject} className={fieldClass} onChange={(event) => form.setData('email_subject', event.target.value)} />
+                                        <InputError message={errors.email_subject} />
+                                    </div>
+                                </>
+                            ) : null}
+                            {form.data.source === 'website' ? (
+                                <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                    <InputLabel htmlFor="arrival_website" value="Website" />
+                                    <TextInput id="arrival_website" type="url" value={form.data.arrival_website} className={fieldClass} placeholder="https://" onChange={(event) => form.setData('arrival_website', event.target.value)} />
+                                    <InputError message={errors.arrival_website} />
+                                </div>
+                            ) : null}
+                            {form.data.source === 'referral' ? (
+                                <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                    <InputLabel htmlFor="referred_by" value="Referred by" />
+                                    <TextInput id="referred_by" value={form.data.referred_by} className={fieldClass} onChange={(event) => form.setData('referred_by', event.target.value)} />
+                                    <InputError message={errors.referred_by} />
+                                </div>
+                            ) : null}
+                            {form.data.source === 'other' ? (
+                                <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                    <InputLabel htmlFor="arrival_detail" value="Details" />
+                                    <textarea id="arrival_detail" value={form.data.arrival_detail} className={areaClass} onChange={(event) => form.setData('arrival_detail', event.target.value)} />
+                                    <InputError message={errors.arrival_detail} />
+                                </div>
+                            ) : null}
+                            <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                <InputLabel htmlFor="information" value="Information" />
+                                <textarea id="information" value={form.data.information} className={areaClass} onChange={(event) => form.setData('information', event.target.value)} />
+                                <InputError message={errors.information} />
+                            </div>
+                        </div>
+                    </FormSection>
+                    <FormSection title="Contractor or subcontractor" description="Pick one saved contractor. Add a new one in the popup so the same company can be used again." icon={Building2Icon} tone="violet">
+                        <div className="grid gap-4 md:grid-cols-2">
+                            <div className="md:col-span-2">
+                                <CreatableSelect
+                                    id="lead-contractor"
+                                    label="Company"
+                                    compact
+                                    allowCreate={false}
+                                    value={form.data.contractor_id}
+                                    options={contractors}
+                                    placeholder="Type a company to search"
+                                    error={errors.company_name || errors.contractor_id}
+                                    labelAction={(
+                                        <Button type="button" variant="outline" size="sm" onClick={openContractorDialog}>
+                                            <PlusIcon data-icon="inline-start" />
+                                            Add contractor
+                                        </Button>
+                                    )}
+                                    onChange={(contractorId, option) => applyContractor(contractorId, option as ContractorChoice | undefined)}
+                                />
+                            </div>
+                            {form.data.contractor_id ? (
+                                <dl className="grid gap-3 rounded-lg border border-border bg-muted/40 p-4 text-sm md:col-span-2 md:grid-cols-2 xl:grid-cols-4">
+                                    <div>
+                                        <dt className="text-muted-foreground">Role</dt>
+                                        <dd>{roleLabel(selectedContractor?.role ?? form.data.party_role)}</dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-muted-foreground">Contact</dt>
+                                        <dd>{form.data.contact_name || '—'}</dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-muted-foreground">Email</dt>
+                                        <dd className="break-all">{form.data.email || '—'}</dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-muted-foreground">Phone</dt>
+                                        <dd>{form.data.phone || '—'}</dd>
+                                    </div>
+                                </dl>
+                            ) : null}
+                            <InputError message={errors.contact_name || errors.email || errors.phone || errors.party_role} />
+                        </div>
+                    </FormSection>
+                    <FormSection title="The job" description="What they want priced, and where this lead stands." icon={BriefcaseIcon} tone="emerald">
+                        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="job_name" value="Job name" />
+                                <TextInput id="job_name" value={form.data.job_name} className={fieldClass} onChange={(event) => form.setData('job_name', event.target.value)} />
+                                <InputError message={errors.job_name} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="city" value="City" />
+                                <TextInput id="city" value={form.data.city} className={fieldClass} onChange={(event) => form.setData('city', event.target.value)} />
+                                <InputError message={errors.city} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="received_on" value="Received" />
+                                <TextInput id="received_on" type="date" value={form.data.received_on} className={fieldClass} onChange={(event) => form.setData('received_on', event.target.value)} />
+                                <InputError message={errors.received_on} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="status" value="Status" />
+                                <select id="status" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.data.status} onChange={(event) => form.setData('status', event.target.value)}>
+                                    {statuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                                </select>
+                                <InputError message={errors.status} />
+                            </div>
+                            <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                <InputLabel htmlFor="project_id" value="Project" />
+                                <select id="project_id" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.data.project_id} onChange={(event) => form.setData('project_id', event.target.value)}>
+                                    <option value="">No project yet</option>
+                                    {projects.map((project) => <option key={project.id} value={project.id}>{project.label}</option>)}
+                                </select>
+                                <InputError message={errors.project_id} />
+                            </div>
+                        </div>
+                    </FormSection>
+                    <FormSection title="What they need" description="Keep the request and any notes with the lead." icon={NotebookPenIcon} tone="amber">
+                        <div className="grid gap-4 lg:grid-cols-2">
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="message" value="Request" />
+                                <textarea id="message" value={form.data.message} className={areaClass} onChange={(event) => form.setData('message', event.target.value)} />
+                                <InputError message={errors.message} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="notes" value="Notes" />
+                                <textarea id="notes" value={form.data.notes} className={areaClass} onChange={(event) => form.setData('notes', event.target.value)} />
+                                <InputError message={errors.notes} />
+                            </div>
+                        </div>
+                    </FormSection>
+                </form>
+                <Dialog open={contractorOpen} onOpenChange={setContractorOpen}>
+                    <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+                        <DialogHeader>
+                            <DialogTitle>New contractor</DialogTitle>
+                            <DialogDescription>Save the company in Contractors. The next lead can pick the same record.</DialogDescription>
+                        </DialogHeader>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="space-y-2 sm:col-span-2">
+                                <InputLabel htmlFor="new-contractor-role" value="Role" />
+                                <select id="new-contractor-role" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={contractorDraft.role} onChange={(event) => setContractorDraft((current) => ({ ...current, role: event.target.value }))}>
+                                    {partyRoles.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
+                                </select>
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="new-contractor-name" value="Company name" />
+                                <TextInput id="new-contractor-name" value={contractorDraft.name} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, name: event.target.value }))} />
+                                <InputError message={contractorErrors.name} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="new-contractor-website" value="Website" />
+                                <TextInput id="new-contractor-website" type="url" value={contractorDraft.website} className={fieldClass} placeholder="https://" onChange={(event) => setContractorDraft((current) => ({ ...current, website: event.target.value }))} />
+                                <InputError message={contractorErrors.website} />
+                            </div>
+                            <div className="space-y-2 sm:col-span-2">
+                                <InputLabel htmlFor="new-contractor-address" value="Address" />
+                                <TextInput id="new-contractor-address" value={contractorDraft.address_line_1} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, address_line_1: event.target.value }))} />
+                                <InputError message={contractorErrors.address_line_1} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="new-contractor-city" value="City" />
+                                <TextInput id="new-contractor-city" value={contractorDraft.city} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, city: event.target.value }))} />
+                                <InputError message={contractorErrors.city} />
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <InputLabel htmlFor="new-contractor-state" value="State" />
+                                    <TextInput id="new-contractor-state" value={contractorDraft.state} maxLength={2} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, state: event.target.value.toUpperCase() }))} />
+                                    <InputError message={contractorErrors.state} />
+                                </div>
+                                <div className="space-y-2">
+                                    <InputLabel htmlFor="new-contractor-postal" value="Postal code" />
+                                    <TextInput id="new-contractor-postal" value={contractorDraft.postal_code} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, postal_code: event.target.value }))} />
+                                    <InputError message={contractorErrors.postal_code} />
+                                </div>
+                            </div>
+                            <div className="space-y-2 sm:col-span-2">
+                                <InputLabel htmlFor="new-contractor-contact" value="Contact name" />
+                                <TextInput id="new-contractor-contact" value={contractorDraft.contact_name} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, contact_name: event.target.value }))} />
+                                <InputError message={contractorErrors['contacts.0.name']} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="new-contractor-email" value="Email" />
+                                <TextInput id="new-contractor-email" type="email" value={contractorDraft.email} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, email: event.target.value }))} />
+                                <InputError message={contractorErrors['contacts.0.email']} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="new-contractor-phone" value="Phone" />
+                                <PhoneInput id="new-contractor-phone" value={contractorDraft.phone} className={fieldClass} onValueChange={(phone) => setContractorDraft((current) => ({ ...current, phone }))} />
+                                <InputError message={contractorErrors['contacts.0.phone_number']} />
+                            </div>
+                            <div className="space-y-2 sm:col-span-2">
+                                <InputLabel htmlFor="new-contractor-phone-type" value="Phone type" />
+                                <select id="new-contractor-phone-type" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={contractorDraft.phone_type} onChange={(event) => setContractorDraft((current) => ({ ...current, phone_type: event.target.value }))}>
+                                    <option value="">Select a type</option>
+                                    {phoneTypes.map((type) => <option key={type} value={type}>{type.charAt(0).toUpperCase() + type.slice(1)}</option>)}
+                                </select>
+                                <InputError message={contractorErrors['contacts.0.phone_type']} />
+                            </div>
+                        </div>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setContractorOpen(false)}>Cancel</Button>
+                            <Button type="button" variant="create" disabled={contractorSaving} onClick={saveContractor}>{contractorSaving ? 'Saving…' : 'Save contractor'}</Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+            </div>
+        </AuthenticatedLayout>
+    );
+}
