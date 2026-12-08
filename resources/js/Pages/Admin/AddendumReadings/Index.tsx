@@ -42,8 +42,8 @@ function keywordLine(keywords: string[]): string {
         return 'No keywords';
     }
 
-    const shown = keywords.slice(0, 3).join(', ');
-    const extra = keywords.length - 3;
+    const shown = keywords.slice(0, 8).join(', ');
+    const extra = keywords.length - 8;
 
     return extra > 0 ? `${shown} +${extra}` : shown;
 }
@@ -73,7 +73,7 @@ export default function Index({ filters, readings, scanner }: Props) {
         >
             <Head title={scanner.title} />
             <div className="py-3 sm:py-6">
-                <div className="mx-auto max-w-7xl space-y-3 px-3 sm:space-y-4 sm:px-6 lg:px-8">
+                <div className="mx-auto max-w-screen-2xl space-y-3 px-3 sm:space-y-4 sm:px-6 lg:px-8">
                     <FormSection
                         title={scanner.listTitle}
                         icon={FileSearchIcon}
@@ -146,7 +146,7 @@ export default function Index({ filters, readings, scanner }: Props) {
                                             <tr key={reading.uuid} className="border-b last:border-0">
                                                 <td className="px-3 py-3 font-medium">{reading.title}</td>
                                                 <td className="max-w-xs truncate px-3 py-3 text-muted-foreground">{reading.source_label}</td>
-                                                <td className="max-w-xs truncate px-3 py-3" title={reading.keywords.join(', ')}>{keywordLine(reading.keywords)}</td>
+                                                <td className="px-3 py-3" title={reading.keywords.join(', ')}>{keywordLine(reading.keywords)}</td>
                                                 <td className="px-3 py-3">
                                                     {reading.match_count}
                                                     {reading.missing_count > 0 ? <span className="text-rose-600"> · {reading.missing_count} missing</span> : null}

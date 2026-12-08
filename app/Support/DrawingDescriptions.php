@@ -5,44 +5,91 @@ namespace App\Support;
 class DrawingDescriptions
 {
     /**
-     * Labels used on door schedules, elevations, and details.
+     * Door and window words, split so a scan can target normal doors, special doors, or the parts.
      *
-     * @return list<string>
+     * @return list<array{label: string, words: list<string>}>
      */
-    public static function doors(): array
+    public static function groups(): array
     {
         return [
+            ['label' => 'Normal doors', 'words' => self::normalDoors()],
+            ['label' => 'Special doors', 'words' => self::specialDoors()],
+            ['label' => 'Door parts', 'words' => self::doorParts()],
+            ['label' => 'Windows', 'words' => self::windows()],
+            ['label' => 'Window parts', 'words' => self::windowParts()],
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function normalDoors(): array
+    {
+        return [
+            'door',
             'door types',
-            'louvers',
-            'frame types',
             'single doors',
-            'jamb',
-            'head',
-            'sill',
-            'frame',
-            'door schedule',
-            'door elevation',
-            'door detail',
             'pair of doors',
             'double doors',
-            'active leaf',
-            'inactive leaf',
             'hollow metal door',
             'wood door',
             'aluminum door',
             'flush door',
             'stile and rail',
+            'active leaf',
+            'inactive leaf',
+            'door schedule',
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function specialDoors(): array
+    {
+        return [
+            'bullet resistant door',
+            'blast resistant door',
+            'acoustic door',
+            'radio frequency door',
+            'forced entry door',
+            'SCIF door',
+            'fire door',
             'dutch door',
             'sliding door',
             'pocket door',
-            'fire door',
+            'overhead door',
+            'coiling door',
+            'accordion door',
+            'bi-fold door',
+            'access door',
+            'lead-lined door',
+            'storm door',
+            'automatic door',
+            'all glass door',
+            'detention door',
+            'cold storage door',
+            'balanced door',
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function doorParts(): array
+    {
+        return [
+            'louvers',
+            'frame',
+            'frame types',
+            'jamb',
+            'head',
+            'sill',
             'vision lite',
             'borrowed lite',
             'narrow lite',
             'half glass',
             'full glass',
-            'frame elevation',
-            'frame detail',
             'hollow metal frame',
             'welded frame',
             'knock down frame',
@@ -51,36 +98,36 @@ class DrawingDescriptions
             'transom',
             'hinge jamb',
             'strike jamb',
-            'frame head',
             'threshold',
             'astragal',
             'closer',
             'hinge',
+            'continuous hinge',
             'lockset',
             'panic device',
+            'flush bolt',
+            'coordinator',
             'kick plate',
             'weatherstrip',
             'door sweep',
             'undercut',
             'handing',
-            'door',
+            'door elevation',
+            'door detail',
+            'frame elevation',
+            'frame detail',
         ];
     }
 
     /**
-     * Labels used on window schedules, elevations, and details.
-     *
      * @return list<string>
      */
     public static function windows(): array
     {
         return [
+            'window',
             'window types',
             'window schedule',
-            'window elevation',
-            'window detail',
-            'window frame',
-            'sash',
             'casement',
             'awning',
             'hopper',
@@ -88,8 +135,21 @@ class DrawingDescriptions
             'single hung',
             'sliding window',
             'fixed window',
+            'projected window',
+            'pivot window',
             'storefront',
             'curtain wall',
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function windowParts(): array
+    {
+        return [
+            'window frame',
+            'sash',
             'mullion',
             'muntin',
             'glazing',
@@ -109,7 +169,8 @@ class DrawingDescriptions
             'spandrel',
             'panning',
             'snap trim',
-            'window',
+            'window elevation',
+            'window detail',
         ];
     }
 
@@ -139,6 +200,18 @@ class DrawingDescriptions
             'weatherstrip' => ['weather strip', 'weatherstripping'],
             'panic device' => ['exit device', 'panic hardware'],
             'stile and rail' => ['stile & rail'],
+            'bi-fold door' => ['bifold door', 'bi fold door'],
+            'coiling door' => ['rolling door', 'roll-up door', 'rollup door'],
+            'overhead door' => ['sectional door'],
+            'all glass door' => ['all-glass door'],
+            'bullet resistant door' => ['bulletproof door', 'bullet proof door', 'bullet-resistant door', 'ballistic door'],
+            'blast resistant door' => ['blast door', 'blast-resistant door', 'pressure door'],
+            'acoustic door' => ['acoustical door', 'STC door', 'sound control door'],
+            'radio frequency door' => ['RF door', 'EMI door', 'TEMPEST door', 'shielded door'],
+            'forced entry door' => ['forced-entry door'],
+            'SCIF door' => ['SCIF'],
+            'lead-lined door' => ['lead lined door'],
+            'continuous hinge' => ['continuous geared hinge'],
             'window types' => ['window type'],
             'insulated glass' => ['insulating glass'],
             'double hung' => ['double-hung'],

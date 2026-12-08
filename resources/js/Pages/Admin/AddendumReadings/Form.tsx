@@ -6,7 +6,7 @@ import { Button } from '@/Components/ui/button';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { FileUpIcon, Link2Icon, TagsIcon, TypeIcon, XIcon } from 'lucide-react';
-import { FormEvent, useRef, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import type { Scanner } from './scanner';
 
 type Reading = {
@@ -42,13 +42,12 @@ function uniqueWords(words: string[]): string[] {
 
 export default function Form({ reading, scanner, savedKeywords = [] }: Props) {
     const editing = reading !== null;
-    const keywordsRef = useRef<HTMLTextAreaElement>(null);
     const [saved, setSaved] = useState(savedKeywords);
     const [draft, setDraft] = useState('');
     const descriptionWords = uniqueWords((scanner.keywordGroups ?? []).flatMap((group) => group.words));
     const form = useForm({
         title: reading?.title ?? '',
-        keywords: (reading?.keywords ?? (scanner.crops ? descriptionWords : [])).join('\n'),
+        keywords: (reading?.keywords ?? descriptionWords).join('\n'),
         source_url: reading?.source_url ?? '',
         document: null as File | null,
     });
@@ -84,14 +83,6 @@ export default function Form({ reading, scanner, savedKeywords = [] }: Props) {
             next = `${next}${next.length > 0 && !next.endsWith('\n') ? '\n' : ''}${word}\n`;
         });
         form.setData('keywords', next);
-        window.setTimeout(() => {
-            const field = keywordsRef.current;
-            if (!field) {
-                return;
-            }
-            field.focus();
-            field.setSelectionRange(next.length, next.length);
-        }, 0);
     };
 
     const insertKeyword = (word: string) => insertKeywords([word]);
@@ -101,6 +92,8 @@ export default function Form({ reading, scanner, savedKeywords = [] }: Props) {
     const removeKeyword = (word: string) => {
         form.setData('keywords', selectedKeywords.filter((item) => item.toLowerCase() !== word.toLowerCase()).join('\n'));
     };
+
+    const clearKeywords = () => form.setData('keywords', '');
 
     const addSaved = () => {
         const word = cleanWord(draft);
@@ -132,7 +125,7 @@ export default function Form({ reading, scanner, savedKeywords = [] }: Props) {
         >
             <Head title={editing ? 'Edit scan' : 'New scan'} />
             <div className="py-3 sm:py-6">
-                <div className="mx-auto max-w-5xl space-y-3 px-3 sm:space-y-4 sm:px-6 lg:px-8">
+                <div className="mx-auto max-w-screen-2xl space-y-3 px-3 sm:space-y-4 sm:px-6 lg:px-8">
                     <form id="addendum-reading-form" noValidate onSubmit={submit} className="space-y-3 sm:space-y-4">
                         <FormSection title="Title" icon={TypeIcon} tone="emerald" description="Name this scan so it can be found later.">
                                 <div>
@@ -141,90 +134,82 @@ export default function Form({ reading, scanner, savedKeywords = [] }: Props) {
                                     <InputError message={form.errors.title} className="mt-2" />
                                 </div>
                         </FormSection>
-                        <FormSection title="Keywords" icon={TagsIcon} tone="amber" description={scanner.crops ? 'Door and window descriptions are loaded below. The scan crops a drawing image for each one it finds. Plurals and the usual drawing names count too.' : 'One keyword or phrase per line. Plurals and a few legal equivalents are counted too.'}>
-                                <div>
-                                    {scanner.crops ? (
-                                        <div className="mb-3 space-y-2">
-                                            {(scanner.keywordGroups ?? []).map((group) => (
-                                                <div key={group.label}>
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <p className="text-sm font-medium">{group.label}</p>
-                                                        <Button type="button" variant="outline" size="sm" onClick={() => insertKeywords(group.words)}>
-                                                            Add all
-                                                        </Button>
-                                                    </div>
-                                                    <div className="mt-1.5 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto sm:max-h-36">
-                                                        {group.words.map((word) => (
-                                                            <button key={word} type="button" className="rounded-md border bg-background px-2 py-0.5 text-xs hover:bg-amber-100 sm:text-sm dark:hover:bg-amber-950" onClick={() => insertKeyword(word)}>
-                                                                {word}
-                                                            </button>
-                                                        ))}
-                                                    </div>
+                        <FormSection title="Keywords" icon={TagsIcon} tone="amber" description={scanner.crops ? 'Normal doors, special doors, door parts, windows, and window parts are loaded below. The scan crops a drawing image for each one it finds.' : 'Normal doors, special doors, door parts, windows, and window parts are loaded below. Plurals and the usual drawing names count too.'}>
+                                <div className="space-y-3">
+                                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                                        {(scanner.keywordGroups ?? []).map((group) => (
+                                            <div key={group.label} className="min-w-0">
+                                                <div className="flex items-center justify-between gap-1">
+                                                    <p className="truncate text-xs font-medium">{group.label}</p>
+                                                    <Button type="button" variant="outline" size="sm" className="h-6 px-1.5 text-[11px]" onClick={() => insertKeywords(group.words)}>
+                                                        Add all
+                                                    </Button>
                                                 </div>
-                                            ))}
-                                            <p className="text-xs text-muted-foreground">Saved words. Click one to add it to the selected keywords.</p>
-                                            <div className="flex flex-wrap gap-1.5">
-                                                {saved.map((word) => (
-                                                    <span key={word} className="inline-flex items-center overflow-hidden rounded-md border bg-background">
-                                                        <button type="button" className="px-2.5 py-1 text-sm hover:bg-amber-100 dark:hover:bg-amber-950" onClick={() => insertKeyword(word)}>
+                                                <div className="mt-1 flex max-h-24 flex-wrap content-start gap-1 overflow-y-auto">
+                                                    {group.words.map((word) => (
+                                                        <button key={word} type="button" className="rounded border bg-background px-1.5 py-0 text-[11px] leading-5 hover:bg-amber-100 dark:hover:bg-amber-950" onClick={() => insertKeyword(word)}>
                                                             {word}
                                                         </button>
-                                                        <button type="button" className="border-l px-1.5 py-1 text-muted-foreground hover:bg-muted" aria-label={`Remove ${word}`} onClick={() => remember(saved.filter((item) => item !== word))}>
-                                                            <XIcon className="size-3.5" />
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div>
+                                        <p className="text-xs text-muted-foreground">Saved words. Click one to add it to the selected keywords.</p>
+                                        <div className="mt-1 flex flex-wrap gap-1">
+                                            {saved.map((word) => (
+                                                <span key={word} className="inline-flex items-center overflow-hidden rounded border bg-background">
+                                                    <button type="button" className="px-1.5 py-0 text-[11px] leading-5 hover:bg-amber-100 dark:hover:bg-amber-950" onClick={() => insertKeyword(word)}>
+                                                        {word}
+                                                    </button>
+                                                    <button type="button" className="border-l px-1 py-0 text-muted-foreground hover:bg-muted" aria-label={`Remove ${word}`} onClick={() => remember(saved.filter((item) => item !== word))}>
+                                                        <XIcon className="size-3" />
+                                                    </button>
+                                                </span>
+                                            ))}
+                                        </div>
+                                        <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+                                            <TextInput
+                                                value={draft}
+                                                className="h-8 w-full text-sm sm:max-w-xs"
+                                                placeholder="Add a word for later"
+                                                onChange={(event) => setDraft(event.target.value)}
+                                                onKeyDown={(event) => {
+                                                    if (event.key === 'Enter') {
+                                                        event.preventDefault();
+                                                        addSaved();
+                                                    }
+                                                }}
+                                            />
+                                            <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" onClick={addSaved}>Save word</Button>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="text-xs font-medium">Selected keywords</p>
+                                            {selectedKeywords.length > 0 ? (
+                                                <Button type="button" variant="outline" size="sm" className="h-6 px-1.5 text-[11px]" onClick={clearKeywords}>
+                                                    Clear all
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                        {selectedKeywords.length === 0 ? (
+                                            <p className="mt-1 text-xs text-muted-foreground">Click a word above to add it here.</p>
+                                        ) : (
+                                            <div className="mt-1 flex max-h-20 flex-wrap content-start gap-1 overflow-y-auto">
+                                                {selectedKeywords.map((word) => (
+                                                    <span key={word} className="inline-flex items-center gap-0.5 rounded bg-emerald-600 px-1.5 py-0 text-[11px] font-medium leading-5 text-white">
+                                                        {word}
+                                                        <button type="button" className="rounded-sm hover:bg-emerald-700" aria-label={`Remove ${word}`} onClick={() => removeKeyword(word)}>
+                                                            <XIcon className="size-3" />
                                                         </button>
                                                     </span>
                                                 ))}
                                             </div>
-                                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                                                <TextInput
-                                                    value={draft}
-                                                    className="w-full sm:max-w-xs"
-                                                    placeholder="Add a word for later"
-                                                    onChange={(event) => setDraft(event.target.value)}
-                                                    onKeyDown={(event) => {
-                                                        if (event.key === 'Enter') {
-                                                            event.preventDefault();
-                                                            addSaved();
-                                                        }
-                                                    }}
-                                                />
-                                                <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={addSaved}>Save word</Button>
-                                            </div>
-                                        </div>
-                                    ) : null}
-                                    {scanner.crops ? (
-                                        <div>
-                                            <p className="text-sm font-medium">Selected keywords</p>
-                                            {selectedKeywords.length === 0 ? (
-                                                <p className="mt-2 text-sm text-muted-foreground">Click a description above to add it here.</p>
-                                            ) : (
-                                                <div className="mt-1.5 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto sm:max-h-40">
-                                                    {selectedKeywords.map((word) => (
-                                                        <span key={word} className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white sm:text-sm">
-                                                            {word}
-                                                            <button type="button" className="rounded-sm p-0.5 hover:bg-emerald-700" aria-label={`Remove ${word}`} onClick={() => removeKeyword(word)}>
-                                                                <XIcon className="size-3.5" />
-                                                            </button>
-                                                        </span>
-                                                    ))}
-                                                </div>
-                                            )}
-                                            <InputError message={form.errors.keywords} className="mt-2" />
-                                        </div>
-                                    ) : (
-                                        <>
-                                            <InputLabel htmlFor="keywords" value="Keywords" />
-                                            <textarea
-                                                id="keywords"
-                                                ref={keywordsRef}
-                                                className="mt-1 block min-h-32 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                                value={form.data.keywords}
-                                                placeholder={'One keyword or phrase per line\nliquidated damages\nwarranty\nbond'}
-                                                onChange={(event) => form.setData('keywords', event.target.value)}
-                                            />
-                                            <InputError message={form.errors.keywords} className="mt-2" />
-                                        </>
-                                    )}
+                                        )}
+                                        <InputError message={form.errors.keywords} className="mt-2" />
+                                    </div>
                                 </div>
                         </FormSection>
                         <FormSection title="Document" icon={FileUpIcon} tone="sky" description={scanner.documentHint}>

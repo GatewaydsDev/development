@@ -55,20 +55,59 @@ test('drawing scanner offers door and window descriptions', function () {
         ->get(route('admin.drawing-scans.create'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->where('scanner.keywordGroups.0.label', 'Door descriptions')
+            ->where('scanner.keywordGroups.0.label', 'Normal doors')
             ->where('scanner.keywordGroups.0.words', fn ($words) => collect($words)->contains('door types')
-                && collect($words)->contains('louvers')
-                && collect($words)->contains('frame')
                 && collect($words)->contains('single doors')
+                && collect($words)->contains('hollow metal door'))
+            ->where('scanner.keywordGroups.1.label', 'Special doors')
+            ->where('scanner.keywordGroups.1.words', fn ($words) => collect($words)->contains('bullet resistant door')
+                && collect($words)->contains('blast resistant door')
+                && collect($words)->contains('acoustic door')
+                && collect($words)->contains('radio frequency door')
+                && collect($words)->contains('forced entry door')
+                && collect($words)->contains('SCIF door')
+                && collect($words)->contains('fire door')
+                && collect($words)->contains('sliding door'))
+            ->where('scanner.keywordGroups.2.label', 'Door parts')
+            ->where('scanner.keywordGroups.2.words', fn ($words) => collect($words)->contains('louvers')
+                && collect($words)->contains('frame')
                 && collect($words)->contains('jamb')
                 && collect($words)->contains('head')
                 && collect($words)->contains('sill')
                 && collect($words)->contains('frame types'))
-            ->where('scanner.keywordGroups.1.label', 'Window descriptions')
-            ->where('scanner.keywordGroups.1.words', fn ($words) => collect($words)->contains('window types')
-                && collect($words)->contains('window frame')
+            ->where('scanner.keywordGroups.3.label', 'Windows')
+            ->where('scanner.keywordGroups.3.words', fn ($words) => collect($words)->contains('window types'))
+            ->where('scanner.keywordGroups.4.label', 'Window parts')
+            ->where('scanner.keywordGroups.4.words', fn ($words) => collect($words)->contains('window frame')
                 && collect($words)->contains('sash')
                 && collect($words)->contains('sill receptor')));
+});
+
+test('addendum scanner offers door and window keywords and keeps saved words', function () {
+    $user = addendumReader();
+
+    $this->actingAs($user)
+        ->get(route('admin.addendum-readings.create'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('scanner.keywordGroups.0.label', 'Normal doors')
+            ->where('scanner.keywordGroups.1.label', 'Special doors')
+            ->where('scanner.keywordGroups.2.label', 'Door parts')
+            ->where('scanner.keywordGroups.3.label', 'Windows')
+            ->where('scanner.keywordGroups.4.label', 'Window parts')
+            ->where('savedKeywords', ['door', 'frame', 'window']));
+
+    $this->actingAs($user)
+        ->put(route('admin.addendum-readings.saved-keywords.update'), [
+            'words' => ['bond', 'retainage'],
+        ])
+        ->assertRedirect();
+
+    $this->actingAs($user)
+        ->get(route('admin.addendum-readings.create'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('savedKeywords', ['bond', 'retainage']));
 });
 
 test('drawing scanner keeps saved keywords for the next search', function () {
@@ -78,7 +117,7 @@ test('drawing scanner keeps saved keywords for the next search', function () {
         ->get(route('admin.drawing-scans.create'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->where('savedKeywords', ['door', 'doors', 'windows']));
+            ->where('savedKeywords', ['door', 'frame', 'window']));
 
     $this->actingAs($user)
         ->put(route('admin.drawing-scans.saved-keywords.update'), [

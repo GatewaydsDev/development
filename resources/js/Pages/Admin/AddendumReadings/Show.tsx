@@ -85,7 +85,7 @@ function PageCopy({ preview, tall = false }: { preview: Preview; tall?: boolean 
     }
 
     return (
-        <span className={tall ? 'relative mx-auto block w-fit max-w-full' : 'relative block max-h-[32rem] overflow-hidden'}>
+        <span className={tall ? 'relative mx-auto block w-fit max-w-full' : 'relative block max-h-[70vh] overflow-hidden'}>
             <span className="relative block">
                 <img src={preview.image} alt={preview.location} className={tall ? 'block max-h-[82vh] max-w-full' : 'block w-full'} />
                 {(preview.marks ?? []).map((mark, index) => (
@@ -176,7 +176,7 @@ export default function Show({ reading, quotations = [], links = [], scanner }: 
         >
             <Head title={reading.title} />
             <div className="py-3 sm:py-6">
-                <div className="mx-auto max-w-7xl space-y-3 px-3 sm:space-y-4 sm:px-6 lg:px-8">
+                <div className="mx-auto max-w-screen-2xl space-y-3 px-3 sm:space-y-4 sm:px-6 lg:px-8">
                     <FormSection title="Summary" icon={ListChecksIcon} tone="emerald" description="Counts for every keyword, including the words that were not found.">
                         <div className="space-y-2">
                             <p className="break-words text-xs text-muted-foreground sm:text-sm">

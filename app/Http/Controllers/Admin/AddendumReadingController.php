@@ -299,10 +299,7 @@ class AddendumReadingController extends Controller
                 ? 'This reads the PDF, crops visual snapshots of matched keyword sections, and opens the results.'
                 : 'This reads the file and opens the keyword results.',
             'crops' => $drawing,
-            'keywordGroups' => $drawing ? [
-                ['label' => 'Door descriptions', 'words' => DrawingDescriptions::doors()],
-                ['label' => 'Window descriptions', 'words' => DrawingDescriptions::windows()],
-            ] : [],
+            'keywordGroups' => DrawingDescriptions::groups(),
             'saved' => $drawing ? 'Drawing scan saved.' : 'Addendum scan saved.',
             'removed' => $drawing ? 'Drawing scan removed.' : 'Addendum scan removed.',
             'routes' => [
@@ -327,17 +324,14 @@ class AddendumReadingController extends Controller
      */
     private function savedKeywords(Request $request): array
     {
-        if ($this->scannerKind($request) !== 'drawing') {
-            return [];
-        }
-
+        $kind = $this->scannerKind($request);
         $saved = ScannerSavedKeyword::query()
             ->where('user_id', $request->user()?->id)
-            ->where('kind', 'drawing')
+            ->where('kind', $kind)
             ->first();
 
         if ($saved === null) {
-            return ['door', 'doors', 'windows'];
+            return ['door', 'frame', 'window'];
         }
 
         return array_values(array_filter(
@@ -486,15 +480,14 @@ class AddendumReadingController extends Controller
      */
     private function validated(Request $request, bool $creating): array
     {
-        $drawing = $this->scannerKind($request) === 'drawing';
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
-            'keywords' => ['required', 'string', 'max:'.($drawing ? 8000 : 2000)],
+            'keywords' => ['required', 'string', 'max:12000'],
             'source_url' => ['nullable', 'string', 'max:2000', 'url'],
             'document' => [$creating ? 'nullable' : 'nullable', 'file', 'mimes:pdf,txt,doc,docx', 'max:'.config('takeoffs.max_kilobytes')],
         ]);
 
-        $keywords = $this->keywords($data['keywords'], $drawing ? 100 : 12);
+        $keywords = $this->keywords($data['keywords'], 200);
 
         if ($keywords === []) {
             throw \Illuminate\Validation\ValidationException::withMessages([
