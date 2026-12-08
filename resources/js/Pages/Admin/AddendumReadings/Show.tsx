@@ -110,7 +110,7 @@ type SavedLink = { uuid: string; quotation: string; location: string; keyword?: 
 
 function Check({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
     return (
-        <label className="inline-flex items-center gap-2 text-sm font-medium">
+        <label className="inline-flex shrink-0 items-center gap-2 text-sm font-medium">
             <input type="checkbox" className="size-4 rounded border-input" checked={checked} onChange={onChange} />
             {label}
         </label>
@@ -216,7 +216,7 @@ export default function Show({ reading, quotations = [], links = [], scanner }: 
 
                                     return (
                                         <article key={key} className="flex flex-col gap-2 rounded-lg border bg-background p-3">
-                                            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between">
+                                            <div className="flex items-start justify-between gap-3">
                                                 <div className="min-w-0">
                                                     <span className="inline-flex max-w-full break-words rounded-md bg-amber-300 px-2 py-0.5 text-xs font-semibold text-amber-950">{finding.keyword}</span>
                                                     <p className="mt-1 text-sm font-medium">{finding.location}</p>
@@ -272,9 +272,9 @@ export default function Show({ reading, quotations = [], links = [], scanner }: 
                                                     <span className="block px-2 py-1 text-xs text-muted-foreground">Open wide</span>
                                                 </button>
                                             ) : null}
-                                            <div className="space-y-3">
-                                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                                    <p className="text-sm font-medium">{preview.location}</p>
+                                            <div className="flex flex-col gap-3">
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <p className="min-w-0 text-sm font-medium">{preview.location}</p>
                                                     <Check checked={picked.includes(key)} onChange={() => toggle(key)} label="Add this page" />
                                                 </div>
                                                 {preview.sections.map((section, index) => (
@@ -298,8 +298,8 @@ export default function Show({ reading, quotations = [], links = [], scanner }: 
 
                                     return (
                                         <article key={key} className="space-y-2 rounded-lg border bg-background p-3">
-                                            <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                                                <div>
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div className="min-w-0">
                                                     <p className="font-medium">{finding.keyword}</p>
                                                     <p className="text-sm text-muted-foreground">{finding.location} · {finding.match_type === 'exact' ? 'Exact match' : `Related match: ${finding.matched}`}</p>
                                                 </div>
