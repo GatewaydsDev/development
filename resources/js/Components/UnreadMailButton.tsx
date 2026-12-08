@@ -1,3 +1,4 @@
+import { MailNoticePanel } from '@/Components/MailNotice';
 import { useUnreadMail, useUnreadMailFailing, useUnreadMailMessages } from '@/lib/unreadMail';
 import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
@@ -146,8 +147,6 @@ function UnreadMailMenu({
     const { t } = useTranslation('mail');
     const unread = useUnreadMail();
     const messages = useUnreadMailMessages();
-    const countLabel = unread > 99 ? '99+' : String(unread);
-    const moreUnread = messages.length > 0 && messages.length < unread;
     const [style, setStyle] = useState<CSSProperties>({ position: 'fixed', zIndex: 80 });
 
     useLayoutEffect(() => {
@@ -210,61 +209,11 @@ function UnreadMailMenu({
                 onMouseLeave();
             }}
         >
-            <div className="w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-lg border border-red-200 bg-popover text-popover-foreground shadow-lg dark:border-red-900/70">
-                <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2">
-                    <p className="text-sm font-semibold">{t('unreadMail')}</p>
-                    <span className="rounded-full bg-red-600 px-2 text-xs font-semibold leading-5 text-white">
-                        {countLabel}
-                    </span>
-                </div>
-                {messages.length > 0 ? (
-                    <ul className="max-h-80 overflow-y-auto">
-                        {messages.map((message) => {
-                            const title = message.subject.trim() || t('noSubject');
-                            const sender = message.from.trim() || t('unknownSender');
-
-                            return (
-                                <li
-                                    key={message.id}
-                                    className="flex items-start gap-3 border-b border-border px-3 py-2 last:border-b-0"
-                                >
-                                    <div className="min-w-0 flex-1">
-                                        <p className="truncate text-sm font-medium text-foreground">
-                                            {title}
-                                        </p>
-                                        <p className="truncate text-xs text-muted-foreground">
-                                            {sender}
-                                        </p>
-                                    </div>
-                                    <Link
-                                        href={route('mailbox.index', {
-                                            folder: 'inbox',
-                                            message: message.id,
-                                        })}
-                                        className="inline-flex h-7 shrink-0 items-center rounded-md bg-red-600 px-2.5 text-xs font-semibold text-white hover:bg-red-700"
-                                    >
-                                        {t('viewEmail')}
-                                    </Link>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                ) : (
-                    <p className="px-3 py-3 text-sm text-muted-foreground">
-                        {t('newEmail')}
-                    </p>
-                )}
-                {messages.length === 0 || moreUnread ? (
-                    <div className="border-t border-border px-3 py-2">
-                        <Link
-                            href={route('mailbox.index', { folder: 'inbox' })}
-                            className="text-sm font-medium text-red-700 hover:underline dark:text-red-300"
-                        >
-                            {t('viewAllUnread')}
-                        </Link>
-                    </div>
-                ) : null}
-            </div>
+            <MailNoticePanel
+                title={t('unreadMail')}
+                count={unread}
+                messages={messages}
+            />
         </div>,
         document.body,
     );

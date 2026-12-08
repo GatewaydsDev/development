@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ClientPaymentTerm;
 use App\Models\DailyTaskPhoto;
 use App\Models\Project;
+use App\Models\ProjectContract;
 use App\Models\QualityControlReport;
 use App\Models\User;
 use App\Support\ClientPortalAccess;
@@ -66,6 +68,8 @@ class ClientPortalController extends Controller
             ],
             'progress' => ProjectProgress::for($project),
             'canManageTeam' => ClientPortalAccess::canManageTeam($user),
+            'canPay' => $user->usesClientManagerMenu(),
+            'contracts' => $this->contracts($project),
         ]);
     }
 
@@ -98,6 +102,31 @@ class ClientPortalController extends Controller
         abort_unless($user instanceof User && ClientPortalAccess::canOpen($user), 403);
 
         return $user;
+    }
+
+    /**
+     * @return list<array{title: string, signed_on: ?string, terms: list<array{label: string, amount: string, due_on: string, status: string, automatic: bool}>}>
+     */
+    private function contracts(Project $project): array
+    {
+        return ProjectContract::query()
+            ->where('project_id', $project->id)
+            ->where('status', 'signed')
+            ->with('terms')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (ProjectContract $contract): array => [
+                'title' => $contract->title,
+                'signed_on' => $contract->signed_on?->format('M j, Y'),
+                'terms' => $contract->terms->map(fn (ClientPaymentTerm $term): array => [
+                    'label' => $term->label,
+                    'amount' => number_format((float) $term->amount, 2, '.', ''),
+                    'due_on' => $term->due_on?->format('M j, Y') ?? '',
+                    'status' => $term->status,
+                    'automatic' => (bool) $term->automatic,
+                ])->all(),
+            ])
+            ->all();
     }
 
     /**

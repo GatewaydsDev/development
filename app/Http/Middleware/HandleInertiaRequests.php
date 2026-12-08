@@ -93,6 +93,7 @@ class HandleInertiaRequests extends Middleware
                 'importedEmailTemplate' => $request->session()->get('imported_email_template'),
                 'importedEmailTemplateName' => $request->session()->get('imported_email_template_name'),
                 'importedSupplierQuotationEmail' => $request->session()->get('imported_supplier_quotation_email'),
+                'importedContractEmail' => $request->session()->get('imported_contract_email'),
                 'importedSupplierQuotationEmailTemplateId' => $request->session()->get('imported_supplier_quotation_email_template_id'),
                 'createdTextField' => $request->session()->get('created_text_field'),
             ],

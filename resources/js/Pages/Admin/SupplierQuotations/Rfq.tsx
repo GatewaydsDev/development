@@ -1110,7 +1110,7 @@ export default function RfqSection({
                                 <div className="flex gap-3">
                                     <span className="w-12 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">From</span>
                                     <p className="min-w-0 flex-1">
-                                        <span className="font-medium text-foreground">{draft.senderName || 'Sender'}</span>
+                                        <span className="font-medium text-foreground">{[companyName.trim(), (sender.name ?? '').trim()].filter(Boolean).join(' - ') || 'Sender'}</span>
                                         <span className="mt-0.5 block break-all text-muted-foreground">{draft.senderEmail || 'Add the sender email below'}</span>
                                     </p>
                                 </div>

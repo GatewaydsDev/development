@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
 import LogoutConfirmDialog from '@/Components/LogoutConfirmDialog';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
     ActivityIcon,
     BookUserIcon,
@@ -21,6 +21,10 @@ import {
     ChevronsUpDownIcon,
     CircleUserIcon,
     FileCodeIcon,
+    FilesIcon,
+    FileScanIcon,
+    FileSearchIcon,
+    FileSignatureIcon,
     CalendarClockIcon,
     FlagIcon,
     FolderKanbanIcon,
@@ -31,6 +35,7 @@ import {
     CalendarDaysIcon,
     UserRoundCogIcon,
     ClipboardListIcon,
+    CreditCardIcon,
     ClockIcon,
     FileSpreadsheetIcon,
     RulerIcon,
@@ -66,13 +71,14 @@ import {
 
 type NavItem = {
     title: string;
-    href: string;
+    href?: string;
     icon: LucideIcon;
     active?: boolean;
     badge?: string | number;
     badgeVariant?: 'default' | 'secondary' | 'outline' | 'destructive';
     alert?: boolean;
     mailPreview?: boolean;
+    children?: NavItem[];
 };
 
 type NavGroup = {
@@ -101,6 +107,73 @@ function SidebarLabel({
         >
             {children}
         </span>
+    );
+}
+
+function SidebarNavLink({
+    item,
+    collapsed,
+    unreadMail,
+    onNavigate,
+}: {
+    item: NavItem;
+    collapsed: boolean;
+    unreadMail: number;
+    onNavigate?: () => void;
+}) {
+    if (!item.href) {
+        return null;
+    }
+
+    const Icon = item.icon;
+    const isActive = item.active;
+    const link = (
+        <Link
+            href={item.href}
+            aria-current={isActive ? 'page' : undefined}
+            onClick={onNavigate}
+            title={collapsed && !(item.mailPreview && unreadMail > 0) ? item.title : undefined}
+            className={cn(
+                'group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
+                isActive
+                    ? 'dash-accent shadow-sm'
+                    : 'text-muted-foreground hover:bg-white/70 hover:text-foreground dark:hover:bg-white/10',
+            )}
+        >
+            <div className={cn(
+                'flex min-w-0 items-center transition-[gap] duration-500 ease-in-out motion-reduce:transition-none',
+                collapsed ? 'gap-0' : 'gap-2.5',
+            )}>
+                <Icon
+                    className={cn(
+                        'size-4 shrink-0 transition',
+                        item.alert && 'animate-mail-alert text-red-600 dark:text-red-400',
+                        isActive
+                            ? 'text-white'
+                            : !item.alert && 'text-muted-foreground group-hover:text-foreground',
+                    )}
+                />
+                <SidebarLabel collapsed={collapsed}>{item.title}</SidebarLabel>
+            </div>
+            {!collapsed && item.badge && (
+                <Badge
+                    variant={isActive ? 'secondary' : item.badgeVariant ?? 'outline'}
+                    className="ml-auto text-[10px]"
+                >
+                    {item.badge}
+                </Badge>
+            )}
+        </Link>
+    );
+
+    if (!item.mailPreview) {
+        return link;
+    }
+
+    return (
+        <UnreadMailHover placement="end" className="block w-full">
+            {link}
+        </UnreadMailHover>
     );
 }
 
@@ -166,6 +239,11 @@ export default function DashboardSidebar({
     const systemUpdatesUnread = usePage<PageProps>().props.auth.systemUpdatesUnread ?? 0;
     const navRef = useRef<HTMLElement>(null);
     const [confirmLogout, setConfirmLogout] = useState(false);
+    const [openMenus, setOpenMenus] = useState<string[]>(() =>
+        page.url.includes('/addendum-readings') || page.url.includes('/drawing-scans')
+            ? ['Document Scanner']
+            : [],
+    );
     const clientManagerNav = Boolean(page.props.auth.clientManagerNav);
     const [openGroups, setOpenGroups] = useState<string[]>(
         clientManagerNav ? ['Overview', 'Projects', 'Team', 'Account'] : ['Overview'],
@@ -316,6 +394,39 @@ export default function DashboardSidebar({
                               href: route('admin.projects.index'),
                               icon: BriefcaseIcon,
                               active: isRouteActive('admin.projects.*'),
+                          },
+                          {
+                              title: 'Contracts',
+                              href: route('admin.contracts.index'),
+                              icon: FileSignatureIcon,
+                              active: isRouteActive('admin.contracts.*'),
+                          },
+                          {
+                              title: 'Contract signing',
+                              href: route('admin.contract-signings.index'),
+                              icon: SendIcon,
+                              active: isRouteActive('admin.contract-signings.*'),
+                          },
+                          {
+                              title: 'Document Scanner',
+                              icon: FilesIcon,
+                              active:
+                                  isRouteActive('admin.addendum-readings.*')
+                                  || isRouteActive('admin.drawing-scans.*'),
+                              children: [
+                                  {
+                                      title: 'Addendum Scanner',
+                                      href: route('admin.addendum-readings.index'),
+                                      icon: FileSearchIcon,
+                                      active: isRouteActive('admin.addendum-readings.*'),
+                                  },
+                                  {
+                                      title: 'Drawing Scanner',
+                                      href: route('admin.drawing-scans.index'),
+                                      icon: FileScanIcon,
+                                      active: isRouteActive('admin.drawing-scans.*'),
+                                  },
+                              ],
                           },
                       ]
                     : []),
@@ -763,6 +874,12 @@ export default function DashboardSidebar({
                           active: isRouteActive('profile.*'),
                       },
                       {
+                          title: 'Payments',
+                          href: route('portal.payments.show'),
+                          icon: CreditCardIcon,
+                          active: isRouteActive('portal.payments.*'),
+                      },
+                      {
                           title: 'Themes',
                           href: route('appearance.edit'),
                           icon: PaletteIcon,
@@ -809,6 +926,24 @@ export default function DashboardSidebar({
         setOpenGroups(next);
         writeSavedOpenGroups(next);
     };
+
+    useEffect(() => {
+        const titles = navigationGroups.flatMap((group) =>
+            group.items
+                .filter((item) => item.children?.some((child) => child.active))
+                .map((item) => item.title),
+        );
+
+        if (titles.length === 0) {
+            return;
+        }
+
+        setOpenMenus((current) => {
+            const added = titles.filter((title) => !current.includes(title));
+
+            return added.length === 0 ? current : [...current, ...added];
+        });
+    }, [page.url]);
 
     useEffect(() => {
         if (!activeGroup) {
@@ -1042,72 +1177,78 @@ export default function DashboardSidebar({
                                 )}
                             >
                                 {group.items.map((item) => {
-                                    const Icon = item.icon;
-                                    const isActive = item.active;
-                                    const link = (
-                                        <Link
-                                            href={item.href}
-                                            aria-current={isActive ? 'page' : undefined}
-                                            onClick={onNavigate}
-                                            title={
-                                                collapsed && !(item.mailPreview && unreadMail > 0)
-                                                    ? item.title
-                                                    : undefined
-                                            }
-                                            className={cn(
-                                                'group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
-                                                isActive
-                                                    ? 'dash-accent shadow-sm'
-                                                    : 'text-muted-foreground hover:bg-white/70 hover:text-foreground dark:hover:bg-white/10',
-                                            )}
-                                        >
-                                            <div className={cn(
-                                                'flex min-w-0 items-center transition-[gap] duration-500 ease-in-out motion-reduce:transition-none',
-                                                collapsed ? 'gap-0' : 'gap-2.5',
-                                            )}>
-                                                <Icon
-                                                    className={cn(
-                                                        'size-4 shrink-0 transition',
-                                                        item.alert &&
-                                                            'animate-mail-alert text-red-600 dark:text-red-400',
-                                                        isActive
-                                                            ? 'text-white'
-                                                            : !item.alert &&
-                                                                  'text-muted-foreground group-hover:text-foreground',
-                                                    )}
+                                    if (item.children?.length) {
+                                        if (collapsed) {
+                                            return item.children.map((child) => (
+                                                <SidebarNavLink
+                                                    key={child.title}
+                                                    item={child}
+                                                    collapsed={collapsed}
+                                                    unreadMail={unreadMail}
+                                                    onNavigate={onNavigate}
                                                 />
-                                                <SidebarLabel collapsed={collapsed}>
-                                                    {item.title}
-                                                </SidebarLabel>
-                                            </div>
-                                            {!collapsed && item.badge && (
-                                                <Badge
-                                                    variant={
-                                                        isActive
-                                                            ? 'secondary'
-                                                            : item.badgeVariant ??
-                                                              'outline'
-                                                    }
-                                                    className="ml-auto text-[10px]"
-                                                >
-                                                    {item.badge}
-                                                </Badge>
-                                            )}
-                                        </Link>
-                                    );
+                                            ));
+                                        }
 
-                                    if (!item.mailPreview) {
-                                        return <Fragment key={item.title}>{link}</Fragment>;
+                                        const nestedOpen = openMenus.includes(item.title);
+                                        const Icon = item.icon;
+
+                                        return (
+                                            <div key={item.title} className="flex flex-col gap-1">
+                                                <button
+                                                    type="button"
+                                                    aria-expanded={nestedOpen}
+                                                    onClick={() => setOpenMenus((current) => (
+                                                        current.includes(item.title)
+                                                            ? current.filter((title) => title !== item.title)
+                                                            : [...current, item.title]
+                                                    ))}
+                                                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-white/70 hover:text-foreground dark:hover:bg-white/10"
+                                                >
+                                                    <span className="flex min-w-0 items-center gap-2.5">
+                                                        <Icon className="size-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                                                        <span className="truncate">{item.title}</span>
+                                                    </span>
+                                                    <ChevronDownIcon
+                                                        className={cn(
+                                                            'size-4 shrink-0 transition-transform duration-500 ease-in-out motion-reduce:transition-none',
+                                                            nestedOpen ? 'rotate-0' : '-rotate-90',
+                                                        )}
+                                                    />
+                                                </button>
+                                                <div
+                                                    className={cn(
+                                                        'grid transition-[grid-template-rows,opacity] duration-500 ease-in-out motion-reduce:transition-none',
+                                                        nestedOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+                                                    )}
+                                                >
+                                                    <div className={cn(
+                                                        'flex min-h-0 flex-col gap-1 overflow-hidden pl-4',
+                                                        !nestedOpen && 'pointer-events-none',
+                                                    )}>
+                                                        {item.children.map((child) => (
+                                                            <SidebarNavLink
+                                                                key={child.title}
+                                                                item={child}
+                                                                collapsed={false}
+                                                                unreadMail={unreadMail}
+                                                                onNavigate={onNavigate}
+                                                            />
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
                                     }
 
                                     return (
-                                        <UnreadMailHover
+                                        <SidebarNavLink
                                             key={item.title}
-                                            placement="end"
-                                            className="block w-full"
-                                        >
-                                            {link}
-                                        </UnreadMailHover>
+                                            item={item}
+                                            collapsed={collapsed}
+                                            unreadMail={unreadMail}
+                                            onNavigate={onNavigate}
+                                        />
                                     );
                                 })}
                             </div>

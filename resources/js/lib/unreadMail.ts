@@ -1,7 +1,5 @@
-import i18n from '@/i18n';
-import { router } from '@inertiajs/react';
+import { notifyNewMail } from '@/Components/MailNotice';
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
 
 type UnreadMessage = {
     id: string;
@@ -307,42 +305,8 @@ function announceNewMail(messages: UnreadMessage[]): void {
 
     if (fresh.length > 0) {
         playMailChime();
+        notifyNewMail(fresh);
     }
-
-    fresh.forEach((message) => {
-        const href = route('mailbox.index', { folder: 'inbox', message: message.id });
-        const subject = message.subject || i18n.t('mail:noSubject');
-        const description = message.from ? `${message.from} — ${subject}` : subject;
-
-        toast(i18n.t('mail:newEmail'), {
-            id: `mail-${message.id}`,
-            description,
-            duration: 30_000,
-            action: {
-                label: i18n.t('mail:openEmail'),
-                onClick: () => router.visit(href),
-            },
-        });
-
-        if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
-            return;
-        }
-
-        try {
-            const notification = new Notification(i18n.t('mail:newEmail'), {
-                body: description,
-                tag: `mail-${message.id}`,
-            });
-
-            notification.onclick = () => {
-                window.focus();
-                router.visit(href);
-                notification.close();
-            };
-        } catch {
-            // Some browsers only allow notifications from a service worker.
-        }
-    });
 }
 
 function readingMessage(messageId: string): boolean {

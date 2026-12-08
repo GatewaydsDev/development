@@ -18,8 +18,9 @@ import { productSummaryLine } from '@/Pages/Admin/Takeoffs/Partials/ProductPicke
 import { money } from '@/Pages/Admin/Takeoffs/types';
 import type { CatalogProduct } from '@/Pages/Admin/Takeoffs/Partials/OpeningInclusions';
 import type { PageProps } from '@/types';
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { BadgeDollarSignIcon, FileTextIcon, HistoryIcon, PlusIcon, Trash2Icon, type LucideIcon } from 'lucide-react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/Components/ui/collapsible';
+import { BadgeDollarSignIcon, ChevronRightIcon, FileSearchIcon, FileTextIcon, HistoryIcon, PlusIcon, Trash2Icon, type LucideIcon } from 'lucide-react';
 import { FormEvent, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -148,6 +149,32 @@ function Section({
             </h3>
             {children}
         </section>
+    );
+}
+
+function findingTerms(link: { keyword?: string | null; matched?: string | null }) {
+    return [...new Set(
+        [link.keyword, link.matched]
+            .flatMap((value) => (value ?? '').split(','))
+            .map((term) => term.trim())
+            .filter((term) => term !== ''),
+    )].sort((left, right) => right.length - left.length);
+}
+
+function MarkedFinding({ text, terms }: { text: string; terms: string[] }) {
+    const lookup = new Set(terms.map((term) => term.toLowerCase()));
+    const parts = terms.length === 0
+        ? [text]
+        : text.split(new RegExp(`(${terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'ig'));
+
+    return (
+        <p className="whitespace-pre-wrap text-sm leading-6">
+            {parts.map((part, index) => (
+                lookup.has(part.toLowerCase())
+                    ? <mark key={index} className="rounded-sm bg-amber-300 px-0.5 font-semibold text-amber-950">{part}</mark>
+                    : <span key={index}>{part}</span>
+            ))}
+        </p>
     );
 }
 
@@ -369,6 +396,7 @@ export default function Form({
     companyWebsite = '',
     companyAddress = '',
     sender = { name: '', title: '', phone: '', email: '' },
+    addendumLinks = [],
 }: {
     quotation: Quotation | null;
     products: CatalogProduct[];
@@ -386,6 +414,7 @@ export default function Form({
     companyAddress?: string;
     projects?: { id: number; name: string; project_number: string | null; label: string; address?: string | null }[];
     sender?: { name: string; title: string; phone: string; email: string; mailbox?: string; role?: string };
+    addendumLinks?: { uuid: string; kind: string; page?: number | null; location: string; keyword?: string | null; matched?: string | null; excerpt: string; reading?: string | null }[];
 }) {
     const revisedByName = usePage<PageProps>().props.auth.user.name;
     const letterRef = useRef<{ subject: string; body: string; recipients: string[]; templateUuid: string | null; files: File[]; category: string } | null>(null);
@@ -1304,6 +1333,41 @@ export default function Form({
                                     ))}
                                 </Tabs>
                             </form>
+                            {quotation && addendumLinks.length > 0 ? (
+                                <Section title="Addendum and drawing findings" icon={FileSearchIcon} tone="amber">
+                                    <div className="grid gap-2">
+                                        {addendumLinks.map((link) => {
+                                            const terms = findingTerms(link);
+
+                                            return (
+                                                <Collapsible key={link.uuid} className="rounded-md border bg-background">
+                                                    <div className="flex items-center gap-2 px-3 py-2">
+                                                        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium">
+                                                            <ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
+                                                            <span className="min-w-0 truncate">
+                                                                {[link.reading || 'Addendum', link.page ? `Page ${link.page}` : link.location].filter(Boolean).join(' - ')}
+                                                                {link.keyword ? <> - <mark className="rounded-sm bg-amber-300 px-0.5 font-semibold text-amber-950">{link.keyword}</mark></> : null}
+                                                            </span>
+                                                        </CollapsibleTrigger>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => router.delete(route('admin.supplier-quotations.addendum-links.destroy', [quotation.uuid, link.uuid]), { preserveScroll: true })}
+                                                        >
+                                                            <Trash2Icon className="size-4" />
+                                                            Remove
+                                                        </Button>
+                                                    </div>
+                                                    <CollapsibleContent className="border-t px-3 py-3">
+                                                        <MarkedFinding text={link.excerpt} terms={terms} />
+                                                    </CollapsibleContent>
+                                                </Collapsible>
+                                            );
+                                        })}
+                                    </div>
+                                </Section>
+                            ) : null}
                             <RfqSection
                                 sender={sender}
                                 companyName={companyName}

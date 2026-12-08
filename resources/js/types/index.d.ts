@@ -199,6 +199,7 @@ export type PageProps<
         importedQuotationPricingBasisTextTemplateId?: number | null;
         importedEmailTemplate?: string | null;
         importedEmailTemplateName?: string | null;
+        importedContractEmail?: string | null;
         importedSupplierQuotationEmail?: string | null;
         importedSupplierQuotationEmailTemplateId?: number | null;
         createdTextField?: {

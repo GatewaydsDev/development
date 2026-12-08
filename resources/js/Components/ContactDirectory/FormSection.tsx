@@ -25,17 +25,17 @@ export default function FormSection({ title, description, icon: Icon, tone = 'em
     children: ReactNode;
 }) {
     return (
-        <section aria-label={title} data-add-scope={addScope ? '' : undefined} className={`min-w-0 rounded-lg border p-4 sm:p-6 ${formSectionColors[tone]}`}>
-            <div className="flex items-start justify-between gap-3">
+        <section aria-label={title} data-add-scope={addScope ? '' : undefined} className={`min-w-0 rounded-lg border p-3 sm:p-6 ${formSectionColors[tone]}`}>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                 <div className="min-w-0">
-                    <h3 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                        <Icon className="size-5 shrink-0" aria-hidden="true" />{title}
+                    <h3 className="flex items-center gap-2 text-base font-semibold text-foreground sm:text-lg">
+                        <Icon className="size-4 shrink-0 sm:size-5" aria-hidden="true" />{title}
                     </h3>
-                    {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+                    {description && <p className="mt-0.5 text-xs text-muted-foreground sm:mt-1 sm:text-sm">{description}</p>}
                 </div>
                 {action ? <div className="shrink-0">{action}</div> : null}
             </div>
-            <div className="mt-4 min-w-0">{children}</div>
+            <div className="mt-3 min-w-0 sm:mt-4">{children}</div>
         </section>
     );
 }

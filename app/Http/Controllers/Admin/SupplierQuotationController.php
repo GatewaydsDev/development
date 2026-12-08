@@ -6,6 +6,7 @@ use App\Exceptions\MicrosoftGraphException;
 use App\Http\Controllers\Controller;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
+use App\Models\AddendumQuotationLink;
 use App\Models\Company;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\ContactDirectory\ContactDirectoryContact;
@@ -134,6 +135,7 @@ class SupplierQuotationController extends Controller
                 ? null
                 : Takeoff::query()->where('uuid', $takeoffUuid)->value('id'),
             'nextQuoteNumber' => SupplierQuotation::nextNumber(),
+            'addendumLinks' => [],
             ...$this->emailProps($request->user()),
         ]);
     }
@@ -182,8 +184,40 @@ class SupplierQuotationController extends Controller
             'manufacturers' => $this->manufacturers(),
             'selectedTakeoffId' => $supplierQuotation->takeoff_id,
             'nextQuoteNumber' => SupplierQuotation::nextNumber(),
+            'addendumLinks' => $this->addendumLinks($supplierQuotation),
             ...$this->emailProps(request()->user()),
         ]);
+    }
+
+    public function destroyAddendumLink(SupplierQuotation $supplierQuotation, AddendumQuotationLink $addendumQuotationLink): RedirectResponse
+    {
+        abort_unless($addendumQuotationLink->supplier_quotation_id === $supplierQuotation->id, 404);
+        $addendumQuotationLink->delete();
+
+        return back()->with('success', 'Addendum finding removed from this quotation.');
+    }
+
+    /**
+     * @return list<array{uuid: string, kind: string, page: ?int, location: string, keyword: ?string, matched: ?string, excerpt: string, reading: ?string}>
+     */
+    private function addendumLinks(SupplierQuotation $quotation): array
+    {
+        return AddendumQuotationLink::query()
+            ->where('supplier_quotation_id', $quotation->id)
+            ->with('reading:id,title')
+            ->latest()
+            ->get()
+            ->map(fn (AddendumQuotationLink $link): array => [
+                'uuid' => $link->uuid,
+                'kind' => $link->kind,
+                'page' => $link->page,
+                'location' => $link->location,
+                'keyword' => $link->keyword,
+                'matched' => $link->matched,
+                'excerpt' => $link->excerpt,
+                'reading' => $link->reading?->title,
+            ])
+            ->all();
     }
 
     public function update(Request $request, SupplierQuotation $supplierQuotation, MicrosoftGraphMailService $graph): RedirectResponse
@@ -498,6 +532,7 @@ class SupplierQuotationController extends Controller
                 [],
                 'normal',
                 $composed['attachments'],
+                $this->mailFromName($sender),
             );
         } catch (MicrosoftGraphException $exception) {
             throw ValidationException::withMessages([
@@ -1702,6 +1737,13 @@ class SupplierQuotationController extends Controller
         ];
     }
 
+    private function mailFromName(User $sender): string
+    {
+        return collect([$this->companyDisplayName(), trim((string) $sender->name)])
+            ->filter(fn (string $part): bool => $part !== '')
+            ->implode(' - ');
+    }
+
     private function companyDisplayName(): string
     {
         $company = $this->activeCompany();
@@ -1818,6 +1860,7 @@ class SupplierQuotationController extends Controller
                 [],
                 'normal',
                 $composed['attachments'],
+                $this->mailFromName($sender),
             );
         } catch (MicrosoftGraphException $exception) {
             throw ValidationException::withMessages([

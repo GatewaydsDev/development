@@ -1,0 +1,721 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\AddendumQuotationLink;
+use App\Models\AddendumReading;
+use App\Models\AddendumReadingForm;
+use App\Models\AddendumReadingListing;
+use App\Models\ScannerSavedKeyword;
+use App\Models\SupplierQuotation;
+use App\Support\AddendumKeywordScan;
+use App\Support\DrawingDescriptions;
+use App\Support\ScannerViews;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class AddendumReadingController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $search = trim((string) $request->string('search'));
+
+        $readings = ($this->listingQuery($request))
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($query) use ($search): void {
+                    $query->where('title', 'like', "%{$search}%")
+                        ->orWhere('document_name', 'like', "%{$search}%")
+                        ->orWhere('source_url', 'like', "%{$search}%");
+                });
+            })
+            ->latest('updated_at')
+            ->paginate(15)
+            ->withQueryString()
+            ->through(fn (AddendumReading|AddendumReadingListing $reading): array => [
+                'uuid' => $reading->uuid,
+                'title' => $reading->title,
+                'source_kind' => $reading->source_kind,
+                'source_label' => $reading->source_kind === 'url'
+                    ? (string) $reading->source_url
+                    : (string) $reading->document_name,
+                'keywords' => $reading->keywords ?? [],
+                'match_count' => $reading instanceof AddendumReadingListing
+                    ? (int) $reading->match_count
+                    : count($reading->findings ?? []),
+                'missing_count' => $reading instanceof AddendumReadingListing
+                    ? (int) $reading->missing_count
+                    : count($reading->missing ?? []),
+                'author' => $reading instanceof AddendumReadingListing
+                    ? $reading->author_name
+                    : $reading->user?->name,
+                'updated_at' => $reading->updated_at?->toDateTimeString(),
+            ]);
+
+        return Inertia::render('Admin/AddendumReadings/Index', [
+            'filters' => ['search' => $search],
+            'readings' => $readings,
+            'scanner' => $this->scanner($request),
+        ]);
+    }
+
+    public function create(Request $request): Response
+    {
+        return Inertia::render('Admin/AddendumReadings/Form', [
+            'reading' => null,
+            'scanner' => $this->scanner($request),
+            'savedKeywords' => $this->savedKeywords($request),
+        ]);
+    }
+
+    public function store(Request $request, AddendumKeywordScan $scan): RedirectResponse
+    {
+        $data = $this->validated($request, true);
+        $reading = new AddendumReading([
+            'user_id' => $request->user()?->id,
+            'kind' => $this->scannerKind($request),
+            'title' => $data['title'],
+        ]);
+        $scanResult = $this->applySource($reading, $request, $scan, $data['keywords']);
+        $reading->fill([
+            ...$scanResult,
+            'keywords' => $data['keywords'],
+        ]);
+        $reading->save();
+        $scan->ensurePageImages($reading, true);
+
+        return redirect()
+            ->route($this->scanner($request)['routes']['show'], $reading)
+            ->with('success', $this->scanner($request)['saved']);
+    }
+
+    public function show(Request $request, AddendumReading $addendumReading, AddendumKeywordScan $scan): Response
+    {
+        $this->assertScanner($request, $addendumReading);
+        $this->loadFromView($addendumReading);
+        $scan->ensurePageImages($addendumReading);
+        $canLink = $request->user()?->can('view-takeoff-pricing') === true;
+
+        return Inertia::render('Admin/AddendumReadings/Show', [
+            'reading' => $this->payload($addendumReading, true),
+            'quotations' => $canLink ? $this->quotationChoices() : [],
+            'links' => $this->savedLinks($addendumReading),
+            'scanner' => $this->scanner($request),
+        ]);
+    }
+
+    public function storeLinks(Request $request, AddendumReading $addendumReading): RedirectResponse
+    {
+        $this->assertScanner($request, $addendumReading);
+        abort_unless($request->user()?->can('view-takeoff-pricing') === true, 403);
+
+        $data = $request->validate([
+            'supplier_quotation_id' => ['required', 'integer', 'exists:supplier_quotations,id'],
+            'items' => ['required', 'array', 'min:1', 'max:40'],
+            'items.*.kind' => ['required', 'in:page,text'],
+            'items.*.page' => ['nullable', 'integer', 'min:1'],
+            'items.*.location' => ['required', 'string', 'max:255'],
+            'items.*.keyword' => ['nullable', 'string', 'max:255'],
+            'items.*.matched' => ['nullable', 'string', 'max:255'],
+            'items.*.excerpt' => ['required', 'string', 'max:8000'],
+        ]);
+
+        $saved = 0;
+
+        foreach ($data['items'] as $item) {
+            $excerpt = mb_substr(trim($item['excerpt']), 0, 4000);
+            $exists = AddendumQuotationLink::query()
+                ->where('supplier_quotation_id', $data['supplier_quotation_id'])
+                ->where('addendum_reading_id', $addendumReading->id)
+                ->where('kind', $item['kind'])
+                ->where('location', $item['location'])
+                ->where('excerpt', $excerpt)
+                ->exists();
+
+            if ($exists || $excerpt === '') {
+                continue;
+            }
+
+            AddendumQuotationLink::query()->create([
+                'supplier_quotation_id' => $data['supplier_quotation_id'],
+                'addendum_reading_id' => $addendumReading->id,
+                'kind' => $item['kind'],
+                'page' => $item['page'] ?? null,
+                'location' => $item['location'],
+                'keyword' => $item['keyword'] ?? null,
+                'matched' => $item['matched'] ?? null,
+                'excerpt' => $excerpt,
+                'user_id' => $request->user()?->id,
+            ]);
+            $saved++;
+        }
+
+        return back()->with('success', $saved > 0 ? 'Saved to the supplier quotation.' : 'Those findings are already on that quotation.');
+    }
+
+    public function updateSavedKeywords(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'words' => ['present', 'array', 'max:80'],
+            'words.*' => ['required', 'string', 'max:80'],
+        ]);
+
+        $words = [];
+
+        foreach ($data['words'] as $word) {
+            $word = trim((string) preg_replace('/\s+/u', ' ', $word));
+
+            if ($word === '') {
+                continue;
+            }
+
+            $words[mb_strtolower($word)] = $word;
+        }
+
+        ScannerSavedKeyword::query()->updateOrCreate(
+            [
+                'user_id' => $request->user()?->id,
+                'kind' => $this->scannerKind($request),
+            ],
+            ['words' => array_values($words)],
+        );
+
+        return back();
+    }
+
+    public function edit(Request $request, AddendumReading $addendumReading): Response
+    {
+        $this->assertScanner($request, $addendumReading);
+        $this->loadFromView($addendumReading);
+
+        return Inertia::render('Admin/AddendumReadings/Form', [
+            'reading' => $this->payload($addendumReading),
+            'scanner' => $this->scanner($request),
+            'savedKeywords' => $this->savedKeywords($request),
+        ]);
+    }
+
+    public function update(Request $request, AddendumReading $addendumReading, AddendumKeywordScan $scan): RedirectResponse
+    {
+        $this->assertScanner($request, $addendumReading);
+        $data = $this->validated($request, false);
+        $addendumReading->title = $data['title'];
+        $scanResult = $this->applySource($addendumReading, $request, $scan, $data['keywords'], false);
+        $addendumReading->fill([
+            ...$scanResult,
+            'keywords' => $data['keywords'],
+        ]);
+        $addendumReading->save();
+        $scan->ensurePageImages($addendumReading, true);
+
+        return redirect()
+            ->route($this->scanner($request)['routes']['show'], $addendumReading)
+            ->with('success', $this->scanner($request)['saved']);
+    }
+
+    public function destroy(Request $request, AddendumReading $addendumReading): RedirectResponse
+    {
+        $this->assertScanner($request, $addendumReading);
+        $addendumReading->delete();
+
+        return redirect()
+            ->route($this->scanner($request)['routes']['index'])
+            ->with('success', $this->scanner($request)['removed']);
+    }
+
+    public function document(Request $request, AddendumReading $addendumReading): StreamedResponse|BinaryFileResponse
+    {
+        $this->assertScanner($request, $addendumReading);
+
+        return $addendumReading->documentResponse();
+    }
+
+    public function page(Request $request, AddendumReading $addendumReading, int $page): StreamedResponse|BinaryFileResponse
+    {
+        $this->assertScanner($request, $addendumReading);
+        $path = $addendumReading->previewDirectory().'/page-'.$page.'.jpg';
+        abort_unless(\Illuminate\Support\Facades\Storage::disk('local')->exists($path), 404);
+
+        return \Illuminate\Support\Facades\Storage::disk('local')->response($path, 'page-'.$page.'.jpg', [
+            'Content-Type' => 'image/jpeg',
+            'Content-Disposition' => 'inline; filename="page-'.$page.'.jpg"',
+        ]);
+    }
+
+    public function crop(Request $request, AddendumReading $addendumReading, int $crop): StreamedResponse|BinaryFileResponse
+    {
+        $this->assertScanner($request, $addendumReading);
+        $path = $addendumReading->previewDirectory().'/crop-'.$crop.'.jpg';
+        abort_unless(\Illuminate\Support\Facades\Storage::disk('local')->exists($path), 404);
+        $name = 'drawing-section-'.($crop + 1).'.jpg';
+
+        if ($request->boolean('download')) {
+            return \Illuminate\Support\Facades\Storage::disk('local')->download($path, $name);
+        }
+
+        return \Illuminate\Support\Facades\Storage::disk('local')->response($path, $name, [
+            'Content-Type' => 'image/jpeg',
+            'Content-Disposition' => 'inline; filename="'.$name.'"',
+        ]);
+    }
+
+    private function scannerKind(Request $request): string
+    {
+        return str_starts_with((string) $request->route()?->getName(), 'admin.drawing-scans.')
+            ? 'drawing'
+            : 'addendum';
+    }
+
+    private function assertScanner(Request $request, AddendumReading $reading): void
+    {
+        abort_unless($reading->kind === $this->scannerKind($request), 404);
+    }
+
+    /**
+     * @return array{title: string, listTitle: string, listDescription: string, documentLabel: string, documentHint: string, saved: string, removed: string, routes: array<string, string>}
+     */
+    private function scanner(Request $request): array
+    {
+        $drawing = $this->scannerKind($request) === 'drawing';
+        $name = $drawing ? 'drawing-scans' : 'addendum-readings';
+
+        return [
+            'title' => $drawing ? 'Drawing Scanner' : 'Addendum Scanner',
+            'listTitle' => 'Saved scans',
+            'listDescription' => $drawing
+                ? 'Scan a project drawing for the words that change the work.'
+                : 'Scan an addendum for the words that change the base agreement.',
+            'documentLabel' => $drawing ? 'Drawing file' : 'Addendum file',
+            'documentHint' => $drawing
+                ? 'Upload a PDF architectural or engineering drawing set.'
+                : 'Upload the addendum or paste a public page address.',
+            'accept' => $drawing ? '.pdf,application/pdf' : '.pdf,.txt,.doc,.docx,application/pdf',
+            'readHint' => $drawing
+                ? 'This reads the PDF, crops visual snapshots of matched keyword sections, and opens the results.'
+                : 'This reads the file and opens the keyword results.',
+            'crops' => $drawing,
+            'keywordGroups' => $drawing ? [
+                ['label' => 'Door descriptions', 'words' => DrawingDescriptions::doors()],
+                ['label' => 'Window descriptions', 'words' => DrawingDescriptions::windows()],
+            ] : [],
+            'saved' => $drawing ? 'Drawing scan saved.' : 'Addendum scan saved.',
+            'removed' => $drawing ? 'Drawing scan removed.' : 'Addendum scan removed.',
+            'routes' => [
+                'index' => "admin.{$name}.index",
+                'create' => "admin.{$name}.create",
+                'store' => "admin.{$name}.store",
+                'show' => "admin.{$name}.show",
+                'edit' => "admin.{$name}.edit",
+                'update' => "admin.{$name}.update",
+                'destroy' => "admin.{$name}.destroy",
+                'document' => "admin.{$name}.document",
+                'page' => "admin.{$name}.page",
+                'crop' => "admin.{$name}.crop",
+                'savedKeywords' => "admin.{$name}.saved-keywords.update",
+                'links' => "admin.{$name}.links.store",
+            ],
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function savedKeywords(Request $request): array
+    {
+        if ($this->scannerKind($request) !== 'drawing') {
+            return [];
+        }
+
+        $saved = ScannerSavedKeyword::query()
+            ->where('user_id', $request->user()?->id)
+            ->where('kind', 'drawing')
+            ->first();
+
+        if ($saved === null) {
+            return ['door', 'doors', 'windows'];
+        }
+
+        return array_values(array_filter(
+            $saved->words ?? [],
+            fn (mixed $word): bool => is_string($word) && trim($word) !== '',
+        ));
+    }
+
+    /**
+     * @return list<array{id: int, label: string}>
+     */
+    private function quotationChoices(): array
+    {
+        if (ScannerViews::available()) {
+            return \Illuminate\Support\Facades\DB::table('scanner_quotation_choices')
+                ->orderByDesc('id')
+                ->limit(80)
+                ->get()
+                ->map(function (object $quotation): array {
+                    return [
+                        'id' => (int) $quotation->id,
+                        'label' => trim(implode(' · ', array_filter([
+                            $quotation->quote_number ?: 'Quote',
+                            $quotation->supplier_name,
+                            $quotation->project_name,
+                        ]))),
+                    ];
+                })
+                ->all();
+        }
+
+        return SupplierQuotation::query()
+            ->with('takeoff.project:id,name')
+            ->latest('id')
+            ->limit(80)
+            ->get()
+            ->map(function (SupplierQuotation $quotation): array {
+                $project = $quotation->takeoff?->project?->name;
+                $label = trim(implode(' · ', array_filter([
+                    $quotation->quote_number ?: 'Quote',
+                    $quotation->supplier_name,
+                    $project,
+                ])));
+
+                return [
+                    'id' => $quotation->id,
+                    'label' => $label,
+                ];
+            })
+            ->all();
+    }
+
+    /**
+     * @return list<array{uuid: string, quotation: string, location: string, keyword: ?string, href: ?string}>
+     */
+    private function savedLinks(AddendumReading $reading): array
+    {
+        if (ScannerViews::available()) {
+            return \Illuminate\Support\Facades\DB::table('addendum_quotation_link_listing')
+                ->where('addendum_reading_id', $reading->id)
+                ->orderByDesc('id')
+                ->get()
+                ->map(function (object $link): array {
+                    return [
+                        'uuid' => $link->uuid,
+                        'quotation' => trim(($link->quote_number ?: 'Quote').' · '.($link->supplier_name ?? '')),
+                        'location' => $link->location,
+                        'keyword' => $link->keyword,
+                        'href' => $link->quotation_uuid
+                            ? route('admin.supplier-quotations.edit', $link->quotation_uuid)
+                            : null,
+                    ];
+                })
+                ->all();
+        }
+
+        return AddendumQuotationLink::query()
+            ->where('addendum_reading_id', $reading->id)
+            ->with('quotation:id,uuid,quote_number,supplier_name')
+            ->latest()
+            ->get()
+            ->map(function (AddendumQuotationLink $link): array {
+                $quotation = $link->quotation;
+
+                return [
+                    'uuid' => $link->uuid,
+                    'quotation' => trim(($quotation?->quote_number ?: 'Quote').' · '.($quotation?->supplier_name ?? '')),
+                    'location' => $link->location,
+                    'keyword' => $link->keyword,
+                    'href' => $quotation ? route('admin.supplier-quotations.edit', $quotation) : null,
+                ];
+            })
+            ->all();
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Builder<AddendumReading>|\Illuminate\Database\Eloquent\Builder<AddendumReadingListing>
+     */
+    private function listingQuery(Request $request)
+    {
+        $kind = $this->scannerKind($request);
+
+        if (ScannerViews::available()) {
+            return AddendumReadingListing::query()->where('kind', $kind);
+        }
+
+        return AddendumReading::query()->where('kind', $kind)->with('user:id,name');
+    }
+
+    private function loadFromView(AddendumReading $reading): void
+    {
+        if (! ScannerViews::available()) {
+            $reading->load('user:id,name');
+
+            return;
+        }
+
+        $form = AddendumReadingForm::query()->find($reading->id);
+
+        if ($form === null) {
+            $reading->load('user:id,name');
+
+            return;
+        }
+
+        $reading->forceFill([
+            'title' => $form->title,
+            'kind' => $form->kind,
+            'source_kind' => $form->source_kind,
+            'source_url' => $form->source_url,
+            'document_path' => $form->document_path,
+            'document_name' => $form->document_name,
+            'keywords' => $form->keywords,
+            'findings' => $form->findings,
+            'counts' => $form->counts,
+            'missing' => $form->missing,
+            'page_count' => $form->page_count,
+            'updated_at' => $form->updated_at,
+        ]);
+        $reading->setAttribute('author_name', $form->author_name);
+        $reading->syncOriginal();
+    }
+
+    /**
+     * @return array{title: string, keywords: list<string>}
+     */
+    private function validated(Request $request, bool $creating): array
+    {
+        $drawing = $this->scannerKind($request) === 'drawing';
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'keywords' => ['required', 'string', 'max:'.($drawing ? 8000 : 2000)],
+            'source_url' => ['nullable', 'string', 'max:2000', 'url'],
+            'document' => [$creating ? 'nullable' : 'nullable', 'file', 'mimes:pdf,txt,doc,docx', 'max:'.config('takeoffs.max_kilobytes')],
+        ]);
+
+        $keywords = $this->keywords($data['keywords'], $drawing ? 100 : 12);
+
+        if ($keywords === []) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'keywords' => 'Enter at least one keyword.',
+            ]);
+        }
+
+        $hasFile = $request->file('document') instanceof UploadedFile;
+        $hasUrl = filled($data['source_url'] ?? null);
+
+        if ($this->scannerKind($request) === 'drawing' && $hasFile && strtolower((string) $request->file('document')?->getClientOriginalExtension()) !== 'pdf') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'document' => 'Upload a PDF drawing set.',
+            ]);
+        }
+
+        if ($creating && ! $hasFile && ! $hasUrl) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'document' => 'Upload an addendum or paste a page address.',
+            ]);
+        }
+
+        return [
+            'title' => trim($data['title']),
+            'keywords' => $keywords,
+        ];
+    }
+
+    /**
+     * @param  list<string>  $keywords
+     * @return array{findings: list<array<string, string>>, counts: array<string, int>, missing: list<string>, page_count: int}
+     */
+    private function applySource(
+        AddendumReading $reading,
+        Request $request,
+        AddendumKeywordScan $scan,
+        array $keywords,
+        bool $creating = true,
+    ): array {
+        $file = $request->file('document');
+        $url = trim((string) $request->input('source_url'));
+
+        if ($file instanceof UploadedFile) {
+            $result = $reading->kind === 'drawing'
+                ? $scan->scanDrawing($file, $keywords)
+                : $scan->scanFile($file, $keywords);
+            $reading->storeDocument($file);
+
+            return $result;
+        }
+
+        if ($url !== '') {
+            $result = $scan->scanUrl($url, $keywords);
+            $reading->deleteStoredDocument();
+            $reading->source_kind = 'url';
+            $reading->source_url = $url;
+
+            return $result;
+        }
+
+        if ($creating || ($reading->source_kind === 'file' && blank($reading->document_path)) || ($reading->source_kind === 'url' && blank($reading->source_url))) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'document' => 'Upload an addendum or paste a page address.',
+            ]);
+        }
+
+        if ($reading->source_kind === 'url') {
+            return $scan->scanUrl((string) $reading->source_url, $keywords);
+        }
+
+        $path = $reading->document_path;
+        $absolute = $path ? \Illuminate\Support\Facades\Storage::disk('local')->path($path) : '';
+
+        if ($absolute === '' || ! is_file($absolute)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'document' => 'The saved file is no longer available. Upload it again.',
+            ]);
+        }
+
+        $uploaded = new UploadedFile(
+            $absolute,
+            (string) ($reading->document_name ?: basename($absolute)),
+            null,
+            null,
+            true,
+        );
+
+        return $reading->kind === 'drawing'
+            ? $scan->scanDrawing($uploaded, $keywords)
+            : $scan->scanFile($uploaded, $keywords);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function keywords(string $raw, int $limit = 12): array
+    {
+        $parts = preg_split('/[\r\n,]+/', $raw) ?: [];
+        $keywords = [];
+
+        foreach ($parts as $part) {
+            $keyword = trim($part);
+
+            if ($keyword === '' || in_array(mb_strtolower($keyword), array_map('mb_strtolower', $keywords), true)) {
+                continue;
+            }
+
+            $keywords[] = mb_substr($keyword, 0, 80);
+
+            if (count($keywords) >= $limit) {
+                break;
+            }
+        }
+
+        return $keywords;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payload(AddendumReading $reading, bool $withPreviews = false): array
+    {
+        return [
+            'uuid' => $reading->uuid,
+            'title' => $reading->title,
+            'source_kind' => $reading->source_kind,
+            'source_url' => $reading->source_url,
+            'document_name' => $reading->document_name,
+            'keywords' => $reading->keywords,
+            'findings' => $withPreviews ? $this->findingsWithCrops($reading) : $reading->findings,
+            'counts' => $reading->counts,
+            'missing' => $reading->missing,
+            'page_count' => $reading->page_count,
+            'author' => $reading->getAttribute('author_name') ?? $reading->user?->name,
+            'updated_at' => $reading->updated_at?->toDateTimeString(),
+            'previews' => $withPreviews ? $this->previews($reading) : [],
+        ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function findingsWithCrops(AddendumReading $reading): array
+    {
+        $findings = $reading->findings ?? [];
+
+        if ($reading->kind !== 'drawing') {
+            return $findings;
+        }
+
+        foreach ($findings as $index => $finding) {
+            $path = $reading->previewDirectory().'/crop-'.$index.'.jpg';
+            $image = \Illuminate\Support\Facades\Storage::disk('local')->exists($path)
+                ? route('admin.drawing-scans.crop', [$reading, $index])
+                : null;
+            $findings[$index]['image'] = $image;
+            $findings[$index]['download'] = $image ? $image.'?download=1' : null;
+        }
+
+        return $findings;
+    }
+
+    /**
+     * @return list<array{page: ?int, location: string, image: ?string, sections: list<array{keyword: string, matched: string, text: string}>}>
+     */
+    private function previews(AddendumReading $reading): array
+    {
+        $blocks = [];
+
+        foreach ($reading->findings ?? [] as $finding) {
+            $page = (int) ($finding['page'] ?? 0);
+
+            if ($page < 1 && preg_match('/\bPage\s+(\d+)\b/i', (string) ($finding['location'] ?? ''), $match)) {
+                $page = (int) $match[1];
+            }
+
+            $key = $page > 0 ? 'page-'.$page : 'text-'.md5((string) ($finding['location'] ?? ''));
+
+            if (! isset($blocks[$key])) {
+                $image = null;
+                $stored = $reading->previewDirectory().'/page-'.$page.'.jpg';
+
+                if ($page > 0 && \Illuminate\Support\Facades\Storage::disk('local')->exists($stored)) {
+                    $image = route($reading->kind === 'drawing' ? 'admin.drawing-scans.page' : 'admin.addendum-readings.page', [$reading, $page]);
+                }
+
+                $marks = [];
+                $markPath = $reading->previewDirectory().'/page-'.$page.'.json';
+
+                if ($page > 0 && \Illuminate\Support\Facades\Storage::disk('local')->exists($markPath)) {
+                    $decoded = json_decode((string) \Illuminate\Support\Facades\Storage::disk('local')->get($markPath), true);
+                    $marks = is_array($decoded) ? $decoded : [];
+                }
+
+                $blocks[$key] = [
+                    'page' => $page > 0 ? $page : null,
+                    'location' => (string) ($finding['location'] ?? ''),
+                    'image' => $image,
+                    'marks' => $marks,
+                    'sections' => [],
+                    'seen' => [],
+                ];
+            }
+
+            $text = trim((string) ($finding['section'] ?? $finding['quote'] ?? ''));
+            $seen = mb_strtolower(mb_substr($text, 0, 160));
+
+            if ($text !== '' && ! isset($blocks[$key]['seen'][$seen])) {
+                $blocks[$key]['seen'][$seen] = true;
+                $blocks[$key]['sections'][] = [
+                    'keyword' => (string) ($finding['keyword'] ?? ''),
+                    'matched' => (string) ($finding['matched'] ?? ''),
+                    'text' => $text,
+                ];
+            }
+        }
+
+        return array_values(array_map(function (array $block): array {
+            unset($block['seen']);
+
+            return $block;
+        }, $blocks));
+    }
+}

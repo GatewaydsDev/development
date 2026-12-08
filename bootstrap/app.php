@@ -31,6 +31,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('mail:deliver-notifications')->everyMinute()->withoutOverlapping();
         $schedule->command('project-control:deliver-reminders')->everyMinute()->withoutOverlapping();
         $schedule->command('contact-directory:deliver-follow-up-reminders')->everyMinute()->withoutOverlapping();
+        $schedule->command('payments:charge-due-terms')
+            ->dailyAt('07:00')
+            ->timezone('America/New_York')
+            ->withoutOverlapping();
         $schedule->command('samgov:sync-daily')
             ->dailyAt('06:00')
             ->timezone('America/New_York')
@@ -39,6 +43,9 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->trustProxies(at: '*');
+        $middleware->validateCsrfTokens(except: [
+            'authorize-net/webhook',
+        ]);
         // Layout text, table cells, and imported paragraphs must round-trip exactly.
         $middleware->trimStrings(except: [
             fn (Request $request): bool => $request->exists('elements') || $request->exists('layout_elements'),

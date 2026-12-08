@@ -62,9 +62,21 @@ type Props = {
         }[];
     };
     canManageTeam: boolean;
+    canPay: boolean;
+    contracts: {
+        title: string;
+        signed_on: string | null;
+        terms: {
+            label: string;
+            amount: string;
+            due_on: string;
+            status: string;
+            automatic: boolean;
+        }[];
+    }[];
 };
 
-export default function Show({ project, progress, canManageTeam }: Props) {
+export default function Show({ project, progress, canManageTeam, canPay, contracts }: Props) {
     return (
         <AuthenticatedLayout
             header={
@@ -122,6 +134,50 @@ export default function Show({ project, progress, canManageTeam }: Props) {
                         )}
                     </CardContent>
                 </Card>
+
+                {contracts.length > 0 ? (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <ClipboardCheckIcon className="size-5" />
+                                Contract
+                            </CardTitle>
+                            <CardDescription>
+                                Payment terms from the signed contract.
+                                {canPay ? ' Open Payments to charge a term or turn on automatic billing.' : ''}
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="flex flex-col gap-4">
+                            {contracts.map((contract) => (
+                                <div key={contract.title} className="space-y-2">
+                                    <p className="text-sm font-medium">
+                                        {contract.title}
+                                        {contract.signed_on ? <span className="font-normal text-muted-foreground"> · signed {contract.signed_on}</span> : null}
+                                    </p>
+                                    <ul className="divide-y overflow-hidden rounded-md border">
+                                        {contract.terms.map((term) => (
+                                            <li key={`${contract.title}-${term.label}-${term.due_on}`} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
+                                                <span className="min-w-0">
+                                                    <span className="font-medium">{term.label}</span>
+                                                    <span className="block text-muted-foreground">
+                                                        Due {term.due_on} · {term.status}
+                                                        {term.automatic ? ' · automatic' : ''}
+                                                    </span>
+                                                </span>
+                                                <span className="shrink-0 tabular-nums">${term.amount}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            ))}
+                            {canPay ? (
+                                <Button asChild className="w-full sm:w-auto">
+                                    <Link href={route('portal.payments.show')}>Open payments</Link>
+                                </Button>
+                            ) : null}
+                        </CardContent>
+                    </Card>
+                ) : null}
 
                 <div className="grid gap-5 xl:grid-cols-2">
                     <Card>

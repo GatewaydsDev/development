@@ -11,6 +11,9 @@ function Toaster({ ...props }: ToasterProps) {
             closeButton
             richColors
             position="top-right"
+            offset={{ top: 72, right: 16 }}
+            mobileOffset={{ top: 64, right: 12 }}
+            visibleToasts={3}
             style={
                 {
                     '--normal-bg': 'var(--popover)',

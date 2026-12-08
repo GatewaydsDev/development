@@ -218,4 +218,15 @@ class ProjectControl extends Model
     {
         return $this->pipeline_status === 'active';
     }
+
+    /**
+     * A job counts as awarded when its award status says awarded and does not say it was not awarded.
+     */
+    public function scopeAwarded($query)
+    {
+        return $query
+            ->where('pipeline_status', '!=', 'lost')
+            ->whereRaw("LOWER(COALESCE(award_status, '')) LIKE ?", ['%awarded%'])
+            ->whereRaw("LOWER(COALESCE(award_status, '')) NOT LIKE ?", ['%not awarded%']);
+    }
 }

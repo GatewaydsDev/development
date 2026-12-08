@@ -126,6 +126,7 @@ class MicrosoftGraphMailService
         array $bcc = [],
         string $importance = 'normal',
         array $attachments = [],
+        ?string $fromName = null,
     ): void {
         $this->sendMessage(
             $mailbox,
@@ -138,6 +139,7 @@ class MicrosoftGraphMailService
             $cc,
             $bcc,
             $importance,
+            $fromName,
         );
     }
 

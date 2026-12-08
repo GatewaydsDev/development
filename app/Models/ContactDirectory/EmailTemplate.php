@@ -87,6 +87,14 @@ class EmailTemplate extends Model
             'project_number' => 'Number',
             'project_address' => 'Address',
         ],
+        'Contracts' => [
+            'contract_title' => 'Title',
+            'contract_link' => 'Sign link',
+            'recipient_name' => 'Recipient name',
+            'job_name' => 'Job name',
+            'job_code' => 'Job code',
+            'job_customer' => 'Customer',
+        ],
         'Inquiries' => [
             'inquiry_title' => 'Title',
             'price_request_title' => 'Price request title',
