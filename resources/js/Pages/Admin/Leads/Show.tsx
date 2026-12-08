@@ -1,4 +1,8 @@
 import FormSection from '@/Components/ContactDirectory/FormSection';
+import InputError from '@/Components/InputError';
+import InputLabel from '@/Components/InputLabel';
+import MenuSelect from '@/Components/MenuSelect';
+import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import {
     AlertDialog,
@@ -10,10 +14,11 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
+import MailPicker, { type LeadEmailTemplate } from '@/Pages/Admin/Leads/MailPicker';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, router } from '@inertiajs/react';
-import { PencilIcon, SquarePenIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
-import { useState } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { ArrowLeftIcon, BellIcon, BookmarkIcon, MailIcon, PencilIcon, PlusIcon, SquarePenIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
+import { FormEvent, useState } from 'react';
 
 type Lead = {
     uuid: string;
@@ -44,13 +49,27 @@ type Lead = {
     recorded_by?: string | null;
     project_name?: string | null;
     project_uuid?: string | null;
+    introduction_template_id?: number | null;
+    follow_up_template_id?: number | null;
 };
+
+type Reminder = {
+    uuid: string;
+    kind: string;
+    kind_label: string;
+    note?: string | null;
+    remind_at: string;
+};
+
+type Category = { id: string; name: string };
+
+type Detail = { uuid: string; label: string; value: string };
 
 const nextStep: Record<string, { text: string; label: string; href: string }> = {
     new: {
         text: 'Send the introduction email and ask for the drawings and the addendums.',
         label: 'Introduction email',
-        href: 'compose',
+        href: '#introduction-email',
     },
     introduction_sent: {
         text: 'When they reply, mark this lead as waiting for drawings, or open the project.',
@@ -96,31 +115,112 @@ function Fact({ label, value }: { label: string; value?: string | null }) {
     );
 }
 
-export default function Show({ lead }: { lead: Lead }) {
+export default function Show({ lead, reminders = [], details = [], emailTemplates = [], emailCategories = [] }: { lead: Lead; reminders?: Reminder[]; details?: Detail[]; emailTemplates?: LeadEmailTemplate[]; emailCategories?: Category[] }) {
     const [confirmDelete, setConfirmDelete] = useState(false);
+    const [reminderKind, setReminderKind] = useState('follow_up');
+    const [reminderAt, setReminderAt] = useState('');
+    const [reminderNote, setReminderNote] = useState('');
+    const [savingReminder, setSavingReminder] = useState(false);
+    const [detailLabel, setDetailLabel] = useState('Final bid email');
+    const [detailValue, setDetailValue] = useState('');
+    const [detailError, setDetailError] = useState('');
+    const [savingDetail, setSavingDetail] = useState(false);
+    const canCompose = Boolean(usePage().props.can?.viewMailbox);
     const sender = lead.sender_name || 'Lead';
     const step = nextStep[lead.status] ?? nextStep.new;
-    const stepHref = step.href === 'compose'
-        ? route('mailbox.index', { compose: 1 })
+    const stepHref = step.href.startsWith('#')
+        ? step.href
         : step.href === 'drawings'
             ? route('admin.drawing-scans.index')
             : step.href === 'project' && lead.project_uuid
                 ? route('admin.projects.show', lead.project_uuid)
                 : route('admin.leads.edit', lead.uuid);
 
+    const addDetail = (event: FormEvent) => {
+        event.preventDefault();
+        setSavingDetail(true);
+        setDetailError('');
+        router.post(route('admin.leads.details.store', lead.uuid), {
+            label: detailLabel,
+            value: detailValue,
+        }, {
+            preserveScroll: true,
+            onSuccess: () => setDetailValue(''),
+            onError: (responseErrors) => setDetailError(responseErrors.value || responseErrors.label || 'The information could not be saved.'),
+            onFinish: () => setSavingDetail(false),
+        });
+    };
+
+    const addReminder = (event: FormEvent) => {
+        event.preventDefault();
+        setSavingReminder(true);
+        router.post(route('admin.leads.reminders.store', lead.uuid), {
+            kind: reminderKind,
+            remind_at: reminderAt,
+            note: reminderNote,
+        }, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setReminderAt('');
+                setReminderNote('');
+            },
+            onFinish: () => setSavingReminder(false),
+        });
+    };
+
+    const goBack = () => {
+        if (window.history.length > 1) {
+            window.history.back();
+            return;
+        }
+
+        router.visit(route('admin.leads.index'));
+    };
+
+    const returnButton = (
+        <Button type="button" variant="outline" onClick={goBack}>
+            <ArrowLeftIcon className="size-4" />
+            Return
+        </Button>
+    );
+
+    const leadActions = (
+        <>
+            <Button asChild variant="outline">
+                <Link href={route('admin.leads.edit', lead.uuid)}>
+                    <PencilIcon className="size-4" />
+                    Edit
+                </Link>
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setConfirmDelete(true)}>
+                <Trash2Icon className="size-4" />
+                Remove
+            </Button>
+        </>
+    );
+
     return (
         <AuthenticatedLayout
             stickyTitle={sender}
+            stickyActions={(
+                <>
+                    {leadActions}
+                    {returnButton}
+                </>
+            )}
             header={(
-                <div>
-                    <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:mb-2 sm:gap-2 sm:text-sm">
-                        <span>Work</span>
-                        <span>/</span>
-                        <Link href={route('admin.leads.index')} className="transition hover:text-foreground">Leads</Link>
-                        <span>/</span>
-                        <span className="text-foreground">{sender}</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{sender}</h2>
+                <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                        <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:mb-2 sm:gap-2 sm:text-sm">
+                            <span>Work</span>
+                            <span>/</span>
+                            <Link href={route('admin.leads.index')} className="transition hover:text-foreground">Leads</Link>
+                            <span>/</span>
+                            <span className="text-foreground">{sender}</span>
+                        </nav>
+                        <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{sender}</h2>
+                    </div>
+                    {returnButton}
                 </div>
             )}
         >
@@ -132,20 +232,7 @@ export default function Show({ lead }: { lead: Lead }) {
                         icon={UserPlusIcon}
                         tone="sky"
                         description={`${lead.status_label} · Received ${received(lead.received_on)}`}
-                        action={(
-                            <div className="flex flex-wrap gap-2">
-                                <Button asChild variant="outline">
-                                    <Link href={route('admin.leads.edit', lead.uuid)}>
-                                        <PencilIcon className="size-4" />
-                                        Edit
-                                    </Link>
-                                </Button>
-                                <Button type="button" variant="outline" onClick={() => setConfirmDelete(true)}>
-                                    <Trash2Icon className="size-4" />
-                                    Remove
-                                </Button>
-                            </div>
-                        )}
+                        action={<div className="flex flex-wrap gap-2">{leadActions}</div>}
                     >
                         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                             <Fact label="Sent by" value={lead.sender_name} />
@@ -180,12 +267,122 @@ export default function Show({ lead }: { lead: Lead }) {
                     <section className="flex flex-col gap-3 rounded-lg border border-sky-200 bg-sky-50/70 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4 dark:border-sky-900 dark:bg-sky-950/30">
                         <p className="text-sm text-sky-950 dark:text-sky-100">{step.text}</p>
                         <Button asChild className="shrink-0">
-                            <Link href={stepHref}>
-                                <SquarePenIcon className="size-4" />
-                                {step.href === 'project' && !lead.project_uuid ? 'Link a project' : step.label}
-                            </Link>
+                            {step.href.startsWith('#') ? (
+                                <a href={stepHref}>
+                                    <SquarePenIcon className="size-4" />
+                                    {step.label}
+                                </a>
+                            ) : (
+                                <Link href={stepHref}>
+                                    <SquarePenIcon className="size-4" />
+                                    {step.href === 'project' && !lead.project_uuid ? 'Link a project' : step.label}
+                                </Link>
+                            )}
                         </Button>
                     </section>
+                    <div id="introduction-email" className="scroll-mt-24">
+                    <FormSection title="Introduction email" icon={MailIcon} tone="sky" description="Pick a saved email, then write it to this lead. Ask for the drawings and the addendums.">
+                        <MailPicker
+                            leadUuid={lead.uuid}
+                            kind="introduction"
+                            defaultCategory="Introduction email"
+                            templates={emailTemplates}
+                            categories={emailCategories}
+                            selectedId={lead.introduction_template_id}
+                            recipient={lead.email}
+                            canCompose={canCompose}
+                        />
+                    </FormSection>
+                    </div>
+                    <div id="follow-up-email" className="scroll-mt-24">
+                    <FormSection title="Follow up email" icon={MailIcon} tone="violet" description="Pick the email to send when this lead needs another note.">
+                        <MailPicker
+                            leadUuid={lead.uuid}
+                            kind="follow_up"
+                            defaultCategory="Follow up email"
+                            templates={emailTemplates}
+                            categories={emailCategories}
+                            selectedId={lead.follow_up_template_id}
+                            recipient={lead.email}
+                            canCompose={canCompose}
+                        />
+                    </FormSection>
+                    </div>
+                    <FormSection title="Follow-ups and reminders" icon={BellIcon} tone="amber" description="Save a follow-up or a reminder for this lead.">
+                        <form onSubmit={addReminder} className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="reminder-kind" value="Kind" />
+                                <MenuSelect id="reminder-kind" value={reminderKind} options={[{ value: 'follow_up', label: 'Follow-up' }, { value: 'reminder', label: 'Reminder' }]} onChange={setReminderKind} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="reminder-at" value="When" />
+                                <TextInput id="reminder-at" type="datetime-local" value={reminderAt} className="h-11 w-full" onChange={(event) => setReminderAt(event.target.value)} required />
+                            </div>
+                            <div className="space-y-2 md:col-span-2">
+                                <InputLabel htmlFor="reminder-note" value="Note" />
+                                <TextInput id="reminder-note" value={reminderNote} className="h-11 w-full" onChange={(event) => setReminderNote(event.target.value)} />
+                            </div>
+                            <div className="md:col-span-2 xl:col-span-4">
+                                <Button type="submit" disabled={savingReminder || reminderAt === ''}>{savingReminder ? 'Saving…' : 'Add'}</Button>
+                            </div>
+                        </form>
+                        {reminders.length > 0 ? (
+                            <ul className="mt-4 space-y-2">
+                                {reminders.map((reminder) => (
+                                    <li key={reminder.uuid} className="flex items-start justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                                        <div className="min-w-0">
+                                            <p className="font-medium">{reminder.kind_label} · {reminder.remind_at ? new Date(reminder.remind_at).toLocaleString(undefined, { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</p>
+                                            {reminder.note ? <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{reminder.note}</p> : null}
+                                        </div>
+                                        <Button type="button" variant="outline" size="sm" onClick={() => router.delete(route('admin.leads.reminders.destroy', [lead.uuid, reminder.uuid]), { preserveScroll: true })}>
+                                            <Trash2Icon className="size-4" />
+                                            Remove
+                                        </Button>
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="mt-4 text-sm text-muted-foreground">No follow-up or reminder yet.</p>
+                        )}
+                    </FormSection>
+                    <FormSection title="Important information" icon={BookmarkIcon} tone="violet" description="Each line is one fact for this lead. Save the email that should receive the final bid, and any other detail you need later.">
+                        <form onSubmit={addDetail} className="grid gap-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] md:items-end">
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="detail-label" value="What it is" />
+                                <TextInput id="detail-label" list="lead-detail-labels" value={detailLabel} className="h-11 w-full" onChange={(event) => setDetailLabel(event.target.value)} required />
+                                <datalist id="lead-detail-labels">
+                                    <option value="Final bid email" />
+                                </datalist>
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="detail-value" value="Information" />
+                                <TextInput id="detail-value" type={detailLabel.toLowerCase().includes('email') ? 'email' : 'text'} value={detailValue} className="h-11 w-full" onChange={(event) => setDetailValue(event.target.value)} required />
+                                <InputError message={detailError} />
+                            </div>
+                            <Button type="submit" disabled={savingDetail || detailLabel.trim() === '' || detailValue.trim() === ''}>
+                                <PlusIcon className="size-4" />
+                                {savingDetail ? 'Saving…' : 'Add'}
+                            </Button>
+                        </form>
+                        {details.length > 0 ? (
+                            <ul className="mt-4 space-y-2">
+                                {details.map((detail) => (
+                                    <li key={detail.uuid} className="flex items-start justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                                        <div className="min-w-0">
+                                            <p className="font-medium">{detail.label}</p>
+                                            <p className="mt-1 break-all text-muted-foreground">{detail.value}</p>
+                                        </div>
+                                        <Button type="button" variant="outline" size="sm" onClick={() => router.delete(route('admin.leads.details.destroy', [lead.uuid, detail.uuid]), { preserveScroll: true })}>
+                                            <Trash2Icon className="size-4" />
+                                            Remove
+                                        </Button>
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="mt-4 text-sm text-muted-foreground">No important information yet.</p>
+                        )}
+                    </FormSection>
                     <FormSection title="Information" icon={UserPlusIcon} tone="sky">
                         <p className="whitespace-pre-wrap text-sm">{lead.information || 'No other information yet.'}</p>
                     </FormSection>

@@ -3,12 +3,17 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Contractor;
 use App\Models\Lead;
+use App\Models\LeadDetail;
 use App\Models\LeadForm;
 use App\Models\LeadListing;
+use App\Models\LeadReminder;
 use App\Models\LeadSender;
 use App\Models\Project;
+use App\Models\User;
+use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Support\LeadViews;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -79,23 +84,94 @@ class LeadController extends Controller
             'user_id' => $request->user()?->id,
             ...$this->fields($data),
         ]);
+        $this->syncDetails($lead, $data['details'] ?? null);
 
         return redirect()
             ->route('admin.leads.show', $lead)
             ->with('success', 'Lead saved.');
     }
 
-    public function show(Lead $lead): Response
+    public function show(Request $request, Lead $lead): Response
     {
         return Inertia::render('Admin/Leads/Show', [
             'lead' => $this->present($this->detail($lead), true),
+            'reminders' => $this->reminders($lead),
+            'details' => $this->details($lead),
+            ...$this->emailLibrary($request),
         ]);
+    }
+
+    public function updateEmail(Request $request, Lead $lead): RedirectResponse
+    {
+        $data = $request->validate([
+            'kind' => ['required', 'string', Rule::in(['introduction', 'follow_up'])],
+            'email_template_id' => ['nullable', 'integer', Rule::exists(EmailTemplate::class, 'id')],
+        ]);
+
+        $column = $data['kind'] === 'introduction' ? 'introduction_template_id' : 'follow_up_template_id';
+        $lead->update([
+            $column => $data['email_template_id'] ?: null,
+        ]);
+
+        return back()->with('success', 'Email template saved.');
+    }
+
+    public function storeReminder(Request $request, Lead $lead): RedirectResponse
+    {
+        $data = $request->validate([
+            'kind' => ['required', 'string', Rule::in(array_keys(LeadReminder::KINDS))],
+            'note' => ['nullable', 'string', 'max:2000'],
+            'remind_at' => ['required', 'date'],
+        ]);
+
+        $note = trim((string) ($data['note'] ?? ''));
+        $lead->reminders()->create([
+            'user_id' => $request->user()?->id,
+            'kind' => $data['kind'],
+            'note' => $note === '' ? null : $note,
+            'remind_at' => $data['remind_at'],
+        ]);
+
+        return back()->with('success', 'Follow-up saved.');
+    }
+
+    public function destroyReminder(Lead $lead, LeadReminder $reminder): RedirectResponse
+    {
+        abort_unless((int) $reminder->lead_id === (int) $lead->id, 404);
+        $reminder->delete();
+
+        return back()->with('success', 'Follow-up removed.');
+    }
+
+    public function storeDetail(Request $request, Lead $lead): RedirectResponse
+    {
+        $data = $this->detailRules($request->validate([
+            'label' => ['required', 'string', 'max:255'],
+            'value' => ['required', 'string', 'max:2000'],
+        ]));
+
+        $lead->details()->create([
+            'label' => $data['label'],
+            'value' => $data['value'],
+            'position' => (int) $lead->details()->max('position') + 1,
+        ]);
+
+        return back()->with('success', 'Information saved.');
+    }
+
+    public function destroyDetail(Lead $lead, LeadDetail $detail): RedirectResponse
+    {
+        abort_unless((int) $detail->lead_id === (int) $lead->id, 404);
+        $detail->delete();
+
+        return back()->with('success', 'Information removed.');
     }
 
     public function edit(Lead $lead): Response
     {
         return Inertia::render('Admin/Leads/Form', [
             'lead' => $this->present($this->detail($lead), true),
+            'details' => $this->details($lead),
             'today' => now()->toDateString(),
             'sources' => $this->choices(Lead::SOURCES),
             'statuses' => $this->choices(Lead::STATUSES),
@@ -109,7 +185,9 @@ class LeadController extends Controller
 
     public function update(Request $request, Lead $lead): RedirectResponse
     {
-        $lead->update($this->fields($this->validated($request)));
+        $data = $this->validated($request);
+        $lead->update($this->fields($data));
+        $this->syncDetails($lead, $data['details'] ?? null);
 
         return redirect()
             ->route('admin.leads.show', $lead)
@@ -156,7 +234,14 @@ class LeadController extends Controller
             'status' => ['required', Rule::in(array_keys(Lead::STATUSES))],
             'received_on' => ['required', 'date'],
             'project_id' => ['nullable', 'integer', 'exists:projects,id'],
+            'details' => ['nullable', 'array'],
+            'details.*.label' => ['required', 'string', 'max:255'],
+            'details.*.value' => ['required', 'string', 'max:2000'],
         ]);
+
+        if (isset($data['details'])) {
+            $data['details'] = $this->checkedDetails($data['details']);
+        }
 
         $company = trim((string) ($data['company_name'] ?? ''));
         $contact = trim((string) ($data['contact_name'] ?? ''));
@@ -380,6 +465,8 @@ class LeadController extends Controller
             'lead_sender_id' => $row->lead_sender_id ? (int) $row->lead_sender_id : null,
             'sender_name' => $fromLead ? $row->sender?->name : $row->sender_name,
             'contractor_id' => $row->contractor_id ? (int) $row->contractor_id : null,
+            'introduction_template_id' => $row->introduction_template_id ? (int) $row->introduction_template_id : null,
+            'follow_up_template_id' => $row->follow_up_template_id ? (int) $row->follow_up_template_id : null,
             'company_name' => $fromLead ? $row->contractor?->name : $row->company_name,
             'party_role' => $role,
             'party_label' => Contractor::roleLabel(is_string($role) ? $role : null),
@@ -413,6 +500,7 @@ class LeadController extends Controller
         if ($detail) {
             $payload['message'] = $row->message;
             $payload['notes'] = $row->notes;
+            $payload['details'] = $this->details(Lead::query()->find($row->id) ?? new Lead);
         }
 
         return $payload;
@@ -421,6 +509,141 @@ class LeadController extends Controller
     /**
      * @return list<array{id: int, name: string}>
      */
+    /**
+     * @return list<array{uuid: string, kind: string, kind_label: string, note: ?string, remind_at: string}>
+     */
+    /**
+     * @return list<array{uuid: string, label: string, value: string}>
+     */
+    private function details(Lead $lead): array
+    {
+        if (! $lead->exists) {
+            return [];
+        }
+
+        return $lead->details()
+            ->get()
+            ->map(fn (LeadDetail $detail): array => [
+                'uuid' => $detail->uuid,
+                'label' => $detail->label,
+                'value' => $detail->value,
+            ])
+            ->all();
+    }
+
+    /**
+     * @param  list<array<string, mixed>>|null  $details
+     */
+    private function syncDetails(Lead $lead, ?array $details): void
+    {
+        if ($details === null) {
+            return;
+        }
+
+        $lead->details()->delete();
+
+        foreach (array_values($details) as $position => $detail) {
+            $lead->details()->create([
+                'label' => $detail['label'],
+                'value' => $detail['value'],
+                'position' => $position,
+            ]);
+        }
+    }
+
+    /**
+     * @param  array{label: string, value: string}  $detail
+     * @return array{label: string, value: string}
+     */
+    private function detailRules(array $detail): array
+    {
+        $label = trim($detail['label']);
+        $value = trim($detail['value']);
+
+        if (LeadDetail::isEmailLabel($label) && filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+            throw ValidationException::withMessages([
+                'value' => 'Enter the email address for '.$label.'.',
+            ]);
+        }
+
+        return ['label' => $label, 'value' => $value];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $details
+     * @return list<array{label: string, value: string}>
+     */
+    private function checkedDetails(array $details): array
+    {
+        $checked = [];
+
+        foreach ($details as $index => $detail) {
+            $label = trim((string) ($detail['label'] ?? ''));
+            $value = trim((string) ($detail['value'] ?? ''));
+
+            if (LeadDetail::isEmailLabel($label) && filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+                throw ValidationException::withMessages([
+                    "details.{$index}.value" => 'Enter the email address for '.$label.'.',
+                ]);
+            }
+
+            $checked[] = ['label' => $label, 'value' => $value];
+        }
+
+        return $checked;
+    }
+
+    private function reminders(Lead $lead): array
+    {
+        return $lead->reminders()
+            ->get()
+            ->map(fn (LeadReminder $reminder): array => [
+                'uuid' => $reminder->uuid,
+                'kind' => $reminder->kind,
+                'kind_label' => LeadReminder::KINDS[$reminder->kind] ?? $reminder->kind,
+                'note' => $reminder->note,
+                'remind_at' => $reminder->remind_at?->format('Y-m-d\TH:i'),
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array{emailTemplates: list<array{id: int, uuid: string, name: string, subject: string, category: string, body: string}>, emailCategories: list<array{id: string, name: string}>}
+     */
+    private function emailLibrary(Request $request): array
+    {
+        $user = $request->user();
+        $renderer = app(EmailTemplateRenderer::class);
+        $categories = collect(['Introduction email', 'Follow up email'])
+            ->merge($user instanceof User ? EmailTemplate::categoryChoices() : [])
+            ->map(fn (mixed $category): string => trim((string) $category))
+            ->filter()
+            ->unique()
+            ->values();
+
+        return [
+            'emailTemplates' => $user instanceof User
+                ? EmailTemplate::query()
+                    ->availableTo($user)
+                    ->orderBy('category')
+                    ->orderBy('name')
+                    ->get(['id', 'uuid', 'name', 'subject', 'category', 'body'])
+                    ->map(fn (EmailTemplate $template): array => [
+                        'id' => $template->id,
+                        'uuid' => $template->uuid,
+                        'name' => $template->name,
+                        'subject' => (string) $template->subject,
+                        'category' => (string) ($template->category ?: 'Introduction email'),
+                        'body' => $renderer->toHtml((string) $template->body),
+                    ])
+                    ->all()
+                : [],
+            'emailCategories' => $categories
+                ->map(fn (string $category): array => ['id' => $category, 'name' => $category])
+                ->all(),
+        ];
+    }
+
     private function senders(): array
     {
         return LeadSender::query()

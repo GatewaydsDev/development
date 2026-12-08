@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\MicrosoftGraphException;
+use App\Models\Lead;
 use App\Models\MailSavedRecipient;
 use App\Models\User;
+use Illuminate\Support\Facades\Gate;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Services\MailboxStateService;
 use App\Services\MicrosoftGraphMailService;
@@ -641,6 +643,34 @@ class MailboxController extends Controller
     }
 
     /**
+     * @return array<string, string>
+     */
+    private function leadContext(User $user): array
+    {
+        $uuid = request()->query('lead');
+
+        if (! is_string($uuid) || $uuid === '' || ! Gate::forUser($user)->allows('view-projects')) {
+            return [];
+        }
+
+        $lead = Lead::query()->where('uuid', $uuid)->first();
+
+        if ($lead === null) {
+            return [];
+        }
+
+        $lead->loadMissing(['contractor:id,name', 'contractorContact:id,name,email']);
+
+        return [
+            'lead_contact_name' => (string) ($lead->contractorContact?->name ?? ''),
+            'lead_company' => (string) ($lead->contractor?->name ?? ''),
+            'lead_job_name' => (string) ($lead->job_name ?? ''),
+            'lead_city' => (string) ($lead->city ?? ''),
+            'lead_email' => (string) ($lead->contractorContact?->email ?? ''),
+        ];
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $messages
      * @param  array<string, mixed>|null  $message
      * @param  list<array{id: int, name: string|null, email: string}>  $savedRecipients
@@ -676,7 +706,7 @@ class MailboxController extends Controller
             'footerColors' => $user?->mailFooterColors() ?? [],
             'stationery' => app(MailStationery::class)->payload($user),
             'emailTemplates' => $user
-                ? app(EmailTemplateRenderer::class)->availableFor($user)
+                ? app(EmailTemplateRenderer::class)->availableFor($user, $this->leadContext($user))
                 : [],
             'unreadCount' => $unreadCount,
             'blockedCount' => $blockedCount,

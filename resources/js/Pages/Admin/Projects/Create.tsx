@@ -16,8 +16,8 @@ export default function Create({ options }: CreateProps) {
         },
         {
             title: 'Introduction email',
-            detail: 'Write to the customer and ask for the drawings and the addendums.',
-            links: [{ label: 'Compose', href: route('mailbox.index', { compose: 1 }) }],
+            detail: 'Open the lead and send the introduction email. Ask for the drawings and the addendums.',
+            links: [{ label: 'Leads', href: route('admin.leads.index') }],
         },
         {
             title: 'Project',

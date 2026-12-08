@@ -95,6 +95,13 @@ class EmailTemplate extends Model
             'job_code' => 'Job code',
             'job_customer' => 'Customer',
         ],
+        'Leads' => [
+            'lead_contact_name' => 'Contact name',
+            'lead_company' => 'Company',
+            'lead_job_name' => 'Job name',
+            'lead_city' => 'City',
+            'lead_email' => 'Email',
+        ],
         'Inquiries' => [
             'inquiry_title' => 'Title',
             'price_request_title' => 'Price request title',

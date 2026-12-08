@@ -1,8 +1,11 @@
 <?php
 
+use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Contractor;
 use App\Models\ContractorContact;
 use App\Models\Lead;
+use App\Models\LeadDetail;
+use App\Models\LeadReminder;
 use App\Models\LeadSender;
 use App\Models\Project;
 use App\Models\User;
@@ -184,4 +187,120 @@ test('a new contractor from a lead is saved on the contractor list', function ()
             'role' => 'contractor',
         ])
         ->assertForbidden();
+});
+
+test('a lead keeps an introduction email and a follow-up reminder', function () {
+    $staff = leadStaff();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+    $template = EmailTemplate::query()->create([
+        'name' => 'Ask for drawings',
+        'category' => 'Introduction email',
+        'subject' => 'Drawings for {{lead_job_name}}',
+        'body' => '<p>Hello {{lead_contact_name}}</p>',
+        'is_active' => true,
+        'owner_id' => $staff->id,
+        'visibility' => 'organization',
+    ]);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.store'), [
+            'lead_sender_id' => $sender->id,
+            'source' => 'phone',
+            'job_name' => 'School addition',
+            'status' => 'new',
+            'received_on' => '2026-12-08',
+        ])
+        ->assertRedirect();
+
+    $lead = Lead::query()->first();
+
+    $this->actingAs($staff)
+        ->patch(route('admin.leads.email', $lead), [
+            'kind' => 'introduction',
+            'email_template_id' => $template->id,
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.reminders.store', $lead), [
+            'kind' => 'follow_up',
+            'note' => 'Ask again for the drawings.',
+            'remind_at' => '2026-12-10T09:00',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect($lead->fresh()->introduction_template_id)->toBe($template->id);
+    expect(LeadReminder::query()->where('lead_id', $lead->id)->count())->toBe(1);
+
+    $reminder = LeadReminder::query()->first();
+
+    $this->actingAs($staff)
+        ->get(route('admin.leads.show', $lead))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Admin/Leads/Show')
+            ->where('lead.introduction_template_id', $template->id)
+            ->where('reminders.0.kind', 'follow_up')
+            ->where('reminders.0.note', 'Ask again for the drawings.')
+            ->where('emailTemplates.0.name', 'Ask for drawings')
+            ->where('emailCategories.0.name', 'Introduction email'));
+
+    $this->actingAs($staff)
+        ->delete(route('admin.leads.reminders.destroy', [$lead, $reminder]))
+        ->assertRedirect();
+
+    expect(LeadReminder::query()->count())->toBe(0);
+    expect(Lead::query()->count())->toBe(1);
+});
+
+test('a lead keeps many important facts including the final bid email', function () {
+    $staff = leadStaff();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.store'), [
+            'lead_sender_id' => $sender->id,
+            'source' => 'phone',
+            'job_name' => 'School addition',
+            'status' => 'new',
+            'received_on' => '2026-12-08',
+            'details' => [
+                ['label' => 'Final bid email', 'value' => 'bids@school.test'],
+                ['label' => 'Where to send the drawings', 'value' => 'Use the project folder'],
+            ],
+        ])
+        ->assertRedirect();
+
+    $lead = Lead::query()->first();
+
+    expect(LeadDetail::query()->where('lead_id', $lead->id)->count())->toBe(2);
+    expect($lead->details()->orderBy('position')->pluck('value')->all())->toBe([
+        'bids@school.test',
+        'Use the project folder',
+    ]);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.details.store', $lead), [
+            'label' => 'Final bid email',
+            'value' => 'not-an-email',
+        ])
+        ->assertSessionHasErrors('value');
+
+    $this->actingAs($staff)
+        ->get(route('admin.leads.show', $lead))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('details.0.label', 'Final bid email')
+            ->where('details.0.value', 'bids@school.test')
+            ->where('details.1.label', 'Where to send the drawings'));
+
+    $first = $lead->details()->first();
+
+    $this->actingAs($staff)
+        ->delete(route('admin.leads.details.destroy', [$lead, $first]))
+        ->assertRedirect();
+
+    expect(LeadDetail::query()->count())->toBe(1);
 });

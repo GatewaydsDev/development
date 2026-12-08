@@ -555,9 +555,24 @@ export default function Index({
     const listScrollKey = `mailbox-list-scroll:${folder}:${status}:${query}:${currentCursor ?? 'first'}`;
     const [searchTerm, setSearchTerm] = useState(query);
     const [refreshing, setRefreshing] = useState(false);
-    const composeRequested = new URLSearchParams(page.url.split('?')[1] ?? '').get('compose') === '1';
+    const composeParams = new URLSearchParams(page.url.split('?')[1] ?? '');
+    const composeRequested = composeParams.get('compose') === '1';
+    const composeTemplate = emailTemplates.find((template) => template.uuid === composeParams.get('template'));
     const [showCompose, setShowCompose] = useState(composeRequested);
-    const [draft, setDraft] = useState<ComposeDraft | undefined>(undefined);
+    const [draft, setDraft] = useState<ComposeDraft | undefined>(() => {
+        if (!composeRequested || (composeParams.get('to') ?? '') === '' && !composeTemplate) {
+            return undefined;
+        }
+
+        return {
+            saved: true,
+            to: composeParams.get('to') ?? '',
+            cc: '',
+            bcc: '',
+            subject: composeTemplate?.subject ?? '',
+            body: composeTemplate?.body ?? '',
+        };
+    });
     const [draftKey, setDraftKey] = useState(0);
     const [acting, setActing] = useState(false);
     const [bulkActing, setBulkActing] = useState(false);

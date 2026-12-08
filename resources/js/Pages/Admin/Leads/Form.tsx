@@ -3,13 +3,14 @@ import FormActionFab from '@/Components/FormActionFab';
 import FormSection from '@/Components/ContactDirectory/FormSection';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
+import MenuSelect from '@/Components/MenuSelect';
 import PhoneInput from '@/Components/PhoneInput';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { BriefcaseIcon, Building2Icon, NotebookPenIcon, PlusIcon, UserPlusIcon } from 'lucide-react';
+import { BookmarkIcon, BriefcaseIcon, Building2Icon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 type Choice = { value: string; label: string };
@@ -61,7 +62,12 @@ type Props = {
     contractors: ContractorChoice[];
     phoneTypes: string[];
     projects: ProjectChoice[];
+    details?: { label: string; value: string }[];
 };
+
+type DetailRow = { label: string; value: string };
+
+const detailSuggestions = ['Final bid email'];
 
 type ContractorDraft = {
     role: string;
@@ -104,7 +110,7 @@ function roleLabel(role?: string | null): string {
 const fieldClass = 'h-11 w-full';
 const areaClass = 'min-h-28 w-full rounded-md border-input bg-background text-foreground shadow-sm placeholder:text-muted-foreground focus:border-ring focus:ring-ring';
 
-export default function Form({ lead, today, sources, statuses, partyRoles, senders, contractors, phoneTypes, projects }: Props) {
+export default function Form({ lead, today, sources, statuses, partyRoles, senders, contractors, phoneTypes, projects, details = [] }: Props) {
     const editing = lead !== null;
     const form = useForm({
         lead_sender_id: lead?.lead_sender_id ? String(lead.lead_sender_id) : '',
@@ -132,6 +138,7 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
         status: lead?.status ?? 'new',
         received_on: lead?.received_on ?? today,
         project_id: lead?.project_id ? String(lead.project_id) : '',
+        details: details.map((detail): DetailRow => ({ label: detail.label, value: detail.value })),
     });
     const errors = form.errors as Record<string, string | undefined>;
     const cancelHref = lead ? route('admin.leads.show', lead.uuid) : route('admin.leads.index');
@@ -252,6 +259,9 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
             message: data.message || null,
             notes: data.notes || null,
             project_id: data.project_id || null,
+            details: data.details
+                .map((detail) => ({ label: detail.label.trim(), value: detail.value.trim() }))
+                .filter((detail) => detail.label !== '' || detail.value !== ''),
         }));
         const options = { onError: () => requestAnimationFrame(() => document.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })) };
         if (lead) {
@@ -304,13 +314,11 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                             />
                             <div className="space-y-2">
                                 <InputLabel htmlFor="source" value="How it arrived" />
-                                <select id="source" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.data.source} onChange={(event) => form.setData('source', event.target.value)}>
-                                    {sources.map((source) => <option key={source.value} value={source.value}>{source.label}</option>)}
-                                </select>
+                                <MenuSelect id="source" value={form.data.source} options={sources} onChange={(source) => form.setData('source', source)} />
                                 <InputError message={errors.source} />
                             </div>
                             {form.data.source === 'phone' ? (
-                                <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                                <div className="space-y-2 w-full max-w-56">
                                     <InputLabel htmlFor="arrival_phone" value="Phone" />
                                     <PhoneInput id="arrival_phone" value={form.data.arrival_phone} className={fieldClass} onValueChange={(phone) => form.setData('arrival_phone', phone)} />
                                     <InputError message={errors.arrival_phone} />
@@ -418,36 +426,66 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                         </div>
                     </FormSection>
                     <FormSection title="The job" description="What they want priced, and where this lead stands." icon={BriefcaseIcon} tone="emerald">
-                        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                            <div className="space-y-2">
+                        <div className="grid gap-4 md:grid-cols-12">
+                            <div className="space-y-2 md:col-span-7">
                                 <InputLabel htmlFor="job_name" value="Job name" />
                                 <TextInput id="job_name" value={form.data.job_name} className={fieldClass} onChange={(event) => form.setData('job_name', event.target.value)} />
                                 <InputError message={errors.job_name} />
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-2 md:col-span-3">
                                 <InputLabel htmlFor="city" value="City" />
                                 <TextInput id="city" value={form.data.city} className={fieldClass} onChange={(event) => form.setData('city', event.target.value)} />
                                 <InputError message={errors.city} />
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-2 md:col-span-2">
                                 <InputLabel htmlFor="received_on" value="Received" />
                                 <TextInput id="received_on" type="date" value={form.data.received_on} className={fieldClass} onChange={(event) => form.setData('received_on', event.target.value)} />
                                 <InputError message={errors.received_on} />
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-2 md:col-span-4">
                                 <InputLabel htmlFor="status" value="Status" />
-                                <select id="status" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.data.status} onChange={(event) => form.setData('status', event.target.value)}>
-                                    {statuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                                </select>
+                                <MenuSelect id="status" value={form.data.status} options={statuses} onChange={(status) => form.setData('status', status)} />
                                 <InputError message={errors.status} />
                             </div>
-                            <div className="space-y-2 md:col-span-2 xl:col-span-3">
+                            <div className="space-y-2 md:col-span-8">
                                 <InputLabel htmlFor="project_id" value="Project" />
-                                <select id="project_id" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.data.project_id} onChange={(event) => form.setData('project_id', event.target.value)}>
-                                    <option value="">No project yet</option>
-                                    {projects.map((project) => <option key={project.id} value={project.id}>{project.label}</option>)}
-                                </select>
+                                <MenuSelect id="project_id" value={form.data.project_id} placeholder="No project yet" options={projects.map((project) => ({ value: String(project.id), label: project.label }))} onChange={(projectId) => form.setData('project_id', projectId)} />
                                 <InputError message={errors.project_id} />
+                            </div>
+                        </div>
+                    </FormSection>
+                    <FormSection title="Important information" description="Save each fact on its own line. Add the email that should receive the final bid, and any other detail this lead needs later." icon={BookmarkIcon} tone="violet">
+                        <div className="space-y-3">
+                            {form.data.details.map((detail, index) => (
+                                <div key={index} className="grid gap-3 rounded-lg border border-border bg-background p-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] md:items-end">
+                                    <div className="space-y-2">
+                                        <InputLabel htmlFor={`detail-label-${index}`} value="What it is" />
+                                        <TextInput id={`detail-label-${index}`} list="lead-detail-labels" value={detail.label} className={fieldClass} onChange={(event) => form.setData('details', form.data.details.map((row, rowIndex) => rowIndex === index ? { ...row, label: event.target.value } : row))} />
+                                        <InputError message={errors[`details.${index}.label`]} />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <InputLabel htmlFor={`detail-value-${index}`} value="Information" />
+                                        <TextInput id={`detail-value-${index}`} type={detail.label.toLowerCase().includes('email') ? 'email' : 'text'} value={detail.value} className={fieldClass} onChange={(event) => form.setData('details', form.data.details.map((row, rowIndex) => rowIndex === index ? { ...row, value: event.target.value } : row))} />
+                                        <InputError message={errors[`details.${index}.value`]} />
+                                    </div>
+                                    <Button type="button" variant="outline" onClick={() => form.setData('details', form.data.details.filter((_, rowIndex) => rowIndex !== index))}>
+                                        <Trash2Icon className="size-4" />
+                                        Remove
+                                    </Button>
+                                </div>
+                            ))}
+                            <datalist id="lead-detail-labels">
+                                {detailSuggestions.map((label) => <option key={label} value={label} />)}
+                            </datalist>
+                            <div className="flex flex-wrap gap-2">
+                                <Button type="button" variant="outline" onClick={() => form.setData('details', [...form.data.details, { label: 'Final bid email', value: '' }])}>
+                                    <PlusIcon className="size-4" />
+                                    Final bid email
+                                </Button>
+                                <Button type="button" variant="outline" onClick={() => form.setData('details', [...form.data.details, { label: '', value: '' }])}>
+                                    <PlusIcon className="size-4" />
+                                    Add information
+                                </Button>
                             </div>
                         </div>
                     </FormSection>
@@ -475,9 +513,7 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="space-y-2 sm:col-span-2">
                                 <InputLabel htmlFor="new-contractor-role" value="Role" />
-                                <select id="new-contractor-role" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={contractorDraft.role} onChange={(event) => setContractorDraft((current) => ({ ...current, role: event.target.value }))}>
-                                    {partyRoles.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
-                                </select>
+                                <MenuSelect id="new-contractor-role" value={contractorDraft.role} options={partyRoles} onChange={(role) => setContractorDraft((current) => ({ ...current, role }))} />
                             </div>
                             <div className="space-y-2">
                                 <InputLabel htmlFor="new-contractor-name" value="Company name" />
@@ -521,17 +557,14 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                                 <TextInput id="new-contractor-email" type="email" value={contractorDraft.email} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, email: event.target.value }))} />
                                 <InputError message={contractorErrors['contacts.0.email']} />
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-2 w-full max-w-56">
                                 <InputLabel htmlFor="new-contractor-phone" value="Phone" />
                                 <PhoneInput id="new-contractor-phone" value={contractorDraft.phone} className={fieldClass} onValueChange={(phone) => setContractorDraft((current) => ({ ...current, phone }))} />
                                 <InputError message={contractorErrors['contacts.0.phone_number']} />
                             </div>
                             <div className="space-y-2 sm:col-span-2">
                                 <InputLabel htmlFor="new-contractor-phone-type" value="Phone type" />
-                                <select id="new-contractor-phone-type" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={contractorDraft.phone_type} onChange={(event) => setContractorDraft((current) => ({ ...current, phone_type: event.target.value }))}>
-                                    <option value="">Select a type</option>
-                                    {phoneTypes.map((type) => <option key={type} value={type}>{type.charAt(0).toUpperCase() + type.slice(1)}</option>)}
-                                </select>
+                                <MenuSelect id="new-contractor-phone-type" value={contractorDraft.phone_type} placeholder="Select a type" options={phoneTypes.map((type) => ({ value: type, label: type.charAt(0).toUpperCase() + type.slice(1) }))} onChange={(phoneType) => setContractorDraft((current) => ({ ...current, phone_type: phoneType }))} />
                                 <InputError message={contractorErrors['contacts.0.phone_type']} />
                             </div>
                         </div>

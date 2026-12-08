@@ -6,6 +6,7 @@ use App\Models\Concerns\HasUuidRouteKey;
 use App\Models\Concerns\UsesLeadView;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Lead extends Model
 {
@@ -34,6 +35,8 @@ class Lead extends Model
         'project_id',
         'contractor_id',
         'contractor_contact_id',
+        'introduction_template_id',
+        'follow_up_template_id',
         'source',
         'job_name',
         'city',
@@ -84,5 +87,15 @@ class Lead extends Model
     public function contractorContact(): BelongsTo
     {
         return $this->belongsTo(ContractorContact::class);
+    }
+
+    public function reminders(): HasMany
+    {
+        return $this->hasMany(LeadReminder::class)->orderBy('remind_at')->orderBy('id');
+    }
+
+    public function details(): HasMany
+    {
+        return $this->hasMany(LeadDetail::class)->orderBy('position')->orderBy('id');
     }
 }

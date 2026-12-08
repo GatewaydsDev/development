@@ -398,16 +398,6 @@ export default function DashboardSidebar({
                           },
                       ]
                     : []),
-                ...(canViewProjects && !isClientOnly && Boolean(can.viewMailbox)
-                    ? [
-                          {
-                              title: 'Introduction email',
-                              href: route('mailbox.index', { compose: 1 }),
-                              icon: SquarePenIcon,
-                              active: onMailbox && composingMail,
-                          },
-                      ]
-                    : []),
                 ...(canViewProjects
                     ? [
                           {

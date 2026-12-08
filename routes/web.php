@@ -1366,6 +1366,21 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/leads/{lead}', [LeadController::class, 'show'])
             ->middleware('can:view-projects')
             ->name('leads.show');
+        Route::patch('/leads/{lead}/email', [LeadController::class, 'updateEmail'])
+            ->middleware('can:view-projects')
+            ->name('leads.email');
+        Route::post('/leads/{lead}/reminders', [LeadController::class, 'storeReminder'])
+            ->middleware('can:view-projects')
+            ->name('leads.reminders.store');
+        Route::delete('/leads/{lead}/reminders/{reminder}', [LeadController::class, 'destroyReminder'])
+            ->middleware('can:view-projects')
+            ->name('leads.reminders.destroy');
+        Route::post('/leads/{lead}/details', [LeadController::class, 'storeDetail'])
+            ->middleware('can:view-projects')
+            ->name('leads.details.store');
+        Route::delete('/leads/{lead}/details/{detail}', [LeadController::class, 'destroyDetail'])
+            ->middleware('can:view-projects')
+            ->name('leads.details.destroy');
         Route::get('/leads/{lead}/edit', [LeadController::class, 'edit'])
             ->middleware('can:view-projects')
             ->name('leads.edit');
