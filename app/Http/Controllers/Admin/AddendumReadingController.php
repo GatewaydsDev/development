@@ -705,7 +705,7 @@ class AddendumReadingController extends Controller
         foreach ($findings as $index => $finding) {
             $path = $reading->previewDirectory().'/crop-'.$index.'.jpg';
             $image = \Illuminate\Support\Facades\Storage::disk('local')->exists($path)
-                ? route('admin.drawing-scans.crop', [$reading, $index])
+                ? route('admin.drawing-scans.crop', [$reading, $index], false)
                 : null;
             $findings[$index]['image'] = $image;
             $findings[$index]['download'] = $image ? $image.'?download=1' : null;
@@ -735,7 +735,7 @@ class AddendumReadingController extends Controller
                 $stored = $reading->previewDirectory().'/page-'.$page.'.jpg';
 
                 if ($page > 0 && \Illuminate\Support\Facades\Storage::disk('local')->exists($stored)) {
-                    $image = route($reading->kind === 'drawing' ? 'admin.drawing-scans.page' : 'admin.addendum-readings.page', [$reading, $page]);
+                    $image = route($reading->kind === 'drawing' ? 'admin.drawing-scans.page' : 'admin.addendum-readings.page', [$reading, $page], false);
                 }
 
                 $marks = [];

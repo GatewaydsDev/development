@@ -340,13 +340,11 @@ class AddendumKeywordScan
 
     private function pdftotextBinary(): ?string
     {
-        foreach (['/opt/homebrew/bin/pdftotext', '/usr/bin/pdftotext', '/usr/local/bin/pdftotext'] as $path) {
-            if (is_executable($path)) {
-                return $path;
-            }
-        }
-
-        return null;
+        return $this->commandBinary('pdftotext', [
+            '/opt/homebrew/bin/pdftotext',
+            '/usr/bin/pdftotext',
+            '/usr/local/bin/pdftotext',
+        ]);
     }
 
     /**
@@ -536,11 +534,6 @@ class AddendumKeywordScan
         }
 
         $binary = $this->pdftoppmBinary();
-
-        if ($binary === null) {
-            return;
-        }
-
         $directory = \Illuminate\Support\Facades\Storage::disk('local')->path($reading->previewDirectory());
 
         if (! is_dir($directory) && ! mkdir($directory, 0755, true) && ! is_dir($directory)) {
@@ -548,7 +541,9 @@ class AddendumKeywordScan
         }
 
         if ($reading->kind === 'drawing') {
-            $this->renderDrawingCrops($reading, $absolute, $directory, $binary);
+            if ($binary !== null) {
+                $this->renderDrawingCrops($reading, $absolute, $directory, $binary);
+            }
 
             return;
         }
@@ -558,23 +553,7 @@ class AddendumKeywordScan
             $marks = $directory.'/page-'.$page.'.json';
 
             if (! is_file($target)) {
-                $process = new Process([
-                    $binary,
-                    '-f', (string) $page,
-                    '-l', (string) $page,
-                    '-jpeg',
-                    '-r', '130',
-                    '-singlefile',
-                    $absolute,
-                    $directory.'/page-'.$page,
-                ]);
-                $process->setTimeout(20);
-
-                try {
-                    $process->run();
-                } catch (Throwable) {
-                    continue;
-                }
+                $this->renderFoundPage($absolute, $page, $target, $binary);
             }
 
             if (! is_file($marks)) {
@@ -1815,15 +1794,138 @@ class AddendumKeywordScan
         return 1;
     }
 
+    private function renderFoundPage(string $pdf, int $page, string $target, ?string $pdftoppm): void
+    {
+        if ($pdftoppm !== null) {
+            $this->runPageRender([
+                $pdftoppm,
+                '-f', (string) $page,
+                '-l', (string) $page,
+                '-jpeg',
+                '-r', '130',
+                '-singlefile',
+                $pdf,
+                substr($target, 0, -4),
+            ]);
+        }
+
+        if (is_file($target)) {
+            return;
+        }
+
+        $cairo = $this->pdftocairoBinary();
+
+        if ($cairo !== null) {
+            $this->runPageRender([
+                $cairo,
+                '-jpeg',
+                '-r', '130',
+                '-f', (string) $page,
+                '-l', (string) $page,
+                '-singlefile',
+                $pdf,
+                substr($target, 0, -4),
+            ]);
+        }
+
+        if (is_file($target)) {
+            return;
+        }
+
+        $ghostscript = $this->commandBinary('gs', ['/usr/bin/gs', '/usr/local/bin/gs', '/opt/homebrew/bin/gs']);
+
+        if ($ghostscript !== null) {
+            $this->runPageRender([
+                $ghostscript,
+                '-q',
+                '-dSAFER',
+                '-dBATCH',
+                '-dNOPAUSE',
+                '-sDEVICE=jpeg',
+                '-dJPEGQ=82',
+                '-r130',
+                '-dFirstPage='.$page,
+                '-dLastPage='.$page,
+                '-sOutputFile='.$target,
+                $pdf,
+            ]);
+        }
+
+        if (is_file($target)) {
+            return;
+        }
+
+        $this->renderPageWithImagick($pdf, $page, $target);
+    }
+
+    /**
+     * @param  list<string>  $command
+     */
+    private function runPageRender(array $command): void
+    {
+        $process = new Process($command);
+        $process->setTimeout(25);
+
+        try {
+            $process->run();
+        } catch (Throwable) {
+            return;
+        }
+    }
+
+    private function renderPageWithImagick(string $pdf, int $page, string $target): void
+    {
+        if (! class_exists(\Imagick::class)) {
+            return;
+        }
+
+        try {
+            $image = new \Imagick;
+            $image->setResolution(130, 130);
+            $image->readImage($pdf.'['.($page - 1).']');
+            $image->setImageFormat('jpeg');
+            $image->setImageCompressionQuality(82);
+            $image->writeImage($target);
+            $image->clear();
+        } catch (Throwable) {
+            return;
+        }
+    }
+
     private function pdftoppmBinary(): ?string
     {
-        foreach (['/opt/homebrew/bin/pdftoppm', '/usr/bin/pdftoppm', '/usr/local/bin/pdftoppm'] as $path) {
-            if (is_executable($path)) {
+        return $this->commandBinary('pdftoppm', [
+            '/opt/homebrew/bin/pdftoppm',
+            '/usr/bin/pdftoppm',
+            '/usr/local/bin/pdftoppm',
+        ]);
+    }
+
+    /**
+     * @param  list<string>  $paths
+     */
+    private function commandBinary(string $name, array $paths): ?string
+    {
+        foreach ($paths as $path) {
+            if (@is_executable($path)) {
                 return $path;
             }
         }
 
-        return null;
+        try {
+            $process = new Process(['sh', '-c', 'command -v '.escapeshellarg($name)]);
+            $process->setTimeout(3);
+            $process->run();
+            $found = trim($process->getOutput());
+        } catch (Throwable) {
+            return null;
+        }
+
+        if ($found === '' || str_contains($found, "\n") || ! str_ends_with($found, '/'.$name)) {
+            return null;
+        }
+
+        return $found;
     }
 
     /**
@@ -2195,13 +2297,11 @@ class AddendumKeywordScan
 
     private function pdftocairoBinary(): ?string
     {
-        foreach (['/opt/homebrew/bin/pdftocairo', '/usr/bin/pdftocairo', '/usr/local/bin/pdftocairo'] as $path) {
-            if (is_executable($path)) {
-                return $path;
-            }
-        }
-
-        return null;
+        return $this->commandBinary('pdftocairo', [
+            '/opt/homebrew/bin/pdftocairo',
+            '/usr/bin/pdftocairo',
+            '/usr/local/bin/pdftocairo',
+        ]);
     }
 
     private function location(string $page, string $text, int $offset, string $quote): string
