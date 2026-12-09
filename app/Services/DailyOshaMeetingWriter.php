@@ -4,8 +4,11 @@ namespace App\Services;
 
 use App\Models\DailyOshaMeeting;
 use App\Models\DailyOshaMeetingAttendee;
+use App\Models\Employee;
 use App\Models\OshaSection;
 use App\Models\User;
+use App\Support\EmployeeAccess;
+use App\Support\OshaSectionAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -53,6 +56,7 @@ class DailyOshaMeetingWriter
             ]);
 
             $this->syncAttendees($meeting, $data['attendees'] ?? []);
+            $this->assignListedForeman($meeting, $data['attendees'] ?? [], $user);
 
             return $meeting->refresh();
         });
@@ -61,9 +65,9 @@ class DailyOshaMeetingWriter
     /**
      * @param  array<string, mixed>  $data
      */
-    public function update(DailyOshaMeeting $meeting, array $data): DailyOshaMeeting
+    public function update(DailyOshaMeeting $meeting, array $data, ?User $actor = null): DailyOshaMeeting
     {
-        return DB::transaction(function () use ($meeting, $data): DailyOshaMeeting {
+        return DB::transaction(function () use ($meeting, $data, $actor): DailyOshaMeeting {
             $fields = [];
 
             foreach (['meeting_date', 'project_id', 'foreman_id', 'osha_section_id'] as $key) {
@@ -90,6 +94,7 @@ class DailyOshaMeetingWriter
 
             if (array_key_exists('attendees', $data)) {
                 $this->syncAttendees($meeting, $data['attendees']);
+                $this->assignListedForeman($meeting, $data['attendees'], $actor);
             }
 
             return $meeting->refresh();
@@ -102,7 +107,9 @@ class DailyOshaMeetingWriter
     public function addAttendee(DailyOshaMeeting $meeting, array $data): DailyOshaMeetingAttendee
     {
         return DB::transaction(function () use ($meeting, $data): DailyOshaMeetingAttendee {
-            return $meeting->attendees()->create($this->attendeeAttributes($data));
+            $next = ((int) $meeting->attendees()->max('sort_order')) + 1;
+
+            return $meeting->attendees()->create($this->attendeeAttributes($data, $next));
         });
     }
 
@@ -138,8 +145,8 @@ class DailyOshaMeetingWriter
     {
         $keep = [];
 
-        foreach ($attendees as $row) {
-            $attributes = $this->attendeeAttributes($row);
+        foreach ($attendees as $index => $row) {
+            $attributes = $this->attendeeAttributes($row, $index);
             $existing = null;
 
             if (! empty($row['id'])) {
@@ -186,10 +193,35 @@ class DailyOshaMeetingWriter
     }
 
     /**
+     * The first person in the list is the foreman on site. Later people are the crew.
+     * A foreman account keeps the meeting so they can still open the log they recorded.
+     *
+     * @param  list<array<string, mixed>>  $attendees
+     */
+    private function assignListedForeman(DailyOshaMeeting $meeting, array $attendees, ?User $actor): void
+    {
+        $first = $attendees[0] ?? null;
+
+        if (! is_array($first) || empty($first['employee_id'])) {
+            return;
+        }
+
+        if ($actor instanceof User && EmployeeAccess::isForeman($actor) && ! OshaSectionAccess::canManage($actor)) {
+            return;
+        }
+
+        $userId = Employee::query()->whereKey($first['employee_id'])->value('user_id');
+
+        if ($userId) {
+            $meeting->update(['foreman_id' => $userId]);
+        }
+    }
+
+    /**
      * @param  array<string, mixed>  $row
      * @return array<string, mixed>
      */
-    private function attendeeAttributes(array $row): array
+    private function attendeeAttributes(array $row, int $sortOrder = 0): array
     {
         $signature = trim((string) ($row['signature_data'] ?? ''));
         $signedAt = $row['signed_at'] ?? null;
@@ -199,6 +231,7 @@ class DailyOshaMeetingWriter
         }
 
         return [
+            'sort_order' => $sortOrder,
             'employee_id' => $row['employee_id'] ?? null,
             'employee_name' => trim((string) ($row['employee_name'] ?? '')),
             'signature_data' => $signature,

@@ -45,7 +45,22 @@ class DailyOshaMeetingResource extends JsonResource
         }
 
         if (isset($this->attendees)) {
-            $payload['attendees'] = DailyOshaMeetingAttendeeResource::collection(collect($this->attendees))->resolve();
+            $people = collect($this->attendees);
+            $payload['attendees'] = DailyOshaMeetingAttendeeResource::collection($people)->resolve();
+            $payload['crew'] = $people
+                ->pluck('employee_name')
+                ->map(fn (mixed $name): string => trim((string) $name))
+                ->filter(fn (string $name): bool => $name !== '')
+                ->values()
+                ->all();
+        } else {
+            $crew = data_get($this->resource, 'crew', []);
+            $payload['crew'] = array_values(is_array($crew) ? $crew : []);
+        }
+
+        if ($payload['crew'] !== []) {
+            $first = $payload['crew'][0];
+            $payload['foreman_name'] = is_array($first) ? ($first['name'] ?? null) : $first;
         }
 
         return $payload;

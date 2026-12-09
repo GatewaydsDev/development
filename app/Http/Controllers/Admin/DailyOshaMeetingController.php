@@ -30,10 +30,9 @@ class DailyOshaMeetingController extends Controller
     public function index(Request $request): Response
     {
         $user = $this->viewer($request);
-        $meetings = DailyOshaMeetingViews::filtered($request, $user)
-            ->paginate(10)
-            ->withQueryString()
-            ->through(fn (object $row): array => (new DailyOshaMeetingResource($row))->resolve());
+        $meetings = DailyOshaMeetingViews::attachCrew(
+            DailyOshaMeetingViews::filtered($request, $user)->paginate(10)->withQueryString(),
+        )->through(fn (object $row): array => (new DailyOshaMeetingResource($row))->resolve());
 
         return Inertia::render('Admin/OshaMeetings/Index', [
             'filters' => [
@@ -76,7 +75,7 @@ class DailyOshaMeetingController extends Controller
         $meeting = $this->meetings->create($request->validated(), $request->user());
 
         return redirect()
-            ->route('admin.osha-meetings.show', $meeting)
+            ->route('admin.osha-meetings.index')
             ->with('success', 'Daily OSHA meeting saved.');
     }
 
@@ -106,10 +105,10 @@ class DailyOshaMeetingController extends Controller
     {
         $user = $this->viewer($request);
         $this->visible($user, $dailyOshaMeeting);
-        $this->meetings->update($dailyOshaMeeting, $request->validated());
+        $this->meetings->update($dailyOshaMeeting, $request->validated(), $user);
 
         return redirect()
-            ->route('admin.osha-meetings.show', $dailyOshaMeeting)
+            ->route('admin.osha-meetings.index')
             ->with('success', 'Daily OSHA meeting updated.');
     }
 
@@ -131,6 +130,7 @@ class DailyOshaMeetingController extends Controller
         abort_unless($row, 404);
         $row->attendees = DailyOshaMeetingViews::attendees()
             ->where('daily_osha_meeting_id', $meeting->id)
+            ->orderBy('sort_order')
             ->orderBy('id')
             ->get()
             ->all();

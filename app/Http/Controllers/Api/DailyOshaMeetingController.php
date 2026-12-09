@@ -59,9 +59,9 @@ class DailyOshaMeetingController extends Controller
     {
         $user = $this->viewer($request);
         $perPage = min(100, max(1, $request->integer('per_page', 15)));
-        $page = DailyOshaMeetingViews::filtered($request, $user)
-            ->paginate($perPage)
-            ->withQueryString();
+        $page = DailyOshaMeetingViews::attachCrew(
+            DailyOshaMeetingViews::filtered($request, $user)->paginate($perPage)->withQueryString(),
+        );
 
         return DailyOshaMeetingResource::collection($page)
             ->additional(['can' => $this->abilities($user)])
@@ -88,9 +88,9 @@ class DailyOshaMeetingController extends Controller
 
     public function update(UpdateDailyOshaMeetingRequest $request, DailyOshaMeeting $dailyOshaMeeting): JsonResponse
     {
-        $this->viewer($request);
+        $user = $this->viewer($request);
         $this->visible($request, $dailyOshaMeeting);
-        $meeting = $this->meetings->update($dailyOshaMeeting, $request->validated());
+        $meeting = $this->meetings->update($dailyOshaMeeting, $request->validated(), $user);
 
         return (new DailyOshaMeetingResource($this->detail($meeting)))->response();
     }
@@ -133,6 +133,7 @@ class DailyOshaMeetingController extends Controller
 
         $row->attendees = DailyOshaMeetingViews::attendees()
             ->where('daily_osha_meeting_id', $meeting->id)
+            ->orderBy('sort_order')
             ->orderBy('id')
             ->get()
             ->all();

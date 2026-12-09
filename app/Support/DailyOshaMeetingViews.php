@@ -2,7 +2,9 @@
 
 namespace App\Support;
 
+use App\Models\Employee;
 use App\Models\User;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -49,6 +51,65 @@ class DailyOshaMeetingViews
             : self::joinedMeetings();
 
         return DB::query()->fromSub($inner, 'daily_osha_meetings_listing');
+    }
+
+    public static function attachCrew(LengthAwarePaginator $page): LengthAwarePaginator
+    {
+        $ids = collect($page->items())->pluck('id')->filter()->all();
+
+        if ($ids === []) {
+            return $page;
+        }
+
+        $attendees = DB::table('daily_osha_meeting_attendees')
+            ->whereIn('daily_osha_meeting_id', $ids)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get(['daily_osha_meeting_id', 'employee_id', 'employee_name']);
+        $employeeIds = $attendees->pluck('employee_id')->filter()->unique()->values();
+        $employees = $employeeIds->isEmpty()
+            ? collect()
+            : Employee::query()
+                ->whereIn('id', $employeeIds)
+                ->with([
+                    'jobTitle:id,name',
+                    'skills:id,name',
+                ])
+                ->get(['id', 'job_title', 'job_title_id'])
+                ->keyBy('id');
+        $grouped = $attendees->groupBy(fn (object $row): int => (int) $row->daily_osha_meeting_id);
+
+        foreach ($page->items() as $row) {
+            $crew = collect($grouped->get((int) $row->id, []))
+                ->map(function (object $attendee) use ($employees): ?array {
+                    $name = trim((string) $attendee->employee_name);
+
+                    if ($name === '') {
+                        return null;
+                    }
+
+                    $employee = $attendee->employee_id ? $employees->get((int) $attendee->employee_id) : null;
+                    $position = trim((string) ($employee?->jobTitle?->name ?: $employee?->job_title));
+
+                    return [
+                        'name' => $name,
+                        'position' => $position !== '' ? $position : null,
+                        'skills' => $employee
+                            ? $employee->skills->sortBy('name')->pluck('name')->values()->all()
+                            : [],
+                    ];
+                })
+                ->filter()
+                ->values()
+                ->all();
+            $row->crew = $crew;
+
+            if ($crew !== []) {
+                $row->foreman_name = $crew[0]['name'];
+            }
+        }
+
+        return $page;
     }
 
     public static function attendees(): Builder
@@ -175,6 +236,7 @@ class DailyOshaMeetingViews
                 'a.id',
                 'a.uuid',
                 'a.daily_osha_meeting_id',
+                'a.sort_order',
                 'm.uuid as meeting_uuid',
                 'm.meeting_date',
                 'm.meeting_time',

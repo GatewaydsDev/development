@@ -1,3 +1,4 @@
+import ActionHint from '@/Components/ActionHint';
 import FormActionFab from '@/Components/FormActionFab';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -6,6 +7,7 @@ import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
 import { useForm } from '@inertiajs/react';
+import { Trash2Icon, UserPlusIcon } from 'lucide-react';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 
 type Option = { id: number; name: string };
@@ -14,6 +16,7 @@ type TopicOption = { id: number; title: string; osha_code: string | null; instal
 
 type AttendeeForm = {
     id: number | null;
+    clientKey: string;
     employee_id: string;
     employee_name: string;
     signature_data: string;
@@ -52,8 +55,77 @@ type MeetingFormProps = {
 
 const fieldClass = 'mt-1 block h-11 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring';
 
+function scrollParent(element: HTMLElement): HTMLElement | null {
+    let parent = element.parentElement;
+
+    while (parent) {
+        const style = window.getComputedStyle(parent);
+        const canScroll = /(auto|scroll|overlay)/.test(style.overflowY);
+        if (canScroll && parent.scrollHeight > parent.clientHeight + 4) {
+            return parent;
+        }
+        parent = parent.parentElement;
+    }
+
+    return null;
+}
+
+function animateToField(element: HTMLElement) {
+    const scroller = scrollParent(element);
+    const scrollingWindow = scroller === null;
+    const start = scrollingWindow ? window.scrollY : scroller.scrollTop;
+    const viewportTop = scrollingWindow ? 0 : scroller.getBoundingClientRect().top;
+    const viewportHeight = scrollingWindow ? window.innerHeight : scroller.clientHeight;
+    const rect = element.getBoundingClientRect();
+    const delta = rect.top - viewportTop - (viewportHeight / 2) + (rect.height / 2);
+
+    if (Math.abs(delta) < 12) {
+        return;
+    }
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (scrollingWindow) {
+            window.scrollTo(0, start + delta);
+        } else {
+            scroller.scrollTop = start + delta;
+        }
+
+        return;
+    }
+
+    const duration = 650;
+    const started = performance.now();
+
+    const frame = (now: number) => {
+        const progress = Math.min(1, (now - started) / duration);
+        const eased = 1 - (1 - progress) ** 3;
+        const next = start + delta * eased;
+
+        if (scrollingWindow) {
+            window.scrollTo(0, next);
+        } else {
+            scroller.scrollTop = next;
+        }
+
+        if (progress < 1) {
+            requestAnimationFrame(frame);
+        }
+    };
+
+    requestAnimationFrame(frame);
+}
+
+function personKey(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+
+    return `person-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 const blankAttendee = (): AttendeeForm => ({
     id: null,
+    clientKey: personKey(),
     employee_id: '',
     employee_name: '',
     signature_data: '',
@@ -89,6 +161,7 @@ function mergeCrew(current: AttendeeForm[], crew: ScheduledCrew[]): AttendeeForm
         })
         .map((person): AttendeeForm => ({
             id: null,
+            clientKey: personKey(),
             employee_id: String(person.employee_id),
             employee_name: person.employee_name,
             signature_data: '',
@@ -126,6 +199,7 @@ export default function MeetingForm({
         notes: meeting?.notes ?? '',
         attendees: (meeting?.attendees ?? [blankAttendee()]).map((attendee) => ({
             id: attendee.id,
+            clientKey: attendee.id ? `saved-${attendee.id}` : personKey(),
             employee_id: attendee.employee_id ? String(attendee.employee_id) : '',
             employee_name: attendee.employee_name ?? '',
             signature_data: attendee.signature_data ?? '',
@@ -133,6 +207,8 @@ export default function MeetingForm({
     });
     const errors = form.errors as Record<string, string>;
     const attendeesRef = useRef(form.data.attendees);
+    const pendingFocusKey = useRef<string | null>(null);
+    const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
     attendeesRef.current = form.data.attendees;
     const [crewMessage, setCrewMessage] = useState<string | null>(null);
     const topic = topics.find((item) => String(item.id) === form.data.osha_section_id);
@@ -167,11 +243,12 @@ export default function MeetingForm({
         }
 
         const controller = new AbortController();
-
-        fetch(route('admin.osha-meetings.crew', {
-            project_id: form.data.project_id,
+        const crewUrl = `${String(route('admin.osha-meetings.index')).replace(/\/$/, '')}/crew?${new URLSearchParams({
+            project_id: String(form.data.project_id),
             date: form.data.meeting_date,
-        }), {
+        }).toString()}`;
+
+        fetch(crewUrl, {
             headers: {
                 Accept: 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
@@ -193,6 +270,51 @@ export default function MeetingForm({
 
         return () => controller.abort();
     }, [form.data.project_id, form.data.meeting_date]);
+
+    useEffect(() => {
+        const key = pendingFocusKey.current;
+
+        if (!key) {
+            return;
+        }
+
+        let secondFrame = 0;
+        const firstFrame = requestAnimationFrame(() => {
+            secondFrame = requestAnimationFrame(() => {
+                const field = document.getElementById(`attendee-employee-${key}`);
+
+                if (!(field instanceof HTMLSelectElement)) {
+                    return;
+                }
+
+                pendingFocusKey.current = null;
+                animateToField(field);
+                field.focus({ preventScroll: true });
+            });
+        });
+
+        return () => {
+            cancelAnimationFrame(firstFrame);
+            cancelAnimationFrame(secondFrame);
+        };
+    }, [form.data.attendees]);
+
+    useEffect(() => {
+        if (!highlightedKey) {
+            return;
+        }
+
+        const timer = window.setTimeout(() => setHighlightedKey(null), 1200);
+
+        return () => window.clearTimeout(timer);
+    }, [highlightedKey]);
+
+    const addPerson = () => {
+        const person = blankAttendee();
+        pendingFocusKey.current = person.clientKey;
+        setHighlightedKey(person.clientKey);
+        form.setData('attendees', [...form.data.attendees, person]);
+    };
 
     const updateAttendee = (index: number, patch: Partial<AttendeeForm>) => {
         form.setData(
@@ -346,32 +468,43 @@ export default function MeetingForm({
                 </CardContent>
             </Card>
             <Card className="shadow-sm">
-                <CardHeader className="flex flex-row items-start justify-between gap-3">
-                    <div>
-                        <CardTitle>Signatures</CardTitle>
-                        <CardDescription>
-                            {crewMessage ?? 'Each person present signs before the meeting is saved.'}
-                        </CardDescription>
-                    </div>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => form.setData('attendees', [...form.data.attendees, blankAttendee()])}
-                    >
-                        Add person
-                    </Button>
+                <CardHeader>
+                    <CardTitle>Signatures</CardTitle>
+                    <CardDescription>
+                        The first person is the foreman. Everyone listed after them is an employee.
+                        {crewMessage ? ` ${crewMessage}` : ''}
+                    </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-6">
                     <InputError message={errors.attendees} />
                     {form.data.attendees.map((attendee, index) => (
-                        <div key={attendee.id ?? `new-${index}`} className="grid gap-4 rounded-lg border border-border p-4">
+                        <div id={`attendee-card-${attendee.clientKey}`} key={attendee.clientKey} className="grid gap-4 rounded-lg border border-border p-4">
+                            <div className="flex items-center justify-between gap-3">
+                                <p className="text-sm font-semibold text-foreground">
+                                    {index === 0 ? 'Foreman' : 'Employee'}
+                                </p>
+                                {form.data.attendees.length > 1 && (
+                                    <ActionHint hint="Remove person">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="icon-sm"
+                                            aria-label="Remove person"
+                                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                            onClick={() => form.setData('attendees', form.data.attendees.filter((_, rowIndex) => rowIndex !== index))}
+                                        >
+                                            <Trash2Icon className="size-4" />
+                                        </Button>
+                                    </ActionHint>
+                                )}
+                            </div>
                             <div className="grid gap-4 md:grid-cols-2">
                                 <div>
-                                    <InputLabel htmlFor={`attendee-employee-${index}`} value="Crew member" />
+                                    <InputLabel htmlFor={`attendee-employee-${attendee.clientKey}`} value={index === 0 ? 'Foreman' : 'Employee'} />
                                     <select
-                                        id={`attendee-employee-${index}`}
+                                        id={`attendee-employee-${attendee.clientKey}`}
                                         value={attendee.employee_id}
-                                        className={fieldClass}
+                                        className={`${fieldClass} ${highlightedKey === attendee.clientKey ? 'ring-2 ring-emerald-500 ring-offset-2 ring-offset-background' : ''}`}
                                         onChange={(event) => {
                                             const employee = employees.find((item) => String(item.id) === event.target.value);
                                             updateAttendee(index, {
@@ -382,9 +515,22 @@ export default function MeetingForm({
                                         }}
                                     >
                                         <option value="">Name not on the crew list</option>
-                                        {employees.map((employee) => (
-                                            <option key={employee.id} value={employee.id}>{employee.name}</option>
-                                        ))}
+                                        {employees
+                                            .filter((employee) => {
+                                                const id = String(employee.id);
+                                                const name = employee.name.trim().toLowerCase();
+
+                                                return !form.data.attendees.some((row, rowIndex) => (
+                                                    rowIndex !== index
+                                                    && (
+                                                        (row.employee_id !== '' && row.employee_id === id)
+                                                        || (name !== '' && row.employee_name.trim().toLowerCase() === name)
+                                                    )
+                                                ));
+                                            })
+                                            .map((employee) => (
+                                                <option key={employee.id} value={employee.id}>{employee.name}</option>
+                                            ))}
                                     </select>
                                 </div>
                                 <div>
@@ -401,25 +547,23 @@ export default function MeetingForm({
                             <div>
                                 <InputLabel value="Signature" />
                                 <SignaturePad
+                                    guided
                                     value={attendee.signature_data}
-                                    className="mt-1 h-36 w-full rounded-md border border-border bg-white"
+                                    className="mt-1"
                                     onChange={(value) => updateAttendee(index, { signature_data: value ?? '' })}
                                 />
                                 <InputError message={errors[`attendees.${index}.signature_data`]} className="mt-2" />
                             </div>
-                            {form.data.attendees.length > 1 && (
-                                <div>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        onClick={() => form.setData('attendees', form.data.attendees.filter((_, rowIndex) => rowIndex !== index))}
-                                    >
-                                        Remove
-                                    </Button>
-                                </div>
-                            )}
                         </div>
                     ))}
+                    <Button
+                        type="button"
+                        className="h-11 w-full bg-emerald-600 text-white hover:bg-emerald-700 sm:w-fit"
+                        onClick={addPerson}
+                    >
+                        <UserPlusIcon className="size-4" />
+                        Add person
+                    </Button>
                 </CardContent>
             </Card>
         </form>

@@ -15,6 +15,7 @@ class DailyOshaMeetingAttendee extends Model
 
     protected $fillable = [
         'daily_osha_meeting_id',
+        'sort_order',
         'employee_id',
         'employee_name',
         'signature_data',

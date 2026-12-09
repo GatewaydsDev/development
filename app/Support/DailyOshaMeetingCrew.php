@@ -27,11 +27,21 @@ class DailyOshaMeetingCrew
             $user,
         )->with(['employees' => fn ($query) => $query->orderBy('first_name')->orderBy('last_name')])->get();
 
+        $foreman = [];
         $crew = [];
 
         foreach ($schedules as $schedule) {
+            $lead = Employee::query()->where('user_id', $schedule->foreman_user_id)->first();
+
+            if ($lead instanceof Employee && ! isset($foreman[$lead->id])) {
+                $foreman[$lead->id] = [
+                    'employee_id' => $lead->id,
+                    'employee_name' => $lead->fullName(),
+                ];
+            }
+
             foreach ($schedule->employees as $employee) {
-                if (! $employee instanceof Employee || isset($crew[$employee->id])) {
+                if (! $employee instanceof Employee || isset($foreman[$employee->id]) || isset($crew[$employee->id])) {
                     continue;
                 }
 
@@ -42,6 +52,6 @@ class DailyOshaMeetingCrew
             }
         }
 
-        return array_values($crew);
+        return array_values($foreman + $crew);
     }
 }
