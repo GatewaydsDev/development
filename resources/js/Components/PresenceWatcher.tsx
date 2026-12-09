@@ -15,10 +15,16 @@ import {
 } from "@/Components/ui/dialog";
 import { Button } from "@/Components/ui/button";
 import { cn } from "@/lib/utils";
-import { ActivityIcon, Loader2Icon, RadioIcon } from "lucide-react";
+import { ActivityIcon, Loader2Icon, MonitorIcon, RadioIcon, SmartphoneIcon, TabletIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type Status = "online" | "away" | "offline";
+
+type PresenceDevice = {
+    device: string;
+    status: Status;
+    last_seen_at: string | null;
+};
 
 type PresenceUser = {
     id: number;
@@ -27,6 +33,8 @@ type PresenceUser = {
     level: string | null;
     status: Status;
     logged_in_at: string | null;
+    device: string | null;
+    devices: PresenceDevice[];
 };
 
 type Presence = {
@@ -85,6 +93,30 @@ const loginTime = (value: string | null) => {
         hour: "numeric",
         minute: "2-digit",
     }).format(new Date(value));
+};
+
+const deviceLabel: Record<string, string> = {
+    website: "Computer",
+    mobile: "Phone",
+    tablet: "Tablet",
+};
+
+const DeviceMark = ({ device }: { device: string }) => {
+    const Icon = device === "mobile" ? SmartphoneIcon : device === "tablet" ? TabletIcon : MonitorIcon;
+
+    return <Icon className="size-3" />;
+};
+
+const activeDevices = (user: PresenceUser): PresenceDevice[] => {
+    if (user.devices.length > 0) {
+        return user.devices;
+    }
+
+    if (!user.device) {
+        return [];
+    }
+
+    return [{ device: user.device, status: user.status, last_seen_at: null }];
 };
 
 const initials = (name: string) =>
@@ -210,8 +242,9 @@ export function PresenceWatcher() {
                     <div>
                         <CardTitle>Live activity</CardTitle>
                         <CardDescription>
-                            Users who are currently logged in. Updates every 10
-                            seconds.
+                            Users who are currently logged in, with every
+                            computer, phone, and tablet they are using. Updates
+                            every 10 seconds.
                         </CardDescription>
                     </div>
                     <Badge
@@ -281,6 +314,18 @@ export function PresenceWatcher() {
                                                 {style.label}
                                             </Badge>
                                         </div>
+                                        <div className="mt-2 flex flex-wrap gap-1">
+                                            {activeDevices(user).map((session) => (
+                                                <Badge
+                                                    key={session.device}
+                                                    variant="outline"
+                                                    className="gap-1 px-1.5 py-0 text-[10px]"
+                                                >
+                                                    <DeviceMark device={session.device} />
+                                                    {deviceLabel[session.device] ?? session.device}
+                                                </Badge>
+                                            ))}
+                                        </div>
                                         <p className="mt-2 truncate text-xs text-muted-foreground">
                                             Logged in {loginTime(user.logged_in_at)}
                                         </p>
@@ -316,6 +361,16 @@ export function PresenceWatcher() {
                         Activity performed by this user. The default view shows
                         the past 4 days.
                     </DialogDescription>
+                    {selectedUser ? (
+                        <div className="flex flex-wrap gap-1 pt-1">
+                            {activeDevices(selectedUser).map((session) => (
+                                <Badge key={session.device} variant="outline" className="gap-1 px-1.5 py-0 text-[10px]">
+                                    <DeviceMark device={session.device} />
+                                    {deviceLabel[session.device] ?? session.device}
+                                </Badge>
+                            ))}
+                        </div>
+                    ) : null}
                 </DialogHeader>
 
                 <div className="flex flex-wrap items-center gap-2 border-y border-border py-2">
