@@ -1269,6 +1269,9 @@ Route::middleware(['auth', 'prevent-back-history'])
             Route::post("/{$scanner}/{addendumReading}/links", [AddendumReadingController::class, 'storeLinks'])
                 ->middleware('can:view-takeoff-pricing')
                 ->name("{$scanner}.links.store");
+            Route::post("/{$scanner}/{addendumReading}/search", [AddendumReadingController::class, 'saveSearch'])
+                ->middleware('can:view-projects')
+                ->name("{$scanner}.search.store");
             Route::get("/{$scanner}/{addendumReading}", [AddendumReadingController::class, 'show'])
                 ->middleware('can:view-projects')
                 ->name("{$scanner}.show");

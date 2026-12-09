@@ -21,5 +21,6 @@ export type Scanner = {
         crop: string;
         savedKeywords: string;
         links: string;
+        search: string;
     };
 };

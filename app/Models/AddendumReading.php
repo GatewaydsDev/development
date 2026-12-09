@@ -29,6 +29,7 @@ class AddendumReading extends Model
         'counts',
         'missing',
         'page_count',
+        'saved_search',
     ];
 
     protected function casts(): array
@@ -38,6 +39,7 @@ class AddendumReading extends Model
             'findings' => 'array',
             'counts' => 'array',
             'missing' => 'array',
+            'saved_search' => 'array',
         ];
     }
 

@@ -131,3 +131,45 @@ test('drawing scanner keeps saved keywords for the next search', function () {
         ->assertInertia(fn ($page) => $page
             ->where('savedKeywords', ['door', 'frame', 'windows']));
 });
+
+test('a saved addendum search comes back with the same findings', function () {
+    Storage::fake('local');
+    $user = addendumReader();
+    $file = UploadedFile::fake()->createWithContent(
+        'addendum-4.txt',
+        "SECTION 1.2\nThe contractor shall provide a performance bond.\n",
+    );
+
+    $this->actingAs($user)
+        ->post(route('admin.addendum-readings.store'), [
+            'title' => 'Addendum 4',
+            'keywords' => "bond\nwarranty",
+            'document' => $file,
+        ])
+        ->assertRedirect();
+
+    $reading = \App\Models\AddendumReading::query()->firstOrFail();
+
+    $this->actingAs($user)
+        ->post(route('admin.addendum-readings.search.store', $reading), [
+            'query' => 'bond',
+            'closed_keywords' => ['warranty'],
+            'picked' => ['page:1'],
+        ])
+        ->assertRedirect(route('admin.addendum-readings.index'))
+        ->assertSessionHas('success');
+
+    $reading->refresh();
+
+    expect($reading->saved_search['query'] ?? null)->toBe('bond')
+        ->and($reading->saved_search['closed_keywords'] ?? null)->toBe(['warranty'])
+        ->and($reading->saved_search['picked'] ?? null)->toBe(['page:1']);
+
+    $this->actingAs($user)
+        ->get(route('admin.addendum-readings.show', $reading))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('reading.saved_search.query', 'bond')
+            ->where('reading.saved_search.closed_keywords', ['warranty'])
+            ->where('reading.saved_search.picked', ['page:1']));
+});

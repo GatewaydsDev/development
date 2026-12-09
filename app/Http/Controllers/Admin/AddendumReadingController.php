@@ -26,7 +26,8 @@ class AddendumReadingController extends Controller
     {
         $search = trim((string) $request->string('search'));
 
-        $readings = ($this->listingQuery($request))
+        $page = $this->listingQuery($request)
+            ->select('id')
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($query) use ($search): void {
                     $query->where('title', 'like', "%{$search}%")
@@ -36,8 +37,19 @@ class AddendumReadingController extends Controller
             })
             ->latest('updated_at')
             ->paginate(15)
-            ->withQueryString()
-            ->through(fn (AddendumReading|AddendumReadingListing $reading): array => [
+            ->withQueryString();
+        $ids = $page->getCollection()->pluck('id');
+        $rows = (ScannerViews::available()
+            ? AddendumReadingListing::query()
+            : AddendumReading::query()->with('user:id,name'))
+            ->whereIn('id', $ids)
+            ->get()
+            ->keyBy('id');
+
+        $readings = $page->through(function (AddendumReading|AddendumReadingListing $reading) use ($rows): array {
+                $reading = $rows->get($reading->id) ?? $reading;
+
+                return [
                 'uuid' => $reading->uuid,
                 'title' => $reading->title,
                 'source_kind' => $reading->source_kind,
@@ -55,7 +67,8 @@ class AddendumReadingController extends Controller
                     ? $reading->author_name
                     : $reading->user?->name,
                 'updated_at' => $reading->updated_at?->toDateTimeString(),
-            ]);
+            ];
+        });
 
         return Inertia::render('Admin/AddendumReadings/Index', [
             'filters' => ['search' => $search],
@@ -114,15 +127,34 @@ class AddendumReadingController extends Controller
         $this->assertScanner($request, $addendumReading);
         abort_unless($request->user()?->can('view-takeoff-pricing') === true, 403);
 
+        $request->merge([
+            'items' => collect($request->input('items', []))
+                ->map(function (mixed $item): array {
+                    $item = is_array($item) ? $item : [];
+
+                    return [
+                        'kind' => $item['kind'] ?? null,
+                        'page' => $item['page'] ?? null,
+                        'location' => mb_substr(trim((string) ($item['location'] ?? '')), 0, 255),
+                        'keyword' => mb_substr(trim((string) ($item['keyword'] ?? '')), 0, 255),
+                        'matched' => mb_substr(trim((string) ($item['matched'] ?? '')), 0, 255),
+                        'excerpt' => mb_substr(trim((string) ($item['excerpt'] ?? '')), 0, 4000),
+                    ];
+                })
+                ->filter(fn (array $item): bool => $item['excerpt'] !== '')
+                ->values()
+                ->all(),
+        ]);
+
         $data = $request->validate([
             'supplier_quotation_id' => ['required', 'integer', 'exists:supplier_quotations,id'],
-            'items' => ['required', 'array', 'min:1', 'max:40'],
+            'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.kind' => ['required', 'in:page,text'],
             'items.*.page' => ['nullable', 'integer', 'min:1'],
             'items.*.location' => ['required', 'string', 'max:255'],
             'items.*.keyword' => ['nullable', 'string', 'max:255'],
             'items.*.matched' => ['nullable', 'string', 'max:255'],
-            'items.*.excerpt' => ['required', 'string', 'max:8000'],
+            'items.*.excerpt' => ['required', 'string', 'max:4000'],
         ]);
 
         $saved = 0;
@@ -156,6 +188,31 @@ class AddendumReadingController extends Controller
         }
 
         return back()->with('success', $saved > 0 ? 'Saved to the supplier quotation.' : 'Those findings are already on that quotation.');
+    }
+
+    public function saveSearch(Request $request, AddendumReading $addendumReading): RedirectResponse
+    {
+        $this->assertScanner($request, $addendumReading);
+
+        $data = $request->validate([
+            'query' => ['nullable', 'string', 'max:200'],
+            'closed_keywords' => ['present', 'array', 'max:40'],
+            'closed_keywords.*' => ['required', 'string', 'max:80'],
+            'picked' => ['present', 'array', 'max:300'],
+            'picked.*' => ['required', 'string', 'max:255'],
+        ]);
+
+        $addendumReading->update([
+            'saved_search' => [
+                'query' => trim((string) ($data['query'] ?? '')),
+                'closed_keywords' => array_values($data['closed_keywords']),
+                'picked' => array_values($data['picked']),
+            ],
+        ]);
+
+        return redirect()
+            ->route($this->scanner($request)['routes']['index'])
+            ->with('success', 'Search saved. These findings will be here the next time you open it.');
     }
 
     public function updateSavedKeywords(Request $request): RedirectResponse
@@ -315,6 +372,7 @@ class AddendumReadingController extends Controller
                 'crop' => "admin.{$name}.crop",
                 'savedKeywords' => "admin.{$name}.saved-keywords.update",
                 'links' => "admin.{$name}.links.store",
+                'search' => "admin.{$name}.search.store",
             ],
         ];
     }
@@ -385,7 +443,7 @@ class AddendumReadingController extends Controller
     }
 
     /**
-     * @return list<array{uuid: string, quotation: string, location: string, keyword: ?string, href: ?string}>
+     * @return list<array{uuid: string, quotation: string, location: string, keyword: ?string, href: ?string, kind: ?string, page: ?int}>
      */
     private function savedLinks(AddendumReading $reading): array
     {
@@ -400,6 +458,8 @@ class AddendumReadingController extends Controller
                         'quotation' => trim(($link->quote_number ?: 'Quote').' · '.($link->supplier_name ?? '')),
                         'location' => $link->location,
                         'keyword' => $link->keyword,
+                        'kind' => $link->kind,
+                        'page' => $link->page ? (int) $link->page : null,
                         'href' => $link->quotation_uuid
                             ? route('admin.supplier-quotations.edit', $link->quotation_uuid)
                             : null,
@@ -421,6 +481,8 @@ class AddendumReadingController extends Controller
                     'quotation' => trim(($quotation?->quote_number ?: 'Quote').' · '.($quotation?->supplier_name ?? '')),
                     'location' => $link->location,
                     'keyword' => $link->keyword,
+                    'kind' => $link->kind,
+                    'page' => $link->page ? (int) $link->page : null,
                     'href' => $quotation ? route('admin.supplier-quotations.edit', $quotation) : null,
                 ];
             })
@@ -469,6 +531,7 @@ class AddendumReadingController extends Controller
             'counts' => $form->counts,
             'missing' => $form->missing,
             'page_count' => $form->page_count,
+            'saved_search' => $form->saved_search,
             'updated_at' => $form->updated_at,
         ]);
         $reading->setAttribute('author_name', $form->author_name);
@@ -621,6 +684,7 @@ class AddendumReadingController extends Controller
             'counts' => $reading->counts,
             'missing' => $reading->missing,
             'page_count' => $reading->page_count,
+            'saved_search' => $reading->saved_search,
             'author' => $reading->getAttribute('author_name') ?? $reading->user?->name,
             'updated_at' => $reading->updated_at?->toDateTimeString(),
             'previews' => $withPreviews ? $this->previews($reading) : [],

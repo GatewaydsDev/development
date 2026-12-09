@@ -21,6 +21,7 @@ class AddendumReadingForm extends Model
             'counts' => 'array',
             'missing' => 'array',
             'page_count' => 'integer',
+            'saved_search' => 'array',
             'updated_at' => 'datetime',
         ];
     }
