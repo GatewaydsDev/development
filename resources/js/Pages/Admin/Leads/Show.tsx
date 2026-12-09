@@ -14,6 +14,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
+import LeadMailList from '@/Pages/Admin/Leads/LeadMailList';
 import MailPicker, { type LeadEmailTemplate } from '@/Pages/Admin/Leads/MailPicker';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
@@ -57,7 +58,11 @@ type Reminder = {
     uuid: string;
     kind: string;
     kind_label: string;
+    type_label?: string | null;
+    subject?: string | null;
+    outcome_label?: string | null;
     note?: string | null;
+    next_on?: string | null;
     remind_at: string;
 };
 
@@ -115,7 +120,7 @@ function Fact({ label, value }: { label: string; value?: string | null }) {
     );
 }
 
-export default function Show({ lead, reminders = [], details = [], emailTemplates = [], emailCategories = [] }: { lead: Lead; reminders?: Reminder[]; details?: Detail[]; emailTemplates?: LeadEmailTemplate[]; emailCategories?: Category[] }) {
+export default function Show({ lead, reminders = [], details = [], emailTemplates = [], emailCategories = [], mailTo = '', mailCc = '' }: { lead: Lead; reminders?: Reminder[]; details?: Detail[]; emailTemplates?: LeadEmailTemplate[]; emailCategories?: Category[]; mailTo?: string; mailCc?: string }) {
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [reminderKind, setReminderKind] = useState('follow_up');
     const [reminderAt, setReminderAt] = useState('');
@@ -290,6 +295,9 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                             )}
                         </Button>
                     </section>
+                    <FormSection title="Send email" icon={MailIcon} tone="sky" description="Choose a template. The message opens in the mailbox with this lead’s To, Cc, and the letter filled in. You can change the text before sending.">
+                        <LeadMailList leadUuid={lead.uuid} templates={emailTemplates} mailTo={mailTo || lead.email} mailCc={mailCc} canCompose={canCompose} />
+                    </FormSection>
                     <div id="introduction-email" className="scroll-mt-24">
                     <FormSection title="Introduction email" icon={MailIcon} tone="sky" description="Click Introduction email, or a saved letter, to open it in the mailbox ready to send. Ask for the drawings and the addendums.">
                         <MailPicker
@@ -299,7 +307,8 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                             templates={emailTemplates}
                             categories={emailCategories}
                             selectedId={lead.introduction_template_id}
-                            recipient={lead.email}
+                            recipient={mailTo || lead.email}
+                            copies={mailCc}
                             canCompose={canCompose}
                         />
                     </FormSection>
@@ -313,7 +322,8 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                             templates={emailTemplates}
                             categories={emailCategories}
                             selectedId={lead.follow_up_template_id}
-                            recipient={lead.email}
+                            recipient={mailTo || lead.email}
+                            copies={mailCc}
                             canCompose={canCompose}
                         />
                     </FormSection>
@@ -341,7 +351,16 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                                 {reminders.map((reminder) => (
                                     <li key={reminder.uuid} className="flex items-start justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm">
                                         <div className="min-w-0">
-                                            <p className="font-medium">{reminder.kind_label} · {reminder.remind_at ? new Date(reminder.remind_at).toLocaleString(undefined, { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</p>
+                                            <p className="font-medium">
+                                                {[reminder.kind_label, reminder.type_label && reminder.type_label !== reminder.kind_label ? reminder.type_label : null, reminder.subject].filter(Boolean).join(' · ')}
+                                                {' · '}
+                                                {reminder.remind_at ? new Date(reminder.remind_at).toLocaleString(undefined, { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}
+                                            </p>
+                                            {reminder.outcome_label || reminder.next_on ? (
+                                                <p className="mt-1 text-muted-foreground">
+                                                    {[reminder.outcome_label, reminder.next_on ? `Next ${reminder.next_on}` : null].filter(Boolean).join(' · ')}
+                                                </p>
+                                            ) : null}
                                             {reminder.note ? <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{reminder.note}</p> : null}
                                         </div>
                                         <Button type="button" variant="outline" size="sm" onClick={() => router.delete(route('admin.leads.reminders.destroy', [lead.uuid, reminder.uuid]), { preserveScroll: true })}>

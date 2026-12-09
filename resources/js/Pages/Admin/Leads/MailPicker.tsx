@@ -23,23 +23,25 @@ type Props = {
     categories: Category[];
     selectedId?: number | null;
     recipient?: string | null;
+    copies?: string | null;
     canCompose: boolean;
 };
 
-function composeHref(leadUuid: string, template: LeadEmailTemplate, recipient?: string | null): string {
+function composeHref(leadUuid: string, template: LeadEmailTemplate, recipient?: string | null, copies?: string | null): string {
     return route('mailbox.index', {
         compose: 1,
         template: template.uuid,
         to: recipient || undefined,
+        cc: copies || undefined,
         lead: leadUuid,
     });
 }
 
-export default function MailPicker({ leadUuid, kind, defaultCategory, templates, categories, selectedId, recipient, canCompose }: Props) {
+export default function MailPicker({ leadUuid, kind, defaultCategory, templates, categories, selectedId, recipient, copies, canCompose }: Props) {
     const selected = templates.find((template) => template.id === selectedId);
     const [category, setCategory] = useState(selected?.category || defaultCategory);
     const visible = templates.filter((template) => (template.category || defaultCategory) === category);
-    const href = selected ? composeHref(leadUuid, selected, recipient) : null;
+    const href = selected ? composeHref(leadUuid, selected, recipient, copies) : null;
 
     const openMail = (template: LeadEmailTemplate) => {
         setCategory(template.category || defaultCategory);
@@ -50,7 +52,7 @@ export default function MailPicker({ leadUuid, kind, defaultCategory, templates,
             preserveScroll: true,
             onSuccess: () => {
                 if (canCompose) {
-                    router.visit(composeHref(leadUuid, template, recipient));
+                    router.visit(composeHref(leadUuid, template, recipient, copies));
                 }
             },
         });

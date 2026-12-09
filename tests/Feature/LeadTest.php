@@ -304,3 +304,152 @@ test('a lead keeps many important facts including the final bid email', function
 
     expect(LeadDetail::query()->count())->toBe(1);
 });
+
+test('a lead saves many reminders from the form', function () {
+    $staff = leadStaff();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.store'), [
+            'lead_sender_id' => $sender->id,
+            'source' => 'phone',
+            'job_name' => 'School addition',
+            'status' => 'new',
+            'received_on' => '2026-12-08',
+            'follow_ups' => [
+                [
+                    'date' => '2026-12-09',
+                    'kind' => 'follow_up',
+                    'type' => 'phone',
+                    'subject' => 'Ask for drawings',
+                    'outcome' => 'no_answer',
+                    'note' => 'Call the estimator.',
+                    'next_on' => '2026-12-12',
+                ],
+                [
+                    'date' => '2026-12-15',
+                    'kind' => 'reminder',
+                    'type' => 'email',
+                    'subject' => 'Send the introduction again',
+                    'outcome' => null,
+                    'note' => null,
+                    'next_on' => null,
+                ],
+            ],
+        ])
+        ->assertRedirect();
+
+    $lead = Lead::query()->first();
+
+    expect(LeadReminder::query()->where('lead_id', $lead->id)->count())->toBe(2);
+    expect($lead->reminders()->orderBy('remind_at')->pluck('subject')->all())->toBe([
+        'Ask for drawings',
+        'Send the introduction again',
+    ]);
+
+    $this->actingAs($staff)
+        ->get(route('admin.leads.edit', $lead))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Admin/Leads/Form')
+            ->where('followUps.0.subject', 'Ask for drawings')
+            ->where('followUps.0.type', 'phone')
+            ->where('followUps.0.next_on', '2026-12-12')
+            ->where('followUps.1.kind', 'reminder')
+            ->has('followUpTypes')
+            ->has('followUpOutcomes'));
+
+    $this->actingAs($staff)
+        ->patch(route('admin.leads.update', $lead), [
+            'lead_sender_id' => $sender->id,
+            'source' => 'phone',
+            'job_name' => 'School addition',
+            'status' => 'new',
+            'received_on' => '2026-12-08',
+            'follow_ups' => [
+                [
+                    'date' => '2026-12-16',
+                    'kind' => 'follow_up',
+                    'type' => 'meeting',
+                    'subject' => 'Review the addendum',
+                    'outcome' => 'waiting',
+                    'note' => 'Meet at the office.',
+                    'next_on' => '2026-12-18',
+                ],
+            ],
+        ])
+        ->assertRedirect();
+
+    $saved = $lead->reminders()->first();
+
+    expect(LeadReminder::query()->where('lead_id', $lead->id)->count())->toBe(1)
+        ->and($saved->subject)->toBe('Review the addendum')
+        ->and($saved->follow_up_type)->toBe('meeting')
+        ->and($saved->outcome)->toBe('waiting');
+});
+
+test('a lead opens compose with the contact, the copies, and the filled letter', function () {
+    $staff = leadStaff();
+    $staff->forceFill(['microsoft_mailbox' => null])->save();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+    $contractor = Contractor::query()->create(['name' => 'Lopez Builders', 'role' => 'contractor']);
+    $contact = ContractorContact::query()->create([
+        'contractor_id' => $contractor->id,
+        'name' => 'Ada Lopez',
+        'email' => 'ada@lopez.test',
+    ]);
+    $template = EmailTemplate::query()->create([
+        'name' => 'Ask for drawings',
+        'category' => 'Introduction email',
+        'subject' => 'Drawings for {{lead_job_name}}',
+        'body' => '<p>Hello {{lead_contact_name}}</p>',
+        'is_active' => true,
+        'owner_id' => $staff->id,
+        'visibility' => 'organization',
+    ]);
+    $lead = Lead::query()->create([
+        'user_id' => $staff->id,
+        'lead_sender_id' => $sender->id,
+        'contractor_id' => $contractor->id,
+        'contractor_contact_id' => $contact->id,
+        'source' => 'email',
+        'job_name' => 'School addition',
+        'status' => 'new',
+        'received_on' => '2026-12-08',
+        'email_cc' => 'Antonio Salas <asalas@cacindinc.com>',
+    ]);
+    $lead->details()->create([
+        'label' => 'Final bid email',
+        'value' => 'bids@school.test',
+        'position' => 0,
+    ]);
+
+    $this->actingAs($staff)
+        ->get(route('admin.leads.show', $lead))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('mailTo', 'ada@lopez.test')
+            ->where('mailCc', 'asalas@cacindinc.com, bids@school.test')
+            ->where('emailTemplates.0.uuid', $template->uuid));
+
+    $this->actingAs($staff)
+        ->get(route('admin.leads.edit', $lead))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('mailTo', 'ada@lopez.test')
+            ->where('mailCc', 'asalas@cacindinc.com, bids@school.test'));
+
+    $this->actingAs($staff)
+        ->get(route('mailbox.index', [
+            'compose' => 1,
+            'template' => $template->uuid,
+            'lead' => $lead->uuid,
+            'to' => 'ada@lopez.test',
+            'cc' => 'asalas@cacindinc.com, bids@school.test',
+        ]))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Email/Index')
+            ->where('emailTemplates.0.subject', 'Drawings for School addition')
+            ->where('emailTemplates.0.body', '<p>Hello Ada Lopez</p>'));
+});

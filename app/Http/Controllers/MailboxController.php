@@ -660,14 +660,30 @@ class MailboxController extends Controller
             return [];
         }
 
-        $lead->loadMissing(['contractor:id,name', 'contractorContact:id,name,email']);
+        $lead->loadMissing(['contractor:id,name', 'contractorContact:id,name,email', 'project:id,name,project_number,site_address_line_1,site_address_line_2,site_city,site_state,site_postal_code']);
+        $project = $lead->project;
+        $contact = (string) ($lead->contractorContact?->name ?? '');
+        $job = (string) ($lead->job_name ?? '');
+        $city = (string) ($lead->city ?? '');
+        $address = collect([
+            $project?->site_address_line_1,
+            $project?->site_address_line_2,
+            $project?->site_city,
+            $project?->site_state,
+            $project?->site_postal_code,
+        ])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', ');
 
         return [
-            'lead_contact_name' => (string) ($lead->contractorContact?->name ?? ''),
+            'lead_contact_name' => $contact,
             'lead_company' => (string) ($lead->contractor?->name ?? ''),
-            'lead_job_name' => (string) ($lead->job_name ?? ''),
-            'lead_city' => (string) ($lead->city ?? ''),
+            'lead_job_name' => $job,
+            'lead_city' => $city,
             'lead_email' => (string) ($lead->contractorContact?->email ?? ''),
+            'recipient_name' => $contact,
+            'job_name' => $job,
+            'project_name' => (string) ($project?->name ?? $job),
+            'project_number' => (string) ($project?->project_number ?? ''),
+            'project_address' => $address !== '' ? $address : $city,
         ];
     }
 

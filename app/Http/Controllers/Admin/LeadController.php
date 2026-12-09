@@ -15,6 +15,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Support\LeadViews;
+use App\Support\UserViews;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -54,6 +55,9 @@ class LeadController extends Controller
             'contractors' => $this->contractors(),
             'phoneTypes' => Contractor::PHONE_TYPES,
             'projects' => $this->projects(),
+            'followUpKinds' => $this->choices(LeadReminder::KINDS),
+            'followUpTypes' => $this->choices(LeadReminder::TYPES),
+            'followUpOutcomes' => $this->choices(LeadReminder::OUTCOMES),
         ]);
     }
 
@@ -85,6 +89,7 @@ class LeadController extends Controller
             ...$this->fields($data),
         ]);
         $this->syncDetails($lead, $data['details'] ?? null);
+        $this->syncFollowUps($lead, $data['follow_ups'] ?? null, $request->user()?->id);
 
         return redirect()
             ->route('admin.leads.show', $lead)
@@ -93,10 +98,16 @@ class LeadController extends Controller
 
     public function show(Request $request, Lead $lead): Response
     {
+        $detail = $this->detail($lead);
+        $presented = $this->present($detail, true);
+
         return Inertia::render('Admin/Leads/Show', [
-            'lead' => $this->present($this->detail($lead), true),
-            'reminders' => $this->reminders($lead),
-            'details' => $this->details($lead),
+            'lead' => $presented,
+            'reminders' => $presented['reminders'],
+            'details' => $presented['details'],
+            'followUpTypes' => $this->choices(LeadReminder::TYPES),
+            'followUpOutcomes' => $this->choices(LeadReminder::OUTCOMES),
+            ...$this->outgoingMail($presented, $presented['details']),
             ...$this->emailLibrary($request),
         ]);
     }
@@ -167,11 +178,15 @@ class LeadController extends Controller
         return back()->with('success', 'Information removed.');
     }
 
-    public function edit(Lead $lead): Response
+    public function edit(Request $request, Lead $lead): Response
     {
+        $detail = $this->detail($lead);
+        $presented = $this->present($detail, true);
+
         return Inertia::render('Admin/Leads/Form', [
-            'lead' => $this->present($this->detail($lead), true),
-            'details' => $this->details($lead),
+            'lead' => $presented,
+            'details' => $presented['details'],
+            'followUps' => $this->formReminders($detail),
             'today' => now()->toDateString(),
             'sources' => $this->choices(Lead::SOURCES),
             'statuses' => $this->choices(Lead::STATUSES),
@@ -180,6 +195,11 @@ class LeadController extends Controller
             'contractors' => $this->contractors(),
             'phoneTypes' => Contractor::PHONE_TYPES,
             'projects' => $this->projects(),
+            'followUpKinds' => $this->choices(LeadReminder::KINDS),
+            'followUpTypes' => $this->choices(LeadReminder::TYPES),
+            'followUpOutcomes' => $this->choices(LeadReminder::OUTCOMES),
+            ...$this->outgoingMail($presented, $presented['details']),
+            ...$this->emailLibrary($request),
         ]);
     }
 
@@ -188,6 +208,7 @@ class LeadController extends Controller
         $data = $this->validated($request);
         $lead->update($this->fields($data));
         $this->syncDetails($lead, $data['details'] ?? null);
+        $this->syncFollowUps($lead, $data['follow_ups'] ?? null, $request->user()?->id);
 
         return redirect()
             ->route('admin.leads.show', $lead)
@@ -208,6 +229,24 @@ class LeadController extends Controller
      */
     private function validated(Request $request): array
     {
+        $followUps = $request->input('follow_ups');
+
+        if (is_array($followUps)) {
+            $request->merge([
+                'follow_ups' => array_map(function (mixed $row): array {
+                    $row = is_array($row) ? $row : [];
+
+                    foreach (['type', 'subject', 'outcome', 'note', 'next_on'] as $key) {
+                        if (trim((string) ($row[$key] ?? '')) === '') {
+                            $row[$key] = null;
+                        }
+                    }
+
+                    return $row;
+                }, $followUps),
+            ]);
+        }
+
         $data = $request->validate([
             'lead_sender_id' => ['required', 'integer', 'exists:lead_senders,id'],
             'party_role' => ['nullable', Rule::in([Contractor::ROLE_CONTRACTOR, Contractor::ROLE_SUBCONTRACTOR])],
@@ -237,6 +276,14 @@ class LeadController extends Controller
             'details' => ['nullable', 'array'],
             'details.*.label' => ['required', 'string', 'max:255'],
             'details.*.value' => ['required', 'string', 'max:2000'],
+            'follow_ups' => ['nullable', 'array'],
+            'follow_ups.*.date' => ['required', 'date'],
+            'follow_ups.*.kind' => ['nullable', 'string', Rule::in(array_keys(LeadReminder::KINDS))],
+            'follow_ups.*.type' => ['nullable', 'string', Rule::in(array_keys(LeadReminder::TYPES))],
+            'follow_ups.*.subject' => ['nullable', 'string', 'max:255'],
+            'follow_ups.*.outcome' => ['nullable', 'string', Rule::in(array_keys(LeadReminder::OUTCOMES))],
+            'follow_ups.*.note' => ['nullable', 'string', 'max:2000'],
+            'follow_ups.*.next_on' => ['nullable', 'date'],
         ]);
 
         if (isset($data['details'])) {
@@ -501,6 +548,7 @@ class LeadController extends Controller
             $payload['message'] = $row->message;
             $payload['notes'] = $row->notes;
             $payload['details'] = $this->details(Lead::query()->find($row->id) ?? new Lead);
+            $payload['reminders'] = $this->remindersFrom($row);
         }
 
         return $payload;
@@ -593,18 +641,197 @@ class LeadController extends Controller
         return $checked;
     }
 
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function remindersFrom(object $row): array
+    {
+        if ($row instanceof LeadForm) {
+            return $this->presentReminders(UserViews::json($row->reminders));
+        }
+
+        if ($row instanceof Lead && $row->exists) {
+            return $this->reminders($row);
+        }
+
+        return [];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
     private function reminders(Lead $lead): array
     {
-        return $lead->reminders()
-            ->get()
-            ->map(fn (LeadReminder $reminder): array => [
-                'uuid' => $reminder->uuid,
-                'kind' => $reminder->kind,
-                'kind_label' => LeadReminder::KINDS[$reminder->kind] ?? $reminder->kind,
-                'note' => $reminder->note,
-                'remind_at' => $reminder->remind_at?->format('Y-m-d\TH:i'),
-            ])
-            ->all();
+        return $this->presentReminders(
+            $lead->reminders()
+                ->get()
+                ->map(fn (LeadReminder $reminder): array => [
+                    'uuid' => $reminder->uuid,
+                    'kind' => $reminder->kind,
+                    'date' => $reminder->remind_at?->format('Y-m-d'),
+                    'type' => $reminder->follow_up_type,
+                    'subject' => $reminder->subject,
+                    'outcome' => $reminder->outcome,
+                    'note' => $reminder->note,
+                    'next_on' => $reminder->next_on?->format('Y-m-d'),
+                    'remind_at' => $reminder->remind_at?->format('Y-m-d\TH:i'),
+                ])
+                ->all()
+        );
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function presentReminders(array $rows): array
+    {
+        usort($rows, function (array $left, array $right): int {
+            return [($left['date'] ?? ''), ($left['uuid'] ?? '')] <=> [($right['date'] ?? ''), ($right['uuid'] ?? '')];
+        });
+
+        return array_map(function (array $row): array {
+            $kind = (string) ($row['kind'] ?? 'follow_up');
+            $type = trim((string) ($row['type'] ?? ''));
+            $outcome = trim((string) ($row['outcome'] ?? ''));
+            $date = trim((string) ($row['date'] ?? ''));
+            $remindAt = trim((string) ($row['remind_at'] ?? ''));
+
+            if ($date === '' && $remindAt !== '') {
+                $date = substr($remindAt, 0, 10);
+            }
+
+            return [
+                'uuid' => $row['uuid'] ?? null,
+                'kind' => $kind,
+                'kind_label' => LeadReminder::KINDS[$kind] ?? $kind,
+                'date' => $date,
+                'type' => $type !== '' ? $type : null,
+                'type_label' => LeadReminder::TYPES[$type] ?? (LeadReminder::KINDS[$kind] ?? $kind),
+                'subject' => ($row['subject'] ?? null) !== '' ? ($row['subject'] ?? null) : null,
+                'outcome' => $outcome !== '' ? $outcome : null,
+                'outcome_label' => LeadReminder::OUTCOMES[$outcome] ?? null,
+                'note' => ($row['note'] ?? null) !== '' ? ($row['note'] ?? null) : null,
+                'next_on' => trim((string) ($row['next_on'] ?? '')) !== '' ? $row['next_on'] : null,
+                'remind_at' => $remindAt !== '' ? $remindAt : ($date !== '' ? $date.'T00:00' : null),
+            ];
+        }, array_values($rows));
+    }
+
+    /**
+     * @return list<array{date: string, kind: string, type: string, subject: string, outcome: string, note: string, next_on: string}>
+     */
+    private function formReminders(object $row): array
+    {
+        return array_map(fn (array $item): array => [
+            'date' => (string) ($item['date'] ?? ''),
+            'kind' => (string) ($item['kind'] ?? 'follow_up'),
+            'type' => (string) ($item['type'] ?? ''),
+            'subject' => (string) ($item['subject'] ?? ''),
+            'outcome' => (string) ($item['outcome'] ?? ''),
+            'note' => (string) ($item['note'] ?? ''),
+            'next_on' => (string) ($item['next_on'] ?? ''),
+        ], $this->remindersFrom($row));
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function followUpRow(array $data, ?int $userId): array
+    {
+        $text = function (string $key) use ($data): ?string {
+            $value = trim((string) ($data[$key] ?? ''));
+
+            return $value === '' ? null : $value;
+        };
+
+        return [
+            'user_id' => $userId,
+            'kind' => array_key_exists((string) ($data['kind'] ?? ''), LeadReminder::KINDS) ? $data['kind'] : 'follow_up',
+            'follow_up_type' => $text('type'),
+            'subject' => $text('subject'),
+            'outcome' => $text('outcome'),
+            'note' => $text('note'),
+            'remind_at' => $data['date'],
+            'next_on' => $text('next_on'),
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>|null  $rows
+     */
+    private function syncFollowUps(Lead $lead, ?array $rows, ?int $userId): void
+    {
+        if ($rows === null) {
+            return;
+        }
+
+        $lead->reminders()->delete();
+
+        foreach (array_values($rows) as $row) {
+            $lead->reminders()->create($this->followUpRow($row, $userId));
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $lead
+     * @param  list<array<string, mixed>>  $details
+     * @return array{mailTo: string, mailCc: string}
+     */
+    private function outgoingMail(array $lead, array $details): array
+    {
+        $to = trim((string) ($lead['email'] ?? ''));
+        $copies = [];
+        $seen = [];
+        $add = function (?string $value) use (&$copies, &$seen, $to): void {
+            foreach ($this->mailAddresses($value) as $address) {
+                if (isset($seen[$address])) {
+                    continue;
+                }
+
+                if ($to !== '' && str_contains(mb_strtolower($to), $address)) {
+                    continue;
+                }
+
+                $seen[$address] = true;
+                $copies[] = $address;
+            }
+        };
+
+        $add(isset($lead['email_cc']) ? (string) $lead['email_cc'] : null);
+
+        foreach ($details as $detail) {
+            $label = (string) ($detail['label'] ?? '');
+            $value = trim((string) ($detail['value'] ?? ''));
+
+            if (LeadDetail::isEmailLabel($label) || filter_var($value, FILTER_VALIDATE_EMAIL)) {
+                $add($value);
+            }
+        }
+
+        if ($to === '' && $copies !== []) {
+            $to = array_shift($copies);
+        }
+
+        return [
+            'mailTo' => $to,
+            'mailCc' => implode(', ', $copies),
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function mailAddresses(?string $value): array
+    {
+        if ($value === null || trim($value) === '') {
+            return [];
+        }
+
+        preg_match_all('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $value, $matches);
+
+        return array_values(array_unique(array_map(fn (string $address): string => mb_strtolower($address), $matches[0] ?? [])));
     }
 
     /**

@@ -40,6 +40,10 @@ type Props = {
     leads: Paginator & { data: LeadRow[] };
 };
 
+function clip(value?: string | null): string {
+    return value?.trim() ? value : '—';
+}
+
 function received(value: string): string {
     if (!value) {
         return '';
@@ -158,42 +162,65 @@ export default function Index({ filters, statuses, leads }: Props) {
                                     </article>
                                 ))}
                             </div>
-                            <div className="hidden overflow-x-auto lg:block">
-                                <table className="w-full text-sm">
+                            <div className="hidden lg:block">
+                                <table className="w-full table-fixed text-sm">
+                                    <colgroup>
+                                        <col className="w-[8.25rem]" />
+                                        <col />
+                                        <col />
+                                        <col className="w-[12%]" />
+                                        <col className="w-[9rem]" />
+                                        <col />
+                                        <col className="w-[11.75rem]" />
+                                        <col className="w-[12%]" />
+                                        <col className="w-[6.75rem]" />
+                                    </colgroup>
                                     <thead>
                                         <tr className="border-b text-left text-muted-foreground">
-                                            <th className="px-3 py-2 font-medium">Received</th>
-                                            <th className="px-3 py-2 font-medium">Sent by</th>
-                                            <th className="px-3 py-2 font-medium">Company</th>
-                                            <th className="px-3 py-2 font-medium">Contact</th>
-                                            <th className="px-3 py-2 font-medium">Phone</th>
-                                            <th className="px-3 py-2 font-medium">Job</th>
-                                            <th className="px-3 py-2 font-medium">Status</th>
-                                            <th className="px-3 py-2 font-medium">Project</th>
-                                            <th className="px-3 py-2 text-right font-medium">Actions</th>
+                                            <th className="whitespace-nowrap px-2 py-2 font-medium">Received</th>
+                                            <th className="whitespace-nowrap px-2 py-2 font-medium">Sent by</th>
+                                            <th className="whitespace-nowrap px-2 py-2 font-medium">Company</th>
+                                            <th className="whitespace-nowrap px-2 py-2 font-medium">Contact</th>
+                                            <th className="whitespace-nowrap px-2 py-2 font-medium">Phone</th>
+                                            <th className="whitespace-nowrap px-2 py-2 font-medium">Job</th>
+                                            <th className="whitespace-nowrap px-2 py-2 font-medium">Status</th>
+                                            <th className="whitespace-nowrap px-2 py-2 font-medium">Project</th>
+                                            <th className="whitespace-nowrap px-1 py-2 text-right font-medium">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {leads.data.length === 0 ? (
                                             <tr>
-                                                <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">No leads yet.</td>
+                                                <td colSpan={9} className="px-2 py-8 text-center text-muted-foreground">No leads yet.</td>
                                             </tr>
                                         ) : leads.data.map((lead) => (
                                             <tr key={lead.uuid} className="border-b last:border-0">
-                                                <td className="whitespace-nowrap px-3 py-3">{received(lead.received_on)}</td>
-                                                <td className="px-3 py-3 font-medium">{lead.sender_name || '—'}</td>
-                                                <td className="px-3 py-3 text-muted-foreground">{lead.company_name || '—'}</td>
-                                                <td className="px-3 py-3">{lead.contact_name || '—'}</td>
-                                                <td className="whitespace-nowrap px-3 py-3">{lead.phone || '—'}</td>
-                                                <td className="px-3 py-3">{lead.job_name || '—'}</td>
-                                                <td className="px-3 py-3">{lead.status_label}</td>
-                                                <td className="px-3 py-3">
+                                                <td className="overflow-hidden whitespace-nowrap px-2 py-2">{received(lead.received_on)}</td>
+                                                <td className="max-w-0 px-2 py-2 font-medium">
+                                                    <span className="block truncate" title={lead.sender_name || undefined}>{clip(lead.sender_name)}</span>
+                                                </td>
+                                                <td className="max-w-0 px-2 py-2 text-muted-foreground">
+                                                    <span className="block truncate" title={lead.company_name || undefined}>{clip(lead.company_name)}</span>
+                                                </td>
+                                                <td className="max-w-0 px-2 py-2">
+                                                    <span className="block truncate" title={lead.contact_name || undefined}>{clip(lead.contact_name)}</span>
+                                                </td>
+                                                <td className="overflow-hidden whitespace-nowrap px-2 py-2">
+                                                    <span className="block truncate" title={lead.phone || undefined}>{clip(lead.phone)}</span>
+                                                </td>
+                                                <td className="max-w-0 px-2 py-2">
+                                                    <span className="block truncate" title={lead.job_name || undefined}>{clip(lead.job_name)}</span>
+                                                </td>
+                                                <td className="overflow-hidden whitespace-nowrap px-2 py-2">
+                                                    <span className="block truncate" title={lead.status_label}>{lead.status_label}</span>
+                                                </td>
+                                                <td className="max-w-0 px-2 py-2">
                                                     {lead.project_uuid ? (
-                                                        <Link href={route('admin.projects.show', lead.project_uuid)} className="underline-offset-4 hover:underline">{lead.project_name}</Link>
+                                                        <Link href={route('admin.projects.show', lead.project_uuid)} className="block truncate underline-offset-4 hover:underline" title={lead.project_name || undefined}>{clip(lead.project_name)}</Link>
                                                     ) : '—'}
                                                 </td>
-                                                <td className="px-3 py-3">
-                                                    <div className="flex justify-end gap-1">
+                                                <td className="whitespace-nowrap px-1 py-1">
+                                                    <div className="flex justify-end">
                                                         <ActionHint hint="View">
                                                             <Button variant="ghost" size="icon" asChild>
                                                                 <Link href={route('admin.leads.show', lead.uuid)}><EyeIcon className="size-4" /></Link>

@@ -568,7 +568,7 @@ export default function Index({
         return {
             saved: true,
             to: composeParams.get('to') ?? '',
-            cc: '',
+            cc: composeParams.get('cc') ?? '',
             bcc: '',
             subject: composeTemplate?.subject ?? '',
             body: composeTemplate?.body ?? '',
@@ -623,7 +623,7 @@ export default function Index({
         setDraft({
             saved: true,
             to: params.get('to') ?? '',
-            cc: '',
+            cc: params.get('cc') ?? '',
             bcc: '',
             subject: template?.subject ?? '',
             body: template?.body ?? '',

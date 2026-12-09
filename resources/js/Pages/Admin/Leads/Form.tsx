@@ -8,9 +8,11 @@ import PhoneInput from '@/Components/PhoneInput';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
+import LeadMailList from '@/Pages/Admin/Leads/LeadMailList';
+import type { LeadEmailTemplate } from '@/Pages/Admin/Leads/MailPicker';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, router, useForm } from '@inertiajs/react';
-import { ArrowLeftIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { ArrowLeftIcon, BellIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, MailIcon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 type Choice = { value: string; label: string };
@@ -63,9 +65,26 @@ type Props = {
     phoneTypes: string[];
     projects: ProjectChoice[];
     details?: { label: string; value: string }[];
+    followUps?: FollowUpRow[];
+    followUpKinds?: Choice[];
+    followUpTypes?: Choice[];
+    followUpOutcomes?: Choice[];
+    emailTemplates?: LeadEmailTemplate[];
+    mailTo?: string;
+    mailCc?: string;
 };
 
 type DetailRow = { label: string; value: string };
+
+type FollowUpRow = {
+    date: string;
+    kind: string;
+    type: string;
+    subject: string;
+    outcome: string;
+    note: string;
+    next_on: string;
+};
 
 const detailSuggestions = ['Final bid email'];
 
@@ -110,7 +129,17 @@ function roleLabel(role?: string | null): string {
 const fieldClass = 'h-11 w-full';
 const areaClass = 'min-h-28 w-full rounded-md border-input bg-background text-foreground shadow-sm placeholder:text-muted-foreground focus:border-ring focus:ring-ring';
 
-export default function Form({ lead, today, sources, statuses, partyRoles, senders, contractors, phoneTypes, projects, details = [] }: Props) {
+const emptyFollowUp = (): FollowUpRow => ({
+    date: '',
+    kind: 'follow_up',
+    type: 'phone',
+    subject: '',
+    outcome: '',
+    note: '',
+    next_on: '',
+});
+
+export default function Form({ lead, today, sources, statuses, partyRoles, senders, contractors, phoneTypes, projects, details = [], followUps = [], followUpKinds = [], followUpTypes = [], followUpOutcomes = [], emailTemplates = [], mailTo = '', mailCc = '' }: Props) {
     const editing = lead !== null;
     const form = useForm({
         lead_sender_id: lead?.lead_sender_id ? String(lead.lead_sender_id) : '',
@@ -139,6 +168,15 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
         received_on: lead?.received_on ?? today,
         project_id: lead?.project_id ? String(lead.project_id) : '',
         details: details.map((detail): DetailRow => ({ label: detail.label, value: detail.value })),
+        follow_ups: followUps.map((row): FollowUpRow => ({
+            date: row.date ?? '',
+            kind: row.kind || 'follow_up',
+            type: row.type || 'phone',
+            subject: row.subject ?? '',
+            outcome: row.outcome ?? '',
+            note: row.note ?? '',
+            next_on: row.next_on ?? '',
+        })),
     });
     const errors = form.errors as Record<string, string | undefined>;
     const cancelHref = lead ? route('admin.leads.show', lead.uuid) : route('admin.leads.index');
@@ -147,6 +185,7 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
     const [contractorDraft, setContractorDraft] = useState<ContractorDraft>(() => emptyContractorDraft(form.data.party_role));
     const [contractorErrors, setContractorErrors] = useState<Record<string, string>>({});
     const selectedContractor = contractors.find((item) => String(item.id) === form.data.contractor_id);
+    const canCompose = Boolean(usePage().props.can?.viewMailbox);
 
     const applyContractor = (contractorId: string, option?: ContractorChoice) => {
         if (contractorId === '') {
@@ -262,6 +301,17 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
             details: data.details
                 .map((detail) => ({ label: detail.label.trim(), value: detail.value.trim() }))
                 .filter((detail) => detail.label !== '' || detail.value !== ''),
+            follow_ups: data.follow_ups
+                .map((row) => ({
+                    date: row.date,
+                    kind: row.kind || 'follow_up',
+                    type: row.type || null,
+                    subject: row.subject.trim() || null,
+                    outcome: row.outcome || null,
+                    note: row.note.trim() || null,
+                    next_on: row.next_on || null,
+                }))
+                .filter((row) => row.date !== '' || row.subject || row.note || row.next_on || row.outcome),
         }));
         const options = { onError: () => requestAnimationFrame(() => document.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })) };
         if (lead) {
@@ -467,6 +517,64 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                                 <MenuSelect id="project_id" value={form.data.project_id} placeholder="No project yet" options={projects.map((project) => ({ value: String(project.id), label: project.label }))} onChange={(projectId) => form.setData('project_id', projectId)} />
                                 <InputError message={errors.project_id} />
                             </div>
+                        </div>
+                    </FormSection>
+                    {lead ? (
+                        <FormSection title="Send email" description="Choose a template. The message opens in the mailbox with this lead’s To, Cc, and the letter filled in. You can change the text before sending." icon={MailIcon} tone="sky">
+                            <LeadMailList leadUuid={lead.uuid} templates={emailTemplates} mailTo={mailTo || lead.email} mailCc={mailCc} canCompose={canCompose} />
+                        </FormSection>
+                    ) : null}
+                    <FormSection title="Reminders" description="Add each follow-up or reminder for this lead. A lead can have as many as you need." icon={BellIcon} tone="amber">
+                        <div className="space-y-3">
+                            {form.data.follow_ups.map((row, index) => (
+                                <div key={index} className="grid gap-3 rounded-lg border border-border bg-background p-3 lg:grid-cols-12 lg:items-end">
+                                    <div className="space-y-2 lg:col-span-3">
+                                        <InputLabel htmlFor={`follow-up-date-${index}`} value="Date" />
+                                        <TextInput id={`follow-up-date-${index}`} type="date" value={row.date} className={fieldClass} onChange={(event) => form.setData('follow_ups', form.data.follow_ups.map((item, itemIndex) => itemIndex === index ? { ...item, date: event.target.value } : item))} />
+                                        <InputError message={errors[`follow_ups.${index}.date`]} />
+                                    </div>
+                                    <div className="space-y-2 lg:col-span-3">
+                                        <InputLabel htmlFor={`follow-up-kind-${index}`} value="Kind" />
+                                        <MenuSelect id={`follow-up-kind-${index}`} value={row.kind} options={followUpKinds} onChange={(kind) => form.setData('follow_ups', form.data.follow_ups.map((item, itemIndex) => itemIndex === index ? { ...item, kind } : item))} />
+                                        <InputError message={errors[`follow_ups.${index}.kind`]} />
+                                    </div>
+                                    <div className="space-y-2 lg:col-span-3">
+                                        <InputLabel htmlFor={`follow-up-type-${index}`} value="Type" />
+                                        <MenuSelect id={`follow-up-type-${index}`} value={row.type} options={followUpTypes} onChange={(type) => form.setData('follow_ups', form.data.follow_ups.map((item, itemIndex) => itemIndex === index ? { ...item, type } : item))} />
+                                        <InputError message={errors[`follow_ups.${index}.type`]} />
+                                    </div>
+                                    <div className="space-y-2 lg:col-span-3">
+                                        <InputLabel htmlFor={`follow-up-next-${index}`} value="Next date" />
+                                        <TextInput id={`follow-up-next-${index}`} type="date" value={row.next_on} className={fieldClass} onChange={(event) => form.setData('follow_ups', form.data.follow_ups.map((item, itemIndex) => itemIndex === index ? { ...item, next_on: event.target.value } : item))} />
+                                        <InputError message={errors[`follow_ups.${index}.next_on`]} />
+                                    </div>
+                                    <div className="space-y-2 lg:col-span-4">
+                                        <InputLabel htmlFor={`follow-up-subject-${index}`} value="Subject" />
+                                        <TextInput id={`follow-up-subject-${index}`} value={row.subject} className={fieldClass} onChange={(event) => form.setData('follow_ups', form.data.follow_ups.map((item, itemIndex) => itemIndex === index ? { ...item, subject: event.target.value } : item))} />
+                                        <InputError message={errors[`follow_ups.${index}.subject`]} />
+                                    </div>
+                                    <div className="space-y-2 lg:col-span-4">
+                                        <InputLabel htmlFor={`follow-up-outcome-${index}`} value="Outcome" />
+                                        <MenuSelect id={`follow-up-outcome-${index}`} value={row.outcome} placeholder="No outcome yet" options={[{ value: '', label: 'No outcome yet' }, ...followUpOutcomes]} onChange={(outcome) => form.setData('follow_ups', form.data.follow_ups.map((item, itemIndex) => itemIndex === index ? { ...item, outcome } : item))} />
+                                        <InputError message={errors[`follow_ups.${index}.outcome`]} />
+                                    </div>
+                                    <div className="space-y-2 lg:col-span-4">
+                                        <InputLabel htmlFor={`follow-up-note-${index}`} value="Note" />
+                                        <TextInput id={`follow-up-note-${index}`} value={row.note} className={fieldClass} onChange={(event) => form.setData('follow_ups', form.data.follow_ups.map((item, itemIndex) => itemIndex === index ? { ...item, note: event.target.value } : item))} />
+                                        <InputError message={errors[`follow_ups.${index}.note`]} />
+                                    </div>
+                                    <div className="lg:col-span-12">
+                                        <Button type="button" variant="outline" onClick={() => form.setData('follow_ups', form.data.follow_ups.filter((_, itemIndex) => itemIndex !== index))}>
+                                            <Trash2Icon className="size-4" />
+                                            Remove
+                                        </Button>
+                                    </div>
+                                </div>
+                            ))}
+                            <Button type="button" variant="outline" onClick={() => form.setData('follow_ups', [...form.data.follow_ups, emptyFollowUp()])}>
+                                <PlusIcon className="size-4" />
+                                Add reminder
+                            </Button>
                         </div>
                     </FormSection>
                     <FormSection title="Important information" description="Save each fact on its own line. Add the email that should receive the final bid, and any other detail this lead needs later." icon={BookmarkIcon} tone="violet">
