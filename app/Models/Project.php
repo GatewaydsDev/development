@@ -37,6 +37,7 @@ class Project extends Model
         'project_number',
         'name',
         'assigned_to',
+        'project_manager_id',
         'created_by',
         'service_type',
         'project_status_id',
@@ -216,6 +217,11 @@ class Project extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    public function projectManager(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'project_manager_id');
     }
 
     public function creator(): BelongsTo

@@ -290,6 +290,10 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                     label="Assigned to"
                                     value={project.assignee?.name}
                                 />
+                                <DetailItem
+                                    label="Project manager"
+                                    value={project.project_manager?.name ?? 'Unassigned'}
+                                />
                                 {options.can.viewPrices && (
                                     <div className="md:col-span-2 xl:col-span-4">
                                         <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">

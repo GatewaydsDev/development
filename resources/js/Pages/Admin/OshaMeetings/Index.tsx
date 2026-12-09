@@ -71,7 +71,12 @@ function CrewTree({ people }: { people: { name: string; position?: string | null
                     <tbody>
                         {employees.map((person, index) => (
                             <tr key={`${person.name}-${index}`}>
-                                <td className="border-0 bg-transparent py-1 pr-2 align-top break-words">{person.name}</td>
+                                <td className="border-0 bg-transparent py-1 pr-2 align-top break-words">
+                                    <span className="mr-1 font-mono text-emerald-700/80 dark:text-emerald-300/80" aria-hidden="true">
+                                        {index === employees.length - 1 ? '└─' : '├─'}
+                                    </span>
+                                    {person.name}
+                                </td>
                                 <td className="border-0 bg-transparent px-2 py-1 align-top break-words text-muted-foreground">{person.position || '—'}</td>
                                 <td className="border-0 bg-transparent py-1 align-top break-words text-muted-foreground">
                                     {person.skills && person.skills.length > 0 ? person.skills.join(', ') : '—'}

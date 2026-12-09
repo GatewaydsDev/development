@@ -13,6 +13,7 @@ use App\Models\UserLevel;
 use App\Models\WorkScheduleListing;
 use App\Support\CrewAssignments;
 use App\Support\EmployeeAccess;
+use App\Support\ProjectAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -34,10 +35,15 @@ class EmployeeWorkScheduleController extends Controller
         $date = $this->dateQuery($request->query('date')) ?? now()->toDateString();
         $search = trim((string) $request->query('search', ''));
         $status = $this->statusQuery($request->query('status'));
+        $manager = (int) $request->query('project_manager', 0);
 
         $schedules = EmployeeAccess::scopeVisibleScheduleListings(WorkScheduleListing::query(), $user)
             ->covering($date)
             ->when($status, fn ($query) => $query->where('status', $status))
+            ->when($manager > 0, fn ($query) => $query->whereIn(
+                'project_id',
+                Project::query()->where('project_manager_id', $manager)->select('id'),
+            ))
             ->tap(fn ($query) => $this->applyListingSearch($query, $search))
             ->orderByRaw('foreman_name IS NULL')
             ->orderBy('foreman_name')
@@ -65,18 +71,40 @@ class EmployeeWorkScheduleController extends Controller
                     ->all(),
             ]);
 
-        $schedules->through(fn (WorkScheduleListing $listing): array => [
-            ...$this->listingPayload($listing),
-            'daily_tasks' => $dailyTasks->get($listing->id, []),
-        ]);
+        $projectManagers = Project::query()
+            ->whereIn('id', $schedules->getCollection()->pluck('project_id')->filter()->unique())
+            ->with('projectManager:id,name')
+            ->get(['id', 'project_manager_id'])
+            ->keyBy('id');
+
+        $schedules->through(function (WorkScheduleListing $listing) use ($dailyTasks, $projectManagers): array {
+            $payload = [
+                ...$this->listingPayload($listing),
+                'daily_tasks' => $dailyTasks->get($listing->id, []),
+            ];
+            $manager = $projectManagers->get($listing->project_id)?->projectManager;
+
+            if (is_array($payload['project'])) {
+                $payload['project']['project_manager'] = $manager
+                    ? [
+                        'id' => $manager->id,
+                        'name' => $manager->name,
+                    ]
+                    : null;
+            }
+
+            return $payload;
+        });
 
         return Inertia::render('Admin/EmployeeSchedules/Index', [
             'filters' => [
                 'date' => $date,
                 'search' => $search,
                 'status' => $status ?? '',
+                'project_manager' => $manager > 0 ? (string) $manager : '',
             ],
             'statuses' => $this->statusOptions(),
+            'projectManagers' => User::projectManagerOptions(),
             'schedules' => $schedules,
             'roleOptions' => EmployeeAccess::canUpdate($user) ? $this->roleOptions() : null,
             'can' => $this->abilities($user),
@@ -688,7 +716,10 @@ class EmployeeWorkScheduleController extends Controller
                 ->orWhere('project_number', 'like', "%{$search}%")
                 ->orWhere('foreman_name', 'like', "%{$search}%")
                 ->orWhere('foreman_email', 'like', "%{$search}%")
-                ->orWhere('employees', 'like', "%{$search}%");
+                ->orWhere('employees', 'like', "%{$search}%")
+                ->orWhereIn('project_id', Project::query()
+                    ->select('projects.id')
+                    ->whereIn('project_manager_id', User::query()->where('name', 'like', "%{$search}%")->select('id')));
         });
     }
 
@@ -734,6 +765,7 @@ class EmployeeWorkScheduleController extends Controller
             'create' => EmployeeAccess::canCreate($user),
             'update' => EmployeeAccess::canUpdate($user),
             'delete' => EmployeeAccess::canDelete($user),
+            'assignProjectManager' => ProjectAccess::canUpdate($user),
         ];
     }
 

@@ -1092,29 +1092,28 @@ export default function Index({
                                                             : 'hover:bg-muted',
                                                     )}
                                                 >
-                                                    <p className="flex items-center gap-2 break-words text-foreground">
+                                                    <p className="flex items-start gap-2 break-words text-sm font-semibold leading-snug text-foreground">
                                                         {folder === 'drafts' ? (
-                                                            <FilePenLineIcon className="size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+                                                            <FilePenLineIcon className="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
                                                         ) : folder === 'sent' ? (
-                                                            <SendIcon className="size-3.5 shrink-0 text-sky-600" />
+                                                            <SendIcon className="mt-0.5 size-3.5 shrink-0 text-sky-600" />
                                                         ) : item.is_read ? (
-                                                            <MailOpenIcon className="size-3.5 shrink-0 text-emerald-600" />
+                                                            <MailOpenIcon className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
                                                         ) : (
-                                                            <MailIcon className="size-3.5 shrink-0 text-sky-700 dark:text-sky-300" />
+                                                            <MailIcon className="mt-0.5 size-3.5 shrink-0 text-sky-700 dark:text-sky-300" />
                                                         )}
-                                                        <span className={folder === 'inbox' && !item.is_read ? 'font-semibold' : 'font-medium'}>
+                                                        <span>
                                                             {item.subject || t('noSubject')}
                                                         </span>
                                                         {item.has_attachments ? (
-                                                            <PaperclipIcon className="size-3.5 shrink-0" aria-label={t('attachments')} />
+                                                            <PaperclipIcon className="mt-0.5 size-3.5 shrink-0" aria-label={t('attachments')} />
                                                         ) : null}
                                                     </p>
-                                                    <p className="break-all text-sm text-muted-foreground">
-                                                        {folder === 'sent' || folder === 'drafts' ? (Array.isArray(item.to) ? item.to : []).join(', ') : item.from}
-                                                    </p>
-                                                    <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-                                                        {item.preview}
-                                                    </p>
+                                                    {item.preview ? (
+                                                        <p className="mt-1 line-clamp-4 text-sm leading-snug text-foreground/80">
+                                                            {item.preview}
+                                                        </p>
+                                                    ) : null}
                                                     <p className="mt-1 text-xs text-muted-foreground">
                                                         {formatWhen(folder === 'sent' ? item.sent_at : item.received_at)}
                                                     </p>

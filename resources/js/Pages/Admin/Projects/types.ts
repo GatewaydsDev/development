@@ -50,6 +50,10 @@ export type ProjectOptions = {
         id: number;
         name: string;
     }>;
+    projectManagers: Array<{
+        id: number;
+        name: string;
+    }>;
     accessUsers?: Array<{
         id: number;
         name: string;
@@ -242,6 +246,10 @@ export type ProjectPayload = {
         id: number;
         name: string;
     } | null;
+    project_manager?: {
+        id: number;
+        name: string;
+    } | null;
     access_users?: Array<{
         id: number;
         name: string;
@@ -359,6 +367,7 @@ export type ProjectFormData = {
     name: string;
     project_number: string;
     assigned_to: string;
+    project_manager_id: string;
     status_id: string;
     priority: string;
     site_address_line_1: string;
@@ -500,6 +509,9 @@ export function projectToFormData(
         project_number:
             project?.project_number ?? options?.nextProjectNumber ?? '',
         assigned_to: project?.assignee ? String(project.assignee.id) : '',
+        project_manager_id: project?.project_manager
+            ? String(project.project_manager.id)
+            : '',
         status_id: project?.status_id
             ? String(project.status_id)
             : defaultStatusId(options),

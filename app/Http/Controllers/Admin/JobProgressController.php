@@ -37,7 +37,8 @@ class JobProgressController extends Controller
 
         $schedules = JobProgressAccess::visibleTo($user, EmployeeWorkSchedule::query())
             ->with([
-                'project:id,uuid,name,project_number',
+                'project:id,uuid,name,project_number,project_manager_id',
+                'project.projectManager:id,name',
                 'foreman:id,name',
                 'dailyTasks' => fn ($query) => $query->active()->ordered(),
             ])
@@ -64,7 +65,8 @@ class JobProgressController extends Controller
         abort_unless(JobProgressAccess::canView($user, $schedule), 403);
 
         $schedule->load([
-            'project:id,uuid,name,project_number,client_company_id',
+            'project:id,uuid,name,project_number,client_company_id,project_manager_id',
+            'project.projectManager:id,name',
             'foreman:id,name',
             'competentPerson:id,first_name,last_name',
             'qualityControl:id,first_name,last_name',
@@ -330,7 +332,8 @@ class JobProgressController extends Controller
     {
         $user = $this->actor($request);
         $schedule = $report->schedule()->with([
-            'project:id,uuid,name,project_number,client_company_id',
+            'project:id,uuid,name,project_number,client_company_id,project_manager_id',
+            'project.projectManager:id,name',
             'foreman:id,name',
             'qualityControl:id,first_name,last_name',
         ])->firstOrFail();
@@ -405,6 +408,7 @@ class JobProgressController extends Controller
                 'project_number' => $schedule->project->project_number,
             ] : null,
             'foreman' => $schedule->foreman?->name,
+            'project_manager' => $schedule->project?->projectManager?->name,
         ];
     }
 

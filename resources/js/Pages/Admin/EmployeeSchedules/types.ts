@@ -4,6 +4,10 @@ export type ScheduleProject = {
     name: string;
     project_number: string | null;
     address?: string | null;
+    project_manager?: {
+        id: number;
+        name: string;
+    } | null;
 };
 
 export type SchedulePerson = {

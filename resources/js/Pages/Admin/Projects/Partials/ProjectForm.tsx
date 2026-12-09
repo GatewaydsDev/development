@@ -152,6 +152,7 @@ function projectSchema(options: ProjectOptions, canEditCoreFields: boolean) {
                 : z.string(),
             project_number: z.string().trim().max(255),
             assigned_to: z.string(),
+            project_manager_id: z.string(),
             status_id: z.string().trim().min(1, 'Select a status.'),
             priority: z
                 .string()
@@ -1278,6 +1279,41 @@ export default function ProjectForm({
                                         setData('assigned_to', assigneeId)
                                     }
                                 />
+                            )}
+                            {canEditCoreFields && (
+                                <div className="flex flex-col gap-2">
+                                    <InputLabel
+                                        htmlFor="project-manager"
+                                        value="Project manager"
+                                        className={labelClassName}
+                                    />
+                                    <select
+                                        id="project-manager"
+                                        value={data.project_manager_id}
+                                        onChange={(event) =>
+                                            setData(
+                                                'project_manager_id',
+                                                event.target.value,
+                                            )
+                                        }
+                                        className={`${inputClassName} rounded-md border px-3`}
+                                    >
+                                        <option value="">Unassigned</option>
+                                        {(options.projectManagers ?? []).map(
+                                            (manager) => (
+                                                <option
+                                                    key={manager.id}
+                                                    value={String(manager.id)}
+                                                >
+                                                    {manager.name}
+                                                </option>
+                                            ),
+                                        )}
+                                    </select>
+                                    <InputError
+                                        message={errors.project_manager_id}
+                                    />
+                                </div>
                             )}
                         </div>
 

@@ -141,6 +141,10 @@ export default function Report({
                                 value={formatDate(report.inspected_on)}
                             />
                             <Item label="Inspector" value={report.inspector} />
+                            <Item
+                                label="Project manager"
+                                value={job.project_manager ?? 'Unassigned'}
+                            />
                             <Item label="Foreman" value={job.foreman} />
                             <Item
                                 label="Quality control person"

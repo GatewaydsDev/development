@@ -40,6 +40,7 @@ type IndexProps = {
     filters: {
         search?: string;
         status?: string;
+        project_manager?: string;
         highlight?: string | null;
     };
     options: ProjectOptions;
@@ -99,6 +100,9 @@ export default function Index({
 }: IndexProps) {
     const [search, setSearch] = useState(filters.search ?? '');
     const [status, setStatus] = useState(filters.status ?? '');
+    const [projectManager, setProjectManager] = useState(
+        filters.project_manager ?? '',
+    );
     const highlightedProjectUuid = filters.highlight ?? null;
     const tableFrameRef = useRef<HTMLDivElement>(null);
     const tableBodyRef = useRef<HTMLDivElement>(null);
@@ -196,7 +200,7 @@ export default function Index({
 
         router.get(
             route('admin.projects.index'),
-            { search, status },
+            { search, status, project_manager: projectManager },
             {
                 preserveState: true,
                 replace: true,
@@ -207,6 +211,7 @@ export default function Index({
     const exportQuery = {
         search: search || undefined,
         status: status || undefined,
+        project_manager: projectManager || undefined,
     };
 
     const projectRowGridClassName =
@@ -300,7 +305,7 @@ export default function Index({
                             <div className="flex w-full flex-col gap-2 sm:w-auto">
                                 <form
                                     onSubmit={submit}
-                                    className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
+                                    className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap"
                                 >
                                     <ListSearchInput
                                         value={search}
@@ -308,12 +313,30 @@ export default function Index({
                                         onClear={() =>
                                             router.get(
                                                 route('admin.projects.index'),
-                                                { status },
+                                                {
+                                                    status,
+                                                    project_manager: projectManager,
+                                                },
                                                 { preserveState: true, replace: true },
                                             )
                                         }
-                                        placeholder="Search projects"
+                                        placeholder="Search name, number, or manager"
                                     />
+                                    <select
+                                        value={projectManager}
+                                        onChange={(event) =>
+                                            setProjectManager(event.target.value)
+                                        }
+                                        aria-label="Project manager"
+                                        className="h-11 w-full min-w-[12rem] rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto"
+                                    >
+                                        <option value="">All project managers</option>
+                                        {(options.projectManagers ?? []).map((manager) => (
+                                            <option key={manager.id} value={manager.id}>
+                                                {manager.name}
+                                            </option>
+                                        ))}
+                                    </select>
                                     <select
                                         value={status}
                                         onChange={(event) =>
@@ -478,6 +501,11 @@ export default function Index({
                                                 <p className="break-words text-sm text-muted-foreground xl:truncate">
                                                     {project.project_number ||
                                                         'No project number'}
+                                                </p>
+                                                <p className="break-words text-sm text-muted-foreground xl:truncate">
+                                                    Project manager:{' '}
+                                                    {project.project_manager?.name ||
+                                                        'Unassigned'}
                                                 </p>
                                             </div>
                                             <div className="min-w-0 text-sm text-muted-foreground">

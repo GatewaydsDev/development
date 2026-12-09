@@ -1471,6 +1471,9 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::patch('/projects/{project}', [ProjectController::class, 'update'])
             ->middleware('can:update-projects')
             ->name('projects.update');
+        Route::patch('/projects/{project}/project-manager', [ProjectController::class, 'updateProjectManager'])
+            ->middleware('can:update-projects')
+            ->name('projects.project-manager');
         Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])
             ->middleware('can:delete-projects')
             ->name('projects.destroy');

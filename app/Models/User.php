@@ -388,6 +388,34 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
     }
 
     /**
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeProjectManagers(Builder $query): Builder
+    {
+        return $query->whereHas(
+            'level',
+            fn (Builder $level) => $level->where('name', UserLevel::PROJECT_MANAGER),
+        );
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    public static function projectManagerOptions(): array
+    {
+        return self::query()
+            ->projectManagers()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (self $user): array => [
+                'id' => $user->id,
+                'name' => $user->name,
+            ])
+            ->all();
+    }
+
+    /**
      * @return list<array{id: int, name: string}>
      */
     public static function superAdministratorOptions(): array

@@ -55,6 +55,7 @@ class ProjectController extends Controller
 
         $search = (string) $request->query('search', '');
         $status = (int) $request->query('status', 0);
+        $manager = (int) $request->query('project_manager', 0);
         $highlight = (string) $request->query('highlight', '');
         $user = $request->user();
 
@@ -62,6 +63,7 @@ class ProjectController extends Controller
             'filters' => [
                 'search' => $search,
                 'status' => $status > 0 ? (string) $status : '',
+                'project_manager' => $manager > 0 ? (string) $manager : '',
                 'highlight' => $highlight !== '' ? $highlight : null,
             ],
             'options' => $this->options($user),
@@ -410,6 +412,22 @@ class ProjectController extends Controller
             ->with('success', 'Project updated successfully.');
     }
 
+    public function updateProjectManager(Request $request, Project $project): RedirectResponse
+    {
+        abort_unless(ProjectAccess::canUpdate($request->user()), 403);
+        $this->authorizeProjectOpen($request, $project);
+
+        $validated = $request->validate([
+            'project_manager_id' => $this->projectManagerRules(),
+        ]);
+
+        $project->update([
+            'project_manager_id' => $validated['project_manager_id'] ?? null,
+        ]);
+
+        return back()->with('success', 'Project manager updated.');
+    }
+
     public function destroy(Request $request, Project $project): RedirectResponse
     {
         abort_unless(ProjectAccess::canDelete($request->user()), 403);
@@ -555,12 +573,14 @@ class ProjectController extends Controller
     {
         $search = (string) $request->query('search', '');
         $status = (int) $request->query('status', 0);
+        $manager = (int) $request->query('project_manager', 0);
         $user = $request->user();
 
         return Project::query()
             ->when($user, fn (Builder $query) => ProjectAccess::limitToAccessible($query, $user))
             ->with([
                 'assignee:id,name',
+                'projectManager:id,name',
                 'contractors.contacts',
                 'contactCompanies.headquarters',
                 'scopes.product',
@@ -611,10 +631,14 @@ class ProjectController extends Controller
                                         ->orWhere('email', 'like', "%{$search}%")
                                         ->orWhere('phone_number', 'like', "%{$search}%");
                                 });
+                        })
+                        ->orWhereHas('projectManager', function ($query) use ($search): void {
+                            $query->where('name', 'like', "%{$search}%");
                         });
                 });
             })
-            ->when($status > 0, fn ($query) => $query->where('project_status_id', $status));
+            ->when($status > 0, fn ($query) => $query->where('project_status_id', $status))
+            ->when($manager > 0, fn ($query) => $query->where('project_manager_id', $manager));
     }
 
     /**
@@ -779,6 +803,20 @@ class ProjectController extends Controller
     /**
      * @return array<string, mixed>
      */
+    /**
+     * @return list<mixed>
+     */
+    private function projectManagerRules(): array
+    {
+        return [
+            'nullable',
+            'integer',
+            Rule::exists(User::class, 'id')->where(
+                fn ($query) => $query->whereIn('id', User::query()->projectManagers()->select('users.id')),
+            ),
+        ];
+    }
+
     public function validatedProject(Request $request, ?Project $project = null): array
     {
         $user = $request->user();
@@ -792,6 +830,7 @@ class ProjectController extends Controller
             'status_id' => ['required', 'integer', Rule::exists(ProjectStatus::class, 'id')],
             'priority' => ['required', 'string', 'max:255', Rule::exists(ProjectPriority::class, 'slug')],
             'assigned_to' => ['sometimes', 'nullable', 'integer', Rule::exists(User::class, 'id')->where(fn ($query) => $query->whereIn('id', User::query()->superAdministrators()->select('users.id')))],
+            'project_manager_id' => ['sometimes', ...$this->projectManagerRules()],
             'access_user_ids' => ['sometimes', 'array'],
             'access_user_ids.*' => ['integer', 'distinct', Rule::exists(User::class, 'id')],
             'estimated_start_date' => ['nullable', 'date'],
@@ -1014,6 +1053,10 @@ class ProjectController extends Controller
 
         if (array_key_exists('assigned_to', $validated)) {
             $attributes['assigned_to'] = $validated['assigned_to'];
+        }
+
+        if (array_key_exists('project_manager_id', $validated)) {
+            $attributes['project_manager_id'] = $validated['project_manager_id'];
         }
 
         if (! $user->hasUserLevel(UserLevel::PROJECT_MANAGER)) {
@@ -1508,6 +1551,8 @@ class ProjectController extends Controller
      */
     public function projectPayload(Project $project, User $user, bool $summary = false): array
     {
+        $project->loadMissing('projectManager:id,name');
+
         $payload = [
             'id' => $project->id,
             'uuid' => $project->uuid,
@@ -1650,6 +1695,12 @@ class ProjectController extends Controller
                 ? [
                     'id' => $project->assignee->id,
                     'name' => $project->assignee->name,
+                ]
+                : null,
+            'project_manager' => $project->projectManager
+                ? [
+                    'id' => $project->projectManager->id,
+                    'name' => $project->projectManager->name,
                 ]
                 : null,
             'created_at' => $project->created_at?->toFormattedDateString(),
@@ -1952,6 +2003,7 @@ class ProjectController extends Controller
                 ->all(),
             'accessUsers' => $withAccessUsers ? $this->accessUserOptions($user, $project) : [],
             'assignees' => User::superAdministratorOptions(),
+            'projectManagers' => User::projectManagerOptions(),
             'can' => $this->capabilities($user),
             'nextProjectNumber' => Project::nextNumber(),
         ];
