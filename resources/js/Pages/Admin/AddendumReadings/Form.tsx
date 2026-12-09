@@ -1,12 +1,14 @@
 import FormSection from '@/Components/ContactDirectory/FormSection';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
+import MenuSelect from '@/Components/MenuSelect';
 import TextInput from '@/Components/TextInput';
+import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { FileUpIcon, Link2Icon, TagsIcon, TypeIcon, XIcon } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import type { Scanner } from './scanner';
 
 type Reading = {
@@ -15,12 +17,19 @@ type Reading = {
     source_url?: string | null;
     document_name?: string | null;
     keywords: string[];
+    project_id?: number | null;
+    lead_id?: number | null;
 };
+
+type Choice = { id: number; label: string };
 
 type Props = {
     reading: Reading | null;
     scanner: Scanner;
     savedKeywords?: string[];
+    projects?: Choice[];
+    leads?: Choice[];
+    leadSpecs?: string[];
 };
 
 function cleanWord(value: string): string {
@@ -57,16 +66,19 @@ function uniqueWords(words: string[]): string[] {
     });
 }
 
-export default function Form({ reading, scanner, savedKeywords = [] }: Props) {
+export default function Form({ reading, scanner, savedKeywords = [], projects = [], leads = [], leadSpecs = [] }: Props) {
     const editing = reading !== null;
     const [saved, setSaved] = useState(savedKeywords);
     const [draft, setDraft] = useState('');
     const descriptionWords = uniqueWords((scanner.keywordGroups ?? []).flatMap((group) => group.words));
+    const startingKind = reading?.project_id ? 'project' : reading?.lead_id ? 'lead' : '';
     const form = useForm({
         title: reading?.title ?? '',
         keywords: (reading?.keywords ?? descriptionWords).join('\n'),
         source_url: reading?.source_url ?? '',
         document: null as File | null,
+        link_kind: startingKind,
+        link_id: reading?.project_id ? String(reading.project_id) : reading?.lead_id ? String(reading.lead_id) : '',
     });
 
     const submit = (event: FormEvent) => {
@@ -84,6 +96,48 @@ export default function Form({ reading, scanner, savedKeywords = [] }: Props) {
         router.put(route(scanner.routes.savedKeywords), { words }, {
             preserveState: true,
             preserveScroll: true,
+        });
+    };
+
+    const keywordsRef = useRef(form.data.keywords);
+    keywordsRef.current = form.data.keywords;
+    const appliedSpecs = useRef('');
+
+    useEffect(() => {
+        if (form.data.link_kind !== 'lead' || leadSpecs.length === 0) {
+            return;
+        }
+
+        const key = leadSpecs.join('\n');
+
+        if (appliedSpecs.current === key) {
+            return;
+        }
+
+        appliedSpecs.current = key;
+        let next = keywordsRef.current;
+        leadSpecs.forEach((word) => {
+            const lines = next.split('\n').map((line) => line.trim().toLowerCase());
+
+            if (lines.includes(word.toLowerCase())) {
+                return;
+            }
+
+            next = `${next}${next.length > 0 && !next.endsWith('\n') ? '\n' : ''}${word}\n`;
+        });
+
+        if (next !== keywordsRef.current) {
+            form.setData('keywords', next);
+        }
+    }, [leadSpecs, form.data.link_kind]);
+
+    const loadLeadSpecs = (id: string) => {
+        const href = editing ? route(scanner.routes.edit, reading.uuid) : route(scanner.routes.create);
+        router.get(href, id === '' ? {} : { lead: id }, {
+            only: ['leadSpecs'],
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
         });
     };
 
@@ -147,9 +201,67 @@ export default function Form({ reading, scanner, savedKeywords = [] }: Props) {
                         <FormSection title="Title" icon={TypeIcon} tone="emerald" description="Name this scan so it can be found later.">
                                 <div>
                                     <InputLabel htmlFor="title" value="Title" />
-                                    <TextInput id="title" className="mt-1 block w-full" value={form.data.title} onChange={(event) => form.setData('title', event.target.value)} />
+                                    <TextInput id="title" isFocused className="mt-1 block w-full" value={form.data.title} onChange={(event) => form.setData('title', event.target.value)} />
                                     <InputError message={form.errors.title} className="mt-2" />
                                 </div>
+                                <div className="mt-3 flex flex-wrap items-end gap-2">
+                                    <div>
+                                        <InputLabel value="Link" />
+                                        <div className="mt-1 flex gap-1">
+                                            {([['', 'None'], ['project', 'Project'], ['lead', 'Lead']] as const).map(([value, label]) => (
+                                                <Button
+                                                    key={label}
+                                                    type="button"
+                                                    size="sm"
+                                                    variant={form.data.link_kind === value ? 'default' : 'outline'}
+                                                    className="h-8 px-2 text-xs"
+                                                    onClick={() => {
+                                                        const nextId = value === form.data.link_kind ? form.data.link_id : '';
+                                                        form.setData({
+                                                            ...form.data,
+                                                            link_kind: value,
+                                                            link_id: nextId,
+                                                        });
+                                                        if (value !== 'lead') {
+                                                            appliedSpecs.current = '';
+                                                            loadLeadSpecs('');
+                                                        } else if (nextId !== '') {
+                                                            loadLeadSpecs(nextId);
+                                                        }
+                                                    }}
+                                                >
+                                                    {label}
+                                                </Button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    {form.data.link_kind !== '' ? (
+                                        <div className="w-full max-w-xs">
+                                            <MenuSelect
+                                                value={form.data.link_id}
+                                                onChange={(value) => {
+                                                    form.setData('link_id', value);
+                                                    if (form.data.link_kind === 'lead') {
+                                                        appliedSpecs.current = '';
+                                                        loadLeadSpecs(value);
+                                                    }
+                                                }}
+                                                options={(form.data.link_kind === 'project' ? projects : leads).map((item) => ({ value: String(item.id), label: item.label }))}
+                                                placeholder={form.data.link_kind === 'project' ? 'Choose a project' : 'Choose a lead'}
+                                                className="h-8 px-2 text-xs"
+                                            />
+                                        </div>
+                                    ) : null}
+                                </div>
+                                <InputError message={form.errors.link_id} className="mt-2" />
+                                {form.data.link_kind === 'lead' && leadSpecs.length > 0 ? (
+                                    <div className="mt-2 flex flex-wrap items-center gap-1">
+                                        <span className="mr-1 text-xs text-muted-foreground">From this lead</span>
+                                        {leadSpecs.map((word) => (
+                                            <Badge key={word} variant="secondary">{word}</Badge>
+                                        ))}
+                                    </div>
+                                ) : null}
                         </FormSection>
                         <FormSection title="Keywords" icon={TagsIcon} tone="amber" description={scanner.crops ? 'Normal doors, special doors, door parts, windows, and window parts are loaded below. The scan crops a drawing image for each one it finds.' : 'Normal doors, special doors, door parts, windows, and window parts are loaded below. Plurals and the usual drawing names count too.'}>
                                 <div className="space-y-3">

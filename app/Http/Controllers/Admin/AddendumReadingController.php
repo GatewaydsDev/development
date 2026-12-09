@@ -7,6 +7,9 @@ use App\Models\AddendumQuotationLink;
 use App\Models\AddendumReading;
 use App\Models\AddendumReadingForm;
 use App\Models\AddendumReadingListing;
+use App\Models\Lead;
+use App\Models\LeadDetail;
+use App\Models\Project;
 use App\Models\ScannerSavedKeyword;
 use App\Models\SupplierQuotation;
 use App\Support\AddendumKeywordScan;
@@ -45,8 +48,15 @@ class AddendumReadingController extends Controller
             ->whereIn('id', $ids)
             ->get()
             ->keyBy('id');
+        $pagesSaved = AddendumReading::query()
+            ->select(['id', 'saved_search'])
+            ->whereIn('id', $ids)
+            ->get()
+            ->mapWithKeys(fn (AddendumReading $reading): array => [
+                $reading->id => $this->pagesSaved($reading->saved_search),
+            ]);
 
-        $readings = $page->through(function (AddendumReading|AddendumReadingListing $reading) use ($rows): array {
+        $readings = $page->through(function (AddendumReading|AddendumReadingListing $reading) use ($rows, $pagesSaved): array {
                 $reading = $rows->get($reading->id) ?? $reading;
 
                 return [
@@ -63,6 +73,7 @@ class AddendumReadingController extends Controller
                 'missing_count' => $reading instanceof AddendumReadingListing
                     ? (int) $reading->missing_count
                     : count($reading->missing ?? []),
+                'pages_saved' => (int) ($pagesSaved[$reading->id] ?? 0),
                 'author' => $reading instanceof AddendumReadingListing
                     ? $reading->author_name
                     : $reading->user?->name,
@@ -83,6 +94,8 @@ class AddendumReadingController extends Controller
             'reading' => null,
             'scanner' => $this->scanner($request),
             'savedKeywords' => $this->savedKeywords($request),
+            'leadSpecs' => $this->leadSpecifications($request->integer('lead') ?: null),
+            ...$this->linkChoices(),
         ]);
     }
 
@@ -98,6 +111,8 @@ class AddendumReadingController extends Controller
         $reading->fill([
             ...$scanResult,
             'keywords' => $data['keywords'],
+            'project_id' => $data['project_id'],
+            'lead_id' => $data['lead_id'],
         ]);
         $reading->save();
         $scan->ensurePageImages($reading, true);
@@ -254,6 +269,8 @@ class AddendumReadingController extends Controller
             'reading' => $this->payload($addendumReading),
             'scanner' => $this->scanner($request),
             'savedKeywords' => $this->savedKeywords($request),
+            'leadSpecs' => $this->leadSpecifications($request->integer('lead') ?: $addendumReading->lead_id),
+            ...$this->linkChoices($addendumReading),
         ]);
     }
 
@@ -266,6 +283,8 @@ class AddendumReadingController extends Controller
         $addendumReading->fill([
             ...$scanResult,
             'keywords' => $data['keywords'],
+            'project_id' => $data['project_id'],
+            'lead_id' => $data['lead_id'],
         ]);
         $addendumReading->save();
         $scan->ensurePageImages($addendumReading, true);
@@ -490,6 +509,19 @@ class AddendumReadingController extends Controller
     }
 
     /**
+     * @param  array<string, mixed>|null  $search
+     */
+    private function pagesSaved(?array $search): int
+    {
+        $picked = is_array($search['picked'] ?? null) ? $search['picked'] : [];
+
+        return count(array_filter(
+            $picked,
+            fn (mixed $key): bool => is_string($key) && str_starts_with($key, 'page:'),
+        ));
+    }
+
+    /**
      * @return \Illuminate\Database\Eloquent\Builder<AddendumReading>|\Illuminate\Database\Eloquent\Builder<AddendumReadingListing>
      */
     private function listingQuery(Request $request)
@@ -532,6 +564,8 @@ class AddendumReadingController extends Controller
             'missing' => $form->missing,
             'page_count' => $form->page_count,
             'saved_search' => $form->saved_search,
+            'project_id' => $form->project_id,
+            'lead_id' => $form->lead_id,
             'updated_at' => $form->updated_at,
         ]);
         $reading->setAttribute('author_name', $form->author_name);
@@ -539,7 +573,7 @@ class AddendumReadingController extends Controller
     }
 
     /**
-     * @return array{title: string, keywords: list<string>}
+     * @return array{title: string, keywords: list<string>, project_id: ?int, lead_id: ?int}
      */
     private function validated(Request $request, bool $creating): array
     {
@@ -548,6 +582,8 @@ class AddendumReadingController extends Controller
             'keywords' => ['required', 'string', 'max:12000'],
             'source_url' => ['nullable', 'string', 'max:2000', 'url'],
             'document' => [$creating ? 'nullable' : 'nullable', 'file', 'mimes:pdf,txt,doc,docx', 'max:'.config('takeoffs.max_kilobytes')],
+            'link_kind' => ['nullable', 'in:project,lead'],
+            'link_id' => ['nullable', 'integer'],
         ]);
 
         $keywords = $this->keywords($data['keywords'], 200);
@@ -573,9 +609,108 @@ class AddendumReadingController extends Controller
             ]);
         }
 
+        $projectId = null;
+        $leadId = null;
+        $linkId = isset($data['link_id']) ? (int) $data['link_id'] : 0;
+
+        if (($data['link_kind'] ?? null) === 'project' && $linkId > 0) {
+            if (! Project::query()->whereKey($linkId)->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'link_id' => 'Choose a project from the list.',
+                ]);
+            }
+
+            $projectId = $linkId;
+        }
+
+        if (($data['link_kind'] ?? null) === 'lead' && $linkId > 0) {
+            if (! Lead::query()->whereKey($linkId)->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'link_id' => 'Choose a lead from the list.',
+                ]);
+            }
+
+            $leadId = $linkId;
+        }
+
         return [
             'title' => trim($data['title']),
             'keywords' => $keywords,
+            'project_id' => $projectId,
+            'lead_id' => $leadId,
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function leadSpecifications(?int $leadId): array
+    {
+        if ($leadId === null || $leadId < 1) {
+            return [];
+        }
+
+        $lead = Lead::query()
+            ->select(['id', 'job_name', 'information', 'email_subject', 'message', 'notes', 'arrival_detail'])
+            ->find($leadId);
+
+        if ($lead === null) {
+            return [];
+        }
+
+        $details = LeadDetail::query()
+            ->where('lead_id', $lead->id)
+            ->get(['label', 'value'])
+            ->map(fn (LeadDetail $detail): string => trim($detail->label.' '.$detail->value))
+            ->all();
+
+        $text = implode("\n", array_filter([
+            $lead->job_name,
+            $lead->information,
+            $lead->email_subject,
+            $lead->message,
+            $lead->notes,
+            $lead->arrival_detail,
+            ...$details,
+        ]));
+
+        return DrawingDescriptions::mentionedIn($text);
+    }
+
+    /**
+     * @return array{projects: list<array{id: int, label: string}>, leads: list<array{id: int, label: string}>}
+     */
+    private function linkChoices(?AddendumReading $reading = null): array
+    {
+        $projects = Project::query()->orderBy('name')->limit(120)->get(['id', 'name', 'project_number']);
+
+        if ($reading?->project_id && ! $projects->contains('id', $reading->project_id)) {
+            $current = Project::query()->find($reading->project_id, ['id', 'name', 'project_number']);
+
+            if ($current !== null) {
+                $projects->prepend($current);
+            }
+        }
+
+        $leads = Lead::query()->select(['id', 'job_name', 'city'])->orderByDesc('id')->limit(120)->get();
+
+        if ($reading?->lead_id && ! $leads->contains('id', $reading->lead_id)) {
+            $current = Lead::query()->find($reading->lead_id, ['id', 'job_name', 'city']);
+
+            if ($current !== null) {
+                $leads->prepend($current);
+            }
+        }
+
+        return [
+            'projects' => $projects->map(fn (Project $project): array => [
+                'id' => (int) $project->id,
+                'label' => trim(implode(' · ', array_filter([$project->project_number, $project->name]))),
+            ])->values()->all(),
+            'leads' => $leads->map(fn (Lead $lead): array => [
+                'id' => (int) $lead->id,
+                'label' => trim(implode(' · ', array_filter([$lead->job_name, $lead->city]))),
+            ])->values()->all(),
         ];
     }
 
@@ -685,6 +820,8 @@ class AddendumReadingController extends Controller
             'missing' => $reading->missing,
             'page_count' => $reading->page_count,
             'saved_search' => $reading->saved_search,
+            'project_id' => $reading->project_id ? (int) $reading->project_id : null,
+            'lead_id' => $reading->lead_id ? (int) $reading->lead_id : null,
             'author' => $reading->getAttribute('author_name') ?? $reading->user?->name,
             'updated_at' => $reading->updated_at?->toDateTimeString(),
             'previews' => $withPreviews ? $this->previews($reading) : [],

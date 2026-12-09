@@ -16,6 +16,17 @@ function addendumReader(): User
     ]);
 }
 
+test('a lead message is read for door specifications', function () {
+    $found = \App\Support\DrawingDescriptions::mentionedIn(
+        'Need your prices for BLAST DOORS. Confirm the door type and the hollow metal frame.',
+    );
+
+    expect($found)->toContain('blast resistant door')
+        ->and($found)->toContain('door')
+        ->and($found)->toContain('door types')
+        ->and($found)->toContain('hollow metal frame');
+});
+
 test('an addendum reading stores keyword matches and the words that are missing', function () {
     Storage::fake('local');
     $user = addendumReader();
@@ -158,6 +169,12 @@ test('a saved addendum search comes back with the same findings', function () {
         ])
         ->assertRedirect(route('admin.addendum-readings.index'))
         ->assertSessionHas('success');
+
+    $this->actingAs($user)
+        ->get(route('admin.addendum-readings.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('readings.data.0.pages_saved', 1));
 
     $reading->refresh();
 

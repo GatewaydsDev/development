@@ -221,4 +221,43 @@ class DrawingDescriptions
             'door' => ['doors'],
         ];
     }
+
+    /**
+     * Catalog words that appear in a lead's notes, subject, or message.
+     *
+     * @return list<string>
+     */
+    public static function mentionedIn(string $text): array
+    {
+        $haystack = mb_strtolower($text);
+        $found = [];
+
+        foreach (self::groups() as $group) {
+            foreach ($group['words'] as $word) {
+                $aliases = array_merge([$word], self::equivalents()[$word] ?? []);
+
+                foreach ($aliases as $alias) {
+                    if (self::containsTerm($haystack, $alias)) {
+                        $found[] = $word;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    private static function containsTerm(string $haystack, string $term): bool
+    {
+        $term = mb_strtolower(trim($term));
+
+        if ($term === '' || mb_strlen($term) < 3) {
+            return false;
+        }
+
+        $pattern = '/(?<![a-z0-9])'.preg_quote($term, '/').'s?(?![a-z0-9])/iu';
+
+        return preg_match($pattern, $haystack) === 1;
+    }
 }

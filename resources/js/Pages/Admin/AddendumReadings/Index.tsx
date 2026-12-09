@@ -2,7 +2,9 @@ import FormSection from '@/Components/ContactDirectory/FormSection';
 import ActionHint from '@/Components/ActionHint';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
+import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/Components/ui/dialog';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -27,6 +29,7 @@ type Reading = {
     keywords: string[];
     match_count: number;
     missing_count: number;
+    pages_saved: number;
     author?: string | null;
     updated_at?: string | null;
 };
@@ -37,20 +40,34 @@ type Props = {
     scanner: Scanner;
 };
 
-function keywordLine(keywords: string[]): string {
+function Keywords({ keywords, onShowAll }: { keywords: string[]; onShowAll: () => void }) {
     if (keywords.length === 0) {
-        return 'No keywords';
+        return <span className="text-xs text-muted-foreground">No keywords</span>;
     }
 
-    const shown = keywords.slice(0, 8).join(', ');
-    const extra = keywords.length - 8;
+    const preview = keywords.slice(0, 2);
+    const hidden = keywords.length - preview.length;
 
-    return extra > 0 ? `${shown} +${extra}` : shown;
+    return (
+        <div className="flex max-w-56 items-center gap-1">
+            {preview.map((keyword, index) => (
+                <Badge key={`${keyword}-${index}`} variant="secondary" className="max-w-24" title={keyword}>
+                    <span className="truncate">{keyword}</span>
+                </Badge>
+            ))}
+            {hidden > 0 ? (
+                <Button type="button" variant="outline" size="sm" className="h-6 shrink-0 px-2 text-xs" onClick={onShowAll}>
+                    Show all
+                </Button>
+            ) : null}
+        </div>
+    );
 }
 
 export default function Index({ filters, readings, scanner }: Props) {
     const [search, setSearch] = useState(filters.search ?? '');
     const [pendingDelete, setPendingDelete] = useState<Reading | null>(null);
+    const [openKeywords, setOpenKeywords] = useState<Reading | null>(null);
 
     const submitSearch = (event: FormEvent) => {
         event.preventDefault();
@@ -118,8 +135,10 @@ export default function Index({ filters, readings, scanner }: Props) {
                                                 </Button>
                                             </div>
                                         </div>
-                                        <p className="truncate text-xs text-muted-foreground" title={reading.keywords.join(', ')}>{keywordLine(reading.keywords)}</p>
+                                        <Keywords keywords={reading.keywords} onShowAll={() => setOpenKeywords(reading)} />
                                         <p className="text-xs">
+                                            {reading.pages_saved} page{reading.pages_saved === 1 ? '' : 's'} saved
+                                            {' · '}
                                             {reading.match_count} match{reading.match_count === 1 ? '' : 'es'}
                                             {reading.missing_count > 0 ? <span className="text-rose-600"> · {reading.missing_count} missing</span> : null}
                                         </p>
@@ -134,23 +153,25 @@ export default function Index({ filters, readings, scanner }: Props) {
                                             <th className="px-3 py-2 font-medium">Source</th>
                                             <th className="px-3 py-2 font-medium">Keywords</th>
                                             <th className="px-3 py-2 font-medium">Matches</th>
+                                            <th className="px-3 py-2 font-medium">Pages saved</th>
                                             <th className="px-3 py-2 text-right font-medium">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {readings.data.length === 0 ? (
                                             <tr>
-                                                <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">No scans yet.</td>
+                                                <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">No scans yet.</td>
                                             </tr>
                                         ) : readings.data.map((reading) => (
                                             <tr key={reading.uuid} className="border-b last:border-0">
                                                 <td className="px-3 py-3 font-medium">{reading.title}</td>
                                                 <td className="max-w-xs truncate px-3 py-3 text-muted-foreground">{reading.source_label}</td>
-                                                <td className="px-3 py-3" title={reading.keywords.join(', ')}>{keywordLine(reading.keywords)}</td>
+                                                <td className="px-3 py-3"><Keywords keywords={reading.keywords} onShowAll={() => setOpenKeywords(reading)} /></td>
                                                 <td className="px-3 py-3">
                                                     {reading.match_count}
                                                     {reading.missing_count > 0 ? <span className="text-rose-600"> · {reading.missing_count} missing</span> : null}
                                                 </td>
+                                                <td className="px-3 py-3 tabular-nums">{reading.pages_saved}</td>
                                                 <td className="px-3 py-3">
                                                     <div className="flex justify-end gap-1">
                                                         <ActionHint hint="View">
@@ -180,6 +201,16 @@ export default function Index({ filters, readings, scanner }: Props) {
                     </FormSection>
                 </div>
             </div>
+            <Dialog open={openKeywords !== null} onOpenChange={(open) => { if (!open) setOpenKeywords(null); }}>
+                <DialogContent className="max-w-lg">
+                    <DialogTitle className="pr-8">{openKeywords?.title ?? 'Keywords'}</DialogTitle>
+                    <div className="flex flex-wrap gap-1.5">
+                        {openKeywords?.keywords.map((keyword, index) => (
+                            <Badge key={`${keyword}-${index}`} variant="secondary">{keyword}</Badge>
+                        ))}
+                    </div>
+                </DialogContent>
+            </Dialog>
             <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
