@@ -18,7 +18,7 @@ function employeeAccessUser(string $levelName): User
     ]);
 }
 
-test('admins can open employees and attendance while other roles cannot', function () {
+test('admins and project managers can open employees and attendance', function () {
     $admin = employeeAccessUser(UserLevel::ADMIN);
     $projectManager = employeeAccessUser(UserLevel::PROJECT_MANAGER);
     $user = employeeAccessUser(UserLevel::USER);
@@ -33,7 +33,11 @@ test('admins can open employees and attendance while other roles cannot', functi
 
     $this->actingAs($projectManager)
         ->get(route('admin.employees.index'))
-        ->assertForbidden();
+        ->assertOk();
+
+    $this->actingAs($projectManager)
+        ->get(route('admin.employee-attendance.index'))
+        ->assertOk();
 
     $this->actingAs($user)
         ->get(route('admin.employee-attendance.index'))

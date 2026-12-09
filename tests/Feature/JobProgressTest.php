@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Models\UserLevel;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Sanctum\Sanctum;
@@ -421,6 +422,54 @@ test('job progress summarises hours and pay by week, and hides pay from the fore
         ->assertInertia(fn (Assert $page) => $page
             ->where('progress.payroll.total_pay', '0.00')
             ->where('canSeePay', false));
+});
+
+test('a project manager runs every field screen and can send a client update', function () {
+    $manager = progressUser(UserLevel::PROJECT_MANAGER);
+
+    foreach ([
+        'view-projects',
+        'update-projects',
+        'view-employees',
+        'create-employees',
+        'view-work-schedule',
+        'view-job-progress',
+        'send-quality-control-reports',
+        'view-daily-tasks',
+        'manage-daily-tasks',
+        'view-attendance',
+    ] as $permission) {
+        expect(Gate::forUser($manager)->allows($permission))->toBeTrue();
+    }
+
+    expect(Gate::forUser($manager)->allows('delete-projects'))->toBeFalse();
+    expect(Gate::forUser($manager)->allows('manage-access'))->toBeFalse();
+
+    foreach ([
+        'view-leads',
+        'view-document-scanner',
+        'view-quotations',
+        'view-bids',
+        'view-contract-signings',
+        'view-contracts',
+    ] as $permission) {
+        expect(Gate::forUser($manager)->allows($permission))->toBeFalse();
+    }
+
+    $this->actingAs($manager)->get(route('admin.leads.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.drawing-scans.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.addendum-readings.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.quotations.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.bids.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.contract-signings.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.contracts.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.projects.index'))->assertOk();
+
+    $this->actingAs($manager)->get(route('admin.job-progress.index'))->assertOk();
+    $this->actingAs($manager)->get(route('admin.employee-schedules.index'))->assertOk();
+    $this->actingAs($manager)->get(route('admin.employee-attendance.index'))->assertOk();
+    $this->actingAs($manager)->get(route('admin.daily-tasks.index'))->assertOk();
+    $this->actingAs($manager)->get(route('admin.employees.index'))->assertOk();
 });
 
 test('a foreman level gets the field operations screens and can lose them', function () {

@@ -80,6 +80,8 @@ export type PageProps<
             manageExpenses: boolean;
             manageProjectControl?: boolean;
             openDailyTasks?: boolean;
+            viewOshaSections?: boolean;
+            manageOshaSections?: boolean;
             correctRecords?: boolean;
             manageDocumentColors: boolean;
             viewMailbox?: boolean;
@@ -99,6 +101,10 @@ export type PageProps<
             manageEmailTemplates: boolean;
             logCommunications: boolean;
             viewProjects: boolean;
+            viewLeads: boolean;
+            viewDocumentScanner: boolean;
+            viewContractSignings: boolean;
+            viewContracts: boolean;
             createProjects: boolean;
             updateProjects: boolean;
             deleteProjects: boolean;

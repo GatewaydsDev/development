@@ -59,6 +59,7 @@ class UserLevelAccess
     {
         return [
             'id' => $level->id,
+            'uuid' => $level->uuid,
             'name' => $level->name,
             'locked' => $level->isSuperAdminLevel(),
             'permissions' => collect(config('access.permissions', []))
@@ -73,6 +74,8 @@ class UserLevelAccess
                     $permission => $level->hasMobilePermission($permission),
                 ])
                 ->all(),
+            'default_permissions' => $level->builtInPermissions(),
+            'default_mobile_permissions' => $level->builtInPermissions(),
         ];
     }
 

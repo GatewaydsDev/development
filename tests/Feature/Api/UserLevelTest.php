@@ -42,9 +42,12 @@ test('super admins can create and update a user level from the api', function ()
         ->assertJsonPath('data.permissions.view-dashboard', true)
         ->assertJsonPath('data.permissions.view-employees', false)
         ->assertJsonPath('data.mobile_permissions.view-dashboard', true)
-        ->assertJsonPath('data.mobile_permissions.manage-profile', false);
+        ->assertJsonPath('data.mobile_permissions.manage-profile', false)
+        ->assertJsonPath('data.default_permissions.manage-profile', true)
+        ->assertJsonPath('data.default_mobile_permissions.manage-profile', true);
 
     $levelId = $created->json('data.id');
+    expect($created->json('data.uuid'))->toBeString()->not->toBeEmpty();
 
     $this->actingAs($superAdmin, 'sanctum')
         ->getJson('/api/user-levels')

@@ -126,7 +126,7 @@ test('a lead needs the person or site that sent it', function () {
         ->assertSessionHasErrors(['lead_sender_id', 'source']);
 });
 
-test('leads are limited to people who can view projects', function () {
+test('leads are limited to people who can view leads', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user)

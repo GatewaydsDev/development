@@ -40,6 +40,8 @@ import {
     FileSpreadsheetIcon,
     RulerIcon,
     HardHatIcon,
+    MegaphoneIcon,
+    PenLineIcon,
     IdCardIcon,
     ArchiveIcon,
     InboxIcon,
@@ -275,6 +277,7 @@ export default function DashboardSidebar({
     const canManageExpenses = Boolean(can.manageExpenses);
     const canManageProjectControl = Boolean(can.manageProjectControl);
     const canOpenDailyTasks = Boolean(can.openDailyTasks);
+    const canViewOshaSections = Boolean(can.viewOshaSections);
     const canViewJobProgress = Boolean(can.viewJobProgress);
     const canViewWorkSchedule =
         canViewEmployees && Boolean(can.viewWorkSchedule);
@@ -388,7 +391,7 @@ export default function DashboardSidebar({
             label: 'Work',
             icon: FolderKanbanIcon,
             items: [
-                ...(canViewProjects
+                ...(Boolean(can.viewLeads)
                     ? [
                           {
                               title: 'Leads',
@@ -406,6 +409,10 @@ export default function DashboardSidebar({
                               icon: BriefcaseIcon,
                               active: isRouteActive('admin.projects.*'),
                           },
+                      ]
+                    : []),
+                ...(Boolean(can.viewDocumentScanner)
+                    ? [
                           {
                               title: 'Document Scanner',
                               icon: FilesIcon,
@@ -469,7 +476,7 @@ export default function DashboardSidebar({
                           },
                       ]
                     : []),
-                ...(canViewProjects
+                ...(Boolean(can.viewContractSignings)
                     ? [
                           {
                               title: 'Contract signing',
@@ -477,6 +484,10 @@ export default function DashboardSidebar({
                               icon: SendIcon,
                               active: isRouteActive('admin.contract-signings.*'),
                           },
+                      ]
+                    : []),
+                ...(Boolean(can.viewContracts)
+                    ? [
                           {
                               title: 'Contracts',
                               href: route('admin.contracts.index'),
@@ -536,6 +547,22 @@ export default function DashboardSidebar({
                               href: route('admin.job-progress.index'),
                               icon: GaugeIcon,
                               active: isRouteActive('admin.job-progress.*'),
+                          },
+                      ]
+                    : []),
+                ...(canViewOshaSections
+                    ? [
+                          {
+                              title: 'OSHA meetings',
+                              href: route('admin.osha-sections.index'),
+                              icon: MegaphoneIcon,
+                              active: isRouteActive('admin.osha-sections.*'),
+                          },
+                          {
+                              title: 'Daily OSHA meetings',
+                              href: route('admin.osha-meetings.index'),
+                              icon: PenLineIcon,
+                              active: isRouteActive('admin.osha-meetings.*'),
                           },
                       ]
                     : []),

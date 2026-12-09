@@ -128,6 +128,8 @@ class UserPrivileges
             'createEmployees' => self::granted($user, 'create-employees'),
             'updateEmployees' => self::granted($user, 'update-employees'),
             'deleteEmployees' => self::granted($user, 'delete-employees'),
+            'viewOshaSections' => self::granted($user, 'view-osha-sections'),
+            'manageOshaSections' => self::granted($user, 'manage-osha-sections'),
             'viewTakeoffs' => TakeoffAccess::canView($user),
             'createTakeoffs' => TakeoffAccess::canCreate($user),
             'updateTakeoffs' => TakeoffAccess::canUpdate($user),

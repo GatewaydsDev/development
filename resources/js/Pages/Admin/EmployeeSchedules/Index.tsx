@@ -444,7 +444,7 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                                         type="date"
                                         defaultValue={filters.date}
                                         aria-label="Date within the schedule"
-                                        className="h-11 min-w-0 flex-1 bg-transparent px-2 text-sm text-foreground focus:outline-none dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:hidden"
+                                        className="h-11 min-w-0 flex-1 appearance-none border-0 bg-transparent px-2 text-sm text-foreground shadow-none outline-none ring-0 focus:outline-none focus:ring-0 dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:hidden"
                                     />
                                     <button
                                         type="button"

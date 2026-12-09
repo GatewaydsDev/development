@@ -11,6 +11,7 @@ use App\Support\ContractorAccess;
 use App\Support\DailyTaskAccess;
 use App\Support\EmployeeAccess;
 use App\Support\JobProgressAccess;
+use App\Support\OshaSectionAccess;
 use App\Support\ProductAccess;
 use App\Support\ProjectAccess;
 use App\Support\QualityControlAssignments;
@@ -154,6 +155,10 @@ class HandleInertiaRequests extends Middleware
                         : false,
                     'openDailyTasks' => $request->user() instanceof User
                         && DailyTaskAccess::canOpen($request->user()),
+                    'viewOshaSections' => $request->user() instanceof User
+                        && OshaSectionAccess::canView($request->user()),
+                    'manageOshaSections' => $request->user() instanceof User
+                        && OshaSectionAccess::canManage($request->user()),
                     'correctRecords' => $request->user()?->canCorrectRecords() ?? false,
                     'manageDocumentColors' => $request->user()
                         ? Gate::forUser($request->user())->allows('manage-print-layouts')
@@ -206,6 +211,18 @@ class HandleInertiaRequests extends Middleware
                         : false,
                     'viewProjects' => $request->user()
                         ? ProjectAccess::canView($request->user())
+                        : false,
+                    'viewLeads' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-leads')
+                        : false,
+                    'viewDocumentScanner' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-document-scanner')
+                        : false,
+                    'viewContractSignings' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-contract-signings')
+                        : false,
+                    'viewContracts' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-contracts')
                         : false,
                     'createProjects' => $request->user()
                         ? ProjectAccess::canCreate($request->user())

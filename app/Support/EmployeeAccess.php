@@ -23,6 +23,7 @@ class EmployeeAccess
             UserLevel::SUPER_SALES_MANAGER,
             UserLevel::ADMINISTRATOR,
             UserLevel::ADMIN,
+            UserLevel::PROJECT_MANAGER,
         ];
     }
 

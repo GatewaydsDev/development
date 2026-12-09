@@ -13,7 +13,10 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call(UserLevelSeeder::class);
+        $this->call([
+            UserLevelSeeder::class,
+            OshaSectionSeeder::class,
+        ]);
 
         // User::factory(10)->create();
 

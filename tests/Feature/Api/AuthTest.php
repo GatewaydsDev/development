@@ -202,7 +202,7 @@ test('login returns the privileges that decide which routes the user can open', 
         ->assertJsonPath('privileges.can.updateProjects', true)
         ->assertJsonPath('privileges.can.createProjects', false)
         ->assertJsonPath('privileges.can.deleteProjects', false)
-        ->assertJsonPath('privileges.can.viewEmployees', false)
+        ->assertJsonPath('privileges.can.viewEmployees', true)
         ->assertJsonPath('privileges.can.manageAccess', false);
 
     expect(collect($response->json('privileges.permissions'))->pluck('key')->all())
@@ -262,15 +262,14 @@ test('mobile privileges omit rights that were not delegated', function () {
     ]);
 
     expect($user->hasPermission('view-projects'))->toBeTrue()
-        ->and($user->hasPermission('view-bids'))->toBeTrue();
+        ->and($user->hasPermission('view-employees'))->toBeTrue();
 
     $this->actingAs($user, 'sanctum')
         ->getJson('/api/auth/privileges')
         ->assertOk()
         ->assertJsonPath('can.viewProjects', false)
         ->assertJsonPath('can.updateProjects', false)
-        ->assertJsonPath('can.viewBids', true)
-        ->assertJsonPath('can.updateBids', true);
+        ->assertJsonPath('can.viewEmployees', true);
 });
 
 test('an individual mobile override grants one foreman access to the users api', function () {

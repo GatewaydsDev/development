@@ -29,6 +29,8 @@ use App\Http\Controllers\Admin\JobTitleController;
 use App\Http\Controllers\Admin\LanguageController;
 use App\Http\Controllers\Admin\ManufacturerRfqController;
 use App\Http\Controllers\Admin\MyScheduleController;
+use App\Http\Controllers\Admin\DailyOshaMeetingController;
+use App\Http\Controllers\Admin\OshaSectionController;
 use App\Http\Controllers\Admin\PresenceController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\ProfessionController;
@@ -500,6 +502,23 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/user-activities', [UserActivityController::class, 'index'])
             ->middleware('can:view-user-activity')
             ->name('user-activities.index');
+        Route::get('/osha-sections', [OshaSectionController::class, 'index'])->middleware('can:view-osha-sections')->name('osha-sections.index');
+        Route::get('/osha-sections/create', [OshaSectionController::class, 'create'])->middleware('can:manage-osha-sections')->name('osha-sections.create');
+        Route::post('/osha-sections', [OshaSectionController::class, 'store'])->middleware('can:manage-osha-sections')->name('osha-sections.store');
+        Route::post('/osha-sections/categories', [OshaSectionController::class, 'storeCategory'])->middleware('can:manage-osha-sections')->name('osha-sections.categories.store');
+        Route::get('/osha-sections/{oshaSection}', [OshaSectionController::class, 'show'])->middleware('can:view-osha-sections')->name('osha-sections.show');
+        Route::get('/osha-sections/{oshaSection}/edit', [OshaSectionController::class, 'edit'])->middleware('can:manage-osha-sections')->name('osha-sections.edit');
+        Route::patch('/osha-sections/{oshaSection}', [OshaSectionController::class, 'update'])->middleware('can:manage-osha-sections')->name('osha-sections.update');
+        Route::delete('/osha-sections/{oshaSection}', [OshaSectionController::class, 'destroy'])->middleware('can:manage-osha-sections')->name('osha-sections.destroy');
+        Route::post('/osha-sections/{oshaSection}/presentations', [OshaSectionController::class, 'storePresentation'])->middleware('can:view-osha-sections')->name('osha-sections.presentations.store');
+        Route::get('/osha-meetings', [DailyOshaMeetingController::class, 'index'])->middleware('can:view-osha-sections')->name('osha-meetings.index');
+        Route::get('/osha-meetings/create', [DailyOshaMeetingController::class, 'create'])->middleware('can:view-osha-sections')->name('osha-meetings.create');
+        Route::get('/osha-meetings/crew', [DailyOshaMeetingController::class, 'crew'])->middleware('can:view-osha-sections')->name('osha-meetings.crew');
+        Route::post('/osha-meetings', [DailyOshaMeetingController::class, 'store'])->middleware('can:view-osha-sections')->name('osha-meetings.store');
+        Route::get('/osha-meetings/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'show'])->middleware('can:view-osha-sections')->name('osha-meetings.show');
+        Route::get('/osha-meetings/{dailyOshaMeeting}/edit', [DailyOshaMeetingController::class, 'edit'])->middleware('can:view-osha-sections')->name('osha-meetings.edit');
+        Route::patch('/osha-meetings/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'update'])->middleware('can:view-osha-sections')->name('osha-meetings.update');
+        Route::delete('/osha-meetings/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'destroy'])->middleware('can:manage-osha-sections')->name('osha-meetings.destroy');
         Route::get('/daily-tasks', [DailyTaskController::class, 'index'])->middleware('can:view-daily-tasks')->name('daily-tasks.index');
         Route::post('/daily-task-titles', [DailyTaskTitleController::class, 'store'])->middleware('can:view-daily-tasks')->name('daily-task-titles.store');
         Route::post('/daily-tasks', [DailyTaskController::class, 'store'])->middleware('can:view-daily-tasks')->name('daily-tasks.store');
@@ -1255,143 +1274,143 @@ Route::middleware(['auth', 'prevent-back-history'])
 
         foreach (['addendum-readings', 'drawing-scans'] as $scanner) {
             Route::get("/{$scanner}", [AddendumReadingController::class, 'index'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.index");
             Route::get("/{$scanner}/create", [AddendumReadingController::class, 'create'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.create");
             Route::post("/{$scanner}", [AddendumReadingController::class, 'store'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.store");
             Route::put("/{$scanner}/saved-keywords", [AddendumReadingController::class, 'updateSavedKeywords'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.saved-keywords.update");
             Route::post("/{$scanner}/{addendumReading}/links", [AddendumReadingController::class, 'storeLinks'])
                 ->middleware('can:view-takeoff-pricing')
                 ->name("{$scanner}.links.store");
             Route::post("/{$scanner}/{addendumReading}/search", [AddendumReadingController::class, 'saveSearch'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.search.store");
             Route::get("/{$scanner}/{addendumReading}", [AddendumReadingController::class, 'show'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.show");
             Route::get("/{$scanner}/{addendumReading}/edit", [AddendumReadingController::class, 'edit'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.edit");
             Route::post("/{$scanner}/{addendumReading}", [AddendumReadingController::class, 'update'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.update");
             Route::delete("/{$scanner}/{addendumReading}", [AddendumReadingController::class, 'destroy'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.destroy");
             Route::get("/{$scanner}/{addendumReading}/document", [AddendumReadingController::class, 'document'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->name("{$scanner}.document");
             Route::get("/{$scanner}/{addendumReading}/pages/{page}", [AddendumReadingController::class, 'page'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->whereNumber('page')
                 ->name("{$scanner}.page");
             Route::get("/{$scanner}/{addendumReading}/crops/{crop}", [AddendumReadingController::class, 'crop'])
-                ->middleware('can:view-projects')
+                ->middleware('can:view-document-scanner')
                 ->whereNumber('crop')
                 ->name("{$scanner}.crop");
         }
 
         Route::get('/contracts', [ProjectContractController::class, 'index'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contracts')
             ->name('contracts.index');
         Route::get('/contracts/create', [ProjectContractController::class, 'create'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contracts')
             ->name('contracts.create');
         Route::post('/contracts', [ProjectContractController::class, 'store'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contracts')
             ->name('contracts.store');
         Route::get('/contracts/{contract}', [ProjectContractController::class, 'show'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contracts')
             ->name('contracts.show');
         Route::get('/contracts/{contract}/edit', [ProjectContractController::class, 'edit'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contracts')
             ->name('contracts.edit');
         Route::patch('/contracts/{contract}', [ProjectContractController::class, 'update'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contracts')
             ->name('contracts.update');
         Route::delete('/contracts/{contract}', [ProjectContractController::class, 'destroy'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contracts')
             ->name('contracts.destroy');
         Route::get('/contract-signings', [ContractSigningController::class, 'index'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.index');
         Route::get('/contract-signings/create', [ContractSigningController::class, 'create'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.create');
         Route::post('/contract-signings', [ContractSigningController::class, 'store'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.store');
         Route::post('/contract-signings/email-templates', [ContractSigningController::class, 'storeEmailTemplate'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.email-templates.store');
         Route::post('/contract-signings/email-templates/import', [ContractSigningController::class, 'importEmailTemplate'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.email-templates.import');
         Route::patch('/contract-signings/email-templates/{emailTemplate}', [ContractSigningController::class, 'updateEmailTemplate'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.email-templates.update');
         Route::delete('/contract-signings/email-templates/{emailTemplate}', [ContractSigningController::class, 'destroyEmailTemplate'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.email-templates.destroy');
         Route::get('/contract-signings/{signing}', [ContractSigningController::class, 'show'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.show');
         Route::get('/contract-signings/{signing}/edit', [ContractSigningController::class, 'edit'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.edit');
         Route::patch('/contract-signings/{signing}', [ContractSigningController::class, 'update'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.update');
         Route::post('/contract-signings/{signing}/send', [ContractSigningController::class, 'send'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.send');
         Route::delete('/contract-signings/{signing}', [ContractSigningController::class, 'destroy'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-contract-signings')
             ->name('contract-signings.destroy');
         Route::get('/leads', [LeadController::class, 'index'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.index');
         Route::get('/leads/create', [LeadController::class, 'create'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.create');
         Route::post('/leads', [LeadController::class, 'store'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.store');
         Route::post('/leads/senders', [LeadController::class, 'storeSender'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.senders.store');
         Route::get('/leads/{lead}', [LeadController::class, 'show'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.show');
         Route::patch('/leads/{lead}/email', [LeadController::class, 'updateEmail'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.email');
         Route::post('/leads/{lead}/reminders', [LeadController::class, 'storeReminder'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.reminders.store');
         Route::delete('/leads/{lead}/reminders/{reminder}', [LeadController::class, 'destroyReminder'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.reminders.destroy');
         Route::post('/leads/{lead}/details', [LeadController::class, 'storeDetail'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.details.store');
         Route::delete('/leads/{lead}/details/{detail}', [LeadController::class, 'destroyDetail'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.details.destroy');
         Route::get('/leads/{lead}/edit', [LeadController::class, 'edit'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.edit');
         Route::patch('/leads/{lead}', [LeadController::class, 'update'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.update');
         Route::delete('/leads/{lead}', [LeadController::class, 'destroy'])
-            ->middleware('can:view-projects')
+            ->middleware('can:view-leads')
             ->name('leads.destroy');
         Route::get('/projects', [ProjectController::class, 'index'])
             ->middleware('can:view-projects')

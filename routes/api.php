@@ -14,6 +14,8 @@ use App\Http\Controllers\Api\ForemanFieldController;
 use App\Http\Controllers\Api\ForemanJobProgressController;
 use App\Http\Controllers\Api\ForemanScheduleController;
 use App\Http\Controllers\Api\JobProgressOverviewController;
+use App\Http\Controllers\Api\DailyOshaMeetingController;
+use App\Http\Controllers\Api\OshaSectionController;
 use App\Http\Controllers\Api\LoginLogController;
 use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\ProjectController;
@@ -78,6 +80,26 @@ Route::middleware('auth:sanctum')->get('/me/job-progress', [ForemanJobProgressCo
 Route::middleware('auth:sanctum')->prefix('job-progress')->group(function () {
     Route::get('/', [JobProgressOverviewController::class, 'index']);
     Route::get('/{schedule}', [JobProgressOverviewController::class, 'show']);
+});
+
+Route::middleware('auth:sanctum')->prefix('daily-osha-meetings')->group(function () {
+    Route::get('/crew', [DailyOshaMeetingController::class, 'crew']);
+    Route::get('/', [DailyOshaMeetingController::class, 'index']);
+    Route::post('/', [DailyOshaMeetingController::class, 'store']);
+    Route::post('/{dailyOshaMeeting}/attendees', [DailyOshaMeetingController::class, 'storeAttendee']);
+    Route::delete('/{dailyOshaMeeting}/attendees/{attendee}', [DailyOshaMeetingController::class, 'destroyAttendee']);
+    Route::get('/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'show']);
+    Route::match(['put', 'patch'], '/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'update']);
+    Route::delete('/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'destroy']);
+});
+
+Route::middleware('auth:sanctum')->prefix('osha-sections')->group(function () {
+    Route::get('/', [OshaSectionController::class, 'index']);
+    Route::post('/', [OshaSectionController::class, 'store']);
+    Route::post('/{oshaSection}/presentations', [OshaSectionController::class, 'storePresentation']);
+    Route::get('/{oshaSection}', [OshaSectionController::class, 'show']);
+    Route::match(['put', 'patch'], '/{oshaSection}', [OshaSectionController::class, 'update']);
+    Route::delete('/{oshaSection}', [OshaSectionController::class, 'destroy']);
 });
 
 Route::middleware('auth:sanctum')->prefix('me/daily-tasks')->group(function () {

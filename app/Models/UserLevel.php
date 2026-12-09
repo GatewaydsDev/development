@@ -252,6 +252,16 @@ class UserLevel extends Model
             }
         }
 
+        if ($permission === 'view-osha-sections') {
+            $managesOsha = is_array($this->permissions) && array_key_exists('manage-osha-sections', $this->permissions)
+                ? (bool) $this->permissions['manage-osha-sections']
+                : in_array('manage-osha-sections', config("access.defaults.{$this->name}", []), true);
+
+            if ($managesOsha) {
+                return true;
+            }
+        }
+
         if ($permission === 'view-mailbox') {
             if (is_array($this->permissions) && array_key_exists($permission, $this->permissions)) {
                 return (bool) $this->permissions[$permission];
