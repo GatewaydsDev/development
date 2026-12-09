@@ -14,6 +14,9 @@ type Finding = {
     match_type: string;
     location: string;
     page?: number | null;
+    addendum_number?: string | null;
+    change_type?: string | null;
+    review?: string | null;
     quote: string;
     summary: string;
     image?: string | null;
@@ -59,6 +62,32 @@ type Reading = {
 
 function escapeTerm(term: string) {
     return term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function sourceCitation(finding: Finding): string {
+    const parts = [
+        finding.page ? `Page ${finding.page}` : null,
+        finding.addendum_number ? `Addendum ${finding.addendum_number}` : null,
+    ].filter((part): part is string => part !== null);
+
+    return parts.join(' · ');
+}
+
+function changeLabel(type?: string | null): string | null {
+    switch (type) {
+        case 'deleted_opening':
+            return 'Deleted or replaced opening';
+        case 'quantity':
+            return 'Quantity change';
+        case 'rating':
+            return 'Rating change';
+        case 'deadline':
+            return 'Bid or submission deadline';
+        case 'conflict':
+            return 'Conflicting revisions';
+        default:
+            return null;
+    }
 }
 
 function readable(text: string): string {
@@ -283,7 +312,10 @@ export default function Show({ reading, quotations = [], links = [], scanner }: 
     })).filter((preview) => preview.sections.length > 0);
     const activeFindings = reading.findings.filter((finding) => keywordOpen(finding.keyword));
     const visiblePreviews = activePreviews.filter((preview) => includes(preview.location, ...preview.sections.flatMap((section) => [section.keyword, section.matched, section.text])));
-    const visibleFindings = activeFindings.filter((finding) => includes(finding.keyword, finding.matched, finding.location, finding.quote, finding.summary));
+    const visibleFindings = activeFindings.filter((finding) => includes(finding.keyword, finding.matched, finding.location, finding.quote, finding.summary, finding.review, changeLabel(finding.change_type)));
+    const revisionFindings = visibleFindings.filter((finding) => finding.change_type);
+    const textFindings = visibleFindings.filter((finding) => !finding.change_type);
+    const needsReview = visibleFindings.some((finding) => finding.review === 'Manual Review');
     const sectionTexts = activePreviews.flatMap((preview) => preview.sections.map((section) => section.text));
     const countedTexts = [
         ...sectionTexts,
@@ -581,20 +613,61 @@ export default function Show({ reading, quotations = [], links = [], scanner }: 
                             </div>
                         </FormSection>
                     ) : null}
+                    {!scanner.crops && needsReview ? (
+                        <FormSection title="Manual review" icon={ListChecksIcon} tone="amber" description="These revisions disagree across pages, sections, schedules, or addenda. Confirm which one applies before sending it to the customer.">
+                            <p className="text-sm text-amber-800 dark:text-amber-200">Manual Review is on every conflicting change below.</p>
+                        </FormSection>
+                    ) : null}
+                    {!scanner.crops && revisionFindings.length > 0 ? (
+                        <FormSection title="Revision flags" icon={ListChecksIcon} tone="rose" description="Deleted or replaced openings, quantity changes, rating changes, and bid deadlines, each with its source page and addendum.">
+                            <div className="space-y-3">
+                                {revisionFindings.map((finding) => {
+                                    const index = reading.findings.indexOf(finding);
+                                    const key = `text:${index}`;
+                                    const label = changeLabel(finding.change_type);
+
+                                    return (
+                                        <article key={key} className="space-y-2 rounded-lg border bg-background p-3">
+                                            <div className="flex w-full items-start gap-3">
+                                                <div className="min-w-0 flex-1 space-y-1">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <p className="font-medium">{finding.keyword}</p>
+                                                        {label ? <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-medium text-rose-800 dark:bg-rose-950 dark:text-rose-200">{label}</span> : null}
+                                                        {finding.review === 'Manual Review' ? <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950">{finding.review}</span> : null}
+                                                    </div>
+                                                    <p className="text-sm text-muted-foreground">{sourceCitation(finding) || finding.location}</p>
+                                                </div>
+                                                <Check checked={picked.includes(key)} onChange={() => toggle(key)} label="Add this text" />
+                                            </div>
+                                            <MarkedText text={finding.quote} terms={[finding.matched, finding.keyword, query]} hitTerm={needle} />
+                                            <p className="text-sm text-muted-foreground">{finding.summary}</p>
+                                        </article>
+                                    );
+                                })}
+                            </div>
+                        </FormSection>
+                    ) : null}
                     {!scanner.crops && reading.findings.length > 0 ? (
                         <FormSection title="Found text" icon={FileTextIcon} tone="amber" description="Mark the passages that should travel with the supplier quotation.">
                             <div className="space-y-3">
-                                {visibleFindings.length === 0 ? <p className="text-sm text-muted-foreground">No text matches that search.</p> : null}
-                                {visibleFindings.map((finding) => {
+                                {textFindings.length === 0 ? <p className="text-sm text-muted-foreground">No text matches that search.</p> : null}
+                                {textFindings.map((finding) => {
                                     const index = reading.findings.indexOf(finding);
                                     const key = `text:${index}`;
+                                    const source = sourceCitation(finding);
 
                                     return (
                                         <article key={key} className="space-y-2 rounded-lg border bg-background p-3">
                                             <div className="flex w-full items-start gap-3">
                                                 <div className="min-w-0 flex-1">
                                                     <p className="font-medium">{finding.keyword}</p>
-                                                    <p className="text-sm text-muted-foreground">{finding.location} · {finding.match_type === 'exact' ? 'Exact match' : `Related match: ${finding.matched}`}</p>
+                                                    <p className="text-sm text-muted-foreground">
+                                                        {source !== '' ? `${source} · ` : ''}
+                                                        {finding.location}
+                                                        {' · '}
+                                                        {finding.match_type === 'exact' ? 'Exact match' : `Related match: ${finding.matched}`}
+                                                    </p>
+                                                    {finding.review === 'Manual Review' ? <p className="mt-1 text-xs font-semibold text-amber-800 dark:text-amber-200">{finding.review}</p> : null}
                                                 </div>
                                                 <Check checked={picked.includes(key)} onChange={() => toggle(key)} label="Add this text" />
                                             </div>

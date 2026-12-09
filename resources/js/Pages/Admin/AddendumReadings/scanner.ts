@@ -7,7 +7,9 @@ export type Scanner = {
     accept: string;
     readHint: string;
     crops: boolean;
+    requiresLink?: boolean;
     keywordGroups: { label: string; words: string[] }[];
+    defaultKeywords?: string[];
     routes: {
         index: string;
         create: string;

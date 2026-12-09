@@ -18,11 +18,11 @@ class AddendumKeywordScan
      * @param  list<string>  $keywords
      * @return array{findings: list<array<string, string>>, counts: array<string, int>, missing: list<string>, page_count: int}
      */
-    public function scanFile(UploadedFile $file, array $keywords): array
+    public function scanFile(UploadedFile $file, array $keywords, ?string $title = null): array
     {
         set_time_limit(90);
 
-        return $this->scanPages($this->pagesFromFile($file), $keywords);
+        return $this->scanPages($this->pagesFromFile($file), $keywords, $title);
     }
 
     /**
@@ -123,7 +123,7 @@ class AddendumKeywordScan
      * @param  list<string>  $keywords
      * @return array{findings: list<array<string, string>>, counts: array<string, int>, missing: list<string>, page_count: int}
      */
-    public function scanUrl(string $url, array $keywords): array
+    public function scanUrl(string $url, array $keywords, ?string $title = null): array
     {
         set_time_limit(90);
         $this->assertPublicUrl($url);
@@ -154,7 +154,7 @@ class AddendumKeywordScan
 
         return $this->scanPages([
             ['location' => 'Web page', 'text' => mb_substr($text, 0, 80000)],
-        ], $keywords);
+        ], $keywords, $title);
     }
 
     /**
@@ -162,7 +162,7 @@ class AddendumKeywordScan
      * @param  list<string>  $keywords
      * @return array{findings: list<array<string, string>>, counts: array<string, int>, missing: list<string>, page_count: int}
      */
-    public function scanPages(array $pages, array $keywords): array
+    public function scanPages(array $pages, array $keywords, ?string $title = null): array
     {
         $findings = [];
         $counts = [];
@@ -197,12 +197,12 @@ class AddendumKeywordScan
             fn (string $keyword): bool => $counts[$keyword] === 0,
         ));
 
-        return [
+        return (new AddendumRevisionFlags)->apply($pages, [
             'findings' => $findings,
             'counts' => $counts,
             'missing' => $missing,
             'page_count' => count($pages),
-        ];
+        ], $title);
     }
 
     /**
@@ -354,8 +354,7 @@ class AddendumKeywordScan
     {
         $found = [];
 
-        foreach ($this->variants($keyword) as $variant) {
-            $pattern = '/(?<![A-Za-z0-9])('.preg_quote($variant, '/').')(?![A-Za-z0-9])/i';
+        foreach ($this->patterns($keyword) as $pattern) {
 
             if (! preg_match_all($pattern, $text, $hits, PREG_OFFSET_CAPTURE)) {
                 continue;
@@ -382,10 +381,42 @@ class AddendumKeywordScan
     }
 
     /**
+     * Short abbreviations stay whole words. "FR" matches FR, not frame or overhead.
+     *
+     * @return list<string>
+     */
+    private function patterns(string $keyword): array
+    {
+        if (preg_match('/^\d{2}(?:\s+\d{2})+$/', $keyword) === 1) {
+            $parts = preg_split('/\s+/', $keyword) ?: [];
+            $body = implode('[\s.\-]+', array_map(fn (string $part): string => preg_quote($part, '/'), $parts));
+
+            return ['/(?<![0-9])('.$body.')(?![0-9])/i'];
+        }
+
+        $patterns = [];
+
+        foreach ($this->variants($keyword) as $variant) {
+            $patterns[] = '/(?<![A-Za-z0-9])('.preg_quote($variant, '/').')(?![A-Za-z0-9])/i';
+        }
+
+        return $patterns;
+    }
+
+    private function isAbbreviation(string $keyword): bool
+    {
+        return preg_match('/^[A-Z]{2,4}$/', $keyword) === 1;
+    }
+
+    /**
      * @return list<string>
      */
     private function variants(string $keyword): array
     {
+        if ($this->isAbbreviation($keyword)) {
+            return [$keyword];
+        }
+
         $variants = [$keyword];
         $lower = mb_strtolower($keyword);
 

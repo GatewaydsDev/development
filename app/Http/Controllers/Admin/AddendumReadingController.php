@@ -13,6 +13,7 @@ use App\Models\Project;
 use App\Models\ScannerSavedKeyword;
 use App\Models\SupplierQuotation;
 use App\Support\AddendumKeywordScan;
+use App\Support\AddendumKeywords;
 use App\Support\DrawingDescriptions;
 use App\Support\ScannerViews;
 use Illuminate\Http\RedirectResponse;
@@ -93,6 +94,7 @@ class AddendumReadingController extends Controller
         return Inertia::render('Admin/AddendumReadings/Form', [
             'reading' => null,
             'scanner' => $this->scanner($request),
+            'suggestedTitle' => $this->suggestedTitle($this->scannerKind($request)),
             'savedKeywords' => $this->savedKeywords($request),
             'leadSpecs' => $this->leadSpecifications($request->integer('lead') ?: null),
             ...$this->linkChoices(),
@@ -107,7 +109,7 @@ class AddendumReadingController extends Controller
             'kind' => $this->scannerKind($request),
             'title' => $data['title'],
         ]);
-        $scanResult = $this->applySource($reading, $request, $scan, $data['keywords']);
+        $scanResult = $this->applySource($reading, $request, $scan, $data['keywords'], true, $data['title']);
         $reading->fill([
             ...$scanResult,
             'keywords' => $data['keywords'],
@@ -279,7 +281,7 @@ class AddendumReadingController extends Controller
         $this->assertScanner($request, $addendumReading);
         $data = $this->validated($request, false);
         $addendumReading->title = $data['title'];
-        $scanResult = $this->applySource($addendumReading, $request, $scan, $data['keywords'], false);
+        $scanResult = $this->applySource($addendumReading, $request, $scan, $data['keywords'], false, $data['title']);
         $addendumReading->fill([
             ...$scanResult,
             'keywords' => $data['keywords'],
@@ -340,6 +342,20 @@ class AddendumReadingController extends Controller
         ]);
     }
 
+    private function suggestedTitle(string $kind): string
+    {
+        $label = $kind === 'drawing' ? 'Drawing scan' : 'Addendum scan';
+        $highest = 0;
+
+        foreach (AddendumReading::query()->where('kind', $kind)->pluck('title') as $title) {
+            if (preg_match('/^'.preg_quote($label, '/').'\s+(\d+)$/i', (string) $title, $match) === 1) {
+                $highest = max($highest, (int) $match[1]);
+            }
+        }
+
+        return $label.' '.($highest + 1);
+    }
+
     private function scannerKind(Request $request): string
     {
         return str_starts_with((string) $request->route()?->getName(), 'admin.drawing-scans.')
@@ -375,7 +391,9 @@ class AddendumReadingController extends Controller
                 ? 'This reads the PDF, crops visual snapshots of matched keyword sections, and opens the results.'
                 : 'This reads the file and opens the keyword results.',
             'crops' => $drawing,
-            'keywordGroups' => DrawingDescriptions::groups(),
+            'requiresLink' => ! $drawing,
+            'keywordGroups' => $drawing ? DrawingDescriptions::groups() : AddendumKeywords::groups(),
+            'defaultKeywords' => $drawing ? [] : AddendumKeywords::defaults(),
             'saved' => $drawing ? 'Drawing scan saved.' : 'Addendum scan saved.',
             'removed' => $drawing ? 'Drawing scan removed.' : 'Addendum scan removed.',
             'routes' => [
@@ -408,7 +426,9 @@ class AddendumReadingController extends Controller
             ->first();
 
         if ($saved === null) {
-            return ['door', 'frame', 'window'];
+            return $kind === 'addendum'
+                ? AddendumKeywords::defaults()
+                : ['door', 'frame', 'window'];
         }
 
         return array_values(array_filter(
@@ -633,6 +653,12 @@ class AddendumReadingController extends Controller
             $leadId = $linkId;
         }
 
+        if ($this->scannerKind($request) === 'addendum' && $projectId === null && $leadId === null) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'link_id' => 'Link this scan to a project or a lead before reading the file.',
+            ]);
+        }
+
         return [
             'title' => trim($data['title']),
             'keywords' => $keywords,
@@ -724,6 +750,7 @@ class AddendumReadingController extends Controller
         AddendumKeywordScan $scan,
         array $keywords,
         bool $creating = true,
+        ?string $title = null,
     ): array {
         $file = $request->file('document');
         $url = trim((string) $request->input('source_url'));
@@ -731,14 +758,14 @@ class AddendumReadingController extends Controller
         if ($file instanceof UploadedFile) {
             $result = $reading->kind === 'drawing'
                 ? $scan->scanDrawing($file, $keywords)
-                : $scan->scanFile($file, $keywords);
+                : $scan->scanFile($file, $keywords, $title);
             $reading->storeDocument($file);
 
             return $result;
         }
 
         if ($url !== '') {
-            $result = $scan->scanUrl($url, $keywords);
+            $result = $scan->scanUrl($url, $keywords, $title);
             $reading->deleteStoredDocument();
             $reading->source_kind = 'url';
             $reading->source_url = $url;
@@ -753,7 +780,7 @@ class AddendumReadingController extends Controller
         }
 
         if ($reading->source_kind === 'url') {
-            return $scan->scanUrl((string) $reading->source_url, $keywords);
+            return $scan->scanUrl((string) $reading->source_url, $keywords, $title);
         }
 
         $path = $reading->document_path;
@@ -775,7 +802,7 @@ class AddendumReadingController extends Controller
 
         return $reading->kind === 'drawing'
             ? $scan->scanDrawing($uploaded, $keywords)
-            : $scan->scanFile($uploaded, $keywords);
+            : $scan->scanFile($uploaded, $keywords, $title);
     }
 
     /**

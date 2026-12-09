@@ -26,6 +26,7 @@ type Choice = { id: number; label: string };
 type Props = {
     reading: Reading | null;
     scanner: Scanner;
+    suggestedTitle?: string;
     savedKeywords?: string[];
     projects?: Choice[];
     leads?: Choice[];
@@ -39,14 +40,19 @@ function cleanWord(value: string): string {
 function keywordPanel(label: string): string {
     switch (label) {
         case 'Normal doors':
+        case 'Divisions & Spec Sections':
             return 'border-[#6ee7b7] bg-[#d1fae5] dark:border-[#34d399] dark:bg-[#064e3b]';
         case 'Special doors':
+        case 'Special Doors & Openings':
             return 'border-[#fda4af] bg-[#ffe4e6] dark:border-[#fb7185] dark:bg-[#881337]';
         case 'Door parts':
+        case 'Schedules & Hardware':
             return 'border-[#7dd3fc] bg-[#e0f2fe] dark:border-[#38bdf8] dark:bg-[#0c4a6e]';
         case 'Windows':
+        case 'Bid, Pricing & Revision Terms':
             return 'border-[#c4b5fd] bg-[#ede9fe] dark:border-[#a78bfa] dark:bg-[#4c1d95]';
         case 'Window parts':
+        case 'Materials & Abbreviations':
             return 'border-[#fcd34d] bg-[#fef3c7] dark:border-[#fbbf24] dark:bg-[#78350f]';
         default:
             return 'border-[#6ee7b7] bg-[#d1fae5] dark:border-[#34d399] dark:bg-[#064e3b]';
@@ -66,15 +72,16 @@ function uniqueWords(words: string[]): string[] {
     });
 }
 
-export default function Form({ reading, scanner, savedKeywords = [], projects = [], leads = [], leadSpecs = [] }: Props) {
+export default function Form({ reading, scanner, suggestedTitle = '', savedKeywords = [], projects = [], leads = [], leadSpecs = [] }: Props) {
     const editing = reading !== null;
     const [saved, setSaved] = useState(savedKeywords);
     const [draft, setDraft] = useState('');
     const descriptionWords = uniqueWords((scanner.keywordGroups ?? []).flatMap((group) => group.words));
+    const presetKeywords = scanner.defaultKeywords ?? [];
     const startingKind = reading?.project_id ? 'project' : reading?.lead_id ? 'lead' : '';
     const form = useForm({
-        title: reading?.title ?? '',
-        keywords: (reading?.keywords ?? descriptionWords).join('\n'),
+        title: reading?.title ?? suggestedTitle,
+        keywords: (reading?.keywords ?? (presetKeywords.length > 0 ? presetKeywords : descriptionWords)).join('\n'),
         source_url: reading?.source_url ?? '',
         document: null as File | null,
         link_kind: startingKind,
@@ -83,6 +90,11 @@ export default function Form({ reading, scanner, savedKeywords = [], projects = 
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        if (scanner.requiresLink && (form.data.link_kind === '' || form.data.link_id === '')) {
+            form.setError('link_id', 'Link this scan to a project or a lead before reading the file.');
+            return;
+        }
+        form.clearErrors('link_id');
         const options = { forceFormData: true };
         if (editing) {
             form.post(route(scanner.routes.update, reading.uuid), options);
@@ -202,13 +214,19 @@ export default function Form({ reading, scanner, savedKeywords = [], projects = 
                                 <div>
                                     <InputLabel htmlFor="title" value="Title" />
                                     <TextInput id="title" isFocused className="mt-1 block w-full" value={form.data.title} onChange={(event) => form.setData('title', event.target.value)} />
+                                    {!editing && suggestedTitle !== '' ? (
+                                        <p className="mt-1 text-xs text-muted-foreground">A name is filled in with the next number. Change it if you want.</p>
+                                    ) : null}
                                     <InputError message={form.errors.title} className="mt-2" />
                                 </div>
                                 <div className="mt-3 flex flex-wrap items-end gap-2">
                                     <div>
                                         <InputLabel value="Link" />
+                                        {scanner.requiresLink ? (
+                                            <p className="mt-1 max-w-xl text-xs text-muted-foreground">Link this scan to one project or lead before reading the file, so the findings stay on that record.</p>
+                                        ) : null}
                                         <div className="mt-1 flex gap-1">
-                                            {([['', 'None'], ['project', 'Project'], ['lead', 'Lead']] as const).map(([value, label]) => (
+                                            {([['', 'None'], ['project', 'Project'], ['lead', 'Lead']] as const).filter(([value]) => !scanner.requiresLink || value !== '').map(([value, label]) => (
                                                 <Button
                                                     key={label}
                                                     type="button"
@@ -263,18 +281,18 @@ export default function Form({ reading, scanner, savedKeywords = [], projects = 
                                     </div>
                                 ) : null}
                         </FormSection>
-                        <FormSection title="Keywords" icon={TagsIcon} tone="amber" description={scanner.crops ? 'Normal doors, special doors, door parts, windows, and window parts are loaded below. The scan crops a drawing image for each one it finds.' : 'Normal doors, special doors, door parts, windows, and window parts are loaded below. Plurals and the usual drawing names count too.'}>
+                        <FormSection title="Keywords" icon={TagsIcon} tone="amber" description={scanner.crops ? 'Normal doors, special doors, door parts, windows, and window parts are loaded below. The scan crops a drawing image for each one it finds.' : 'Divisions, schedules, materials, special openings, and bid terms are loaded below. Short abbreviations such as HM, SST, FR, STC, and OH match only as whole words.'}>
                                 <div className="space-y-3">
-                                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                                         {(scanner.keywordGroups ?? []).map((group) => (
                                             <div key={group.label} className={`min-w-0 rounded-md border p-2 ${keywordPanel(group.label)}`}>
                                                 <div className="flex items-center justify-between gap-1">
-                                                    <p className="truncate text-xs font-medium">{group.label}</p>
+                                                    <p className="text-xs font-medium leading-tight">{group.label}</p>
                                                     <Button type="button" variant="outline" size="sm" className="h-6 bg-white/80 px-1.5 text-[11px] dark:bg-black/30" onClick={() => insertKeywords(group.words)}>
                                                         Add all
                                                     </Button>
                                                 </div>
-                                                <div className="mt-1 flex max-h-24 flex-wrap content-start gap-1 overflow-y-auto">
+                                                <div className="mt-1 flex max-h-36 flex-wrap content-start gap-1 overflow-y-auto">
                                                     {group.words.map((word) => (
                                                         <button key={word} type="button" className="rounded border border-black/10 bg-white/45 px-1.5 py-0 text-[11px] leading-5 hover:bg-white dark:border-white/15 dark:bg-black/20 dark:hover:bg-black/40" onClick={() => insertKeyword(word)}>
                                                             {word}
