@@ -633,8 +633,8 @@ class AddendumReadingController extends Controller
         $leadId = null;
         $linkId = isset($data['link_id']) ? (int) $data['link_id'] : 0;
 
-        if (($data['link_kind'] ?? null) === 'project' && $linkId > 0) {
-            if (! Project::query()->whereKey($linkId)->exists()) {
+        if (($data['link_kind'] ?? null) === 'project') {
+            if ($linkId < 1 || ! Project::query()->whereKey($linkId)->exists()) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
                     'link_id' => 'Choose a project from the list.',
                 ]);
@@ -643,20 +643,14 @@ class AddendumReadingController extends Controller
             $projectId = $linkId;
         }
 
-        if (($data['link_kind'] ?? null) === 'lead' && $linkId > 0) {
-            if (! Lead::query()->whereKey($linkId)->exists()) {
+        if (($data['link_kind'] ?? null) === 'lead') {
+            if ($linkId < 1 || ! Lead::query()->whereKey($linkId)->exists()) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
                     'link_id' => 'Choose a lead from the list.',
                 ]);
             }
 
             $leadId = $linkId;
-        }
-
-        if ($this->scannerKind($request) === 'addendum' && $projectId === null && $leadId === null) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
-                'link_id' => 'Link this scan to a project or a lead before reading the file.',
-            ]);
         }
 
         return [

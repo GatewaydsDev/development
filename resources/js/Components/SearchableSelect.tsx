@@ -14,6 +14,7 @@ type Props = {
     placeholder?: string;
     selectedLabel?: string;
     disabled?: boolean;
+    className?: string;
 };
 
 export default function SearchableSelect({
@@ -26,6 +27,7 @@ export default function SearchableSelect({
     placeholder = 'Select…',
     selectedLabel,
     disabled = false,
+    className,
 }: Props) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
@@ -74,6 +76,7 @@ export default function SearchableSelect({
                 className={cn(
                     'flex h-10 w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 text-left text-sm text-foreground',
                     disabled && 'cursor-not-allowed opacity-60',
+                    className,
                 )}
             >
                 <span className={cn('truncate', !selected && !selectedLabel && 'text-muted-foreground')}>
@@ -99,15 +102,15 @@ export default function SearchableSelect({
                             }
                         }}
                         placeholder="Search…"
-                        className="mb-2 h-9 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground"
+                        className="mb-2 h-11 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground"
                     />
-                    <ul className="max-h-56 overflow-y-auto">
+                    <ul className="max-h-72 overflow-y-auto">
                         {filtered.map((option) => (
                             <li key={option.value}>
                                 <button
                                     type="button"
                                     onClick={() => pick(option.value)}
-                                    className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted"
+                                    className="flex w-full items-center justify-between gap-2 rounded px-2 py-2.5 text-left text-sm text-foreground hover:bg-muted"
                                 >
                                     <span className="truncate">{option.label}</span>
                                     {option.value === value && <CheckIcon className="size-4" />}

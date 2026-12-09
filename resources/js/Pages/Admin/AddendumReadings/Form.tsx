@@ -1,7 +1,7 @@
 import FormSection from '@/Components/ContactDirectory/FormSection';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
-import MenuSelect from '@/Components/MenuSelect';
+import SearchableSelect from '@/Components/SearchableSelect';
 import TextInput from '@/Components/TextInput';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -90,8 +90,8 @@ export default function Form({ reading, scanner, suggestedTitle = '', savedKeywo
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        if (scanner.requiresLink && (form.data.link_kind === '' || form.data.link_id === '')) {
-            form.setError('link_id', 'Link this scan to a project or a lead before reading the file.');
+        if (form.data.link_kind !== '' && form.data.link_id === '') {
+            form.setError('link_id', form.data.link_kind === 'project' ? 'Choose a project from the list.' : 'Choose a lead from the list.');
             return;
         }
         form.clearErrors('link_id');
@@ -219,20 +219,19 @@ export default function Form({ reading, scanner, suggestedTitle = '', savedKeywo
                                     ) : null}
                                     <InputError message={form.errors.title} className="mt-2" />
                                 </div>
-                                <div className="mt-3 flex flex-wrap items-end gap-2">
+                                <div className="mt-4 space-y-2">
                                     <div>
                                         <InputLabel value="Link" />
-                                        {scanner.requiresLink ? (
-                                            <p className="mt-1 max-w-xl text-xs text-muted-foreground">Link this scan to one project or lead before reading the file, so the findings stay on that record.</p>
-                                        ) : null}
-                                        <div className="mt-1 flex gap-1">
-                                            {([['', 'None'], ['project', 'Project'], ['lead', 'Lead']] as const).filter(([value]) => !scanner.requiresLink || value !== '').map(([value, label]) => (
+                                        <p className="mt-1 max-w-xl text-xs text-muted-foreground">Choose a project or a lead, or None to leave this scan unlinked.</p>
+                                    </div>
+                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                        <div className="flex shrink-0 gap-2">
+                                            {([['', 'None'], ['project', 'Project'], ['lead', 'Lead']] as const).map(([value, label]) => (
                                                 <Button
                                                     key={label}
                                                     type="button"
-                                                    size="sm"
                                                     variant={form.data.link_kind === value ? 'default' : 'outline'}
-                                                    className="h-8 px-2 text-xs"
+                                                    className="h-11 px-4"
                                                     onClick={() => {
                                                         const nextId = value === form.data.link_kind ? form.data.link_id : '';
                                                         form.setData({
@@ -252,24 +251,25 @@ export default function Form({ reading, scanner, suggestedTitle = '', savedKeywo
                                                 </Button>
                                             ))}
                                         </div>
+                                        {form.data.link_kind !== '' ? (
+                                            <div className="min-w-0 w-full sm:flex-1">
+                                                <SearchableSelect
+                                                    id="scan-link"
+                                                    value={form.data.link_id}
+                                                    onChange={(value) => {
+                                                        form.setData('link_id', value);
+                                                        if (form.data.link_kind === 'lead') {
+                                                            appliedSpecs.current = '';
+                                                            loadLeadSpecs(value);
+                                                        }
+                                                    }}
+                                                    options={(form.data.link_kind === 'project' ? projects : leads).map((item) => ({ value: String(item.id), label: item.label }))}
+                                                    placeholder={form.data.link_kind === 'project' ? 'Search projects' : 'Search leads'}
+                                                    className="h-11"
+                                                />
+                                            </div>
+                                        ) : null}
                                     </div>
-                                    {form.data.link_kind !== '' ? (
-                                        <div className="w-full max-w-xs">
-                                            <MenuSelect
-                                                value={form.data.link_id}
-                                                onChange={(value) => {
-                                                    form.setData('link_id', value);
-                                                    if (form.data.link_kind === 'lead') {
-                                                        appliedSpecs.current = '';
-                                                        loadLeadSpecs(value);
-                                                    }
-                                                }}
-                                                options={(form.data.link_kind === 'project' ? projects : leads).map((item) => ({ value: String(item.id), label: item.label }))}
-                                                placeholder={form.data.link_kind === 'project' ? 'Choose a project' : 'Choose a lead'}
-                                                className="h-8 px-2 text-xs"
-                                            />
-                                        </div>
-                                    ) : null}
                                 </div>
                                 <InputError message={form.errors.link_id} className="mt-2" />
                                 {form.data.link_kind === 'lead' && leadSpecs.length > 0 ? (

@@ -252,7 +252,7 @@ test('a new scan title keeps the next number and the field can still be changed'
     expect(\App\Models\AddendumReading::query()->where('title', 'Hangar addendum')->exists())->toBeTrue();
 });
 
-test('an addendum scan requires a project or a lead', function () {
+test('an addendum scan can stay unlinked', function () {
     Storage::fake('local');
     $user = addendumReader();
 
@@ -261,6 +261,20 @@ test('an addendum scan requires a project or a lead', function () {
             'title' => 'Addendum scan 1',
             'keywords' => 'door schedule',
             'document' => UploadedFile::fake()->createWithContent('addendum.txt', 'Door schedule.'),
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(\App\Models\AddendumReading::query()->where('title', 'Addendum scan 1')->first())
+        ->project_id->toBeNull()
+        ->lead_id->toBeNull();
+
+    $this->actingAs($user)
+        ->post(route('admin.addendum-readings.store'), [
+            'title' => 'Addendum scan 2',
+            'keywords' => 'door schedule',
+            'document' => UploadedFile::fake()->createWithContent('addendum.txt', 'Door schedule.'),
+            'link_kind' => 'project',
         ])
         ->assertSessionHasErrors('link_id');
 });
