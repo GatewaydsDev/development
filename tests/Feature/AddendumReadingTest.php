@@ -199,7 +199,9 @@ test('a saved addendum search comes back with the same findings', function () {
         ->get(route('admin.addendum-readings.index'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->where('readings.data.0.pages_saved', 1));
+            ->where('readings.data.0.pages_saved', 1)
+            ->where('readings.data.0.link_kind', 'project')
+            ->where('readings.data.0.link_label', trim($project->fresh()->project_number.' · '.$project->name)));
 
     $reading->refresh();
 
@@ -270,6 +272,13 @@ test('an addendum scan can stay unlinked', function () {
         ->lead_id->toBeNull();
 
     $this->actingAs($user)
+        ->get(route('admin.addendum-readings.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('readings.data.0.link_kind', 'none')
+            ->where('readings.data.0.link_label', 'None'));
+
+    $this->actingAs($user)
         ->post(route('admin.addendum-readings.store'), [
             'title' => 'Addendum scan 2',
             'keywords' => 'door schedule',
@@ -277,6 +286,29 @@ test('an addendum scan can stay unlinked', function () {
             'link_kind' => 'project',
         ])
         ->assertSessionHasErrors('link_id');
+});
+
+test('reading a file reports how much of it has been read', function () {
+    Storage::fake('local');
+    $user = addendumReader();
+
+    $stream = $this->actingAs($user)
+        ->withHeader('Accept', 'text/event-stream, application/json')
+        ->post(route('admin.addendum-readings.store'), [
+            'title' => 'Addendum scan 1',
+            'keywords' => 'door schedule',
+            'document' => UploadedFile::fake()->createWithContent('addendum.txt', 'Door schedule on page one.'),
+        ]);
+    $payload = $stream->streamedContent();
+    preg_match_all('/data: (\{.*\})/', $payload, $events);
+    $last = json_decode((string) end($events[1]), true);
+
+    expect($payload)->toContain('Read 1 of 1 pages')
+        ->and($payload)->toContain('Checking the pages')
+        ->and($last['done'])->toBeTrue()
+        ->and($last['error'])->toBeFalse()
+        ->and($last['percent'])->toBe(100)
+        ->and($last['redirect'])->toBeString();
 });
 
 test('abbreviations match whole words and conflicting revisions are flagged with their source', function () {

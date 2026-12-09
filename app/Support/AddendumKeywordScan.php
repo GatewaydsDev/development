@@ -18,20 +18,25 @@ class AddendumKeywordScan
      * @param  list<string>  $keywords
      * @return array{findings: list<array<string, string>>, counts: array<string, int>, missing: list<string>, page_count: int}
      */
-    public function scanFile(UploadedFile $file, array $keywords, ?string $title = null): array
+    public function scanFile(UploadedFile $file, array $keywords, ?string $title = null, ?callable $progress = null): array
     {
-        set_time_limit(90);
+        set_time_limit($progress ? 180 : 90);
+        $pages = $this->pagesFromFile($file, $progress);
 
-        return $this->scanPages($this->pagesFromFile($file), $keywords, $title);
+        if ($progress) {
+            $progress(92, 'Checking the pages');
+        }
+
+        return $this->scanPages($pages, $keywords, $title);
     }
 
     /**
      * @param  list<string>  $keywords
      * @return array{findings: list<array<string, mixed>>, counts: array<string, int>, missing: list<string>, page_count: int}
      */
-    public function scanDrawing(UploadedFile $file, array $keywords): array
+    public function scanDrawing(UploadedFile $file, array $keywords, ?callable $progress = null): array
     {
-        set_time_limit(75);
+        set_time_limit($progress ? 180 : 75);
 
         if (strtolower($file->getClientOriginalExtension()) !== 'pdf') {
             throw ValidationException::withMessages([
@@ -47,7 +52,11 @@ class AddendumKeywordScan
             ]);
         }
 
-        $read = $this->drawingWordPages($path, $keywords);
+        if ($progress) {
+            $progress(8, 'Please wait loading the file');
+        }
+
+        $read = $this->drawingWordPages($path, $keywords, $progress);
         $pages = $read['pages'];
 
         if (! $read['readable']) {
@@ -123,10 +132,14 @@ class AddendumKeywordScan
      * @param  list<string>  $keywords
      * @return array{findings: list<array<string, string>>, counts: array<string, int>, missing: list<string>, page_count: int}
      */
-    public function scanUrl(string $url, array $keywords, ?string $title = null): array
+    public function scanUrl(string $url, array $keywords, ?string $title = null, ?callable $progress = null): array
     {
-        set_time_limit(90);
+        set_time_limit($progress ? 180 : 90);
         $this->assertPublicUrl($url);
+
+        if ($progress) {
+            $progress(12, 'Please wait loading the file');
+        }
 
         try {
             $response = Http::timeout(20)
@@ -150,6 +163,11 @@ class AddendumKeywordScan
             throw ValidationException::withMessages([
                 'source_url' => 'That page has no readable text.',
             ]);
+        }
+
+        if ($progress) {
+            $progress(70, 'Read 1 of 1 pages');
+            $progress(92, 'Checking the pages');
         }
 
         return $this->scanPages([
@@ -208,7 +226,7 @@ class AddendumKeywordScan
     /**
      * @return list<array{location: string, text: string}>
      */
-    private function pagesFromFile(UploadedFile $file): array
+    private function pagesFromFile(UploadedFile $file, ?callable $progress = null): array
     {
         $extension = strtolower($file->getClientOriginalExtension());
         $path = $file->getRealPath();
@@ -220,9 +238,19 @@ class AddendumKeywordScan
         }
 
         try {
-            $pages = $extension === 'pdf'
-                ? $this->pdfPages($path)
-                : [['location' => 'Document', 'text' => $this->plain(strip_tags(BidApplicationText::fromUploadedFile($file)))]];
+            if ($extension === 'pdf') {
+                $pages = $this->pdfPages($path, $progress);
+            } else {
+                if ($progress) {
+                    $progress(40, 'Please wait loading the file');
+                }
+
+                $pages = [['location' => 'Document', 'text' => $this->plain(strip_tags(BidApplicationText::fromUploadedFile($file)))]];
+
+                if ($progress) {
+                    $progress(88, 'Read 1 of 1 pages');
+                }
+            }
         } catch (Throwable) {
             $pages = [];
         }
@@ -241,15 +269,28 @@ class AddendumKeywordScan
     /**
      * @return list<array{location: string, text: string}>
      */
-    private function pdfPages(string $path): array
+    private function pdfPages(string $path, ?callable $progress = null): array
     {
+        if ($progress) {
+            $pages = $this->popplerPagesWithProgress($path, $progress);
+
+            if ($pages !== []) {
+                return $pages;
+            }
+        }
+
         $pages = $this->popplerPages($path);
 
         if ($pages !== []) {
+            if ($progress) {
+                $count = count($pages);
+                $progress(88, 'Read '.$count.' of '.$count.' pages');
+            }
+
             return $pages;
         }
 
-        return $this->parserPages($path);
+        return $this->parserPages($path, $progress);
     }
 
     /**
@@ -282,7 +323,71 @@ class AddendumKeywordScan
     /**
      * @return list<array{location: string, text: string}>
      */
-    private function parserPages(string $path): array
+    private function popplerPagesWithProgress(string $path, callable $progress): array
+    {
+        $binary = $this->pdftotextBinary();
+        $total = $this->knownPdfPageCount($path);
+
+        if ($binary === null || $total === null) {
+            return [];
+        }
+
+        $limit = min($total, 80);
+        $pages = [];
+
+        for ($number = 1; $number <= $limit; $number++) {
+            $process = new Process([$binary, '-enc', 'UTF-8', '-layout', '-q', '-f', (string) $number, '-l', (string) $number, $path, '-']);
+            $process->setTimeout(8);
+            $text = '';
+
+            try {
+                $process->run();
+                $text = $process->isSuccessful() ? $this->plain($process->getOutput()) : '';
+            } catch (Throwable) {
+                $text = '';
+            }
+
+            if ($text !== '') {
+                $pages[] = [
+                    'location' => 'Page '.$number,
+                    'text' => mb_substr($text, 0, 12000),
+                ];
+            }
+
+            $progress(8 + (int) round(($number / $limit) * 80), 'Read '.$number.' of '.$limit.' pages');
+        }
+
+        return $pages;
+    }
+
+    private function knownPdfPageCount(string $path): ?int
+    {
+        foreach (['/opt/homebrew/bin/pdfinfo', '/usr/bin/pdfinfo', '/usr/local/bin/pdfinfo'] as $binary) {
+            if (! is_executable($binary)) {
+                continue;
+            }
+
+            $process = new Process([$binary, $path]);
+            $process->setTimeout(8);
+
+            try {
+                $process->run();
+            } catch (Throwable) {
+                return null;
+            }
+
+            if (preg_match('/^Pages:\s+(\d+)/m', $process->getOutput(), $match) === 1 && (int) $match[1] > 0) {
+                return (int) $match[1];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return list<array{location: string, text: string}>
+     */
+    private function parserPages(string $path, ?callable $progress = null): array
     {
         $config = new Config;
         $config->setRetainImageContent(false);
@@ -290,22 +395,26 @@ class AddendumKeywordScan
         $pdf = (new Parser([], $config))->parseFile($path);
         $pages = [];
         $started = microtime(true);
+        $source = array_values($pdf->getPages());
+        $limit = min(count($source), 30);
 
-        foreach ($pdf->getPages() as $index => $page) {
+        foreach ($source as $index => $page) {
             if ($index >= 30 || (microtime(true) - $started) > 20) {
                 break;
             }
 
             $text = $this->plain($page->getText());
 
-            if ($text === '') {
-                continue;
+            if ($text !== '') {
+                $pages[] = [
+                    'location' => 'Page '.($index + 1),
+                    'text' => mb_substr($text, 0, 12000),
+                ];
             }
 
-            $pages[] = [
-                'location' => 'Page '.($index + 1),
-                'text' => mb_substr($text, 0, 12000),
-            ];
+            if ($progress && $limit > 0) {
+                $progress(8 + (int) round((($index + 1) / $limit) * 80), 'Read '.($index + 1).' of '.$limit.' pages');
+            }
         }
 
         return $pages;
@@ -709,7 +818,7 @@ class AddendumKeywordScan
      * @param  list<string>  $keywords
      * @return array{readable: bool, pages: list<array{number: int, width: float, height: float, words: list<array{text: string, xMin: float, yMin: float, xMax: float, yMax: float}>}>}
      */
-    private function drawingWordPages(string $path, array $keywords): array
+    private function drawingWordPages(string $path, array $keywords, ?callable $progress = null): array
     {
         $binary = $this->pdftotextBinary();
 
@@ -755,12 +864,22 @@ class AddendumKeywordScan
             if ($score > 0) {
                 $scores[$page] = $score;
             }
+
+            if ($progress) {
+                $progress(10 + (int) round(($page / $last) * 50), 'Read '.$page.' of '.$last.' pages');
+            }
         }
 
         arsort($scores);
         $pages = [];
+        $chosen = array_slice(array_keys($scores), 0, 4);
+        $chosenCount = max(count($chosen), 1);
 
-        foreach (array_slice(array_keys($scores), 0, 4) as $number) {
+        foreach ($chosen as $index => $number) {
+            if ($progress) {
+                $progress(65 + (int) round((($index + 1) / $chosenCount) * 23), 'Read '.($index + 1).' of '.$chosenCount.' pages');
+            }
+
             $page = $this->bboxPage($path, (int) $number);
 
             if ($page !== null) {

@@ -2,9 +2,9 @@ import { router } from '@inertiajs/react';
 import { LoaderCircleIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-type NoticeKind = 'saving' | 'dashboard' | 'sending-mail' | 'reading';
+type NoticeKind = 'saving' | 'dashboard' | 'sending-mail' | 'reading' | 'loading-file';
 
-const counts: Record<NoticeKind, number> = { saving: 0, dashboard: 0, 'sending-mail': 0, reading: 0 };
+const counts: Record<NoticeKind, number> = { saving: 0, dashboard: 0, 'sending-mail': 0, reading: 0, 'loading-file': 0 };
 let pending = 0;
 let noticeKind: NoticeKind = 'saving';
 let progressPercent: number | null = null;
@@ -18,9 +18,11 @@ const notify = () => {
 
 const publish = (kind: NoticeKind, delta: number) => {
     counts[kind] = Math.max(0, counts[kind] + delta);
-    pending = counts.saving + counts.dashboard + counts['sending-mail'] + counts.reading;
+    pending = counts.saving + counts.dashboard + counts['sending-mail'] + counts.reading + counts['loading-file'];
     if (counts['sending-mail'] > 0) {
         noticeKind = 'sending-mail';
+    } else if (counts['loading-file'] > 0) {
+        noticeKind = 'loading-file';
     } else if (counts.saving > 0) {
         noticeKind = 'saving';
     } else if (counts.reading > 0) {
@@ -176,9 +178,11 @@ export default function SavingNotice() {
                         ? 'Loading dashboard'
                         : kind === 'sending-mail'
                           ? 'Sending your email'
-                          : kind === 'reading'
-                            ? 'Reading updates'
-                            : 'Saving data'}
+                          : kind === 'loading-file'
+                            ? 'Please wait loading the file'
+                            : kind === 'reading'
+                              ? 'Reading updates'
+                              : 'Saving data'}
                 </p>
                 {percent === null ? (
                     <p id="saving-notice-description" className="mt-1 text-sm text-muted-foreground">
@@ -197,11 +201,15 @@ export default function SavingNotice() {
                             aria-valuenow={percent}
                             aria-valuemin={0}
                             aria-valuemax={100}
-                            aria-label="Saving progress"
+                            aria-label={kind === 'loading-file' ? 'File read progress' : 'Saving progress'}
                         >
                             <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-300 ease-out" style={{ width: `${percent}%` }} />
                         </div>
-                        <p className="mt-3 text-sm text-muted-foreground">{label || 'Saving the takeoff'}</p>
+                        {kind === 'loading-file' ? (
+                            label && label !== 'Please wait loading the file' ? <p className="mt-3 text-sm text-muted-foreground">{label}</p> : null
+                        ) : (
+                            <p className="mt-3 text-sm text-muted-foreground">{label || 'Saving the takeoff'}</p>
+                        )}
                     </div>
                 )}
             </div>

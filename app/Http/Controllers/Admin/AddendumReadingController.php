@@ -19,6 +19,7 @@ use App\Support\ScannerViews;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -56,13 +57,33 @@ class AddendumReadingController extends Controller
             ->mapWithKeys(fn (AddendumReading $reading): array => [
                 $reading->id => $this->pagesSaved($reading->saved_search),
             ]);
+        $linked = AddendumReading::query()
+            ->whereIn('id', $ids)
+            ->get(['id', 'project_id', 'lead_id'])
+            ->keyBy('id');
+        $projects = Project::query()
+            ->whereIn('id', $linked->pluck('project_id')->filter()->unique())
+            ->get(['id', 'name', 'project_number'])
+            ->keyBy('id');
+        $leads = Lead::query()
+            ->whereIn('id', $linked->pluck('lead_id')->filter()->unique())
+            ->get(['id', 'job_name', 'city'])
+            ->keyBy('id');
 
-        $readings = $page->through(function (AddendumReading|AddendumReadingListing $reading) use ($rows, $pagesSaved): array {
+        $readings = $page->through(function (AddendumReading|AddendumReadingListing $reading) use ($rows, $pagesSaved, $linked, $projects, $leads): array {
                 $reading = $rows->get($reading->id) ?? $reading;
+                $link = $linked->get($reading->id);
+                $project = $link?->project_id ? $projects->get($link->project_id) : null;
+                $lead = $project ? null : ($link?->lead_id ? $leads->get($link->lead_id) : null);
+                $linkLabel = $project
+                    ? trim(implode(' · ', array_filter([$project->project_number, $project->name])))
+                    : ($lead ? trim(implode(' · ', array_filter([$lead->job_name, $lead->city]))) : 'None');
 
                 return [
                 'uuid' => $reading->uuid,
                 'title' => $reading->title,
+                'link_kind' => $project ? 'project' : ($lead ? 'lead' : 'none'),
+                'link_label' => $linkLabel !== '' ? $linkLabel : 'None',
                 'source_kind' => $reading->source_kind,
                 'source_label' => $reading->source_kind === 'url'
                     ? (string) $reading->source_url
@@ -101,7 +122,7 @@ class AddendumReadingController extends Controller
         ]);
     }
 
-    public function store(Request $request, AddendumKeywordScan $scan): RedirectResponse
+    public function store(Request $request, AddendumKeywordScan $scan): RedirectResponse|StreamedResponse
     {
         $data = $this->validated($request, true);
         $reading = new AddendumReading([
@@ -109,19 +130,8 @@ class AddendumReadingController extends Controller
             'kind' => $this->scannerKind($request),
             'title' => $data['title'],
         ]);
-        $scanResult = $this->applySource($reading, $request, $scan, $data['keywords'], true, $data['title']);
-        $reading->fill([
-            ...$scanResult,
-            'keywords' => $data['keywords'],
-            'project_id' => $data['project_id'],
-            'lead_id' => $data['lead_id'],
-        ]);
-        $reading->save();
-        $scan->ensurePageImages($reading, true);
 
-        return redirect()
-            ->route($this->scanner($request)['routes']['show'], $reading)
-            ->with('success', $this->scanner($request)['saved']);
+        return $this->finishReading($request, $scan, $data, $reading, true);
     }
 
     public function show(Request $request, AddendumReading $addendumReading, AddendumKeywordScan $scan): Response
@@ -276,24 +286,12 @@ class AddendumReadingController extends Controller
         ]);
     }
 
-    public function update(Request $request, AddendumReading $addendumReading, AddendumKeywordScan $scan): RedirectResponse
+    public function update(Request $request, AddendumReading $addendumReading, AddendumKeywordScan $scan): RedirectResponse|StreamedResponse
     {
         $this->assertScanner($request, $addendumReading);
         $data = $this->validated($request, false);
-        $addendumReading->title = $data['title'];
-        $scanResult = $this->applySource($addendumReading, $request, $scan, $data['keywords'], false, $data['title']);
-        $addendumReading->fill([
-            ...$scanResult,
-            'keywords' => $data['keywords'],
-            'project_id' => $data['project_id'],
-            'lead_id' => $data['lead_id'],
-        ]);
-        $addendumReading->save();
-        $scan->ensurePageImages($addendumReading, true);
 
-        return redirect()
-            ->route($this->scanner($request)['routes']['show'], $addendumReading)
-            ->with('success', $this->scanner($request)['saved']);
+        return $this->finishReading($request, $scan, $data, $addendumReading, false);
     }
 
     public function destroy(Request $request, AddendumReading $addendumReading): RedirectResponse
@@ -738,6 +736,91 @@ class AddendumReadingController extends Controller
      * @param  list<string>  $keywords
      * @return array{findings: list<array<string, string>>, counts: array<string, int>, missing: list<string>, page_count: int}
      */
+    /**
+     * @param  array{title: string, keywords: list<string>, project_id: int|null, lead_id: int|null}  $data
+     */
+    private function finishReading(Request $request, AddendumKeywordScan $scan, array $data, AddendumReading $reading, bool $creating): RedirectResponse|StreamedResponse
+    {
+        if (! str_contains((string) $request->header('Accept'), 'text/event-stream')) {
+            return $this->persistReading($request, $scan, $data, $reading, $creating);
+        }
+
+        return response()->stream(function () use ($request, $scan, $data, $reading, $creating): void {
+            @ini_set('zlib.output_compression', '0');
+            @ini_set('implicit_flush', '1');
+
+            try {
+                $redirect = $this->persistReading($request, $scan, $data, $reading, $creating, function (int $percent, string $label): void {
+                    $this->emitReadProgress($percent, $label);
+                });
+                $this->emitReadProgress(100, 'Please wait loading the file', true, null, $redirect->getTargetUrl());
+            } catch (ValidationException $exception) {
+                $message = collect($exception->errors())->flatten()->first();
+                $message = is_string($message) && $message !== '' ? $message : 'The file could not be read.';
+                $this->emitReadProgress(100, $message, true, $message, null, true, $exception->errors());
+            } catch (\Throwable $exception) {
+                report($exception);
+                $this->emitReadProgress(100, 'The file could not be read.', true, 'The file could not be read.', null, true);
+            }
+        }, 200, [
+            'Content-Type' => 'text/event-stream',
+            'Cache-Control' => 'no-cache, no-store',
+            'X-Accel-Buffering' => 'no',
+        ]);
+    }
+
+    /**
+     * @param  array{title: string, keywords: list<string>, project_id: int|null, lead_id: int|null}  $data
+     */
+    private function persistReading(Request $request, AddendumKeywordScan $scan, array $data, AddendumReading $reading, bool $creating, ?callable $progress = null): RedirectResponse
+    {
+        $report = $progress ?? static function (int $percent, string $label): void {};
+        $reading->title = $data['title'];
+        $scanResult = $this->applySource($reading, $request, $scan, $data['keywords'], $creating, $data['title'], $report);
+        $report(96, 'Saving the reading');
+        $reading->fill([
+            ...$scanResult,
+            'keywords' => $data['keywords'],
+            'project_id' => $data['project_id'],
+            'lead_id' => $data['lead_id'],
+        ]);
+        $reading->save();
+        $scan->ensurePageImages($reading, true);
+        $report(99, 'Opening the reading');
+
+        return redirect()
+            ->route($this->scanner($request)['routes']['show'], $reading)
+            ->with('success', $this->scanner($request)['saved']);
+    }
+
+    /**
+     * @param  array<string, list<string>|string>  $errors
+     */
+    private function emitReadProgress(int $percent, string $label, bool $done = false, ?string $message = null, ?string $redirect = null, bool $error = false, array $errors = []): void
+    {
+        $payload = [
+            'percent' => max(0, min(100, $percent)),
+            'label' => $label,
+            'done' => $done,
+            'message' => $message,
+            'redirect' => $redirect,
+            'error' => $error,
+        ];
+
+        if ($errors !== []) {
+            $payload['errors'] = $errors;
+        }
+
+        echo 'data: '.json_encode($payload, JSON_UNESCAPED_UNICODE)."\n";
+        echo ': '.str_repeat(' ', 2048)."\n\n";
+
+        if (ob_get_level() > 0) {
+            @ob_flush();
+        }
+
+        flush();
+    }
+
     private function applySource(
         AddendumReading $reading,
         Request $request,
@@ -745,21 +828,22 @@ class AddendumReadingController extends Controller
         array $keywords,
         bool $creating = true,
         ?string $title = null,
+        ?callable $progress = null,
     ): array {
         $file = $request->file('document');
         $url = trim((string) $request->input('source_url'));
 
         if ($file instanceof UploadedFile) {
             $result = $reading->kind === 'drawing'
-                ? $scan->scanDrawing($file, $keywords)
-                : $scan->scanFile($file, $keywords, $title);
+                ? $scan->scanDrawing($file, $keywords, $progress)
+                : $scan->scanFile($file, $keywords, $title, $progress);
             $reading->storeDocument($file);
 
             return $result;
         }
 
         if ($url !== '') {
-            $result = $scan->scanUrl($url, $keywords, $title);
+            $result = $scan->scanUrl($url, $keywords, $title, $progress);
             $reading->deleteStoredDocument();
             $reading->source_kind = 'url';
             $reading->source_url = $url;
@@ -774,7 +858,7 @@ class AddendumReadingController extends Controller
         }
 
         if ($reading->source_kind === 'url') {
-            return $scan->scanUrl((string) $reading->source_url, $keywords, $title);
+            return $scan->scanUrl((string) $reading->source_url, $keywords, $title, $progress);
         }
 
         $path = $reading->document_path;
@@ -795,8 +879,8 @@ class AddendumReadingController extends Controller
         );
 
         return $reading->kind === 'drawing'
-            ? $scan->scanDrawing($uploaded, $keywords)
-            : $scan->scanFile($uploaded, $keywords, $title);
+            ? $scan->scanDrawing($uploaded, $keywords, $progress)
+            : $scan->scanFile($uploaded, $keywords, $title, $progress);
     }
 
     /**

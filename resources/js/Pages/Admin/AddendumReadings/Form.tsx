@@ -2,6 +2,7 @@ import FormSection from '@/Components/ContactDirectory/FormSection';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import SearchableSelect from '@/Components/SearchableSelect';
+import { beginSaving, endSaving, reportSaving } from '@/Components/SavingNotice';
 import TextInput from '@/Components/TextInput';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -74,6 +75,7 @@ function uniqueWords(words: string[]): string[] {
 
 export default function Form({ reading, scanner, suggestedTitle = '', savedKeywords = [], projects = [], leads = [], leadSpecs = [] }: Props) {
     const editing = reading !== null;
+    const [readingFile, setReadingFile] = useState(false);
     const [saved, setSaved] = useState(savedKeywords);
     const [draft, setDraft] = useState('');
     const descriptionWords = uniqueWords((scanner.keywordGroups ?? []).flatMap((group) => group.words));
@@ -90,17 +92,139 @@ export default function Form({ reading, scanner, suggestedTitle = '', savedKeywo
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        if (readingFile) {
+            return;
+        }
         if (form.data.link_kind !== '' && form.data.link_id === '') {
             form.setError('link_id', form.data.link_kind === 'project' ? 'Choose a project from the list.' : 'Choose a lead from the list.');
             return;
         }
-        form.clearErrors('link_id');
-        const options = { forceFormData: true };
-        if (editing) {
-            form.post(route(scanner.routes.update, reading.uuid), options);
-            return;
+        form.clearErrors();
+        setReadingFile(true);
+        beginSaving('loading-file');
+        reportSaving(0, 'Please wait loading the file');
+
+        const body = new FormData();
+        body.append('title', form.data.title);
+        body.append('keywords', form.data.keywords);
+        body.append('source_url', form.data.source_url);
+        body.append('link_kind', form.data.link_kind);
+        body.append('link_id', form.data.link_id);
+        if (form.data.document) {
+            body.append('document', form.data.document);
         }
-        form.post(route(scanner.routes.store), options);
+
+        const xhr = new XMLHttpRequest();
+        const token = decodeURIComponent(document.cookie.split('; ').find((row) => row.startsWith('XSRF-TOKEN='))?.split('=')[1] ?? '');
+        let buffer = '';
+        let cursor = 0;
+        let finished = false;
+        const fields = ['title', 'keywords', 'source_url', 'document', 'link_kind', 'link_id'] as const;
+        const url = reading ? route(scanner.routes.update, reading.uuid) : route(scanner.routes.store);
+
+        const assignErrors = (errors: Record<string, string[] | string> | undefined, fallback: string) => {
+            let assigned = false;
+
+            fields.forEach((field) => {
+                const value = errors?.[field];
+                const message = Array.isArray(value) ? value[0] : value;
+
+                if (message) {
+                    form.setError(field, message);
+                    assigned = true;
+                }
+            });
+
+            if (!assigned) {
+                form.setError('document', fallback);
+            }
+        };
+
+        const stopReading = () => {
+            endSaving('loading-file');
+            setReadingFile(false);
+        };
+
+        const applyEvent = (payload: { percent?: number; label?: string; done?: boolean; message?: string; redirect?: string | null; error?: boolean; errors?: Record<string, string[]> }) => {
+            if (typeof payload.percent === 'number') {
+                reportSaving(payload.percent, payload.label || 'Please wait loading the file');
+            }
+
+            if (!payload.done || finished) {
+                return;
+            }
+
+            finished = true;
+
+            if (payload.error || !payload.redirect) {
+                assignErrors(payload.errors, payload.message || 'The file could not be read.');
+                stopReading();
+                return;
+            }
+
+            const stop = router.on('finish', () => {
+                stop();
+                stopReading();
+            });
+            router.visit(payload.redirect);
+        };
+
+        const readStream = () => {
+            buffer += xhr.responseText.slice(cursor);
+            cursor = xhr.responseText.length;
+            const parts = buffer.split('\n\n');
+            buffer = parts.pop() ?? '';
+            parts.forEach((part) => {
+                const line = part.split('\n').find((item) => item.startsWith('data: '));
+
+                if (!line) {
+                    return;
+                }
+
+                try {
+                    applyEvent(JSON.parse(line.slice(6)) as { percent?: number; label?: string; done?: boolean; message?: string; redirect?: string | null; error?: boolean; errors?: Record<string, string[]> });
+                } catch {
+                    // A split chunk is completed by the next read.
+                }
+            });
+        };
+
+        xhr.open('POST', url);
+        xhr.setRequestHeader('Accept', 'text/event-stream, application/json');
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.setRequestHeader('X-XSRF-TOKEN', token);
+        xhr.upload.onprogress = (progress) => {
+            if (!form.data.document || !progress.lengthComputable || progress.total <= 0) {
+                return;
+            }
+
+            reportSaving(Math.min(8, Math.round((progress.loaded / progress.total) * 8)), 'Please wait loading the file');
+        };
+        xhr.onprogress = () => readStream();
+        xhr.onload = () => {
+            if (xhr.status === 422) {
+                try {
+                    const payload = JSON.parse(xhr.responseText) as { message?: string; errors?: Record<string, string[]> };
+                    assignErrors(payload.errors, payload.message || 'The file could not be read.');
+                } catch {
+                    form.setError('document', 'The file could not be read.');
+                }
+                stopReading();
+                return;
+            }
+
+            readStream();
+
+            if (!finished) {
+                form.setError('document', 'The file could not be read.');
+                stopReading();
+            }
+        };
+        xhr.onerror = () => {
+            form.setError('document', 'The file could not be read.');
+            stopReading();
+        };
+        xhr.send(body);
     };
 
     const remember = (words: string[]) => {
@@ -383,9 +507,9 @@ export default function Form({ reading, scanner, suggestedTitle = '', savedKeywo
                         </FormSection>
                         <FormSection title="Read" icon={Link2Icon} tone="violet" description={scanner.readHint}>
                                 <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                                    <Button type="submit" className="w-full sm:w-auto" disabled={form.processing}>
+                                    <Button type="submit" className="w-full sm:w-auto" disabled={readingFile}>
                                         <FileUpIcon className="size-4" />
-                                        {form.processing ? 'Reading…' : 'Load file and read'}
+                                        Load file and read
                                     </Button>
                                     <Button type="button" variant="outline" className="w-full sm:w-auto" asChild>
                                         <Link href={route(scanner.routes.index)}>Cancel</Link>
