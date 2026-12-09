@@ -150,17 +150,17 @@ export default function Index({ filters, readings, scanner }: Props) {
                                     </article>
                                 ))}
                             </div>
-                            <div className="hidden max-h-[calc(100dvh-14rem)] overflow-auto rounded-md border lg:block">
+                            <div className="hidden max-h-[calc(100dvh-14rem)] overflow-auto lg:block">
                                 <table className="w-full min-w-[68rem] border-separate border-spacing-0 text-sm">
                                     <thead>
                                         <tr className="text-left text-muted-foreground">
-                                            <th className="sticky left-0 top-0 z-30 w-64 min-w-64 border-b border-r border-border bg-muted px-3 py-2 font-medium">Title</th>
-                                            <th className="sticky top-0 z-20 min-w-44 border-b border-border bg-muted px-3 py-2 font-medium">Link</th>
-                                            <th className="sticky top-0 z-20 min-w-56 border-b border-border bg-muted px-3 py-2 font-medium">Source</th>
-                                            <th className="sticky top-0 z-20 min-w-56 border-b border-border bg-muted px-3 py-2 font-medium">Keywords</th>
-                                            <th className="sticky top-0 z-20 min-w-36 border-b border-border bg-muted px-3 py-2 font-medium">Matches</th>
-                                            <th className="sticky top-0 z-20 min-w-32 border-b border-border bg-muted px-3 py-2 font-medium">Pages saved</th>
-                                            <th className="sticky top-0 z-20 min-w-36 border-b border-border bg-muted px-3 py-2 text-right font-medium">Actions</th>
+                                            <th className="sticky left-0 top-0 z-30 w-64 min-w-64 bg-muted px-3 py-2 font-medium">Title</th>
+                                            <th className="sticky top-0 z-20 min-w-44 bg-muted px-3 py-2 font-medium">Link</th>
+                                            <th className="sticky top-0 z-20 min-w-56 bg-muted px-3 py-2 font-medium">Source</th>
+                                            <th className="sticky top-0 z-20 min-w-56 bg-muted px-3 py-2 font-medium">Keywords</th>
+                                            <th className="sticky top-0 z-20 min-w-36 bg-muted px-3 py-2 font-medium">Matches</th>
+                                            <th className="sticky top-0 z-20 min-w-32 bg-muted px-3 py-2 font-medium">Pages saved</th>
+                                            <th className="sticky top-0 z-20 min-w-36 bg-muted px-3 py-2 text-right font-medium">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -170,10 +170,10 @@ export default function Index({ filters, readings, scanner }: Props) {
                                             </tr>
                                         ) : readings.data.map((reading) => (
                                             <tr key={reading.uuid}>
-                                                <td className="sticky left-0 z-10 w-64 min-w-64 max-w-64 border-b border-r border-border bg-background px-3 py-3 font-medium">
+                                                <td className="sticky left-0 z-10 w-64 min-w-64 max-w-64 bg-background px-3 py-3 font-medium">
                                                     <span className="block truncate">{reading.title}</span>
                                                 </td>
-                                                <td className="max-w-xs border-b border-border bg-background px-3 py-3">
+                                                <td className="max-w-xs bg-background px-3 py-3">
                                                     {reading.link_kind === 'none' ? (
                                                         <span className="text-muted-foreground">None</span>
                                                     ) : (
@@ -183,14 +183,14 @@ export default function Index({ filters, readings, scanner }: Props) {
                                                         </span>
                                                     )}
                                                 </td>
-                                                <td className="max-w-xs truncate border-b border-border bg-background px-3 py-3 text-muted-foreground">{reading.source_label}</td>
-                                                <td className="border-b border-border bg-background px-3 py-3"><Keywords keywords={reading.keywords} onShowAll={() => setOpenKeywords(reading)} /></td>
-                                                <td className="whitespace-nowrap border-b border-border bg-background px-3 py-3">
+                                                <td className="max-w-xs truncate bg-background px-3 py-3 text-muted-foreground">{reading.source_label}</td>
+                                                <td className="bg-background px-3 py-3"><Keywords keywords={reading.keywords} onShowAll={() => setOpenKeywords(reading)} /></td>
+                                                <td className="whitespace-nowrap bg-background px-3 py-3">
                                                     {reading.match_count}
                                                     {reading.missing_count > 0 ? <span className="text-rose-600"> · {reading.missing_count} missing</span> : null}
                                                 </td>
-                                                <td className="border-b border-border bg-background px-3 py-3 tabular-nums">{reading.pages_saved}</td>
-                                                <td className="border-b border-border bg-background px-3 py-3">
+                                                <td className="bg-background px-3 py-3 tabular-nums">{reading.pages_saved}</td>
+                                                <td className="bg-background px-3 py-3">
                                                     <div className="flex justify-end gap-1">
                                                         <ActionHint hint="View">
                                                             <Button variant="ghost" size="icon" asChild>
