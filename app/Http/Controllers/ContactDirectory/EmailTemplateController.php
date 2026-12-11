@@ -9,6 +9,7 @@ use App\Http\Requests\ContactDirectory\PreviewEmailTemplateRequest;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Support\BidApplicationText;
+use App\Support\IntroductionEmailLayout;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -120,6 +121,8 @@ class EmailTemplateController extends Controller
         $validated = $request->validated();
 
         $rendered = $renderer->render($emailTemplate, $validated['values'] ?? []);
+        $rendered['body'] = IntroductionEmailLayout::withoutIntroductionSentPlaceholder((string) ($rendered['body'] ?? ''));
+        $rendered['subject'] = IntroductionEmailLayout::withoutIntroductionSentPlaceholder((string) ($rendered['subject'] ?? ''));
 
         return back()->with([
             'rendered' => $rendered,

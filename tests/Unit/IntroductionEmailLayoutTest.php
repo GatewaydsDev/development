@@ -101,6 +101,39 @@ test('a known project and referral stay in the introduction letter', function ()
     expect($html)->toContain('Melissa Kern');
 });
 
+test('the follow-up email uses the introduction layout and omits an unsent introduction', function () {
+    $html = IntroductionEmailLayout::followUpHtml();
+    $introduction = IntroductionEmailLayout::html();
+
+    expect($html)->toContain('data-gateway-mail="letter"')
+        ->and($html)->toContain('Arial, Helvetica, sans-serif')
+        ->and($html)->toContain('font-size:14px')
+        ->and($html)->toContain('border:1px solid #d0d7de')
+        ->and($html)->toContain('padding:6px 10px')
+        ->and($html)->toContain('width="40"')
+        ->and($html)->toContain('{{introduction_sent_block}}')
+        ->and($html)->toContain('Contract / Project')
+        ->and($introduction)->toContain('border:1px solid #d0d7de;padding:6px 10px;font-family:Arial, Helvetica, sans-serif;font-size:14px;line-height:1.5;color:#1f2328;');
+
+    $withSender = IntroductionEmailLayout::introductionSentBlock('2026-12-11 13:55:00', 'Melissa Kern');
+    $dateOnly = IntroductionEmailLayout::introductionSentBlock('2026-12-11', '   ');
+    $missing = IntroductionEmailLayout::introductionSentBlock(null, 'Melissa Kern');
+    $emailSender = IntroductionEmailLayout::introductionSentBlock('2026-12-11 13:55:00', 'melissa@kern.test');
+
+    expect($withSender)->toContain('Introduction sent')
+        ->and($withSender)->toContain('Dec 11, 2026 · 1:55 PM')
+        ->and($withSender)->toContain('Sent by')
+        ->and($withSender)->toContain('Melissa Kern')
+        ->and($withSender)->toContain('border:1px solid #d0d7de')
+        ->and($dateOnly)->toContain('Dec 11, 2026')
+        ->and($dateOnly)->not->toContain('·')
+        ->and($dateOnly)->not->toContain('Sent by')
+        ->and($missing)->toBe('')
+        ->and($emailSender)->not->toContain('Sent by')
+        ->and($emailSender)->not->toContain('melissa@kern.test')
+        ->and(IntroductionEmailLayout::withoutIntroductionSentPlaceholder($html))->not->toContain('{{introduction_sent_block}}');
+});
+
 test('a sized company logo stays small when the message is prepared', function () {
     $small = OutboundMailHtml::prepare('<img src="https://example.test/images/Gateway_Door_Systems_Logo.png" width="52" alt="Gateway Door Systems">');
     $letter = OutboundMailHtml::prepare('<img src="https://example.test/images/Gateway_Door_Systems_Logo.png" alt="Gateway Door Systems LLC" width="40" style="max-height:40px;">');

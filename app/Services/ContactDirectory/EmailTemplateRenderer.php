@@ -3,6 +3,7 @@
 namespace App\Services\ContactDirectory;
 
 use App\Models\Company;
+use App\Support\IntroductionEmailLayout;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\User;
 use InvalidArgumentException;
@@ -193,7 +194,7 @@ class EmailTemplateRenderer
         return $templates
             ->map(function (EmailTemplate $template) use ($values): array {
                 $rendered = $this->render($template, $values);
-                $body = $this->toHtml($rendered['body']);
+                $body = IntroductionEmailLayout::withoutIntroductionSentPlaceholder($this->toHtml($rendered['body']));
 
                 return [
                     'uuid' => $template->uuid,

@@ -21,11 +21,15 @@ class IntroductionEmailLayout
         return 'Pricing for {{project_line}}';
     }
 
+    public static function followUpSubject(): string
+    {
+        return 'Follow-up on {{project_line}}';
+    }
+
     public static function html(): string
     {
-        $font = 'Arial, Helvetica, sans-serif';
-        $text = "font-family:{$font};font-size:14px;line-height:1.5;color:#1f2328;";
-        $cell = "border:1px solid #d0d7de;padding:6px 10px;{$text}";
+        $text = self::textStyle();
+        $cell = self::cellStyle();
 
         return <<<HTML
 <!DOCTYPE html>
@@ -74,6 +78,90 @@ class IntroductionEmailLayout
 </body>
 </html>
 HTML;
+    }
+
+    public static function followUpHtml(): string
+    {
+        $text = self::textStyle();
+        $cell = self::cellStyle();
+
+        return <<<HTML
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Follow-up</title>
+</head>
+<body style="margin:0;padding:0;">
+<table role="presentation" data-gateway-mail="letter" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+<tr>
+<td style="padding:0;{$text}">
+<img src="/images/Gateway_Door_Systems_Logo.png" alt="Gateway Door Systems LLC" width="40" style="display:block;width:40px;max-height:40px;height:auto;border:0;">
+<p style="margin:16px 0 12px;{$text}">{{greeting}}</p>
+<p style="margin:0 0 12px;{$text}">I am following up on our introduction for {{project_line}}. {{referral_sentence}}We are still coordinating pricing for the commercial and specialty door assemblies on this project, including hollow metal and heavy-duty openings.</p>
+<p style="margin:0 0 16px;{$text}">Please share the documents below so we can confirm the assemblies and return pricing by {{pricing_return_date}}.</p>
+{{introduction_sent_block}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 16px;">
+<tr>
+<td width="180" valign="top" style="{$cell}">Contract / Project</td>
+<td valign="top" style="{$cell}">{{project_line}}</td>
+</tr>
+<tr>
+<td width="180" valign="top" style="{$cell}">Scope</td>
+<td valign="top" style="{$cell}">{{scope_type}}</td>
+</tr>
+<tr>
+<td width="180" valign="top" style="{$cell}">Target Quote Date</td>
+<td valign="top" style="{$cell}">{{pricing_return_date}}</td>
+</tr>
+</table>
+<p style="margin:0 0 8px;{$text}">Please send or confirm:</p>
+<ul style="margin:0 0 16px;padding:0 0 0 18px;{$text}">
+<li style="margin:0 0 6px;">Architectural drawings, door and hardware schedules, specifications, and addenda.</li>
+<li style="margin:0 0 6px;">Opening details: handing, wall thickness, and frame throat for each opening.</li>
+<li style="margin:0 0 6px;">Options and finishes, including vision lites and color or finish requirements.</li>
+<li style="margin:0;">Jobsite address, offloading, and target dates for frames and complete assemblies.</li>
+</ul>
+<p style="margin:0 0 12px;{$text}">Thank you again for the opportunity. We will keep you updated as pricing and lead times are confirmed.</p>
+<p style="margin:0 0 12px;{$text}">Best regards,</p>
+<p style="margin:0;{$text}"><strong>{{sender_name}}</strong><br>{{company_name}}<br>{{sender_phone}}<br>{{sender_email}}</p>
+</td>
+</tr>
+</table>
+</body>
+</html>
+HTML;
+    }
+
+    public static function introductionSentBlock(mixed $sentAt, ?string $sender): string
+    {
+        $when = self::sentLabel($sentAt);
+
+        if ($when === null) {
+            return '';
+        }
+
+        $sender = self::usable($sender);
+
+        if (str_contains($sender, '@')) {
+            $sender = '';
+        }
+
+        $cell = self::cellStyle();
+        $rows = '<tr><td width="180" valign="top" style="'.$cell.'">Introduction sent</td><td valign="top" style="'.$cell.'">'.e($when).'</td></tr>';
+
+        if ($sender !== '') {
+            $rows .= '<tr><td width="180" valign="top" style="'.$cell.'">Sent by</td><td valign="top" style="'.$cell.'">'.e($sender).'</td></tr>';
+        }
+
+        return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 16px;">'.$rows.'</table>';
+    }
+
+    public static function withoutIntroductionSentPlaceholder(string $html): string
+    {
+        return str_replace('{{introduction_sent_block}}', '', $html);
     }
 
     /**
@@ -178,7 +266,7 @@ HTML;
 
         $lower = strtolower($value);
 
-        if (in_array($lower, ['tbd', 'n/a', 'na', 'none', '-', '—'], true)) {
+        if (in_array($lower, ['tbd', 'n/a', 'na', 'none', 'null', 'undefined', '-', '—'], true)) {
             return '';
         }
 
@@ -187,5 +275,42 @@ HTML;
         }
 
         return $value;
+    }
+
+    private static function textStyle(): string
+    {
+        return 'font-family:Arial, Helvetica, sans-serif;font-size:14px;line-height:1.5;color:#1f2328;';
+    }
+
+    private static function cellStyle(): string
+    {
+        return 'border:1px solid #d0d7de;padding:6px 10px;'.self::textStyle();
+    }
+
+    private static function sentLabel(mixed $sentAt): ?string
+    {
+        if ($sentAt instanceof \DateTimeInterface) {
+            return $sentAt->format('M j, Y').' · '.$sentAt->format('g:i A');
+        }
+
+        $raw = self::usable(is_scalar($sentAt) ? (string) $sentAt : null);
+
+        if ($raw === '') {
+            return null;
+        }
+
+        try {
+            $date = \Illuminate\Support\Carbon::parse($raw);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $label = $date->format('M j, Y');
+
+        if (preg_match('/\d{1,2}:\d{2}/', $raw) === 1) {
+            $label .= ' · '.$date->format('g:i A');
+        }
+
+        return $label;
     }
 }

@@ -614,3 +614,56 @@ test('a prepared introduction email sends with the customer details and shows on
             ->where('leads.data.0.follow_up_sent_at', null)
             ->where('leads.data.0.follow_up_sent_by', null));
 });
+
+test('a follow-up letter matches the introduction layout and records when it was sent', function () {
+    $staff = leadStaff();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.store'), [
+            'lead_sender_id' => $sender->id,
+            'party_role' => 'subcontractor',
+            'company_name' => 'Lopez Builders',
+            'contact_name' => 'Ada Lopez',
+            'email' => 'ada@lopez.test',
+            'source' => 'phone',
+            'job_name' => 'School addition',
+            'city' => 'Stroudsburg',
+            'status' => 'new',
+            'received_on' => '2026-12-08',
+        ])
+        ->assertRedirect();
+
+    $lead = Lead::query()->firstOrFail();
+    $lead->update([
+        'introduction_sent_at' => '2026-12-11 13:55:00',
+        'introduction_sent_by_id' => $staff->id,
+    ]);
+
+    $body = $this->actingAs($staff)
+        ->getJson(route('admin.leads.email-preview', ['lead' => $lead, 'kind' => 'follow_up']))
+        ->assertOk()
+        ->json('body');
+
+    expect($body)->toContain('Introduction sent')
+        ->and($body)->toContain('Dec 11, 2026 · 1:55 PM')
+        ->and($body)->toContain('Sent by')
+        ->and($body)->toContain($staff->name)
+        ->and($body)->toContain('Contract / Project')
+        ->and($body)->toContain('width="40"')
+        ->and($body)->not->toContain('{{');
+
+    $lead->update([
+        'introduction_sent_at' => null,
+        'introduction_sent_by_id' => null,
+    ]);
+
+    $unsent = $this->actingAs($staff)
+        ->getJson(route('admin.leads.email-preview', ['lead' => $lead, 'kind' => 'follow_up']))
+        ->assertOk()
+        ->json('body');
+
+    expect($unsent)->not->toContain('Introduction sent')
+        ->and($unsent)->not->toContain('Sent by')
+        ->and($unsent)->not->toContain('{{');
+});

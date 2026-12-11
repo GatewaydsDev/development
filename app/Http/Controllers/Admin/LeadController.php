@@ -991,7 +991,7 @@ class LeadController extends Controller
      */
     private function mailDraft(User $user, Lead $lead, string $kind): array
     {
-        $lead->loadMissing(['contractor', 'contractorContact', 'project', 'sender', 'details']);
+        $lead->loadMissing(['contractor', 'contractorContact', 'project', 'sender', 'details', 'introductionSender']);
         $contact = trim((string) ($lead->contractorContact?->name ?? ''));
         $nameParts = preg_split('/\s+/', $contact) ?: [];
         $firstName = trim((string) ($nameParts[0] ?? ''));
@@ -1035,7 +1035,9 @@ class LeadController extends Controller
         $letterTokens = $this->letterTokens($user, $lead, $values);
         $referrerName = '';
 
-        if ($kind === 'introduction') {
+        $sentBlock = '';
+
+        if ($kind === 'introduction' || $kind === 'follow_up') {
             $introductionTokens = IntroductionEmailLayout::tokens([
                 'recipient_first_name' => $firstName,
                 'recipient_email' => $email,
@@ -1054,25 +1056,23 @@ class LeadController extends Controller
             $letterTokens = array_merge($letterTokens, $introductionTokens);
         }
 
+        if ($kind === 'follow_up') {
+            $sentBlock = IntroductionEmailLayout::introductionSentBlock(
+                $lead->introduction_sent_at,
+                $lead->introductionSender?->name,
+            );
+        }
+
         if ($template instanceof EmailTemplate) {
             $rendered = $renderer->render($template, $values);
             $subject = $this->fillExtraTokens((string) $rendered['subject'], $letterTokens, false);
             $body = $renderer->toHtml($this->fillExtraTokens((string) $rendered['body'], $letterTokens, true));
             $templateName = (string) $template->name;
-        } elseif ($kind === 'introduction') {
-            $subject = $this->fillExtraTokens(IntroductionEmailLayout::subject(), $letterTokens, false);
-            $body = $renderer->toHtml($this->fillExtraTokens(IntroductionEmailLayout::html(), $letterTokens, true));
-            $templateName = $category;
-        } else {
-            $who = $contact !== '' ? $contact : 'there';
-            $about = $job !== '' ? $job : 'your project';
-            $subject = 'Follow-up for '.$about;
-            $body = '<p>Hello '.e($who).',</p>'
-                .'<p>I am following up'
-                .($job !== '' ? ' on '.e($job) : '')
-                .($company !== '' ? ' with '.e($company) : '')
-                .'.</p>'
-                .'<p>Please let me know if you need anything else from us.</p>';
+        } elseif ($kind === 'introduction' || $kind === 'follow_up') {
+            $layoutSubject = $kind === 'introduction' ? IntroductionEmailLayout::subject() : IntroductionEmailLayout::followUpSubject();
+            $layoutHtml = $kind === 'introduction' ? IntroductionEmailLayout::html() : IntroductionEmailLayout::followUpHtml();
+            $subject = $this->fillExtraTokens($layoutSubject, $letterTokens, false);
+            $body = $renderer->toHtml($this->fillExtraTokens($layoutHtml, $letterTokens, true));
             $templateName = $category;
         }
 
@@ -1082,7 +1082,10 @@ class LeadController extends Controller
         $body = $this->useCompanyName($body, $companyName, true);
         $body = $this->withContactLastName($body, $template ?? null, $firstName, $lastName);
 
-        if ($kind === 'introduction') {
+        $body = str_replace('{{introduction_sent_block}}', $sentBlock, $body);
+        $body = IntroductionEmailLayout::withoutIntroductionSentPlaceholder($body);
+
+        if ($kind === 'introduction' || $kind === 'follow_up') {
             $body = IntroductionEmailLayout::finish($body, $referrerName);
         }
 
