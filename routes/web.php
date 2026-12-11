@@ -1391,6 +1391,12 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::patch('/leads/{lead}/email', [LeadController::class, 'updateEmail'])
             ->middleware('can:view-leads')
             ->name('leads.email');
+        Route::get('/leads/{lead}/email-preview', [LeadController::class, 'emailPreview'])
+            ->middleware('can:view-leads')
+            ->name('leads.email-preview');
+        Route::post('/leads/{lead}/email-send', [LeadController::class, 'sendPreparedEmail'])
+            ->middleware('can:view-leads')
+            ->name('leads.email-send');
         Route::post('/leads/{lead}/reminders', [LeadController::class, 'storeReminder'])
             ->middleware('can:view-leads')
             ->name('leads.reminders.store');

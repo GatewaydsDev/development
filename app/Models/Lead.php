@@ -37,6 +37,8 @@ class Lead extends Model
         'contractor_contact_id',
         'introduction_template_id',
         'follow_up_template_id',
+        'introduction_sent_at',
+        'follow_up_sent_at',
         'source',
         'job_name',
         'city',
@@ -61,6 +63,8 @@ class Lead extends Model
         return [
             'received_on' => 'date',
             'email_sent_at' => 'datetime',
+            'introduction_sent_at' => 'datetime',
+            'follow_up_sent_at' => 'datetime',
         ];
     }
 

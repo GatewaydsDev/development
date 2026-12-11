@@ -14,9 +14,13 @@ use App\Models\LeadSender;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
+use App\Services\MicrosoftGraphMailService;
+use App\Support\MailboxComposition;
+use App\Exceptions\MicrosoftGraphException;
 use App\Support\LeadViews;
 use App\Support\UserViews;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -128,6 +132,86 @@ class LeadController extends Controller
         return back()->with('success', 'Email template saved.');
     }
 
+    public function emailPreview(Request $request, Lead $lead): JsonResponse
+    {
+        $kind = (string) $request->query('kind', '');
+        abort_unless(in_array($kind, ['introduction', 'follow_up'], true), 404);
+        $user = $request->user();
+        abort_unless($user instanceof User, 403);
+
+        return response()->json($this->mailDraft($user, $lead, $kind));
+    }
+
+    public function sendPreparedEmail(Request $request, Lead $lead, MicrosoftGraphMailService $graph): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User, 403);
+
+        $data = $request->validate([
+            'kind' => ['required', 'string', Rule::in(['introduction', 'follow_up'])],
+            'to' => ['required', 'string', 'max:2000'],
+            'cc' => ['nullable', 'string', 'max:2000'],
+            'subject' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:20000'],
+        ]);
+
+        $to = $this->mailAddresses($data['to']);
+        $cc = array_values(array_diff($this->mailAddresses($data['cc'] ?? ''), $to));
+
+        if ($to === []) {
+            throw ValidationException::withMessages([
+                'to' => 'Add the customer email before sending.',
+            ]);
+        }
+
+        $leftover = app(EmailTemplateRenderer::class)->leftoverPlaceholders($data['subject'].' '.$data['body']);
+
+        if ($leftover !== []) {
+            throw ValidationException::withMessages([
+                'body' => 'Fill in or remove these placeholders before sending: {{'.implode('}}, {{', $leftover).'}}',
+            ]);
+        }
+
+        $body = app(EmailTemplateRenderer::class)->sanitize($data['body']);
+        $type = $body !== strip_tags($body) ? 'HTML' : 'Text';
+        $composed = app(MailboxComposition::class)->apply($user, $body, $type, []);
+
+        try {
+            $graph->actingAs($user)->sendComposed(
+                '',
+                $to,
+                $data['subject'],
+                $composed['content'],
+                $composed['type'],
+                $cc,
+            );
+        } catch (MicrosoftGraphException $exception) {
+            throw ValidationException::withMessages([
+                'body' => $exception->getMessage(),
+            ]);
+        }
+
+        $kind = $data['kind'];
+        $updates = [
+            $kind === 'introduction' ? 'introduction_sent_at' : 'follow_up_sent_at' => now(),
+        ];
+        $template = $this->mailTemplate($user, $lead, $kind);
+
+        if ($template instanceof EmailTemplate) {
+            $updates[$kind === 'introduction' ? 'introduction_template_id' : 'follow_up_template_id'] = $template->id;
+        }
+
+        if ($kind === 'introduction' && $lead->status === 'new') {
+            $updates['status'] = 'introduction_sent';
+        }
+
+        $lead->update($updates);
+
+        $label = $kind === 'introduction' ? 'Introduction email' : 'Follow-up email';
+
+        return back()->with('success', $label.' sent.');
+    }
+
     public function storeReminder(Request $request, Lead $lead): RedirectResponse
     {
         $data = $request->validate([
@@ -179,7 +263,7 @@ class LeadController extends Controller
         return back()->with('success', 'Information removed.');
     }
 
-    public function edit(Request $request, Lead $lead): Response
+    public function edit(Lead $lead): Response
     {
         $detail = $this->detail($lead);
         $presented = $this->present($detail, true);
@@ -199,8 +283,6 @@ class LeadController extends Controller
             'followUpKinds' => $this->choices(LeadReminder::KINDS),
             'followUpTypes' => $this->choices(LeadReminder::TYPES),
             'followUpOutcomes' => $this->choices(LeadReminder::OUTCOMES),
-            ...$this->outgoingMail($presented, $presented['details']),
-            ...$this->emailLibrary($request),
         ]);
     }
 
@@ -427,6 +509,8 @@ class LeadController extends Controller
                 'job_name',
                 'project_uuid',
                 'project_name',
+                'introduction_sent_at',
+                'follow_up_sent_at',
             ])
             : Lead::query()->with([
                 'user:id,name',
@@ -545,6 +629,8 @@ class LeadController extends Controller
             'received_on' => $this->day($row->received_on),
             'project_name' => $fromLead ? $row->project?->name : $row->project_name,
             'project_uuid' => $fromLead ? $row->project?->uuid : $row->project_uuid,
+            'introduction_sent_at' => $this->sentAt($row->introduction_sent_at ?? null),
+            'follow_up_sent_at' => $this->sentAt($row->follow_up_sent_at ?? null),
         ];
     }
 
@@ -611,6 +697,8 @@ class LeadController extends Controller
             'project_name' => $fromLead ? $row->project?->name : $row->project_name,
             'project_number' => $fromLead ? $row->project?->project_number : $row->project_number,
             'project_uuid' => $fromLead ? $row->project?->uuid : $row->project_uuid,
+            'introduction_sent_at' => $this->sentAt($row->introduction_sent_at ?? null),
+            'follow_up_sent_at' => $this->sentAt($row->follow_up_sent_at ?? null),
         ];
 
         if ($detail) {
@@ -841,6 +929,170 @@ class LeadController extends Controller
         foreach (array_values($rows) as $row) {
             $lead->reminders()->create($this->followUpRow($row, $userId));
         }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function mailDraft(User $user, Lead $lead, string $kind): array
+    {
+        $lead->loadMissing(['contractor', 'contractorContact', 'project', 'sender', 'details']);
+        $contact = trim((string) ($lead->contractorContact?->name ?? ''));
+        $nameParts = preg_split('/\s+/', $contact) ?: [];
+        $firstName = trim((string) ($nameParts[0] ?? ''));
+        $lastName = trim(implode(' ', array_slice($nameParts, 1)));
+        $company = trim((string) ($lead->contractor?->name ?? ''));
+        $email = trim((string) ($lead->contractorContact?->email ?? ''));
+        $phone = trim((string) ($lead->contractorContact?->phone_number ?? ''));
+        $job = trim((string) ($lead->job_name ?? ''));
+        $city = trim((string) ($lead->city ?? ''));
+        $project = $lead->project;
+        $address = collect([
+            $project?->site_address_line_1,
+            $project?->site_address_line_2,
+            $project?->site_city,
+            $project?->site_state,
+            $project?->site_postal_code,
+        ])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', ');
+        $renderer = app(EmailTemplateRenderer::class);
+        $category = $kind === 'introduction' ? 'Introduction email' : 'Follow up email';
+        $template = $this->mailTemplate($user, $lead, $kind);
+        $values = array_merge($renderer->senderValues($user), [
+            'contact_first_name' => $firstName,
+            'contact_last_name' => $lastName,
+            'contact_email' => $email,
+            'contact_phone' => $phone,
+            'lead_contact_name' => $contact,
+            'lead_company' => $company,
+            'lead_job_name' => $job,
+            'lead_city' => $city,
+            'lead_email' => $email,
+            'recipient_name' => $contact,
+            'job_name' => $job,
+            'job_customer' => $company,
+            'project_name' => trim((string) ($project?->name ?? $job)),
+            'project_number' => trim((string) ($project?->project_number ?? '')),
+            'project_address' => $address !== '' ? $address : $city,
+        ]);
+
+        if ($template instanceof EmailTemplate) {
+            $rendered = $renderer->render($template, $values);
+            $subject = $this->fillExtraTokens((string) $rendered['subject'], $this->letterTokens($user, $lead, $values), false);
+            $body = $renderer->toHtml($this->fillExtraTokens((string) $rendered['body'], $this->letterTokens($user, $lead, $values), true));
+            $templateName = (string) $template->name;
+        } else {
+            $who = $contact !== '' ? $contact : 'there';
+            $about = $job !== '' ? $job : 'your project';
+
+            if ($kind === 'introduction') {
+                $subject = 'Introduction for '.$about;
+                $body = '<p>Hello '.e($who).',</p>'
+                    .'<p>Thank you for the lead'
+                    .($company !== '' ? ' from '.e($company) : '')
+                    .($job !== '' ? ' on '.e($job) : '')
+                    .($city !== '' ? ' in '.e($city) : '')
+                    .'.</p>'
+                    .'<p>Please send the drawings and the addendums when they are ready.</p>';
+            } else {
+                $subject = 'Follow-up for '.$about;
+                $body = '<p>Hello '.e($who).',</p>'
+                    .'<p>I am following up'
+                    .($job !== '' ? ' on '.e($job) : '')
+                    .($company !== '' ? ' with '.e($company) : '')
+                    .'.</p>'
+                    .'<p>Please let me know if you need anything else from us.</p>';
+            }
+
+            $templateName = $category;
+        }
+
+        $mail = $this->outgoingMail([
+            'email' => $email,
+            'email_cc' => $lead->email_cc,
+        ], $lead->details->map(fn (LeadDetail $detail): array => [
+            'label' => $detail->label,
+            'value' => $detail->value,
+        ])->all());
+        $sent = $kind === 'introduction' ? $lead->introduction_sent_at : $lead->follow_up_sent_at;
+
+        return [
+            'kind' => $kind,
+            'to' => $mail['mailTo'],
+            'cc' => $mail['mailCc'],
+            'subject' => $subject,
+            'body' => $body,
+            'template_name' => $templateName,
+            'sent_at' => $this->sentAt($sent),
+            'customer' => [
+                'contact' => $contact,
+                'company' => $company,
+                'email' => $email,
+                'phone' => $phone,
+                'job' => $job,
+                'city' => $city,
+                'project' => trim((string) ($project?->name ?? '')),
+                'project_number' => trim((string) ($project?->project_number ?? '')),
+            ],
+        ];
+    }
+
+    private function mailTemplate(User $user, Lead $lead, string $kind): ?EmailTemplate
+    {
+        $savedId = $kind === 'introduction' ? $lead->introduction_template_id : $lead->follow_up_template_id;
+
+        if ($savedId) {
+            $saved = EmailTemplate::query()->availableTo($user)->whereKey($savedId)->first();
+
+            if ($saved instanceof EmailTemplate) {
+                return $saved;
+            }
+        }
+
+        $templates = EmailTemplate::query()->availableTo($user)->orderBy('name')->get();
+        $needle = $kind === 'introduction' ? 'introduction' : 'follow';
+        $named = $templates->first(fn (EmailTemplate $template): bool => str_contains(mb_strtolower((string) $template->name), $needle));
+
+        if ($named instanceof EmailTemplate) {
+            return $named;
+        }
+
+        return $templates->first(fn (EmailTemplate $template): bool => str_contains(mb_strtolower((string) $template->category), $needle));
+    }
+
+    /**
+     * @param  array<string, string>  $values
+     * @return array<string, string>
+     */
+    private function letterTokens(User $user, Lead $lead, array $values): array
+    {
+        $location = trim((string) ($values['project_address'] ?? ''));
+        $job = trim((string) ($values['lead_job_name'] ?? ''));
+
+        return [
+            'sender_name' => trim((string) ($values['current_user_name'] ?? $user->name)),
+            'sender_email' => trim((string) ($values['user_email'] ?? '')),
+            'sender_phone' => trim((string) ($values['user_phone'] ?? '')),
+            'referral_source' => trim((string) ($lead->sender?->name ?? '')),
+            'project_location' => $location,
+            'door_type_summary' => $job,
+            'opening_summary' => $job,
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $tokens
+     */
+    private function fillExtraTokens(string $text, array $tokens, bool $escape): string
+    {
+        foreach ($tokens as $key => $value) {
+            if ($value === '') {
+                continue;
+            }
+
+            $text = str_replace('{{'.$key.'}}', $escape ? e($value) : $value, $text);
+        }
+
+        return $text;
     }
 
     /**

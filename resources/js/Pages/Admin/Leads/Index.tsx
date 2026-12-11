@@ -13,9 +13,10 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
+import LeadMailDialog, { leadMailWhen, type LeadMailKind } from '@/Pages/Admin/Leads/LeadMailDialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
-import { EyeIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { EyeIcon, MailCheckIcon, MailIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 type Choice = { value: string; label: string };
@@ -32,6 +33,8 @@ type LeadRow = {
     received_on: string;
     project_name?: string | null;
     project_uuid?: string | null;
+    introduction_sent_at?: string | null;
+    follow_up_sent_at?: string | null;
 };
 
 type Props = {
@@ -51,6 +54,37 @@ function Detail({ value }: { value?: string | null }) {
         <p className="truncate text-xs leading-4 text-muted-foreground" title={text || undefined}>
             {text || '—'}
         </p>
+    );
+}
+
+function MailChip({ sent, name, when, onClick }: { sent: boolean; name: string; when: string; onClick: () => void }) {
+    const shortWhen = when.replace(/, \d{4}$/, '');
+
+    return (
+        <ActionHint hint={sent ? `${name} sent ${when}` : `Send the ${name.toLowerCase()} email`}>
+            <button
+                type="button"
+                onClick={onClick}
+                className={sent
+                    ? 'inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'inline-flex max-w-full items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200'}
+            >
+                {sent ? <MailCheckIcon className="size-3.5 shrink-0" /> : <MailIcon className="size-3.5 shrink-0" />}
+                <span className="truncate">{sent ? `${name} · ${shortWhen}` : `Send ${name.toLowerCase()}`}</span>
+            </button>
+        </ActionHint>
+    );
+}
+
+function MailActions({ lead, onOpen }: { lead: LeadRow; onOpen: (kind: LeadMailKind) => void }) {
+    const introduction = leadMailWhen(lead.introduction_sent_at);
+    const followUp = leadMailWhen(lead.follow_up_sent_at);
+
+    return (
+        <div className="flex flex-wrap items-start gap-1.5 lg:flex-col">
+            <MailChip sent={introduction !== ''} name="Intro" when={introduction} onClick={() => onOpen('introduction')} />
+            <MailChip sent={followUp !== ''} name="Follow-up" when={followUp} onClick={() => onOpen('follow_up')} />
+        </div>
     );
 }
 
@@ -74,6 +108,7 @@ function received(value: string): string {
 export default function Index({ filters, statuses, leads }: Props) {
     const [search, setSearch] = useState(filters.search ?? '');
     const [pendingDelete, setPendingDelete] = useState<LeadRow | null>(null);
+    const [mail, setMail] = useState<{ uuid: string; kind: LeadMailKind } | null>(null);
     const status = filters.status ?? '';
 
     const visit = (next: { search?: string; status?: string }) => {
@@ -177,16 +212,18 @@ export default function Index({ filters, statuses, leads }: Props) {
                                             </div>
                                         </div>
                                         <p className="text-xs text-muted-foreground">{received(lead.received_on) || '—'} · {lead.status_label}</p>
+                                        <MailActions lead={lead} onOpen={(kind) => setMail({ uuid: lead.uuid, kind })} />
                                     </article>
                                 ))}
                             </div>
                             <div className="hidden lg:block">
                                 <table className="w-full table-fixed text-sm">
                                     <colgroup>
-                                        <col className="w-[9rem]" />
+                                        <col className="w-[8rem]" />
                                         <col />
                                         <col />
-                                        <col className="w-[22%]" />
+                                        <col className="w-[18%]" />
+                                        <col className="w-[12.5rem]" />
                                         <col className="w-[6.75rem]" />
                                     </colgroup>
                                     <thead>
@@ -195,13 +232,14 @@ export default function Index({ filters, statuses, leads }: Props) {
                                             <th className={managementHeadCell}>Sent by</th>
                                             <th className={managementHeadCell}>Job</th>
                                             <th className={managementHeadCell}>Contact</th>
+                                            <th className={managementHeadCell}>Email</th>
                                             <th className={`${managementHeadCell} text-right`}>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {leads.data.length === 0 ? (
                                             <tr>
-                                                <td colSpan={5} className="px-2 py-8 text-center text-muted-foreground">No leads yet.</td>
+                                                <td colSpan={6} className="px-2 py-8 text-center text-muted-foreground">No leads yet.</td>
                                             </tr>
                                         ) : leads.data.map((lead) => (
                                             <tr key={lead.uuid}>
@@ -223,6 +261,9 @@ export default function Index({ filters, statuses, leads }: Props) {
                                                 <td className={`${managementCell} max-w-0`}>
                                                     <p className="truncate" title={lead.contact_name || undefined}>{clip(lead.contact_name)}</p>
                                                     <Detail value={lead.phone} />
+                                                </td>
+                                                <td className={managementCell}>
+                                                    <MailActions lead={lead} onOpen={(kind) => setMail({ uuid: lead.uuid, kind })} />
                                                 </td>
                                                 <td className={`${managementCell} whitespace-nowrap`}>
                                                     <div className="flex justify-end">
@@ -276,6 +317,7 @@ export default function Index({ filters, statuses, leads }: Props) {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+            <LeadMailDialog leadUuid={mail?.uuid ?? ''} kind={mail?.kind ?? null} onClose={() => setMail(null)} />
         </AuthenticatedLayout>
     );
 }

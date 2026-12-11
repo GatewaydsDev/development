@@ -10,6 +10,7 @@ use App\Models\LeadSender;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Services\MicrosoftGraphMailService;
 
 function leadStaff(): User
 {
@@ -436,8 +437,9 @@ test('a lead opens compose with the contact, the copies, and the filled letter',
         ->get(route('admin.leads.edit', $lead))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->where('mailTo', 'ada@lopez.test')
-            ->where('mailCc', 'asalas@cacindinc.com, bids@school.test'));
+            ->component('Admin/Leads/Form')
+            ->missing('emailTemplates')
+            ->missing('mailTo'));
 
     $this->actingAs($staff)
         ->get(route('mailbox.index', [
@@ -452,4 +454,144 @@ test('a lead opens compose with the contact, the copies, and the filled letter',
             ->component('Email/Index')
             ->where('emailTemplates.0.subject', 'Drawings for School addition')
             ->where('emailTemplates.0.body', '<p>Hello Ada Lopez</p>'));
+});
+
+test('send intro opens the introduction template when its category uses another name', function () {
+    $staff = leadStaff();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+    EmailTemplate::query()->create([
+        'name' => 'Sales team material-only pricing request',
+        'category' => 'Sales team',
+        'subject' => 'Pricing',
+        'body' => '<p>Pricing only</p>',
+        'is_active' => true,
+        'owner_id' => $staff->id,
+        'visibility' => 'organization',
+    ]);
+    EmailTemplate::query()->create([
+        'name' => 'Email Introduction',
+        'category' => 'Introduction Team',
+        'subject' => 'Introduction',
+        'body' => '<p>Hi {{contact_first_name}}, {{sender_name}} writing. {{referral_source}} referred your {{project_location}} {{door_type_summary}} request.</p>',
+        'is_active' => true,
+        'owner_id' => $staff->id,
+        'visibility' => 'organization',
+    ]);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.store'), [
+            'lead_sender_id' => $sender->id,
+            'party_role' => 'subcontractor',
+            'company_name' => 'Lopez Builders',
+            'contact_name' => 'Ada Lopez',
+            'email' => 'ada@lopez.test',
+            'source' => 'phone',
+            'job_name' => 'School addition',
+            'city' => 'Stroudsburg',
+            'status' => 'new',
+            'received_on' => '2026-12-08',
+        ])
+        ->assertRedirect();
+
+    $lead = Lead::query()->firstOrFail();
+
+    expect($lead->introduction_template_id)->toBeNull();
+
+    $response = $this->actingAs($staff)
+        ->getJson(route('admin.leads.email-preview', ['lead' => $lead, 'kind' => 'introduction']))
+        ->assertOk();
+
+    expect($response->json('template_name'))->toBe('Email Introduction');
+    expect($response->json('subject'))->toBe('Introduction');
+    expect($response->json('to'))->toBe('ada@lopez.test');
+    expect($response->json('body'))->toContain('Hi Ada');
+    expect($response->json('body'))->toContain($staff->name);
+    expect($response->json('body'))->toContain('PlanHub');
+    expect($response->json('body'))->toContain('Stroudsburg');
+    expect($response->json('body'))->toContain('School addition');
+});
+
+test('a prepared introduction email sends with the customer details and shows on the list', function () {
+    $staff = leadStaff();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+    $template = EmailTemplate::query()->create([
+        'name' => 'Ask for drawings',
+        'category' => 'Introduction email',
+        'subject' => 'Drawings for {{lead_job_name}}',
+        'body' => '<p>Hello {{lead_contact_name}}</p>',
+        'is_active' => true,
+        'owner_id' => $staff->id,
+        'visibility' => 'organization',
+    ]);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.store'), [
+            'lead_sender_id' => $sender->id,
+            'party_role' => 'subcontractor',
+            'company_name' => 'Lopez Builders',
+            'contact_name' => 'Ada Lopez',
+            'email' => 'ada@lopez.test',
+            'phone' => '(570) 555-0100',
+            'source' => 'phone',
+            'job_name' => 'School addition',
+            'city' => 'Stroudsburg',
+            'status' => 'new',
+            'received_on' => '2026-12-08',
+            'introduction_template_id' => $template->id,
+        ])
+        ->assertRedirect();
+
+    $lead = Lead::query()->firstOrFail();
+
+    $this->actingAs($staff)
+        ->patch(route('admin.leads.email', $lead), [
+            'kind' => 'introduction',
+            'email_template_id' => $template->id,
+        ])
+        ->assertRedirect();
+
+    $this->actingAs($staff)
+        ->getJson(route('admin.leads.email-preview', ['lead' => $lead, 'kind' => 'introduction']))
+        ->assertOk()
+        ->assertJsonPath('to', 'ada@lopez.test')
+        ->assertJsonPath('subject', 'Drawings for School addition')
+        ->assertJsonPath('customer.contact', 'Ada Lopez')
+        ->assertJsonPath('customer.company', 'Lopez Builders')
+        ->assertJsonPath('body', '<p>Hello Ada Lopez</p>');
+
+    $this->mock(MicrosoftGraphMailService::class, function ($mock): void {
+        $mock->shouldReceive('actingAs')->once()->andReturnSelf();
+        $mock->shouldReceive('sendComposed')->once()->withArgs(function (string $mailbox, array $to, string $subject, string $content, string $type, array $cc): bool {
+            expect($mailbox)->toBe('');
+            expect($to)->toBe(['ada@lopez.test']);
+            expect($subject)->toBe('Drawings for School addition');
+
+            return true;
+        });
+    });
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.email-send', $lead), [
+            'kind' => 'introduction',
+            'to' => 'Ada Lopez <ada@lopez.test>',
+            'cc' => '',
+            'subject' => 'Drawings for School addition',
+            'body' => '<p>Hello Ada Lopez</p>',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success', 'Introduction email sent.');
+
+    $fresh = $lead->fresh();
+
+    expect($fresh->status)->toBe('introduction_sent');
+    expect($fresh->introduction_sent_at)->not->toBeNull();
+    expect($fresh->follow_up_sent_at)->toBeNull();
+
+    $this->actingAs($staff)
+        ->get(route('admin.leads.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('leads.data.0.status', 'introduction_sent')
+            ->where('leads.data.0.introduction_sent_at', $fresh->introduction_sent_at?->format('Y-m-d\TH:i'))
+            ->where('leads.data.0.follow_up_sent_at', null));
 });

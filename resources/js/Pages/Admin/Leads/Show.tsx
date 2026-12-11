@@ -14,6 +14,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
+import LeadMailDialog, { type LeadMailKind } from '@/Pages/Admin/Leads/LeadMailDialog';
 import LeadMailList from '@/Pages/Admin/Leads/LeadMailList';
 import MailPicker, { type LeadEmailTemplate } from '@/Pages/Admin/Leads/MailPicker';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -130,17 +131,8 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
     const [detailValue, setDetailValue] = useState('');
     const [detailError, setDetailError] = useState('');
     const [savingDetail, setSavingDetail] = useState(false);
+    const [mailKind, setMailKind] = useState<LeadMailKind | null>(null);
     const canCompose = Boolean(usePage().props.can?.viewMailbox);
-    const introductionTemplate = emailTemplates.find((template) => template.id === lead.introduction_template_id)
-        ?? emailTemplates.find((template) => template.category === 'Introduction email');
-    const introductionCompose = canCompose && introductionTemplate
-        ? route('mailbox.index', {
-            compose: 1,
-            template: introductionTemplate.uuid,
-            to: lead.email || undefined,
-            lead: lead.uuid,
-        })
-        : null;
     const sender = lead.sender_name || 'Lead';
     const step = nextStep[lead.status] ?? nextStep.new;
     const stepHref = step.href.startsWith('#')
@@ -276,30 +268,32 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                     ) : null}
                     <section className="flex flex-col gap-3 rounded-lg border border-sky-200 bg-sky-50/70 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4 dark:border-sky-900 dark:bg-sky-950/30">
                         <p className="text-sm text-sky-950 dark:text-sky-100">{step.text}</p>
-                        <Button asChild className="shrink-0">
-                            {introductionCompose && step.href === '#introduction-email' ? (
-                                <Link href={introductionCompose}>
-                                    <SquarePenIcon className="size-4" />
-                                    {step.label}
-                                </Link>
-                            ) : step.href.startsWith('#') ? (
-                                <a href={stepHref}>
-                                    <SquarePenIcon className="size-4" />
-                                    {step.label}
-                                </a>
-                            ) : (
-                                <Link href={stepHref}>
-                                    <SquarePenIcon className="size-4" />
-                                    {step.href === 'project' && !lead.project_uuid ? 'Link a project' : step.label}
-                                </Link>
-                            )}
-                        </Button>
+                        {step.href === '#introduction-email' ? (
+                            <Button type="button" className="shrink-0" onClick={() => setMailKind('introduction')}>
+                                <SquarePenIcon className="size-4" />
+                                {step.label}
+                            </Button>
+                        ) : (
+                            <Button asChild className="shrink-0">
+                                {step.href.startsWith('#') ? (
+                                    <a href={stepHref}>
+                                        <SquarePenIcon className="size-4" />
+                                        {step.label}
+                                    </a>
+                                ) : (
+                                    <Link href={stepHref}>
+                                        <SquarePenIcon className="size-4" />
+                                        {step.href === 'project' && !lead.project_uuid ? 'Link a project' : step.label}
+                                    </Link>
+                                )}
+                            </Button>
+                        )}
                     </section>
                     <FormSection title="Send email" icon={MailIcon} tone="sky" description="Choose a template. The message opens in the mailbox with this lead’s To, Cc, and the letter filled in. You can change the text before sending.">
                         <LeadMailList leadUuid={lead.uuid} templates={emailTemplates} mailTo={mailTo || lead.email} mailCc={mailCc} canCompose={canCompose} />
                     </FormSection>
                     <div id="introduction-email" className="scroll-mt-24">
-                    <FormSection title="Introduction email" icon={MailIcon} tone="sky" description="Click Introduction email, or a saved letter, to open it in the mailbox ready to send. Ask for the drawings and the addendums.">
+                    <FormSection title="Introduction email" icon={MailIcon} tone="sky" description="Click Introduction email, or a saved letter, to review the customer details and send it.">
                         <MailPicker
                             leadUuid={lead.uuid}
                             kind="introduction"
@@ -310,11 +304,12 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                             recipient={mailTo || lead.email}
                             copies={mailCc}
                             canCompose={canCompose}
+                            onReview={() => setMailKind('introduction')}
                         />
                     </FormSection>
                     </div>
                     <div id="follow-up-email" className="scroll-mt-24">
-                    <FormSection title="Follow up email" icon={MailIcon} tone="violet" description="Click Follow up email, or a saved letter, to open it in the mailbox ready to send.">
+                    <FormSection title="Follow up email" icon={MailIcon} tone="violet" description="Click Follow up email, or a saved letter, to review the customer details and send it.">
                         <MailPicker
                             leadUuid={lead.uuid}
                             kind="follow_up"
@@ -325,6 +320,7 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                             recipient={mailTo || lead.email}
                             copies={mailCc}
                             canCompose={canCompose}
+                            onReview={() => setMailKind('follow_up')}
                         />
                     </FormSection>
                     </div>
@@ -442,6 +438,7 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+            <LeadMailDialog leadUuid={lead.uuid} kind={mailKind} onClose={() => setMailKind(null)} />
         </AuthenticatedLayout>
     );
 }

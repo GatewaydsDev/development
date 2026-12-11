@@ -25,6 +25,7 @@ type Props = {
     recipient?: string | null;
     copies?: string | null;
     canCompose: boolean;
+    onReview?: () => void;
 };
 
 function composeHref(leadUuid: string, template: LeadEmailTemplate, recipient?: string | null, copies?: string | null): string {
@@ -37,7 +38,7 @@ function composeHref(leadUuid: string, template: LeadEmailTemplate, recipient?: 
     });
 }
 
-export default function MailPicker({ leadUuid, kind, defaultCategory, templates, categories, selectedId, recipient, copies, canCompose }: Props) {
+export default function MailPicker({ leadUuid, kind, defaultCategory, templates, categories, selectedId, recipient, copies, canCompose, onReview }: Props) {
     const selected = templates.find((template) => template.id === selectedId);
     const [category, setCategory] = useState(selected?.category || defaultCategory);
     const visible = templates.filter((template) => (template.category || defaultCategory) === category);
@@ -51,6 +52,11 @@ export default function MailPicker({ leadUuid, kind, defaultCategory, templates,
         }, {
             preserveScroll: true,
             onSuccess: () => {
+                if (onReview) {
+                    onReview();
+                    return;
+                }
+
                 if (canCompose) {
                     router.visit(composeHref(leadUuid, template, recipient, copies));
                 }
@@ -108,7 +114,12 @@ export default function MailPicker({ leadUuid, kind, defaultCategory, templates,
                     <p className="mt-1 text-muted-foreground">{selected.subject || 'No subject yet.'}</p>
                 </div>
             ) : null}
-            {canCompose && href ? (
+            {onReview ? (
+                <Button type="button" onClick={onReview}>
+                    <SquarePenIcon className="size-4" />
+                    Review and send
+                </Button>
+            ) : canCompose && href ? (
                 <Button asChild>
                     <Link href={href}>
                         <SquarePenIcon className="size-4" />

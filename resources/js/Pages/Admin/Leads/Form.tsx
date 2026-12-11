@@ -9,11 +9,9 @@ import PhoneInput from '@/Components/PhoneInput';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
-import LeadMailList from '@/Pages/Admin/Leads/LeadMailList';
-import type { LeadEmailTemplate } from '@/Pages/Admin/Leads/MailPicker';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { BellIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, MailIcon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
+import { Head, router, useForm } from '@inertiajs/react';
+import { BellIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 type Choice = { value: string; label: string };
@@ -70,9 +68,6 @@ type Props = {
     followUpKinds?: Choice[];
     followUpTypes?: Choice[];
     followUpOutcomes?: Choice[];
-    emailTemplates?: LeadEmailTemplate[];
-    mailTo?: string;
-    mailCc?: string;
 };
 
 type DetailRow = { label: string; value: string };
@@ -140,7 +135,7 @@ const emptyFollowUp = (): FollowUpRow => ({
     next_on: '',
 });
 
-export default function Form({ lead, today, sources, statuses, partyRoles, senders, contractors, phoneTypes, projects, details = [], followUps = [], followUpKinds = [], followUpTypes = [], followUpOutcomes = [], emailTemplates = [], mailTo = '', mailCc = '' }: Props) {
+export default function Form({ lead, today, sources, statuses, partyRoles, senders, contractors, phoneTypes, projects, details = [], followUps = [], followUpKinds = [], followUpTypes = [], followUpOutcomes = [] }: Props) {
     const editing = lead !== null;
     const form = useForm({
         lead_sender_id: lead?.lead_sender_id ? String(lead.lead_sender_id) : '',
@@ -186,7 +181,6 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
     const [contractorDraft, setContractorDraft] = useState<ContractorDraft>(() => emptyContractorDraft(form.data.party_role));
     const [contractorErrors, setContractorErrors] = useState<Record<string, string>>({});
     const selectedContractor = contractors.find((item) => String(item.id) === form.data.contractor_id);
-    const canCompose = Boolean(usePage().props.can?.viewMailbox);
 
     const applyContractor = (contractorId: string, option?: ContractorChoice) => {
         if (contractorId === '') {
@@ -502,11 +496,6 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                             </div>
                         </div>
                     </FormSection>
-                    {lead ? (
-                        <FormSection title="Send email" description="Choose a template. The message opens in the mailbox with this lead’s To, Cc, and the letter filled in. You can change the text before sending." icon={MailIcon} tone="sky">
-                            <LeadMailList leadUuid={lead.uuid} templates={emailTemplates} mailTo={mailTo || lead.email} mailCc={mailCc} canCompose={canCompose} />
-                        </FormSection>
-                    ) : null}
                     <FormSection title="Reminders" description="Add each follow-up or reminder for this lead. A lead can have as many as you need." icon={BellIcon} tone="amber">
                         <div className="space-y-3">
                             {form.data.follow_ups.map((row, index) => (
