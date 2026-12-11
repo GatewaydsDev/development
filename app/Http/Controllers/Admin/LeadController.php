@@ -172,7 +172,10 @@ class LeadController extends Controller
             ]);
         }
 
-        $body = app(EmailTemplateRenderer::class)->sanitize($data['body']);
+        $renderer = app(EmailTemplateRenderer::class);
+        $companyName = $renderer->senderValues($user)['company_name'];
+        $body = $renderer->sanitize($this->useCompanyName($data['body'], $companyName, true));
+        $subject = $this->useCompanyName($data['subject'], $companyName, false);
         $type = $body !== strip_tags($body) ? 'HTML' : 'Text';
         $composed = app(MailboxComposition::class)->apply($user, $body, $type, []);
 
@@ -180,10 +183,14 @@ class LeadController extends Controller
             $graph->actingAs($user)->sendComposed(
                 '',
                 $to,
-                $data['subject'],
+                $subject,
                 $composed['content'],
                 $composed['type'],
                 $cc,
+                [],
+                'normal',
+                [],
+                $companyName,
             );
         } catch (MicrosoftGraphException $exception) {
             throw ValidationException::withMessages([
@@ -1006,6 +1013,10 @@ class LeadController extends Controller
             $templateName = $category;
         }
 
+        $companyName = trim((string) ($values['company_name'] ?? ''));
+        $subject = $this->useCompanyName($subject, $companyName !== '' ? $companyName : 'Gateway Door Systems LLC', false);
+        $body = $this->useCompanyName($body, $companyName !== '' ? $companyName : 'Gateway Door Systems LLC', true);
+
         $mail = $this->outgoingMail([
             'email' => $email,
             'email_cc' => $lead->email_cc,
@@ -1077,6 +1088,16 @@ class LeadController extends Controller
             'door_type_summary' => $job,
             'opening_summary' => $job,
         ];
+    }
+
+    private function useCompanyName(string $text, string $companyName, bool $escape): string
+    {
+        $replacement = $escape ? e($companyName) : $companyName;
+        $marker = "\x1Ecompany\x1E";
+        $text = str_ireplace('Gateway Door Systems LLC', $marker, $text);
+        $text = str_ireplace('Gateway Door Systems', $marker, $text);
+
+        return str_replace($marker, $replacement, $text);
     }
 
     /**

@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Company;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Contractor;
 use App\Models\ContractorContact;
@@ -458,6 +459,11 @@ test('a lead opens compose with the contact, the copies, and the filled letter',
 
 test('send intro opens the introduction template when its category uses another name', function () {
     $staff = leadStaff();
+    Company::query()->create([
+        'name' => 'Harbor Doors',
+        'legal_name' => 'Harbor Doors LLC',
+        'is_active' => true,
+    ]);
     $sender = LeadSender::query()->create(['name' => 'PlanHub']);
     EmailTemplate::query()->create([
         'name' => 'Sales team material-only pricing request',
@@ -472,7 +478,7 @@ test('send intro opens the introduction template when its category uses another 
         'name' => 'Email Introduction',
         'category' => 'Introduction Team',
         'subject' => 'Introduction',
-        'body' => '<p>Hi {{contact_first_name}}, {{sender_name}} writing. {{referral_source}} referred your {{project_location}} {{door_type_summary}} request.</p>',
+        'body' => '<p>Hi {{contact_first_name}}, {{sender_name}} writing for Gateway Door Systems LLC. {{referral_source}} referred your {{project_location}} {{door_type_summary}} request.</p>',
         'is_active' => true,
         'owner_id' => $staff->id,
         'visibility' => 'organization',
@@ -505,6 +511,8 @@ test('send intro opens the introduction template when its category uses another 
     expect($response->json('subject'))->toBe('Introduction');
     expect($response->json('to'))->toBe('ada@lopez.test');
     expect($response->json('body'))->toContain('Hi Ada');
+    expect($response->json('body'))->toContain('Harbor Doors LLC');
+    expect($response->json('body'))->not->toContain('Gateway Door Systems');
     expect($response->json('body'))->toContain($staff->name);
     expect($response->json('body'))->toContain('PlanHub');
     expect($response->json('body'))->toContain('Stroudsburg');
@@ -561,10 +569,11 @@ test('a prepared introduction email sends with the customer details and shows on
 
     $this->mock(MicrosoftGraphMailService::class, function ($mock): void {
         $mock->shouldReceive('actingAs')->once()->andReturnSelf();
-        $mock->shouldReceive('sendComposed')->once()->withArgs(function (string $mailbox, array $to, string $subject, string $content, string $type, array $cc): bool {
+        $mock->shouldReceive('sendComposed')->once()->withArgs(function (string $mailbox, array $to, string $subject, string $content, string $type, array $cc, array $bcc, string $importance, array $attachments, ?string $fromName): bool {
             expect($mailbox)->toBe('');
             expect($to)->toBe(['ada@lopez.test']);
             expect($subject)->toBe('Drawings for School addition');
+            expect($fromName)->toBe('Gateway Door Systems LLC');
 
             return true;
         });

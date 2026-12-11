@@ -151,7 +151,7 @@ class EmailTemplateRenderer
             'user_email' => trim((string) ($user->emails->first()?->email ?: $user->email)),
             'user_phone' => trim((string) ($user->phones->first()?->phone ?? '')),
             'user_email_signature' => (string) ($user->mail_signature ?? ''),
-            'company_name' => $legal !== '' ? $legal : $name,
+            'company_name' => $legal !== '' ? $legal : ($name !== '' ? $name : 'Gateway Door Systems LLC'),
             'company_email' => trim((string) ($company?->email ?? '')),
             'company_phone' => trim((string) ($company?->phone_number ?? '')),
             'company_website' => trim((string) ($company?->website_url ?? '')),
