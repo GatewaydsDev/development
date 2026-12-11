@@ -17,6 +17,7 @@ use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Services\MicrosoftGraphMailService;
 use App\Support\MailboxComposition;
 use App\Exceptions\MicrosoftGraphException;
+use App\Support\IntroductionEmailLayout;
 use App\Support\LeadViews;
 use App\Support\UserViews;
 use Illuminate\Database\Eloquent\Builder;
@@ -966,6 +967,9 @@ class LeadController extends Controller
         $renderer = app(EmailTemplateRenderer::class);
         $category = $kind === 'introduction' ? 'Introduction email' : 'Follow up email';
         $template = $this->mailTemplate($user, $lead, $kind);
+        $projectName = trim((string) ($project?->name ?? $job));
+        $projectNumber = trim((string) ($project?->project_number ?? ''));
+        $projectLocation = $address !== '' ? $address : $city;
         $values = array_merge($renderer->senderValues($user), [
             'contact_first_name' => $firstName,
             'contact_last_name' => $lastName,
@@ -979,39 +983,51 @@ class LeadController extends Controller
             'recipient_name' => $contact,
             'job_name' => $job,
             'job_customer' => $company,
-            'project_name' => trim((string) ($project?->name ?? $job)),
-            'project_number' => trim((string) ($project?->project_number ?? '')),
-            'project_address' => $address !== '' ? $address : $city,
+            'project_name' => $projectName,
+            'project_number' => $projectNumber,
+            'project_address' => $projectLocation,
         ]);
+        $letterTokens = $this->letterTokens($user, $lead, $values);
+        $referrerName = '';
+
+        if ($kind === 'introduction') {
+            $introductionTokens = IntroductionEmailLayout::tokens([
+                'recipient_first_name' => $firstName,
+                'recipient_email' => $email,
+                'referrer_name' => $this->referrerName($lead),
+                'project_name' => $projectName,
+                'project_number' => $projectNumber,
+                'location' => $projectLocation,
+                'scope_type' => $this->leadScope($lead),
+                'pricing_return_date' => $this->leadPricingDate($lead),
+                'sender_name' => $this->personName($user, $values),
+                'sender_phone' => trim((string) ($values['user_phone'] ?? '')),
+                'sender_email' => trim((string) ($values['user_email'] ?? '')),
+                'company_name' => trim((string) ($values['company_name'] ?? '')),
+            ]);
+            $referrerName = $introductionTokens['referrer_name'];
+            $letterTokens = array_merge($letterTokens, $introductionTokens);
+        }
 
         if ($template instanceof EmailTemplate) {
             $rendered = $renderer->render($template, $values);
-            $subject = $this->fillExtraTokens((string) $rendered['subject'], $this->letterTokens($user, $lead, $values), false);
-            $body = $renderer->toHtml($this->fillExtraTokens((string) $rendered['body'], $this->letterTokens($user, $lead, $values), true));
+            $subject = $this->fillExtraTokens((string) $rendered['subject'], $letterTokens, false);
+            $body = $renderer->toHtml($this->fillExtraTokens((string) $rendered['body'], $letterTokens, true));
             $templateName = (string) $template->name;
+        } elseif ($kind === 'introduction') {
+            $subject = 'Introduction';
+            $body = $renderer->toHtml($this->fillExtraTokens(IntroductionEmailLayout::html(), $letterTokens, true));
+            $templateName = $category;
         } else {
             $who = $contact !== '' ? $contact : 'there';
             $about = $job !== '' ? $job : 'your project';
-
-            if ($kind === 'introduction') {
-                $subject = 'Introduction for '.$about;
-                $body = '<p>Hello '.e($who).',</p>'
-                    .'<p>Thank you for the lead'
-                    .($company !== '' ? ' from '.e($company) : '')
-                    .($job !== '' ? ' on '.e($job) : '')
-                    .($city !== '' ? ' in '.e($city) : '')
-                    .'.</p>'
-                    .'<p>Please send the drawings and the addendums when they are ready.</p>';
-            } else {
-                $subject = 'Follow-up for '.$about;
-                $body = '<p>Hello '.e($who).',</p>'
-                    .'<p>I am following up'
-                    .($job !== '' ? ' on '.e($job) : '')
-                    .($company !== '' ? ' with '.e($company) : '')
-                    .'.</p>'
-                    .'<p>Please let me know if you need anything else from us.</p>';
-            }
-
+            $subject = 'Follow-up for '.$about;
+            $body = '<p>Hello '.e($who).',</p>'
+                .'<p>I am following up'
+                .($job !== '' ? ' on '.e($job) : '')
+                .($company !== '' ? ' with '.e($company) : '')
+                .'.</p>'
+                .'<p>Please let me know if you need anything else from us.</p>';
             $templateName = $category;
         }
 
@@ -1020,6 +1036,10 @@ class LeadController extends Controller
         $subject = $this->companySubject($this->useCompanyName($subject, $companyName, false), $companyName);
         $body = $this->useCompanyName($body, $companyName, true);
         $body = $this->withContactLastName($body, $template ?? null, $firstName, $lastName);
+
+        if ($kind === 'introduction') {
+            $body = IntroductionEmailLayout::finish($body, $referrerName);
+        }
 
         $mail = $this->outgoingMail([
             'email' => $email,
@@ -1084,21 +1104,89 @@ class LeadController extends Controller
         $location = trim((string) ($values['project_address'] ?? ''));
         $job = trim((string) ($values['lead_job_name'] ?? ''));
 
-        return [
-            'sender_name' => trim((string) ($values['current_user_name'] ?? $user->name)),
+        return array_filter([
+            'sender_name' => $this->personName($user, $values),
             'sender_email' => trim((string) ($values['user_email'] ?? '')),
             'sender_phone' => trim((string) ($values['user_phone'] ?? '')),
-            'referral_source' => trim((string) ($lead->sender?->name ?? '')),
+            'referral_source' => $this->referrerName($lead),
             'project_location' => $location,
             'door_type_summary' => $job,
             'opening_summary' => $job,
-        ];
+        ], fn (string $value): bool => $value !== '');
+    }
+
+    private function referrerName(Lead $lead): string
+    {
+        $person = trim((string) ($lead->referred_by ?? ''));
+        $source = trim((string) ($lead->sender?->name ?? ''));
+        $person = $this->usableLetterValue($person);
+        $source = $this->usableLetterValue($source);
+
+        if ($person !== '' && $source !== '' && strcasecmp($person, $source) !== 0) {
+            return $person.' at '.$source;
+        }
+
+        return $person !== '' ? $person : $source;
+    }
+
+    private function leadScope(Lead $lead): string
+    {
+        $project = $lead->project;
+
+        if ($project === null) {
+            return '';
+        }
+
+        $project->loadMissing('scopes');
+
+        return $project->scopes
+            ->map(fn (mixed $scope): string => trim(Project::serviceTypeLabel((string) $scope->scope_type)))
+            ->filter()
+            ->unique()
+            ->implode(', ');
+    }
+
+    private function leadPricingDate(Lead $lead): string
+    {
+        foreach ($lead->details as $detail) {
+            $label = strtolower(trim((string) $detail->label));
+
+            if (preg_match('/pricing|bid due|return date|due date/', $label) !== 1) {
+                continue;
+            }
+
+            return trim((string) $detail->value);
+        }
+
+        return '';
+    }
+
+    private function usableLetterValue(string $value): string
+    {
+        $value = trim($value);
+
+        if ($value === '' || in_array(strtolower($value), ['tbd', 'n/a', 'na', 'none', '-', '—'], true)) {
+            return '';
+        }
+
+        return $value;
     }
 
     /**
      * @param  array<string, string>  $values
      */
     private function mailFrom(User $user, array $values): string
+    {
+        $person = $this->personName($user, $values);
+        $company = trim((string) ($values['company_name'] ?? ''));
+
+        return collect([$person, $company])->filter()->implode(' - ');
+    }
+
+    /**
+     * @param  array<string, string>  $values
+     */
+    private function personName(User $user, array $values): string
     {
         $user->loadMissing('employee');
         $first = trim((string) ($user->employee?->first_name ?? ''));
@@ -1111,9 +1199,7 @@ class LeadController extends Controller
             $person = trim($first.' '.$last);
         }
 
-        $company = trim((string) ($values['company_name'] ?? ''));
-
-        return collect([$person, $company])->filter()->implode(' - ');
+        return $person;
     }
 
     private function withContactLastName(string $body, ?EmailTemplate $template, string $firstName, string $lastName): string
@@ -1160,10 +1246,6 @@ class LeadController extends Controller
     private function fillExtraTokens(string $text, array $tokens, bool $escape): string
     {
         foreach ($tokens as $key => $value) {
-            if ($value === '') {
-                continue;
-            }
-
             $text = str_replace('{{'.$key.'}}', $escape ? e($value) : $value, $text);
         }
 
