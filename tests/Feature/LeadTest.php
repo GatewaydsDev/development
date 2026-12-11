@@ -598,7 +598,9 @@ test('a prepared introduction email sends with the customer details and shows on
 
     expect($fresh->status)->toBe('introduction_sent');
     expect($fresh->introduction_sent_at)->not->toBeNull();
+    expect($fresh->introduction_sent_by_id)->toBe($staff->id);
     expect($fresh->follow_up_sent_at)->toBeNull();
+    expect($fresh->follow_up_sent_by_id)->toBeNull();
 
     $this->actingAs($staff)
         ->get(route('admin.leads.index'))
@@ -606,5 +608,7 @@ test('a prepared introduction email sends with the customer details and shows on
         ->assertInertia(fn ($page) => $page
             ->where('leads.data.0.status', 'introduction_sent')
             ->where('leads.data.0.introduction_sent_at', $fresh->introduction_sent_at?->format('Y-m-d\TH:i'))
-            ->where('leads.data.0.follow_up_sent_at', null));
+            ->where('leads.data.0.introduction_sent_by', $staff->name)
+            ->where('leads.data.0.follow_up_sent_at', null)
+            ->where('leads.data.0.follow_up_sent_by', null));
 });

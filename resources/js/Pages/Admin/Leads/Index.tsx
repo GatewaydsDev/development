@@ -35,6 +35,8 @@ type LeadRow = {
     project_uuid?: string | null;
     introduction_sent_at?: string | null;
     follow_up_sent_at?: string | null;
+    introduction_sent_by?: string | null;
+    follow_up_sent_by?: string | null;
 };
 
 type Props = {
@@ -84,6 +86,51 @@ function MailActions({ lead, onOpen }: { lead: LeadRow; onOpen: (kind: LeadMailK
         <div className="flex flex-wrap items-start gap-1.5 lg:flex-col">
             <MailChip sent={introduction !== ''} name="Intro" when={introduction} onClick={() => onOpen('introduction')} />
             <MailChip sent={followUp !== ''} name="Follow-up" when={followUp} onClick={() => onOpen('follow_up')} />
+        </div>
+    );
+}
+
+function sentStamp(value?: string | null): string {
+    if (!value) {
+        return '';
+    }
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+        return '';
+    }
+
+    const day = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+    return `${day} · ${time}`;
+}
+
+function SentEmails({ lead }: { lead: LeadRow }) {
+    const items = [
+        { label: 'Intro', at: lead.introduction_sent_at, by: lead.introduction_sent_by },
+        { label: 'Follow-up', at: lead.follow_up_sent_at, by: lead.follow_up_sent_by },
+    ].flatMap((item) => {
+        const when = sentStamp(item.at);
+
+        return when === '' ? [] : [{ ...item, when }];
+    });
+
+    if (items.length === 0) {
+        return <span className="text-muted-foreground" title="No emails sent">—</span>;
+    }
+
+    return (
+        <div className="space-y-2 bg-transparent">
+            {items.map((item) => (
+                <div key={item.label} className="min-w-0 bg-transparent">
+                    <p className="truncate text-xs font-medium leading-4">{item.label}</p>
+                    <p className="truncate text-xs leading-4 text-muted-foreground" title={item.when}>{item.when}</p>
+                    {item.by?.trim() ? (
+                        <p className="truncate text-xs leading-4 text-muted-foreground" title={item.by}>{item.by}</p>
+                    ) : null}
+                </div>
+            ))}
         </div>
     );
 }
@@ -212,6 +259,7 @@ export default function Index({ filters, statuses, leads }: Props) {
                                             </div>
                                         </div>
                                         <p className="text-xs text-muted-foreground">{received(lead.received_on) || '—'} · {lead.status_label}</p>
+                                        <SentEmails lead={lead} />
                                         <MailActions lead={lead} onOpen={(kind) => setMail({ uuid: lead.uuid, kind })} />
                                     </article>
                                 ))}
@@ -224,6 +272,7 @@ export default function Index({ filters, statuses, leads }: Props) {
                                         <col />
                                         <col className="w-[18%]" />
                                         <col className="w-[12.5rem]" />
+                                        <col className="w-[11.5rem]" />
                                         <col className="w-[6.75rem]" />
                                     </colgroup>
                                     <thead>
@@ -233,13 +282,14 @@ export default function Index({ filters, statuses, leads }: Props) {
                                             <th className={managementHeadCell}>Job</th>
                                             <th className={managementHeadCell}>Contact</th>
                                             <th className={managementHeadCell}>Email</th>
+                                            <th className={managementHeadCell}>Emails sent</th>
                                             <th className={`${managementHeadCell} text-right`}>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {leads.data.length === 0 ? (
                                             <tr>
-                                                <td colSpan={6} className="px-2 py-8 text-center text-muted-foreground">No leads yet.</td>
+                                                <td colSpan={7} className="px-2 py-8 text-center text-muted-foreground">No leads yet.</td>
                                             </tr>
                                         ) : leads.data.map((lead) => (
                                             <tr key={lead.uuid}>
@@ -264,6 +314,9 @@ export default function Index({ filters, statuses, leads }: Props) {
                                                 </td>
                                                 <td className={managementCell}>
                                                     <MailActions lead={lead} onOpen={(kind) => setMail({ uuid: lead.uuid, kind })} />
+                                                </td>
+                                                <td className={`${managementCell} align-top`}>
+                                                    <SentEmails lead={lead} />
                                                 </td>
                                                 <td className={`${managementCell} whitespace-nowrap`}>
                                                     <div className="flex justify-end">

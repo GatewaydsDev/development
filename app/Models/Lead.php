@@ -39,6 +39,8 @@ class Lead extends Model
         'follow_up_template_id',
         'introduction_sent_at',
         'follow_up_sent_at',
+        'introduction_sent_by_id',
+        'follow_up_sent_by_id',
         'source',
         'job_name',
         'city',
@@ -71,6 +73,16 @@ class Lead extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function introductionSender(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'introduction_sent_by_id');
+    }
+
+    public function followUpSender(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'follow_up_sent_by_id');
     }
 
     public function sender(): BelongsTo

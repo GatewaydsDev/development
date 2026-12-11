@@ -204,6 +204,7 @@ class LeadController extends Controller
         $kind = $data['kind'];
         $updates = [
             $kind === 'introduction' ? 'introduction_sent_at' : 'follow_up_sent_at' => now(),
+            $kind === 'introduction' ? 'introduction_sent_by_id' : 'follow_up_sent_by_id' => $user->id,
         ];
         $template = $this->mailTemplate($user, $lead, $kind);
 
@@ -521,9 +522,13 @@ class LeadController extends Controller
                 'project_name',
                 'introduction_sent_at',
                 'follow_up_sent_at',
+                'introduction_sent_by',
+                'follow_up_sent_by',
             ])
             : Lead::query()->with([
                 'user:id,name',
+                'introductionSender:id,name',
+                'followUpSender:id,name',
                 'sender:id,name',
                 'contractor:id,name,role',
                 'contractorContact:id,name,email,phone_number',
@@ -641,6 +646,8 @@ class LeadController extends Controller
             'project_uuid' => $fromLead ? $row->project?->uuid : $row->project_uuid,
             'introduction_sent_at' => $this->sentAt($row->introduction_sent_at ?? null),
             'follow_up_sent_at' => $this->sentAt($row->follow_up_sent_at ?? null),
+            'introduction_sent_by' => $fromLead ? $row->introductionSender?->name : ($row->introduction_sent_by ?? null),
+            'follow_up_sent_by' => $fromLead ? $row->followUpSender?->name : ($row->follow_up_sent_by ?? null),
         ];
     }
 
