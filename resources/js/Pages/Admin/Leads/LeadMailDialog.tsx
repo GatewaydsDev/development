@@ -190,7 +190,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
                             <div
                                 ref={bodyRef}
                                 key={`${kind}-${draft.template_name}-${draft.subject}`}
-                                className="min-h-[28rem] overflow-x-auto rounded-md border border-input bg-[#F4F6F8] p-2 focus:outline-none focus:ring-2 focus:ring-ring"
+                                className="min-h-[28rem] overflow-x-auto rounded-md border border-input bg-background p-4 focus:outline-none focus:ring-2 focus:ring-ring"
                                 contentEditable
                                 role="textbox"
                                 aria-label="Message"

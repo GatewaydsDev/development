@@ -7,23 +7,30 @@ test('the introduction email is a restrained card and keeps its placeholders', f
     $html = IntroductionEmailLayout::html();
 
     expect($html)->toContain('data-gateway-mail="letter"')
-        ->and($html)->toContain('background:#F4F6F8')
-        ->and($html)->toContain('max-width:720px')
-        ->and($html)->toContain('INTRODUCTION')
+        ->and($html)->toContain('Arial, Helvetica, sans-serif')
+        ->and($html)->toContain('font-size:14px')
+        ->and($html)->toContain('color:#1f2328')
+        ->and($html)->toContain('alt="Gateway Door Systems LLC"')
+        ->and($html)->toContain('width="40"')
+        ->and($html)->toContain('max-height:40px')
+        ->and($html)->toContain('Gateway_Door_Systems_Logo.png')
+        ->and($html)->toContain('Contract / Project')
+        ->and($html)->toContain('Target Quote Date')
+        ->and($html)->toContain('border:1px solid #d0d7de')
+        ->and($html)->toContain('padding:6px 10px')
+        ->and($html)->not->toContain('background:#F4F6F8')
+        ->and($html)->not->toContain('border-radius')
         ->and($html)->not->toContain('QUOTE &amp; SPECIFICATION REQUEST')
-        ->and($html)->not->toContain('Gateway_Door_Systems_Logo.png')
         ->and($html)->not->toContain('Commercial, Specialty')
         ->and($html)->toContain('{{greeting}}')
         ->and($html)->toContain('{{sender_name}}')
         ->and($html)->toContain('{{company_name}}')
         ->and($html)->toContain('{{referral_sentence}}')
         ->and($html)->toContain('{{project_line}}')
-        ->and($html)->toContain('{{referrer_name}}')
         ->and($html)->toContain('{{scope_type}}')
         ->and($html)->toContain('{{pricing_return_date}}')
         ->and($html)->toContain('{{sender_phone}}')
         ->and($html)->toContain('{{sender_email}}')
-        ->and($html)->toContain('data-referral-row="1"')
         ->and($html)->not->toContain('(e.g.');
 });
 
@@ -96,10 +103,15 @@ test('a known project and referral stay in the introduction letter', function ()
 
 test('a sized company logo stays small when the message is prepared', function () {
     $small = OutboundMailHtml::prepare('<img src="https://example.test/images/Gateway_Door_Systems_Logo.png" width="52" alt="Gateway Door Systems">');
+    $letter = OutboundMailHtml::prepare('<img src="https://example.test/images/Gateway_Door_Systems_Logo.png" alt="Gateway Door Systems LLC" width="40" style="max-height:40px;">');
     $standard = OutboundMailHtml::prepare('<img src="https://example.test/images/Gateway_Door_Systems_Logo.png" alt="Gateway Door Systems">');
 
     expect($small)->toContain('width="52"')
         ->and($small)->not->toContain('background:#050505')
+        ->and($letter)->toContain('width="40"')
+        ->and($letter)->toContain('alt="Gateway Door Systems LLC"')
+        ->and($letter)->toContain('max-height:40px')
+        ->and($letter)->not->toContain('background:#050505')
         ->and($standard)->toContain('width="220"')
         ->and($standard)->toContain('background:#050505');
 });

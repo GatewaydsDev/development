@@ -1015,7 +1015,7 @@ class LeadController extends Controller
             $body = $renderer->toHtml($this->fillExtraTokens((string) $rendered['body'], $letterTokens, true));
             $templateName = (string) $template->name;
         } elseif ($kind === 'introduction') {
-            $subject = 'Introduction';
+            $subject = $this->fillExtraTokens(IntroductionEmailLayout::subject(), $letterTokens, false);
             $body = $renderer->toHtml($this->fillExtraTokens(IntroductionEmailLayout::html(), $letterTokens, true));
             $templateName = $category;
         } else {

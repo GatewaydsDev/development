@@ -16,100 +16,58 @@ class IntroductionEmailLayout
 
     public const SENDER_EMAIL = 'ricardo@gateway-ds.com';
 
+    public static function subject(): string
+    {
+        return 'Pricing for {{project_line}}';
+    }
+
     public static function html(): string
     {
-        $font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+        $font = 'Arial, Helvetica, sans-serif';
+        $text = "font-family:{$font};font-size:14px;line-height:1.5;color:#1f2328;";
+        $cell = "border:1px solid #d0d7de;padding:6px 10px;{$text}";
 
         return <<<HTML
 <!DOCTYPE html>
-<html lang="en" data-gateway-mail="letter">
+<html lang="en">
 <head>
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>Introduction</title>
 </head>
-<body style="margin:0;padding:0;background:#F4F6F8;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F4F6F8;border-collapse:collapse;">
+<body style="margin:0;padding:0;">
+<table role="presentation" data-gateway-mail="letter" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
 <tr>
-<td align="center" style="padding:40px 24px;">
-<table role="presentation" data-gateway-mail="letter" width="720" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:720px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;border-collapse:collapse;">
+<td style="padding:0;{$text}">
+<img src="/images/Gateway_Door_Systems_Logo.png" alt="Gateway Door Systems LLC" width="40" style="display:block;width:40px;max-height:40px;height:auto;border:0;">
+<p style="margin:16px 0 12px;{$text}">{{greeting}}</p>
+<p style="margin:0 0 12px;{$text}">My name is {{sender_name}} with {{company_name}}. {{referral_sentence}}We supply and install commercial and specialty door assemblies, including hollow metal and heavy-duty openings, and we are preparing pricing for {{project_line}}.</p>
+<p style="margin:0 0 16px;{$text}">We will confirm the assemblies against the project documents and return pricing by {{pricing_return_date}}.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 16px;">
 <tr>
-<td style="padding:44px 56px 0 56px;font-family:{$font};font-size:12px;line-height:1.4;letter-spacing:0.14em;color:#64748B;font-weight:600;">
-INTRODUCTION
-</td>
+<td width="180" valign="top" style="{$cell}">Contract / Project</td>
+<td valign="top" style="{$cell}">{{project_line}}</td>
 </tr>
 <tr>
-<td style="padding:18px 56px 0 56px;">
-<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0"><tr><td style="height:3px;line-height:3px;font-size:0;background:#0F2744;">&nbsp;</td></tr></table>
-</td>
+<td width="180" valign="top" style="{$cell}">Scope</td>
+<td valign="top" style="{$cell}">{{scope_type}}</td>
 </tr>
 <tr>
-<td style="padding:32px 56px 0 56px;font-family:{$font};font-size:17px;line-height:1.7;color:#1E293B;">
-<p style="margin:0 0 20px;">{{greeting}}</p>
-<p style="margin:0 0 20px;">My name is {{sender_name}} with {{company_name}}. {{referral_sentence}}We supply and install commercial and specialty door assemblies, including hollow metal and heavy-duty openings, and we are preparing pricing for {{project_line}}.</p>
-<p style="margin:0;">We will confirm the assemblies against the project documents and return pricing by {{pricing_return_date}}.</p>
-</td>
-</tr>
-<tr>
-<td style="padding:32px 56px 0 56px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;border-collapse:separate;">
-<tr>
-<td colspan="2" style="padding:22px 28px 4px 28px;font-family:{$font};font-size:12px;line-height:1.4;letter-spacing:0.12em;font-weight:600;color:#64748B;">PROJECT SUMMARY</td>
-</tr>
-<tr>
-<td width="168" valign="top" style="padding:14px 16px 14px 28px;font-family:{$font};font-size:14px;line-height:1.5;color:#64748B;">Project</td>
-<td valign="top" style="padding:14px 28px 14px 0;font-family:{$font};font-size:16px;line-height:1.5;color:#1E293B;font-weight:600;">{{project_line}}</td>
-</tr>
-<tr data-referral-row="1">
-<td width="168" valign="top" style="padding:14px 16px 14px 28px;font-family:{$font};font-size:14px;line-height:1.5;color:#64748B;">Referred by</td>
-<td valign="top" style="padding:14px 28px 14px 0;font-family:{$font};font-size:16px;line-height:1.5;color:#1E293B;">{{referrer_name}}</td>
-</tr>
-<tr>
-<td width="168" valign="top" style="padding:14px 16px 14px 28px;font-family:{$font};font-size:14px;line-height:1.5;color:#64748B;">Scope</td>
-<td valign="top" style="padding:14px 28px 14px 0;font-family:{$font};font-size:16px;line-height:1.5;color:#1E293B;">{{scope_type}}</td>
-</tr>
-<tr>
-<td width="168" valign="top" style="padding:14px 16px 22px 28px;font-family:{$font};font-size:14px;line-height:1.5;color:#64748B;">Pricing needed</td>
-<td valign="top" style="padding:14px 28px 22px 0;font-family:{$font};font-size:16px;line-height:1.5;color:#1E293B;">{{pricing_return_date}}</td>
+<td width="180" valign="top" style="{$cell}">Target Quote Date</td>
+<td valign="top" style="{$cell}">{{pricing_return_date}}</td>
 </tr>
 </table>
-</td>
-</tr>
-<tr>
-<td style="padding:32px 56px 0 56px;font-family:{$font};font-size:17px;line-height:1.7;color:#1E293B;">
-<p style="margin:0 0 8px;">Please send or confirm:</p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr>
-<td valign="top" style="padding:12px 0;font-family:{$font};font-size:16px;line-height:1.6;color:#1E293B;"><span style="color:#0F2744;font-weight:700;">•</span>&nbsp;&nbsp;Architectural drawings, door and hardware schedules, specifications, and addenda.</td>
-</tr>
-<tr>
-<td valign="top" style="padding:12px 0;font-family:{$font};font-size:16px;line-height:1.6;color:#1E293B;"><span style="color:#0F2744;font-weight:700;">•</span>&nbsp;&nbsp;Opening details: handing, wall thickness, and frame throat for each opening.</td>
-</tr>
-<tr>
-<td valign="top" style="padding:12px 0;font-family:{$font};font-size:16px;line-height:1.6;color:#1E293B;"><span style="color:#0F2744;font-weight:700;">•</span>&nbsp;&nbsp;Options and finishes, including vision lites and color or finish requirements.</td>
-</tr>
-<tr>
-<td valign="top" style="padding:12px 0;font-family:{$font};font-size:16px;line-height:1.6;color:#1E293B;"><span style="color:#0F2744;font-weight:700;">•</span>&nbsp;&nbsp;Jobsite address, offloading, and target dates for frames and complete assemblies.</td>
-</tr>
-</table>
-</td>
-</tr>
-<tr>
-<td style="padding:28px 56px 0 56px;font-family:{$font};font-size:17px;line-height:1.7;color:#1E293B;">
-<p style="margin:0 0 20px;">Thank you for the opportunity. We will keep you updated as pricing and lead times are confirmed.</p>
-<p style="margin:0;">Best regards,</p>
-</td>
-</tr>
-<tr>
-<td style="padding:24px 56px 48px 56px;font-family:{$font};">
-<p style="margin:0;font-size:17px;line-height:1.5;color:#1E293B;font-weight:700;">{{sender_name}}</p>
-<p style="margin:6px 0 0;font-size:16px;line-height:1.5;color:#1E293B;">{{company_name}}</p>
-<p style="margin:16px 0 0;font-size:15px;line-height:1.7;color:#64748B;">{{sender_phone}}</p>
-<p style="margin:0;font-size:15px;line-height:1.7;color:#64748B;">{{sender_email}}</p>
-</td>
-</tr>
-</table>
+<p style="margin:0 0 8px;{$text}">Please send or confirm:</p>
+<ul style="margin:0 0 16px;padding:0 0 0 18px;{$text}">
+<li style="margin:0 0 6px;">Architectural drawings, door and hardware schedules, specifications, and addenda.</li>
+<li style="margin:0 0 6px;">Opening details: handing, wall thickness, and frame throat for each opening.</li>
+<li style="margin:0 0 6px;">Options and finishes, including vision lites and color or finish requirements.</li>
+<li style="margin:0;">Jobsite address, offloading, and target dates for frames and complete assemblies.</li>
+</ul>
+<p style="margin:0 0 12px;{$text}">Thank you for the opportunity. We will keep you updated as pricing and lead times are confirmed.</p>
+<p style="margin:0 0 12px;{$text}">Best regards,</p>
+<p style="margin:0;{$text}"><strong>{{sender_name}}</strong><br>{{company_name}}<br>{{sender_phone}}<br>{{sender_email}}</p>
 </td>
 </tr>
 </table>
