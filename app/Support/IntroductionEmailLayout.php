@@ -21,7 +21,7 @@ class IntroductionEmailLayout
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F4F6F8;border-collapse:collapse;">
 <tr>
 <td align="center" style="padding:32px 16px;">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;border-collapse:collapse;">
+<table role="presentation" data-gateway-mail="letter" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;border-collapse:collapse;">
 <tr>
 <td style="padding:28px 36px 0 36px;font-family:{$font};font-size:11px;line-height:1.4;letter-spacing:0.08em;color:#64748B;font-weight:600;">
 INTRODUCTION
