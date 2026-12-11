@@ -32,10 +32,10 @@ export default function Create(props: CreateProps) {
                             Daily logs
                         </Link>
                         <span>/</span>
-                        <span className="text-foreground">Add</span>
+                        <span className="text-foreground">Add new</span>
                     </nav>
                     <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Record a daily meeting
+                        Add new meeting
                     </h2>
                 </div>
             }

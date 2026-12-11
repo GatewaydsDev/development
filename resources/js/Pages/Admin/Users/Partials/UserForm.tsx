@@ -3,6 +3,7 @@ import CreatableSelect, {
 } from '@/Components/CreatableSelect';
 import EmailAddressInput from '@/Components/EmailAddressInput';
 import FormActionFab from '@/Components/FormActionFab';
+import FormSection from '@/Components/ContactDirectory/FormSection';
 import UserContactFields, {
     type UserContactRow,
 } from '@/Pages/Admin/Users/Partials/UserContactFields';
@@ -33,9 +34,8 @@ import {
     ShieldCheckIcon,
     SparklesIcon,
     UserRoundIcon,
-    type LucideIcon,
 } from 'lucide-react';
-import {ChangeEvent, FormEventHandler, ReactNode, useEffect, useMemo, useRef, useState} from 'react';
+import {ChangeEvent, FormEventHandler, useEffect, useMemo, useRef, useState} from 'react';
 
 const clientLevelNames = ['Client', 'Client View', 'Client Manager', 'Client Administrator'];
 const clientLeadLevelNames = ['Client Manager', 'Client Administrator'];
@@ -215,38 +215,6 @@ const getAgeInYears = (dateOfBirth: Date) => {
 
     return age;
 };
-
-const userSectionTones = {
-    emerald: 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30',
-    sky: 'border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30',
-    amber: 'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30',
-    violet: 'border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30',
-} as const;
-
-function FormSection({
-                         icon: Icon,
-                         title,
-                         description,
-                         tone = 'emerald',
-                         children,
-                     }: {
-    icon: LucideIcon;
-    title: string;
-    description: string;
-    tone?: keyof typeof userSectionTones;
-    children: ReactNode;
-}) {
-    return (
-        <section className={`min-w-0 rounded-lg border p-4 sm:p-6 ${userSectionTones[tone]}`}>
-            <h3 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                <Icon className="size-5 shrink-0" aria-hidden="true" />
-                {title}
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-            <div className="mt-4 flex min-w-0 flex-col gap-5">{children}</div>
-        </section>
-    );
-}
 
 function CopyableIdInput({
                              id,

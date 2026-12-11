@@ -1,12 +1,14 @@
 import EmailTemplates, { type ContractEmailTemplate } from '@/Pages/Admin/ContractSignings/EmailTemplates';
+import FormActionFab from '@/Components/FormActionFab';
 import FormSection from '@/Components/ContactDirectory/FormSection';
+import { FormPageHeader } from '@/Components/FormPage';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import SimpleSelect from '@/Components/ContactDirectory/SimpleSelect';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, useForm } from '@inertiajs/react';
 import { PlusIcon, SendIcon, Trash2Icon } from 'lucide-react';
 import { FormEvent, KeyboardEvent, useRef } from 'react';
 
@@ -128,6 +130,8 @@ export default function Form({ signing, jobs, defaultConditions, emailTemplates,
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        const submitter = (event.nativeEvent as SubmitEvent).submitter;
+        send.current = submitter instanceof HTMLButtonElement && submitter.dataset.send === '1';
         form.transform((data) => ({
             ...data,
             send: send.current,
@@ -148,21 +152,26 @@ export default function Form({ signing, jobs, defaultConditions, emailTemplates,
 
     return (
         <AuthenticatedLayout
-            stickyTitle={signing ? 'Edit contract' : 'New contract'}
+            stickyTitle={signing ? 'Edit contract' : 'Add new contract'}
             header={(
-                <div>
-                    <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:mb-2 sm:text-sm">
-                        <Link href={route('admin.contract-signings.index')} className="hover:text-foreground">Contract signing</Link>
-                        <span>/</span>
-                        <span className="text-foreground">{signing ? signing.title : 'New'}</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{signing ? 'Edit contract' : 'New contract'}</h2>
-                </div>
+                <FormPageHeader
+                    section="Work"
+                    resource="Contract signing"
+                    resourceHref={route('admin.contract-signings.index')}
+                    current={signing ? 'Edit' : 'Add new'}
+                    title={signing ? 'Edit contract' : 'Add new contract'}
+                />
             )}
         >
-            <Head title={signing ? 'Edit contract' : 'New contract'} />
-            <div className="py-3 sm:py-6">
-                <form onSubmit={submit} className="mx-auto max-w-7xl space-y-3 px-3 sm:px-6 lg:px-8">
+            <Head title={signing ? 'Edit contract' : 'Add new contract'} />
+            <div className="py-6 sm:py-8">
+                <form id="contract-signing-form" onSubmit={submit} className="flex w-full min-w-0 flex-col gap-6 px-4 pb-28 sm:px-6 sm:pr-20 lg:px-8 lg:pb-6">
+                    <FormActionFab
+                        form="contract-signing-form"
+                        cancelHref={route('admin.contract-signings.index')}
+                        saveLabel={signing ? 'Save changes' : 'Save draft'}
+                        disabled={form.processing || jobs.length === 0}
+                    />
                     <FormSection title="Awarded job" icon={SendIcon} tone="emerald" description="Only jobs whose award status says awarded are listed.">
                         {jobs.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No awarded jobs yet. Set a job’s award status to Awarded in Project control.</p>
@@ -265,16 +274,10 @@ export default function Form({ signing, jobs, defaultConditions, emailTemplates,
                         <textarea className="block min-h-64 w-full rounded-md border border-input bg-background px-3 py-2 text-base leading-6" value={form.data.conditions} onChange={(event) => form.setData('conditions', event.target.value)} />
                         <InputError message={form.errors.conditions} className="mt-2" />
                     </FormSection>
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                        <Button type="submit" className="w-full sm:w-auto" disabled={form.processing || jobs.length === 0} onClick={() => { send.current = false; }}>
-                            {form.processing && !send.current ? 'Saving…' : 'Save draft'}
-                        </Button>
-                        <Button type="submit" className="w-full sm:w-auto" disabled={form.processing || jobs.length === 0} onClick={() => { send.current = true; }}>
+                    <div className="flex justify-end">
+                        <Button type="submit" data-send="1" className="w-full sm:w-auto" disabled={form.processing || jobs.length === 0}>
                             <SendIcon className="size-4" />
                             {form.processing && send.current ? 'Sending…' : 'Send for signature'}
-                        </Button>
-                        <Button type="button" variant="outline" className="w-full sm:w-auto" asChild>
-                            <Link href={route('admin.contract-signings.index')}>Cancel</Link>
                         </Button>
                     </div>
                 </form>

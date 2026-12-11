@@ -1,5 +1,6 @@
 import ClientCompanyUsers, { type ClientCompanyTeamData } from '@/Components/ClientCompanyUsers';
 import type { CreatableOption } from '@/Components/CreatableSelect';
+import { FormPageHeader } from '@/Components/FormPage';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import UserForm, {
     type UserDefaultsData,
@@ -7,7 +8,7 @@ import UserForm, {
 import UserPermissionOverrides, {
     type UserAccessPermission,
 } from '@/Pages/Admin/Users/Partials/UserPermissionOverrides';
-import { Head, Link } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 
 type Level = {
     id: number;
@@ -98,26 +99,13 @@ export default function Edit({
     return (
         <AuthenticatedLayout
             header={
-                <div>
-                    <nav
-                        aria-label="Breadcrumb"
-                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
-                    >
-                        <span>Administration</span>
-                        <span>/</span>
-                        <Link
-                            href={route('admin.users.index')}
-                            className="transition hover:text-foreground"
-                        >
-                            Users
-                        </Link>
-                        <span>/</span>
-                        <span className="text-foreground">Edit</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Edit user
-                    </h2>
-                </div>
+                <FormPageHeader
+                    section="Administration"
+                    resource="Users"
+                    resourceHref={route('admin.users.index')}
+                    current="Edit"
+                    title="Edit user"
+                />
             }
         >
             <Head title={`Edit ${managedUser.name}`} />

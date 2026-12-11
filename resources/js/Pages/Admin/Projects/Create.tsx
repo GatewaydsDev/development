@@ -1,3 +1,4 @@
+import { FormPageHeader } from '@/Components/FormPage';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link } from '@inertiajs/react';
 import ProjectForm from './Partials/ProjectForm';
@@ -68,26 +69,13 @@ export default function Create({ options }: CreateProps) {
         <AuthenticatedLayout
             fullWidth
             header={
-                <div>
-                    <nav
-                        aria-label="Breadcrumb"
-                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
-                    >
-                        <span>Administration</span>
-                        <span>/</span>
-                        <Link
-                            href={route('admin.projects.index')}
-                            className="transition hover:text-foreground"
-                        >
-                            Projects
-                        </Link>
-                        <span>/</span>
-                        <span className="text-foreground">Add</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Add project
-                    </h2>
-                </div>
+                <FormPageHeader
+                    section="Administration"
+                    resource="Projects"
+                    resourceHref={route('admin.projects.index')}
+                    current="Add new"
+                    title="Add new project"
+                />
             }
         >
             <Head title="Add Project" />

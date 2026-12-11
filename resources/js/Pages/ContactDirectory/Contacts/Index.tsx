@@ -1,3 +1,4 @@
+import { ManagementHeader } from '@/Components/ManagementIndex';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import CreateContactButton from '@/Components/ContactDirectory/CreateContactButton';
@@ -378,11 +379,13 @@ export default function ContactsIndex({ filters, contacts, users, contactTypes =
     return (
         <AuthenticatedLayout
             fullWidth
-            stickyTitle="Contacts"
-            header={<div className="flex flex-wrap items-start justify-between gap-3"><div>
-                <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">Contacts</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Add a contact, then schedule their next follow-up.</p>
-            </div><CreateContactButton /></div>}
+            header={(
+                <ManagementHeader
+                    section="Contacts & follow-ups"
+                    title="Contacts"
+                    action={<CreateContactButton />}
+                />
+            )}
         >
             <div className="space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
                 <form onSubmit={submitSearch} className="flex flex-wrap items-end gap-3 rounded-lg border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900 dark:bg-sky-950/30">

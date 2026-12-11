@@ -114,9 +114,9 @@ export default function PriceRequestForm({ auth, priceRequest, users, projects, 
                         <span>/</span>
                         <Link href={route('contact-directory.price-requests.index')} className="transition hover:text-foreground">Price requests</Link>
                         <span>/</span>
-                        <span className="text-foreground">{editing ? 'Edit' : 'Add'}</span>
+                        <span className="text-foreground">{editing ? 'Edit' : 'Add new'}</span>
                     </nav>
-                    <h2 className={`text-xl font-semibold leading-tight ${labelClass}`}>{editing ? 'Edit price request' : 'New price request'}</h2>
+                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{editing ? 'Edit price request' : 'Add new price request'}</h2>
                 </div>
             }
         >

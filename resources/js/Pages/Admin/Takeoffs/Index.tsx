@@ -1,4 +1,5 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { EntityMark, ManagementCard, ManagementHeader, ManagementPage, managementCell, managementHeadCell } from '@/Components/ManagementIndex';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import { Badge } from '@/Components/ui/badge';
@@ -27,36 +28,26 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
 
     return (
         <AuthenticatedLayout header={
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <nav
-                            aria-label="Breadcrumb"
-                            className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
-                        >
-                            <span>Administration</span>
-                            <span>/</span>
-                            <span className="text-foreground">Takeoffs</span>
-                        </nav>
-                        <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">Takeoffs</h2>
-                    </div>
-                    {can.create ? (
+                <ManagementHeader
+                    section="Administration"
+                    title="Takeoffs"
+                    action={can.create ? (
                         <Button asChild variant="create">
                             <Link href={route('admin.takeoffs.create')}>
                                 <PlusIcon data-icon="inline-start" />
-                                New takeoff
+                                Add new
                             </Link>
                         </Button>
                     ) : null}
-                </div>
+                />
             }>
             <Head title="Takeoffs" />
-            <div className="px-4 py-6 sm:px-6 lg:px-8">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <p className="max-w-2xl text-sm text-muted-foreground">
-                        Internal door and window counts for estimating. Approval means the takeoff was reviewed internally. It does not certify product compliance.
-                    </p>
-                </div>
-                <form onSubmit={submit} className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 dark:border-sky-900 dark:bg-sky-950/30">
+            <ManagementPage>
+                <ManagementCard
+                    title="Takeoffs"
+                    description="Search, review, and update internal door and window counts. Approval means the takeoff was reviewed internally."
+                    toolbar={(
+                <form onSubmit={submit} className="flex w-full flex-col gap-2 lg:w-auto lg:flex-row lg:items-center">
                     <ListSearchInput
                         value={search}
                         onChange={setSearch}
@@ -77,40 +68,44 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                         <option value="">All projects</option>
                         {projects.map((project) => <option key={project.id} value={project.id}>{project.project_number ? `${project.project_number} — ` : ''}{project.name}</option>)}
                     </select>
-                    <Button type="submit" className={`${listSearchButtonClassName} bg-emerald-600 text-white hover:bg-emerald-700`}>
+                    <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                         <FilterIcon data-icon="inline-start" />
                         Search
                     </Button>
                 </form>
-                <div className="overflow-x-auto rounded-lg border border-emerald-200 dark:border-emerald-900">
+                    )}
+                >
+                <div className="overflow-x-auto">
                     <table className="min-w-full text-sm">
-                        <thead className="bg-emerald-50 text-left text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-                            <tr>
-                                <th className="px-3 py-2">Takeoff</th>
-                                <th className="px-3 py-2">Project</th>
-                                <th className="px-3 py-2">Revision</th>
-                                <th className="px-3 py-2">Status</th>
-                                <th className="px-3 py-2">Next step</th>
-                                {can.viewListOpenings ? <th className="px-3 py-2">Openings</th> : null}
-                                {can.viewListSelling ? <th className="px-3 py-2">Estimated selling</th> : null}
-                                <th className="px-3 py-2">Updated</th>
+                        <thead>
+                            <tr className="border-b text-left">
+                                <th className={managementHeadCell}>Takeoff</th>
+                                <th className={managementHeadCell}>Project</th>
+                                <th className={managementHeadCell}>Revision</th>
+                                <th className={managementHeadCell}>Status</th>
+                                <th className={managementHeadCell}>Next step</th>
+                                {can.viewListOpenings ? <th className={managementHeadCell}>Openings</th> : null}
+                                {can.viewListSelling ? <th className={managementHeadCell}>Estimated selling</th> : null}
+                                <th className={managementHeadCell}>Updated</th>
                             </tr>
                         </thead>
                         <tbody>
                             {takeoffs.data.map((takeoff) => (
-                                <tr key={takeoff.uuid} className="border-t">
-                                    <td className="px-3 py-2">
-                                        <Link className="font-medium text-indigo-700" href={route('admin.takeoffs.show', takeoff.uuid)}>{takeoff.title}</Link>
+                                <tr key={takeoff.uuid}>
+                                    <td className={managementCell}>
+                                        <Link href={route('admin.takeoffs.show', takeoff.uuid)}>
+                                            <EntityMark name={takeoff.title} subtitle={takeoff.project?.name} seed={takeoff.uuid.length} />
+                                        </Link>
                                     </td>
-                                    <td className="px-3 py-2">{takeoff.project?.project_number} {takeoff.project?.name}</td>
-                                    <td className="px-3 py-2">{takeoff.revision_number}{takeoff.revision_label ? ` ${takeoff.revision_label}` : ''}</td>
-                                    <td className="px-3 py-2"><Badge variant="outline">{statusLabel[takeoff.status] ?? takeoff.status}</Badge></td>
-                                    <td className="px-3 py-2">
+                                    <td className={managementCell}>{takeoff.project?.project_number} {takeoff.project?.name}</td>
+                                    <td className={managementCell}>{takeoff.revision_number}{takeoff.revision_label ? ` ${takeoff.revision_label}` : ''}</td>
+                                    <td className={managementCell}><Badge variant="outline">{statusLabel[takeoff.status] ?? takeoff.status}</Badge></td>
+                                    <td className={managementCell}>
                                         <Link className="font-medium text-emerald-800 dark:text-emerald-200" href={route('admin.takeoffs.show', takeoff.uuid)}>{takeoff.guide?.next ?? 'Open the takeoff'}</Link>
                                     </td>
-                                    {can.viewListOpenings ? <td className="px-3 py-2">{takeoff.opening_count ?? '—'}</td> : null}
+                                    {can.viewListOpenings ? <td className={managementCell}>{takeoff.opening_count ?? '—'}</td> : null}
                                     {can.viewListSelling ? (
-                                        <td className="px-3 py-2">
+                                        <td className={managementCell}>
                                             {takeoff.estimate ? (
                                                 <span title={`Estimated cost ${money(takeoff.estimate.cost)}, profit ${money(takeoff.estimate.profit)}, margin ${marginLabel(takeoff.estimate.margin)}`}>
                                                     {money(takeoff.estimate.selling)}
@@ -118,7 +113,7 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                                             ) : '—'}
                                         </td>
                                     ) : null}
-                                    <td className="px-3 py-2">{takeoff.updated_at || '—'}</td>
+                                    <td className={managementCell}>{takeoff.updated_at || '—'}</td>
                                 </tr>
                             ))}
                             {takeoffs.data.length === 0 ? (
@@ -127,10 +122,9 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                         </tbody>
                     </table>
                 </div>
-                <div className="mt-4">
                     <PaginationNav paginator={takeoffs} itemLabel="takeoffs" />
-                </div>
-            </div>
+                </ManagementCard>
+            </ManagementPage>
         </AuthenticatedLayout>
     );
 }

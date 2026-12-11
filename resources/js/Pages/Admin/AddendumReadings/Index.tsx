@@ -1,5 +1,5 @@
-import FormSection from '@/Components/ContactDirectory/FormSection';
 import ActionHint from '@/Components/ActionHint';
+import { EntityMark, ManagementCard, ManagementHeader, ManagementPage } from '@/Components/ManagementIndex';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import { Badge } from '@/Components/ui/badge';
@@ -17,7 +17,7 @@ import {
 } from '@/Components/ui/alert-dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
-import { EyeIcon, FileSearchIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { EyeIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import type { Scanner } from './scanner';
 
@@ -78,43 +78,37 @@ export default function Index({ filters, readings, scanner }: Props) {
 
     return (
         <AuthenticatedLayout
-            stickyTitle={scanner.title}
             header={(
-                <div>
-                    <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:mb-2 sm:gap-2 sm:text-sm">
-                        <span>Work</span>
-                        <span>/</span>
-                        <span className="text-foreground">{scanner.title}</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{scanner.title}</h2>
-                </div>
+                <ManagementHeader
+                    section="Work"
+                    title={scanner.title}
+                    action={(
+                        <Button asChild variant="create">
+                            <Link href={route(scanner.routes.create)}>
+                                <PlusIcon className="size-4" />
+                                Add new
+                            </Link>
+                        </Button>
+                    )}
+                />
             )}
         >
             <Head title={scanner.title} />
-            <div className="py-3 sm:py-6">
-                <div className="mx-auto max-w-screen-2xl space-y-3 px-3 sm:space-y-4 sm:px-6 lg:px-8">
-                    <FormSection
+            <ManagementPage>
+                    <ManagementCard
                         title={scanner.listTitle}
-                        icon={FileSearchIcon}
-                        tone="emerald"
                         description={scanner.listDescription}
-                        action={(
-                            <Button asChild className="w-full sm:w-auto">
-                                <Link href={route(scanner.routes.create)}>
-                                    <PlusIcon className="size-4" />
-                                    New scan
-                                </Link>
-                            </Button>
-                        )}
-                    >
-                        <div className="space-y-3">
-                            <form onSubmit={submitSearch} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        toolbar={(
+                            <form onSubmit={submitSearch} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                                 <ListSearchInput value={search} onChange={setSearch} placeholder="Search title or source" className="min-w-0 flex-1" />
-                                <Button type="submit" className={listSearchButtonClassName}>
+                                <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                                     <SearchIcon className="size-4" />
                                     Search
                                 </Button>
                             </form>
+                        )}
+                    >
+                        <div className="space-y-3">
                             <div className="divide-y overflow-hidden rounded-md border bg-background lg:hidden">
                                 {readings.data.length === 0 ? (
                                     <p className="px-3 py-6 text-center text-sm text-muted-foreground">No scans yet.</p>
@@ -154,13 +148,13 @@ export default function Index({ filters, readings, scanner }: Props) {
                                 <table className="w-full min-w-[68rem] border-separate border-spacing-0 text-sm">
                                     <thead>
                                         <tr className="text-left text-muted-foreground">
-                                            <th className="sticky left-0 top-0 z-30 w-64 min-w-64 bg-muted px-3 py-2 font-medium">Title</th>
-                                            <th className="sticky top-0 z-20 min-w-44 bg-muted px-3 py-2 font-medium">Link</th>
-                                            <th className="sticky top-0 z-20 min-w-56 bg-muted px-3 py-2 font-medium">Source</th>
-                                            <th className="sticky top-0 z-20 min-w-56 bg-muted px-3 py-2 font-medium">Keywords</th>
-                                            <th className="sticky top-0 z-20 min-w-36 bg-muted px-3 py-2 font-medium">Matches</th>
-                                            <th className="sticky top-0 z-20 min-w-32 bg-muted px-3 py-2 font-medium">Pages saved</th>
-                                            <th className="sticky top-0 z-20 min-w-36 bg-muted px-3 py-2 text-right font-medium">Actions</th>
+                                            <th className="sticky left-0 top-0 z-30 w-64 min-w-64 bg-muted px-3 py-3 text-xs font-semibold uppercase tracking-wide">Title</th>
+                                            <th className="sticky top-0 z-20 min-w-44 bg-muted px-3 py-3 text-xs font-semibold uppercase tracking-wide">Link</th>
+                                            <th className="sticky top-0 z-20 min-w-56 bg-muted px-3 py-3 text-xs font-semibold uppercase tracking-wide">Source</th>
+                                            <th className="sticky top-0 z-20 min-w-56 bg-muted px-3 py-3 text-xs font-semibold uppercase tracking-wide">Keywords</th>
+                                            <th className="sticky top-0 z-20 min-w-36 bg-muted px-3 py-3 text-xs font-semibold uppercase tracking-wide">Matches</th>
+                                            <th className="sticky top-0 z-20 min-w-32 bg-muted px-3 py-3 text-xs font-semibold uppercase tracking-wide">Pages saved</th>
+                                            <th className="sticky top-0 z-20 min-w-36 bg-muted px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -171,7 +165,7 @@ export default function Index({ filters, readings, scanner }: Props) {
                                         ) : readings.data.map((reading) => (
                                             <tr key={reading.uuid}>
                                                 <td className="sticky left-0 z-10 w-64 min-w-64 max-w-64 bg-background px-3 py-3 font-medium">
-                                                    <span className="block truncate">{reading.title}</span>
+                                                    <EntityMark name={reading.title} subtitle={reading.source_label || 'No source'} seed={reading.uuid.length} />
                                                 </td>
                                                 <td className="max-w-xs bg-background px-3 py-3">
                                                     {reading.link_kind === 'none' ? (
@@ -216,9 +210,8 @@ export default function Index({ filters, readings, scanner }: Props) {
                             </div>
                             <PaginationNav paginator={readings} itemLabel="readings" />
                         </div>
-                    </FormSection>
-                </div>
-            </div>
+                    </ManagementCard>
+            </ManagementPage>
             <Dialog open={openKeywords !== null} onOpenChange={(open) => { if (!open) setOpenKeywords(null); }}>
                 <DialogContent className="max-w-lg">
                     <DialogTitle className="pr-8">{openKeywords?.title ?? 'Keywords'}</DialogTitle>

@@ -1,4 +1,6 @@
+import FormActionFab from '@/Components/FormActionFab';
 import FormSection from '@/Components/ContactDirectory/FormSection';
+import { FormPageHeader } from '@/Components/FormPage';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import SearchableSelect from '@/Components/SearchableSelect';
@@ -7,7 +9,7 @@ import TextInput from '@/Components/TextInput';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import { FileUpIcon, Link2Icon, TagsIcon, TypeIcon, XIcon } from 'lucide-react';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import type { Scanner } from './scanner';
@@ -314,26 +316,27 @@ export default function Form({ reading, scanner, suggestedTitle = '', savedKeywo
 
     return (
         <AuthenticatedLayout
-            stickyTitle={editing ? 'Edit scan' : 'New scan'}
+            stickyTitle={editing ? 'Edit scan' : 'Add new scan'}
             header={(
-                <div>
-                    <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:mb-2 sm:gap-2 sm:text-sm">
-                        <span>Work</span>
-                        <span>/</span>
-                        <Link href={route(scanner.routes.index)} className="hover:text-foreground">{scanner.title}</Link>
-                        <span>/</span>
-                        <span className="text-foreground">{editing ? 'Edit' : 'Add new'}</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        {editing ? 'Edit scan' : 'New scan'}
-                    </h2>
-                </div>
+                <FormPageHeader
+                    section="Work"
+                    resource={scanner.title}
+                    resourceHref={route(scanner.routes.index)}
+                    current={editing ? 'Edit' : 'Add new'}
+                    title={editing ? 'Edit scan' : 'Add new scan'}
+                />
             )}
         >
-            <Head title={editing ? 'Edit scan' : 'New scan'} />
-            <div className="py-3 sm:py-6">
-                <div className="mx-auto max-w-screen-2xl space-y-3 px-3 sm:space-y-4 sm:px-6 lg:px-8">
-                    <form id="addendum-reading-form" noValidate onSubmit={submit} className="space-y-3 sm:space-y-4">
+            <Head title={editing ? 'Edit scan' : 'Add new scan'} />
+            <div className="py-6 sm:py-8">
+                <div className="w-full px-4 sm:px-6 lg:px-8">
+                    <form id="addendum-reading-form" noValidate onSubmit={submit} className="flex w-full min-w-0 flex-col gap-6 pb-28 sm:pr-20 lg:pb-6">
+                        <FormActionFab
+                            form="addendum-reading-form"
+                            cancelHref={route(scanner.routes.index)}
+                            saveLabel="Load file and read"
+                            disabled={readingFile}
+                        />
                         <FormSection title="Title" icon={TypeIcon} tone="emerald" description="Name this scan so it can be found later.">
                                 <div>
                                     <InputLabel htmlFor="title" value="Title" />
@@ -506,15 +509,7 @@ export default function Form({ reading, scanner, suggestedTitle = '', savedKeywo
                                 </div>
                         </FormSection>
                         <FormSection title="Read" icon={Link2Icon} tone="violet" description={scanner.readHint}>
-                                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                                    <Button type="submit" className="w-full sm:w-auto" disabled={readingFile}>
-                                        <FileUpIcon className="size-4" />
-                                        Load file and read
-                                    </Button>
-                                    <Button type="button" variant="outline" className="w-full sm:w-auto" asChild>
-                                        <Link href={route(scanner.routes.index)}>Cancel</Link>
-                                    </Button>
-                                </div>
+                            {null}
                         </FormSection>
                     </form>
                 </div>

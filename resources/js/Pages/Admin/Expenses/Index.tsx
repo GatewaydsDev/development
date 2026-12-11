@@ -1,4 +1,5 @@
 import ActionHint from '@/Components/ActionHint';
+import { ManagementStats } from '@/Components/ManagementIndex';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import {
     AlertDialog,
@@ -22,7 +23,7 @@ import {
 } from '@/Components/ui/card';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
-import { EditIcon, MailIcon, PlusIcon, ReceiptIcon, RepeatIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { EditIcon, MailIcon, PlusIcon, RepeatIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { FormEvent, Fragment, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ShareExpensesDialog from './Partials/ShareExpensesDialog';
@@ -167,40 +168,23 @@ export default function Index({
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div className="grid gap-4 sm:grid-cols-3">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <ReceiptIcon className="size-4 text-emerald-700 dark:text-emerald-300" />
-                                    Expense total
-                                </CardTitle>
-                                <CardDescription>
-                                    {count} {count === 1 ? 'purchase' : 'purchases'} in this view
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-right text-3xl font-semibold tabular-nums text-foreground">{money(total)}</p>
-                            </CardContent>
-                        </Card>
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="text-foreground">Paid</CardTitle>
-                                <CardDescription>Already sent</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-right text-3xl font-semibold tabular-nums text-foreground">{money(paid)}</p>
-                            </CardContent>
-                        </Card>
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="text-foreground">To be paid</CardTitle>
-                                <CardDescription>Still due</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-right text-3xl font-semibold tabular-nums text-foreground">{money(scheduled)}</p>
-                            </CardContent>
-                        </Card>
-                    </div>
+                    <ManagementStats
+                        groups={[
+                            {
+                                title: 'Expenses',
+                                hint: `${count} ${count === 1 ? 'purchase' : 'purchases'} in this view`,
+                                items: [{ label: 'Total', value: money(total) }],
+                            },
+                            {
+                                title: 'Payments',
+                                hint: 'Already sent and still due',
+                                items: [
+                                    { label: 'Paid', value: money(paid) },
+                                    { label: 'To be paid', value: money(scheduled) },
+                                ],
+                            },
+                        ]}
+                    />
 
                     <Card className="shadow-sm">
                         <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">

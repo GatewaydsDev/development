@@ -95,8 +95,8 @@ export default function LevelForm({
         <AuthenticatedLayout
             header={
                 <LevelHeader
-                    title={title}
-                    current={title}
+                    title={level ? 'Edit user level' : 'Add new user level'}
+                    current={level ? 'Edit' : 'Add new'}
                     description={description}
                 />
             }

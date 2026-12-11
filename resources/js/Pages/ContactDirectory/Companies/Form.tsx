@@ -74,7 +74,7 @@ export default function CompanyForm({ company, addressTypes }: PageProps<{ compa
     };
     return (
         <AuthenticatedLayout fullWidth header={<div>
-            <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
                 <span>People</span><span>/</span><Link href={route('contact-directory.companies.index')} className="hover:text-foreground">Companies</Link><span>/</span><span className="text-foreground">{editing ? 'Edit' : 'Add new'}</span>
             </nav>
             <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{editing ? 'Edit company' : 'Add new company'}</h2>

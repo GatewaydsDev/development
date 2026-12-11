@@ -224,10 +224,10 @@ export default function Create({ projects, projectId }: { projects: ProjectOptio
                             Takeoffs
                         </Link>
                         <span>/</span>
-                        <span className="text-foreground">Add</span>
+                        <span className="text-foreground">Add new</span>
                     </nav>
                     <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        New takeoff
+                        Add new takeoff
                     </h2>
                 </div>
             }

@@ -101,9 +101,9 @@ export default function InquiryForm({ auth, inquiry, defaults, contacts, users, 
                         <span>/</span>
                         <Link href={route('contact-directory.inquiries.index')} className="transition hover:text-foreground">Inquiries</Link>
                         <span>/</span>
-                        <span className="text-foreground">{editing ? 'Edit' : 'Add'}</span>
+                        <span className="text-foreground">{editing ? 'Edit' : 'Add new'}</span>
                     </nav>
-                    <h2 className={`text-xl font-semibold leading-tight ${labelClass}`}>{editing ? 'Edit inquiry' : 'New inquiry'}</h2>
+                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{editing ? 'Edit inquiry' : 'Add new inquiry'}</h2>
                 </div>
             }
         >

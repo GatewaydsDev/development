@@ -50,10 +50,10 @@ export default function Create({
                             Employees
                         </Link>
                         <span>/</span>
-                        <span className="text-foreground">Add</span>
+                        <span className="text-foreground">Add new</span>
                     </nav>
                     <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Add employee
+                        Add new employee
                     </h2>
                 </div>
             }

@@ -967,10 +967,10 @@ export default function Form({
                         <span>/</span>
                         <button type="button" className="underline-offset-4 transition hover:text-foreground hover:underline" onClick={() => setAskSend(true)}>Supplier quotations</button>
                         <span>/</span>
-                        <span className="text-foreground">{quotation ? 'Edit' : 'Add'}</span>
+                        <span className="text-foreground">{quotation ? 'Edit' : 'Add new'}</span>
                     </nav>
                     <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        {quotation ? 'Edit supplier quotation' : 'Add supplier quotation'}
+                        {quotation ? 'Edit supplier quotation' : 'Add new supplier quotation'}
                     </h2>
                 </div>
                 {quotation ? (

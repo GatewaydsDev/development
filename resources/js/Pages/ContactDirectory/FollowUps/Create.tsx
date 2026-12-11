@@ -75,9 +75,9 @@ export default function Create({ contacts, users, contactId, followUp, taskOptio
     return (
         <AuthenticatedLayout header={<div>
             <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
-                <span>People</span><span>/</span><Link href={route('contact-directory.follow-ups.index')} className="transition hover:text-foreground">Follow-ups</Link><span>/</span><span className="text-foreground">{editing ? 'Edit' : 'Add'}</span>
+                <span>People</span><span>/</span><Link href={route('contact-directory.follow-ups.index')} className="transition hover:text-foreground">Follow-ups</Link><span>/</span><span className="text-foreground">{editing ? 'Edit' : 'Add new'}</span>
             </nav>
-            <h2 className={`text-xl font-semibold leading-tight ${labelClass}`}>{editing ? 'Edit follow-up' : 'New follow-up'}</h2>
+            <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{editing ? 'Edit follow-up' : 'Add new follow-up'}</h2>
         </div>}>
             <Head title={editing ? 'Edit follow-up' : 'New follow-up'} />
             <div className="py-6 sm:py-8"><div className="w-full px-4 sm:px-6 lg:px-8">

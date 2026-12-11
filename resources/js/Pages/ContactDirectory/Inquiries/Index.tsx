@@ -1,3 +1,4 @@
+import { ManagementHeader } from '@/Components/ManagementIndex';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Link, router, usePage } from '@inertiajs/react';
@@ -131,19 +132,23 @@ export default function InquiriesIndex({
     };
 
     return (
-        <AuthenticatedLayout stickyTitle="Inquiries">
+        <AuthenticatedLayout
+            header={(
+                <ManagementHeader
+                    section="Contacts & follow-ups"
+                    title="Inquiries"
+                    action={canManage ? (
+                        <Button asChild variant="create">
+                            <Link href={route('contact-directory.inquiries.create')}>Add new</Link>
+                        </Button>
+                    ) : null}
+                />
+            )}
+        >
             <div className="space-y-6 px-4 py-6 lg:px-8">
                 {flash?.success && (
                     <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
                         {flash.success}
-                    </div>
-                )}
-
-                {canManage && (
-                    <div className="flex justify-end">
-                        <Button asChild>
-                            <Link href={route('contact-directory.inquiries.create')}>New inquiry</Link>
-                        </Button>
                     </div>
                 )}
 

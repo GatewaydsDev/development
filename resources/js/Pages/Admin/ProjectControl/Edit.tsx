@@ -18,21 +18,23 @@ export default function Edit({ control, people, terms, connectedTakeoff = null, 
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                        <span>Work</span>
+                        <span>/</span>
                         <Link href={route('admin.project-control.index')} className="transition hover:text-foreground">
                             Project control
                         </Link>
                         <span>/</span>
-                        <span className="text-foreground">{control.job_code || 'Job'}</span>
+                        <span className="text-foreground">Edit</span>
                     </nav>
                     <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        {control.name || 'Edit job'}
+                        Edit job
                     </h2>
                   </div>
                 </div>
             }
         >
             <Head title={control.name || 'Edit job'} />
-            <div className="space-y-4 px-3 py-3 sm:space-y-6 sm:px-6 sm:py-8 lg:px-8">
+            <div className="space-y-4 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-8 lg:px-8">
                 <ProjectControlForm
                     action={route('admin.project-control.update', control.uuid)}
                     method="patch"

@@ -1,3 +1,4 @@
+import { ManagementStats } from '@/Components/ManagementIndex';
 import PaginationNav from '@/Components/PaginationNav';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -205,12 +206,24 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                             </p>
                         </div>
                     ) : null}
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                        <Stat label="Total opportunities" value={summary.total} />
-                        <Stat label="New opportunities" value={summary.new} detail="Posted in the last 7 days" />
-                        <Stat label="Upcoming deadlines" value={summary.upcoming_deadlines} detail="Response date still ahead" />
-                        <Stat label="States" value={summary.by_state.length} detail="Places of performance saved" />
-                    </div>
+                    <ManagementStats
+                        groups={[
+                            {
+                                title: 'Opportunities',
+                                hint: `${summary.total} saved`,
+                                items: [
+                                    { label: 'Total', value: summary.total },
+                                    { label: 'New', value: summary.new, note: 'Posted in the last 7 days' },
+                                    { label: 'Deadlines', value: summary.upcoming_deadlines, note: 'Response date still ahead' },
+                                ],
+                            },
+                            {
+                                title: 'Places',
+                                hint: 'Places of performance saved',
+                                items: [{ label: 'States', value: summary.by_state.length }],
+                            },
+                        ]}
+                    />
 
                     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(16rem,0.8fr)]">
                         <Card>
@@ -542,18 +555,6 @@ export default function Index({ filters, summary, opportunities, quota, states, 
                 </div>
             </div>
         </AuthenticatedLayout>
-    );
-}
-
-function Stat({ label, value, detail }: { label: string; value: number; detail?: string }) {
-    return (
-        <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
-            <CardHeader>
-                <CardDescription>{label}</CardDescription>
-                <CardTitle className="text-3xl">{value}</CardTitle>
-            </CardHeader>
-            {detail && <CardContent className="text-sm text-muted-foreground">{detail}</CardContent>}
-        </Card>
     );
 }
 

@@ -17,7 +17,7 @@ export default function Create({
 }) {
     return (
         <LevelForm
-            title="Add user level"
+            title="Add new user level"
             description="Create a category, or a subcategory under a category. Leave permissions on the default, or override them."
             action={route('admin.user-levels.store')}
             method="post"

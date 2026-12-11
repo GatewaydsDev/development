@@ -1,0 +1,148 @@
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
+import { cn } from '@/lib/utils';
+import { type ReactNode } from 'react';
+
+const avatarTones = [
+    'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+    'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+    'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+    'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+    'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+];
+
+export const managementHeadCell =
+    'whitespace-nowrap px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+
+export const managementCell = 'border-b border-border px-3 py-4 align-middle';
+
+export function ManagementPage({ children }: { children: ReactNode }) {
+    return (
+        <div className="py-6 sm:py-8">
+            <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">{children}</div>
+        </div>
+    );
+}
+
+export function ManagementHeader({
+    section,
+    title,
+    action,
+}: {
+    section: string;
+    title: string;
+    action?: ReactNode;
+}) {
+    return (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                    <span>{section}</span>
+                    <span>/</span>
+                    <span className="text-foreground">{title}</span>
+                </nav>
+                <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{title}</h2>
+            </div>
+            {action}
+        </div>
+    );
+}
+
+export type SummaryItem = {
+    label: string;
+    value: number | string;
+    note?: string | null;
+};
+
+export type SummaryGroup = {
+    title: string;
+    hint: string;
+    items: SummaryItem[];
+};
+
+export function ManagementStats({ groups, footer }: { groups: SummaryGroup[]; footer?: string }) {
+    if (groups.length === 0) {
+        return null;
+    }
+
+    const columns = groups.length >= 3 ? 'lg:grid-cols-3' : groups.length === 2 ? 'lg:grid-cols-2' : '';
+
+    return (
+        <section className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+            <div className={cn('grid grid-cols-1 divide-y lg:divide-x lg:divide-y-0', columns)}>
+                {groups.map((group) => (
+                    <div key={group.title} className="min-w-0 px-4 py-3">
+                        <div className="flex items-baseline justify-between gap-3">
+                            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.title}</h3>
+                            <p className="text-xs text-muted-foreground">{group.hint}</p>
+                        </div>
+                        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 lg:grid-cols-3">
+                            {group.items.map((item) => (
+                                <div key={item.label} className="min-w-0">
+                                    <dt className="truncate text-[11px] text-muted-foreground">{item.label}</dt>
+                                    <dd className="text-lg font-semibold tabular-nums text-foreground">
+                                        {typeof item.value === 'number' ? item.value.toLocaleString() : item.value}
+                                    </dd>
+                                    {item.note ? <p className="truncate text-xs text-muted-foreground">{item.note}</p> : null}
+                                </div>
+                            ))}
+                        </dl>
+                    </div>
+                ))}
+            </div>
+            {footer ? <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">{footer}</p> : null}
+        </section>
+    );
+}
+
+export function ManagementCard({
+    title,
+    description,
+    toolbar,
+    children,
+}: {
+    title: string;
+    description: string;
+    toolbar?: ReactNode;
+    children: ReactNode;
+}) {
+    return (
+        <Card className="shadow-sm">
+            <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">
+                <div>
+                    <CardTitle>{title}</CardTitle>
+                    <CardDescription>{description}</CardDescription>
+                </div>
+                {toolbar}
+            </CardHeader>
+            <CardContent>{children}</CardContent>
+        </Card>
+    );
+}
+
+export function EntityMark({ name, subtitle, seed = 0 }: { name: string; subtitle?: string | null; seed?: number }) {
+    const label = name.trim() || '—';
+    const initials = label
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase() ?? '')
+        .join('') || '·';
+
+    return (
+        <div className="flex min-w-0 items-center gap-3">
+            <span
+                className={cn(
+                    'flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold',
+                    avatarTones[Math.abs(seed) % avatarTones.length],
+                )}
+                aria-hidden="true"
+            >
+                {initials}
+            </span>
+            <div className="min-w-0">
+                <p className="truncate font-semibold text-foreground">{label}</p>
+                {subtitle ? <p className="truncate text-xs leading-4 text-muted-foreground" title={subtitle}>{subtitle}</p> : null}
+            </div>
+        </div>
+    );
+}

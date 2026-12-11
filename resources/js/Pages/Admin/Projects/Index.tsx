@@ -1,5 +1,6 @@
 import { isoToMaskedDate } from '@/Components/DateMaskInput';
 import { useProjectListRefresh } from '@/hooks/useProjectListRefresh';
+import { ManagementStats } from '@/Components/ManagementIndex';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import ActionHint from '@/Components/ActionHint';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
@@ -248,51 +249,29 @@ export default function Index({
 
             <div className="py-3 sm:py-8">
                 <div className="flex w-full flex-col gap-4 px-3 sm:gap-6 sm:px-6 lg:px-8">
-                    <div className="grid w-full grid-cols-2 items-stretch gap-2 sm:gap-3 xl:grid-cols-4">
-                        <ProjectTotal
-                            label="Total"
-                            value={summary.total}
-                            amount={summary.amount}
-                            className="col-span-2 border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-100 sm:col-span-1"
-                            ruleClassName="border-emerald-200 dark:border-emerald-800"
-                        />
-                        <ProjectTotal
-                            label="Current projects in quotation"
-                            value={summary.in_quotation}
-                            className="border-indigo-300 bg-indigo-50 text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-100"
-                        />
-                        <ProjectTotal
-                            label="Current projects in bid"
-                            value={summary.in_bid}
-                            className="border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-100"
-                        />
-                        <ProjectTotal
-                            label="Current projects in takeoff"
-                            value={summary.in_takeoff}
-                            className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100"
-                        />
-                        <ProjectTotal
-                            label="To be placed as bid"
-                            value={summary.to_bid}
-                            amount={summary.to_bid_amount}
-                            className="border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-100"
-                            ruleClassName="border-sky-200 dark:border-sky-800"
-                        />
-                        <ProjectTotal
-                            label="Won"
-                            value={summary.won}
-                            amount={summary.won_amount}
-                            className="border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-100"
-                            ruleClassName="border-emerald-200 dark:border-emerald-800"
-                        />
-                        <ProjectTotal
-                            label="Marked as lost"
-                            value={summary.lost}
-                            amount={summary.lost_amount}
-                            className="col-span-2 border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-100 sm:col-span-1"
-                            ruleClassName="border-rose-200 dark:border-rose-800"
-                        />
-                    </div>
+                    <ManagementStats
+                        groups={[
+                            {
+                                title: 'Projects',
+                                hint: `${summary.total} ${summary.total === 1 ? 'project' : 'projects'}`,
+                                items: [
+                                    { label: 'Total', value: summary.total, note: summary.amount ? formatCurrency(summary.amount) : null },
+                                    { label: 'In quotation', value: summary.in_quotation },
+                                    { label: 'In bid', value: summary.in_bid },
+                                    { label: 'In takeoff', value: summary.in_takeoff },
+                                ],
+                            },
+                            {
+                                title: 'Outcome',
+                                hint: 'Current totals',
+                                items: [
+                                    { label: 'To bid', value: summary.to_bid, note: summary.to_bid_amount ? formatCurrency(summary.to_bid_amount) : null },
+                                    { label: 'Won', value: summary.won, note: summary.won_amount ? formatCurrency(summary.won_amount) : null },
+                                    { label: 'Lost', value: summary.lost, note: summary.lost_amount ? formatCurrency(summary.lost_amount) : null },
+                                ],
+                            },
+                        ]}
+                    />
 
                     <Card className="border-sky-200 bg-sky-50/70 shadow-sm max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900 dark:bg-sky-950/30">
                         <CardHeader className="gap-4 p-3 sm:p-6 md:grid-cols-[1fr_auto] md:items-center">
@@ -865,32 +844,6 @@ export default function Index({
                 </div>
             </div>
         </AuthenticatedLayout>
-    );
-}
-
-function ProjectTotal({
-    label,
-    value,
-    amount,
-    className,
-    ruleClassName,
-}: {
-    label: string;
-    value: number;
-    amount?: string | null;
-    className: string;
-    ruleClassName?: string;
-}) {
-    return (
-        <div className={cn('flex flex-col gap-1 rounded-lg border-l-4 px-3 py-2.5', className)}>
-            <p className="text-sm font-semibold leading-snug">{label}</p>
-            <p className="text-right text-xl font-semibold tabular-nums leading-none">{value}</p>
-            {amount != null && (
-                <p className={cn('border-t pt-1.5 text-right text-sm font-semibold tabular-nums', ruleClassName)}>
-                    {formatCurrency(amount)}
-                </p>
-            )}
-        </div>
     );
 }
 

@@ -1,5 +1,5 @@
 import ActionHint from '@/Components/ActionHint';
-import FormSection from '@/Components/ContactDirectory/FormSection';
+import { EntityMark, ManagementCard, ManagementHeader, ManagementPage, managementCell, managementHeadCell } from '@/Components/ManagementIndex';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import { Button } from '@/Components/ui/button';
@@ -15,7 +15,7 @@ import {
 } from '@/Components/ui/alert-dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
-import { EyeIcon, FileSignatureIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { EyeIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 type Contract = {
@@ -51,43 +51,37 @@ export default function Index({ filters, contracts }: Props) {
 
     return (
         <AuthenticatedLayout
-            stickyTitle="Contracts"
             header={(
-                <div>
-                    <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:mb-2 sm:text-sm">
-                        <span>Work</span>
-                        <span>/</span>
-                        <span className="text-foreground">Contracts</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">Contracts</h2>
-                </div>
+                <ManagementHeader
+                    section="Work"
+                    title="Contracts"
+                    action={(
+                        <Button asChild variant="create">
+                            <Link href={route('admin.contracts.create')}>
+                                <PlusIcon className="size-4" />
+                                Add new
+                            </Link>
+                        </Button>
+                    )}
+                />
             )}
         >
             <Head title="Contracts" />
-            <div className="py-3 sm:py-6">
-                <div className="mx-auto max-w-7xl space-y-3 px-3 sm:px-6 lg:px-8">
-                    <FormSection
-                        title="Project contracts"
-                        icon={FileSignatureIcon}
-                        tone="emerald"
-                        description="A signed contract sends its payment terms to the client payments page."
-                        action={(
-                            <Button asChild className="w-full sm:w-auto">
-                                <Link href={route('admin.contracts.create')}>
-                                    <PlusIcon className="size-4" />
-                                    New contract
-                                </Link>
-                            </Button>
-                        )}
-                    >
-                        <div className="space-y-3">
-                            <form onSubmit={submitSearch} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <ManagementPage>
+                    <ManagementCard
+                        title="Contracts"
+                        description="Search, review, and update project contracts."
+                        toolbar={(
+                            <form onSubmit={submitSearch} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                                 <ListSearchInput value={search} onChange={setSearch} placeholder="Search title, project, or company" className="min-w-0 flex-1" />
-                                <Button type="submit" className={listSearchButtonClassName}>
+                                <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                                     <SearchIcon className="size-4" />
                                     Search
                                 </Button>
                             </form>
+                        )}
+                    >
+                        <div className="space-y-3">
                             <div className="divide-y overflow-hidden rounded-md border bg-background lg:hidden">
                                 {contracts.data.length === 0 ? (
                                     <p className="px-3 py-6 text-center text-sm text-muted-foreground">No contracts yet.</p>
@@ -121,12 +115,12 @@ export default function Index({ filters, contracts }: Props) {
                             <div className="hidden overflow-x-auto lg:block">
                                 <table className="w-full text-sm">
                                     <thead>
-                                        <tr className="border-b text-left text-muted-foreground">
-                                            <th className="px-3 py-2 font-medium">Contract</th>
-                                            <th className="px-3 py-2 font-medium">Project</th>
-                                            <th className="px-3 py-2 font-medium">Status</th>
-                                            <th className="px-3 py-2 font-medium">Terms</th>
-                                            <th className="px-3 py-2 text-right font-medium">Actions</th>
+                                        <tr className="border-b text-left">
+                                            <th className={managementHeadCell}>Contract</th>
+                                            <th className={managementHeadCell}>Project</th>
+                                            <th className={managementHeadCell}>Status</th>
+                                            <th className={managementHeadCell}>Terms</th>
+                                            <th className={`${managementHeadCell} text-right`}>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -135,12 +129,12 @@ export default function Index({ filters, contracts }: Props) {
                                                 <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">No contracts yet.</td>
                                             </tr>
                                         ) : contracts.data.map((contract) => (
-                                            <tr key={contract.uuid} className="border-b last:border-0">
-                                                <td className="px-3 py-3 font-medium">{contract.title}</td>
-                                                <td className="px-3 py-3 text-muted-foreground">{projectLine(contract)}</td>
-                                                <td className="px-3 py-3">{contract.status_label}</td>
-                                                <td className="px-3 py-3 tabular-nums">{contract.term_count} · ${contract.term_total}</td>
-                                                <td className="px-3 py-3">
+                                            <tr key={contract.uuid}>
+                                                <td className={managementCell}><EntityMark name={contract.title} subtitle={contract.company} seed={contract.uuid.length} /></td>
+                                                <td className={`${managementCell} text-muted-foreground`}>{projectLine(contract)}</td>
+                                                <td className={managementCell}>{contract.status_label}</td>
+                                                <td className={`${managementCell} tabular-nums`}>{contract.term_count} · ${contract.term_total}</td>
+                                                <td className={managementCell}>
                                                     <div className="flex justify-end gap-1">
                                                         <ActionHint hint="View">
                                                             <Button variant="ghost" size="icon" asChild>
@@ -166,9 +160,8 @@ export default function Index({ filters, contracts }: Props) {
                             </div>
                             <PaginationNav paginator={contracts} itemLabel="contracts" />
                         </div>
-                    </FormSection>
-                </div>
-            </div>
+                    </ManagementCard>
+            </ManagementPage>
             <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
                 <AlertDialogContent>
                     <AlertDialogHeader>

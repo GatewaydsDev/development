@@ -1,7 +1,6 @@
+import { FormPageHeader } from '@/Components/FormPage';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Button } from '@/Components/ui/button';
-import { Head, Link } from '@inertiajs/react';
-import { ArrowLeftIcon, PrinterIcon } from 'lucide-react';
+import { Head } from '@inertiajs/react';
 import QuotationForm from './Partials/QuotationForm';
 import type { QuotationOptions } from './types';
 
@@ -14,44 +13,13 @@ export default function Create({ options }: CreateProps) {
         <AuthenticatedLayout
             fullWidth
             header={
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <nav
-                            aria-label="Breadcrumb"
-                            className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
-                        >
-                            <span>Administration</span>
-                            <span>/</span>
-                            <Link
-                                href={route('admin.quotations.index')}
-                                className="transition hover:text-foreground"
-                            >
-                                Quotations
-                            </Link>
-                            <span>/</span>
-                            <span className="text-foreground">Add</span>
-                        </nav>
-                        <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                            Add quotation
-                        </h2>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => window.print()}
-                        >
-                            <PrinterIcon className="size-4" />
-                            Print
-                        </Button>
-                        <Button variant="outline" asChild>
-                            <Link href={route('admin.quotations.index')}>
-                                <ArrowLeftIcon className="size-4" />
-                                Back to quotations
-                            </Link>
-                        </Button>
-                    </div>
-                </div>
+                <FormPageHeader
+                    section="Work"
+                    resource="Quotations"
+                    resourceHref={route('admin.quotations.index')}
+                    current="Add new"
+                    title="Add new quotation"
+                />
             }
         >
             <Head title="Add Quotation" />

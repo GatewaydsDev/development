@@ -1,11 +1,13 @@
+import FormActionFab from '@/Components/FormActionFab';
 import FormSection from '@/Components/ContactDirectory/FormSection';
+import { FormPageHeader } from '@/Components/FormPage';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import SimpleSelect from '@/Components/ContactDirectory/SimpleSelect';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, useForm } from '@inertiajs/react';
 import { FileSignatureIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { FormEvent, KeyboardEvent } from 'react';
 
@@ -99,21 +101,26 @@ export default function Form({ contract, projects }: Props) {
 
     return (
         <AuthenticatedLayout
-            stickyTitle={contract ? 'Edit contract' : 'New contract'}
+            stickyTitle={contract ? 'Edit contract' : 'Add new contract'}
             header={(
-                <div>
-                    <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:mb-2 sm:text-sm">
-                        <Link href={route('admin.contracts.index')} className="hover:text-foreground">Contracts</Link>
-                        <span>/</span>
-                        <span className="text-foreground">{contract ? contract.title : 'New'}</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{contract ? 'Edit contract' : 'New contract'}</h2>
-                </div>
+                <FormPageHeader
+                    section="Work"
+                    resource="Contracts"
+                    resourceHref={route('admin.contracts.index')}
+                    current={contract ? 'Edit' : 'Add new'}
+                    title={contract ? 'Edit contract' : 'Add new contract'}
+                />
             )}
         >
-            <Head title={contract ? 'Edit contract' : 'New contract'} />
-            <div className="py-3 sm:py-6">
-                <form onSubmit={submit} className="mx-auto max-w-7xl space-y-3 px-3 sm:px-6 lg:px-8">
+            <Head title={contract ? 'Edit contract' : 'Add new contract'} />
+            <div className="py-6 sm:py-8">
+                <form id="contract-form" onSubmit={submit} className="flex w-full min-w-0 flex-col gap-6 px-4 pb-28 sm:px-6 sm:pr-20 lg:px-8 lg:pb-6">
+                    <FormActionFab
+                        form="contract-form"
+                        cancelHref={route('admin.contracts.index')}
+                        saveLabel={contract ? 'Save changes' : 'Save contract'}
+                        disabled={form.processing}
+                    />
                     <FormSection title="Contract" icon={FileSignatureIcon} tone="emerald" description="The project needs a client company so its terms can be paid.">
                         <div className="grid gap-3 sm:grid-cols-2">
                             <SimpleSelect
@@ -199,14 +206,6 @@ export default function Form({ contract, projects }: Props) {
                             </Button>
                         </div>
                     </FormSection>
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                        <Button type="submit" className="w-full sm:w-auto" disabled={form.processing}>
-                            {form.processing ? 'Saving…' : 'Save contract'}
-                        </Button>
-                        <Button type="button" variant="outline" className="w-full sm:w-auto" asChild>
-                            <Link href={route('admin.contracts.index')}>Cancel</Link>
-                        </Button>
-                    </div>
                 </form>
             </div>
         </AuthenticatedLayout>

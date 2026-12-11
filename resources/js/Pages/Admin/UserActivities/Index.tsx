@@ -1,3 +1,4 @@
+import { ManagementStats } from '@/Components/ManagementIndex';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import PaginationNav from '@/Components/PaginationNav';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
@@ -112,35 +113,6 @@ const userColumnCell =
     'sticky left-0 z-10 flex min-w-0 items-center gap-2 self-stretch bg-card pl-4 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_30%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_30%,var(--card))]';
 const userColumnHead =
     'absolute inset-y-0 left-0 z-10 flex items-center bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)]';
-
-function StatGroup({
-    title,
-    hint,
-    items,
-}: {
-    title: string;
-    hint: string;
-    items: { label: string; value: number }[];
-}) {
-    return (
-        <div className="min-w-0 px-4 py-3">
-            <div className="flex items-baseline justify-between gap-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
-                <p className="text-xs text-muted-foreground">{hint}</p>
-            </div>
-            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 lg:grid-cols-3">
-                {items.map((item) => (
-                    <div key={item.label} className="min-w-0">
-                        <dt className="truncate text-[11px] text-muted-foreground">{item.label}</dt>
-                        <dd className="text-lg font-semibold tabular-nums text-foreground">
-                            {item.value.toLocaleString()}
-                        </dd>
-                    </div>
-                ))}
-            </dl>
-        </div>
-    );
-}
 
 const browserLabel = (agent: string | null) => {
     if (!agent) {
@@ -329,47 +301,41 @@ export default function Index({
 
             <div className="py-4 sm:py-8">
                 <div className="flex w-full flex-col gap-4 px-3 sm:gap-6 sm:px-6 lg:px-8">
-                    <section className="overflow-x-auto overscroll-x-contain rounded-xl bg-card ring-1 ring-foreground/10">
-                        <div className="grid min-w-[42rem] grid-cols-3 divide-x sm:min-w-[52rem] md:min-w-[64rem] lg:min-w-0">
-                            <StatGroup
-                                title="Events"
-                                hint={stats.total.toLocaleString()}
-                                items={[
+                    <ManagementStats
+                        footer={`${viewingArchive ? `Archived activity older than ${retentionMonths} months.` : `Activity from the last ${retentionMonths} months.`}${filters.search ? ' These numbers match the current search.' : ''} Events add up to the total. Today, the past 7 days, and older add up to the same total.`}
+                        groups={[
+                            {
+                                title: 'Events',
+                                hint: stats.total.toLocaleString(),
+                                items: [
                                     { label: 'Logins', value: stats.logins },
                                     { label: 'Page views', value: stats.page_views },
                                     { label: 'Created', value: stats.created },
                                     { label: 'Updated', value: stats.updated },
                                     { label: 'Deleted', value: stats.deleted },
                                     ...(stats.other > 0 ? [{ label: 'Other', value: stats.other }] : []),
-                                ]}
-                            />
-                            <StatGroup
-                                title="People"
-                                hint="Not part of the event total"
-                                items={[
+                                ],
+                            },
+                            {
+                                title: 'People',
+                                hint: 'Not part of the event total',
+                                items: [
                                     { label: 'People', value: stats.people },
                                     { label: 'Impersonated', value: stats.impersonated },
                                     { label: 'Removed users', value: stats.removed_user_events },
-                                ]}
-                            />
-                            <StatGroup
-                                title="When"
-                                hint={stats.total.toLocaleString()}
-                                items={[
+                                ],
+                            },
+                            {
+                                title: 'When',
+                                hint: stats.total.toLocaleString(),
+                                items: [
                                     { label: 'Today', value: stats.today },
                                     { label: 'Past 7 days', value: stats.recent },
                                     { label: 'Older', value: stats.earlier },
-                                ]}
-                            />
-                        </div>
-                        <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
-                            {viewingArchive
-                                ? `Archived activity older than ${retentionMonths} months.`
-                                : `Activity from the last ${retentionMonths} months.`}
-                            {filters.search ? ' These numbers match the current search.' : ''}
-                            {' '}Events add up to the total. Today, the past 7 days, and older add up to the same total.
-                        </p>
-                    </section>
+                                ],
+                            },
+                        ]}
+                    />
 
                     <Card className="shadow-sm">
                         <CardHeader className="gap-4 p-3 sm:p-6 md:grid-cols-[1fr_auto] md:items-center">

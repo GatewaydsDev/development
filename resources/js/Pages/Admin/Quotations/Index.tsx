@@ -1,3 +1,4 @@
+import { ManagementStats } from '@/Components/ManagementIndex';
 import { useProjectListRefresh } from '@/hooks/useProjectListRefresh';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import ActionHint from '@/Components/ActionHint';
@@ -172,40 +173,27 @@ export default function Index({
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div className="grid gap-4 sm:grid-cols-2 md:ml-auto md:w-full md:max-w-2xl">
-                        <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <FileSpreadsheetIcon className="size-4 text-sky-600 dark:text-sky-300" />
-                                    Saved quotations
-                                </CardTitle>
-                                <CardDescription>
-                                    Every contractor quote stays in this list.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-3xl font-semibold">
-                                    {quotations.total}
-                                </p>
-                            </CardContent>
-                        </Card>
-                        <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <DollarSignIcon className="size-4 text-emerald-600 dark:text-emerald-300" />
-                                    Total quotation value
-                                </CardTitle>
-                                <CardDescription>
-                                    Combined value of matching quotations.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-3xl font-semibold text-emerald-700 dark:text-emerald-300">
-                                    {summary?.formatted_total_amount ?? formatMoney(0)}
-                                </p>
-                            </CardContent>
-                        </Card>
-                    </div>
+                    <ManagementStats
+                        groups={[
+                            {
+                                title: 'Quotations',
+                                hint: `${quotations.total} ${quotations.total === 1 ? 'quotation' : 'quotations'}`,
+                                items: [
+                                    { label: 'Saved', value: quotations.total, note: 'Every contractor quote stays in this list' },
+                                    ...(summary?.statuses ?? []).map((status) => ({
+                                        label: status.status,
+                                        value: status.count,
+                                        note: status.formatted_total,
+                                    })),
+                                ],
+                            },
+                            {
+                                title: 'Amount',
+                                hint: 'Combined value of matching quotations',
+                                items: [{ label: 'Total', value: summary?.formatted_total_amount ?? formatMoney(0) }],
+                            },
+                        ]}
+                    />
 
                     <Card className="border-sky-200 shadow-sm dark:border-sky-900">
                         <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">
@@ -505,113 +493,6 @@ export default function Index({
                                     </div>
                                 )}
 
-                                {summary && summary.statuses.length > 0 && (
-                                    <>
-                                        <div className="border-t-2 border-border bg-muted/30 p-4 lg:hidden">
-                                            <div className="mb-3 flex items-center justify-between">
-                                                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                                    Summary by Quotation Status
-                                                </h4>
-                                                <span className="text-xs font-medium text-muted-foreground">
-                                                    {summary.total_count}{' '}
-                                                    {summary.total_count === 1 ? 'quotation' : 'quotations'}
-                                                </span>
-                                            </div>
-                                            <div className="space-y-2">
-                                                {summary.statuses.map((status) => (
-                                                    <div
-                                                        key={status.status}
-                                                        className="flex items-center justify-between rounded-md border border-border/70 bg-card px-3 py-2 text-sm"
-                                                    >
-                                                        <div className="flex items-center gap-2">
-                                                            <Badge
-                                                                variant="outline"
-                                                                className={cn('text-xs font-medium', statusBadgeClassName(status.status_key))}
-                                                            >
-                                                                {status.status}
-                                                            </Badge>
-                                                            <span className="text-xs text-muted-foreground">
-                                                                ({status.count}{' '}
-                                                                {status.count === 1 ? 'quotation' : 'quotations'})
-                                                            </span>
-                                                        </div>
-                                                        <span className="font-semibold tabular-nums text-foreground">
-                                                            {status.formatted_total}
-                                                        </span>
-                                                    </div>
-                                                ))}
-                                                <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5 font-bold">
-                                                    <span className="text-foreground">Total</span>
-                                                    <span className="text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                                                        {summary.formatted_total_amount}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div className="hidden border-t-2 border-border bg-muted/60 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:flex lg:items-center lg:justify-between">
-                                            <span>Summary by Quotation Status</span>
-                                            <span>
-                                                {summary.total_count}{' '}
-                                                {summary.total_count === 1 ? 'quotation' : 'quotations'}{' '}
-                                                across {summary.statuses.length}{' '}
-                                                {summary.statuses.length === 1 ? 'status' : 'statuses'}
-                                            </span>
-                                        </div>
-                                        {summary.statuses.map((status) => (
-                                            <div
-                                                key={status.status}
-                                                className={cn(
-                                                    'hidden border-b border-border/50 bg-muted/20 px-4 py-2.5 text-sm lg:grid lg:items-center lg:gap-4',
-                                                    rowGridClassName,
-                                                )}
-                                            >
-                                                <div className="col-span-3 col-start-1 flex items-center gap-2">
-                                                    <Badge
-                                                        variant="outline"
-                                                        className={cn('font-medium', statusBadgeClassName(status.status_key))}
-                                                    >
-                                                        {status.status}
-                                                    </Badge>
-                                                </div>
-                                                <div className="col-start-4 flex min-w-0 justify-end whitespace-nowrap text-right text-sm text-muted-foreground">
-                                                    {status.count}{' '}
-                                                    {status.count === 1 ? 'quotation' : 'quotations'}
-                                                </div>
-                                                <div
-                                                    className={cn(
-                                                        desktopAmountClassName,
-                                                        'col-start-5 font-semibold text-foreground',
-                                                    )}
-                                                >
-                                                    {status.formatted_total}
-                                                </div>
-                                            </div>
-                                        ))}
-                                        <div
-                                            className={cn(
-                                                'hidden bg-muted/50 px-4 py-3 font-semibold lg:grid lg:items-center lg:gap-4',
-                                                rowGridClassName,
-                                            )}
-                                        >
-                                            <div className="col-span-3 col-start-1 font-bold text-foreground">
-                                                Total
-                                            </div>
-                                            <div className="col-start-4 flex min-w-0 justify-end whitespace-nowrap text-right text-sm font-semibold text-muted-foreground">
-                                                {summary.total_count}{' '}
-                                                {summary.total_count === 1 ? 'quotation' : 'quotations'}
-                                            </div>
-                                            <div
-                                                className={cn(
-                                                    desktopAmountClassName,
-                                                    'col-start-5 text-base font-bold text-emerald-700 dark:text-emerald-400',
-                                                )}
-                                            >
-                                                {summary.formatted_total_amount}
-                                            </div>
-                                        </div>
-                                    </>
-                                )}
                                 </div>
                             </div>
 

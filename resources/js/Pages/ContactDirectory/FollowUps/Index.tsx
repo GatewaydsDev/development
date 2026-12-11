@@ -1,3 +1,4 @@
+import { ManagementHeader } from '@/Components/ManagementIndex';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import FollowUpTaskList from '@/Components/ContactDirectory/FollowUpTaskList';
 import { notesToHtml } from '@/lib/notesHtml';
@@ -159,12 +160,16 @@ export default function FollowUpsIndex({
     };
 
     return (
-        <AuthenticatedLayout stickyTitle="Follow-ups">
+        <AuthenticatedLayout
+            header={(
+                <ManagementHeader
+                    section="Contacts & follow-ups"
+                    title="Follow-ups"
+                    action={<CreateFollowUpButton contacts={contacts} users={users} />}
+                />
+            )}
+        >
             <div className="space-y-6 px-4 py-6 lg:px-8">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-sm text-muted-foreground">Schedule contact-related tasks and keep track of their next steps.</p>
-                    <CreateFollowUpButton contacts={contacts} users={users} />
-                </div>
 
                 <div className="flex flex-wrap gap-2">
                     {VIEWS.map((item) => (

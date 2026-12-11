@@ -11,6 +11,7 @@ import {
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { cn } from '@/lib/utils';
+import { ManagementStats } from '@/Components/ManagementIndex';
 import { LevelHeader } from '@/Pages/Admin/UserLevels/Partials/LevelChrome';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
@@ -117,13 +118,27 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
             <Head title="User Levels" />
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                        <Stat icon={LayersIcon} label="Categories" value={totals.categories} tone="emerald" />
-                        <Stat icon={FolderTreeIcon} label="Subcategories" value={totals.subcategories} tone="sky" />
-                        <Stat icon={UsersIcon} label="Assigned users" value={totals.users} tone="amber" />
-                        <Stat icon={ShieldCheckIcon} label="Default permissions" value={totals.defaults} tone="emerald" />
-                        <Stat icon={SlidersHorizontalIcon} label="Override permissions" value={totals.overrides} tone="violet" />
-                    </div>
+                    <ManagementStats
+                        groups={[
+                            {
+                                title: 'Levels',
+                                hint: `${totals.categories + totals.subcategories} levels`,
+                                items: [
+                                    { label: 'Categories', value: totals.categories },
+                                    { label: 'Subcategories', value: totals.subcategories },
+                                    { label: 'Assigned users', value: totals.users },
+                                ],
+                            },
+                            {
+                                title: 'Permissions',
+                                hint: 'How levels are granted',
+                                items: [
+                                    { label: 'Default', value: totals.defaults },
+                                    { label: 'Override', value: totals.overrides },
+                                ],
+                            },
+                        ]}
+                    />
 
                     <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
                         <label className="relative min-w-0 flex-1">
@@ -216,37 +231,6 @@ function matches(level: LevelRow, term: string, permissionFilter: PermissionFilt
     const text = term === '' || level.name.toLowerCase().includes(term) || (level.parent_name ?? '').toLowerCase().includes(term);
 
     return text && (permissionFilter === 'all' || level.permission_mode === permissionFilter);
-}
-
-function Stat({
-    icon: Icon,
-    label,
-    value,
-    tone,
-}: {
-    icon: typeof LayersIcon;
-    label: string;
-    value: number;
-    tone: 'emerald' | 'sky' | 'amber' | 'violet';
-}) {
-    const tones = {
-        emerald: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
-        sky: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
-        amber: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
-        violet: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
-    };
-
-    return (
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-sm">
-            <span className={cn('flex size-11 items-center justify-center rounded-lg', tones[tone])}>
-                <Icon className="size-5" />
-            </span>
-            <div>
-                <p className="text-2xl font-semibold leading-none text-foreground">{value.toLocaleString()}</p>
-                <p className="mt-1 text-xs font-medium text-muted-foreground">{label}</p>
-            </div>
-        </div>
-    );
 }
 
 function EmptyState() {

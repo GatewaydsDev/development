@@ -1,3 +1,4 @@
+import { ManagementStats } from '@/Components/ManagementIndex';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import ActionHint from '@/Components/ActionHint';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
@@ -185,33 +186,6 @@ const emptyStats: UserDirectoryStats = {
     client_companies: 0,
     pending_signups: 0,
 };
-
-function StatGroup({
-    title,
-    hint,
-    items,
-}: {
-    title: string;
-    hint: string;
-    items: { label: string; value: number }[];
-}) {
-    return (
-        <div className="min-w-0 px-4 py-3">
-            <div className="flex items-baseline justify-between gap-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
-                <p className="text-xs text-muted-foreground">{hint}</p>
-            </div>
-            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 lg:grid-cols-3">
-                {items.map((item) => (
-                    <div key={item.label} className="min-w-0">
-                        <dt className="truncate text-[11px] text-muted-foreground">{item.label}</dt>
-                        <dd className="text-lg font-semibold tabular-nums text-foreground">{item.value}</dd>
-                    </div>
-                ))}
-            </dl>
-        </div>
-    );
-}
 
 type RegistrationRequestRow = {
     id: number;
@@ -1235,28 +1209,28 @@ export default function Index({
                         ];
 
                         return (
-                            <section className="overflow-x-auto overscroll-x-contain rounded-xl bg-card ring-1 ring-foreground/10">
-                                <div className="grid min-w-[36rem] grid-cols-3 divide-x sm:min-w-[48rem] md:min-w-[60rem] lg:min-w-0">
-                                    <StatGroup
-                                        title="Accounts"
-                                        hint={`${stats.total} ${stats.total === 1 ? 'person' : 'people'}`}
-                                        items={accounts}
-                                    />
-                                    <StatGroup
-                                        title="Last sign-in"
-                                        hint={`${stats.current} current`}
-                                        items={signIns}
-                                    />
-                                    <StatGroup
-                                        title="Directory"
-                                        hint="Outside the account totals"
-                                        items={[
+                            <ManagementStats
+                                groups={[
+                                    {
+                                        title: 'Accounts',
+                                        hint: `${stats.total} ${stats.total === 1 ? 'person' : 'people'}`,
+                                        items: accounts,
+                                    },
+                                    {
+                                        title: 'Last sign-in',
+                                        hint: `${stats.current} current`,
+                                        items: signIns,
+                                    },
+                                    {
+                                        title: 'Directory',
+                                        hint: 'Outside the account totals',
+                                        items: [
                                             { label: 'Client companies', value: stats.client_companies },
                                             { label: 'Pending sign-ups', value: stats.pending_signups },
-                                        ]}
-                                    />
-                                </div>
-                            </section>
+                                        ],
+                                    },
+                                ]}
+                            />
                         );
                     })()}
 

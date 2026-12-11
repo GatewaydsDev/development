@@ -1,4 +1,5 @@
 import ActionHint from '@/Components/ActionHint';
+import { ManagementStats } from '@/Components/ManagementIndex';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import {
@@ -326,13 +327,27 @@ export default function Index({
                     ) : null}
                 </form>
 
-                <div className="grid grid-cols-2 items-stretch gap-2 sm:gap-3 xl:grid-cols-5">
-                    <SummaryCard label="Pipeline value" value={money(summary.pipeline_value)} detail={`${summary.active_count} active jobs`} />
-                    <SummaryCard label="Known margin" value={summary.known_margin === null ? '—' : `${summary.known_margin}%`} detail={`${money(summary.known_profit)} on ${money(summary.known_cost)} known cost`} />
-                    <SummaryCard label="Deposits due" value={money(summary.deposits_due)} detail="From the deposit percent on active jobs" />
-                    <SummaryCard label="Openings still unordered" value={String(summary.unordered_openings)} detail="Active jobs with no purchase order" />
-                    <SummaryCard label="Who to call this week" value={String(summary.calls_this_week)} detail="Follow-ups due through Sunday, including earlier ones still open" className="col-span-2 sm:col-span-1" />
-                </div>
+                <ManagementStats
+                    groups={[
+                        {
+                            title: 'Pipeline',
+                            hint: `${summary.active_count} active jobs`,
+                            items: [
+                                { label: 'Pipeline value', value: money(summary.pipeline_value) },
+                                { label: 'Known margin', value: summary.known_margin === null ? '—' : `${summary.known_margin}%`, note: `${money(summary.known_profit)} on ${money(summary.known_cost)} known cost` },
+                                { label: 'Deposits due', value: money(summary.deposits_due), note: 'From the deposit percent on active jobs' },
+                            ],
+                        },
+                        {
+                            title: 'Follow-up',
+                            hint: 'Through Sunday',
+                            items: [
+                                { label: 'Unordered openings', value: summary.unordered_openings, note: 'Active jobs with no purchase order' },
+                                { label: 'Calls this week', value: summary.calls_this_week, note: 'Follow-ups due through Sunday' },
+                            ],
+                        },
+                    ]}
+                />
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <nav className="-mx-3 flex snap-x gap-2 overflow-x-auto px-3 pb-1 touch-pan-x sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0" aria-label="Reports">
@@ -394,24 +409,6 @@ export default function Index({
                 onOpenChange={setReminderOpen}
             />
         </AuthenticatedLayout>
-    );
-}
-
-const SUMMARY_TONES: Record<string, string> = {
-    'Pipeline value': 'border-emerald-200 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200',
-    'Known margin': 'border-sky-200 bg-sky-50/70 text-sky-800 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-200',
-    'Deposits due': 'border-amber-200 bg-amber-50/70 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200',
-    'Openings still unordered': 'border-violet-200 bg-violet-50/70 text-violet-800 dark:border-violet-900 dark:bg-violet-950/30 dark:text-violet-200',
-    'Who to call this week': 'border-rose-200 bg-rose-50/70 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200',
-};
-
-function SummaryCard({ label, value, detail, className }: { label: string; value: string; detail: string; className?: string }) {
-    return (
-        <section className={cn('rounded-lg border p-3 sm:p-4', SUMMARY_TONES[label] ?? 'border-border bg-card', className)}>
-            <p className="text-xs font-semibold uppercase tracking-wide">{label}</p>
-            <p className="mt-2 break-words text-xl font-semibold text-foreground sm:text-2xl">{value}</p>
-            <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{detail}</p>
-        </section>
     );
 }
 

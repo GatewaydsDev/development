@@ -1,5 +1,6 @@
 import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSelect';
 import FormActionFab from '@/Components/FormActionFab';
+import { FormPageHeader } from '@/Components/FormPage';
 import FormSection from '@/Components/ContactDirectory/FormSection';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -11,8 +12,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import LeadMailList from '@/Pages/Admin/Leads/LeadMailList';
 import type { LeadEmailTemplate } from '@/Pages/Admin/Leads/MailPicker';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { ArrowLeftIcon, BellIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, MailIcon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { BellIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, MailIcon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 type Choice = { value: string; label: string };
@@ -321,38 +322,20 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
         form.post(route('admin.leads.store'), options);
     };
 
-    const goBack = () => {
-        if (window.history.length > 1) {
-            window.history.back();
-            return;
-        }
-
-        router.visit(cancelHref);
-    };
-
     return (
         <AuthenticatedLayout
             fullWidth
-            pinnedAction={(
-                <Button type="button" variant="outline" className="bg-background shadow-md" onClick={goBack}>
-                    <ArrowLeftIcon className="size-4" />
-                    Back
-                </Button>
-            )}
             header={(
-                <div className="pr-28">
-                    <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                        <span>Work</span>
-                        <span>/</span>
-                        <Link href={route('admin.leads.index')} className="transition hover:text-foreground">Leads</Link>
-                        <span>/</span>
-                        <span className="text-foreground">{editing ? 'Edit' : 'Add'}</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{editing ? 'Edit lead' : 'Add lead'}</h2>
-                </div>
+                <FormPageHeader
+                    section="Work"
+                    resource="Leads"
+                    resourceHref={route('admin.leads.index')}
+                    current={editing ? 'Edit' : 'Add new'}
+                    title={editing ? 'Edit lead' : 'Add new lead'}
+                />
             )}
         >
-            <Head title={editing ? 'Edit lead' : 'Add lead'} />
+            <Head title={editing ? 'Edit lead' : 'Add new lead'} />
             <div className="w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
                 <form id="lead-form" onSubmit={submit} className="mx-auto flex w-full min-w-0 max-w-screen-2xl flex-col gap-4 pb-28 sm:pb-6">
                     <FormActionFab form="lead-form" cancelHref={cancelHref} saveLabel={editing ? 'Save changes' : 'Save lead'} disabled={form.processing} />

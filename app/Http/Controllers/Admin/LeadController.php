@@ -19,6 +19,7 @@ use App\Support\UserViews;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -412,8 +413,21 @@ class LeadController extends Controller
 
     private function listing(string $search, string $status)
     {
-        $query = LeadViews::available()
-            ? LeadListing::query()
+        $usesView = LeadViews::available();
+        $query = $usesView
+            ? LeadListing::query()->select([
+                'id',
+                'uuid',
+                'status',
+                'received_on',
+                'sender_name',
+                'company_name',
+                'contact_name',
+                'phone',
+                'job_name',
+                'project_uuid',
+                'project_name',
+            ])
             : Lead::query()->with([
                 'user:id,name',
                 'sender:id,name',
@@ -431,15 +445,29 @@ class LeadController extends Controller
             $query->where(function ($inner) use ($like, $query): void {
                 $inner->where('job_name', 'like', $like)
                     ->orWhere('city', 'like', $like)
-                    ->orWhere('information', 'like', $like)
                     ->orWhere('arrival_phone', 'like', $like)
                     ->orWhere('email_from', 'like', $like)
                     ->orWhere('email_to', 'like', $like)
                     ->orWhere('email_cc', 'like', $like)
                     ->orWhere('email_subject', 'like', $like)
                     ->orWhere('arrival_website', 'like', $like)
-                    ->orWhere('referred_by', 'like', $like)
-                    ->orWhere('arrival_detail', 'like', $like);
+                    ->orWhere('referred_by', 'like', $like);
+
+                if ($query->getModel() instanceof LeadListing) {
+                    $inner->orWhereIn('id', function ($matches) use ($like): void {
+                        $matches->select('leads.id')
+                            ->from('leads')
+                            ->leftJoin('users', 'users.id', '=', 'leads.user_id')
+                            ->where(function ($text) use ($like): void {
+                                $text->where('leads.information', 'like', $like)
+                                    ->orWhere('leads.arrival_detail', 'like', $like)
+                                    ->orWhere('users.name', 'like', $like);
+                            });
+                    });
+                } else {
+                    $inner->orWhere('information', 'like', $like)
+                        ->orWhere('arrival_detail', 'like', $like);
+                }
 
                 if ($query instanceof Builder && $query->getModel() instanceof Lead) {
                     $inner->orWhereHas('sender', function ($sender) use ($like): void {
@@ -465,18 +493,59 @@ class LeadController extends Controller
                     ->orWhere('contact_name', 'like', $like)
                     ->orWhere('email', 'like', $like)
                     ->orWhere('phone', 'like', $like)
-                    ->orWhere('recorded_by', 'like', $like)
                     ->orWhere('project_name', 'like', $like)
                     ->orWhere('project_number', 'like', $like);
             });
         }
 
+        $query->orderByDesc('received_on')->orderByDesc('id');
+
+        if ($usesView && $search === '') {
+            $total = DB::table('leads')
+                ->when($status !== '', fn ($rows) => $rows->where('status', $status))
+                ->count();
+            $perPage = 15;
+            $page = LengthAwarePaginator::resolveCurrentPage();
+
+            return (new LengthAwarePaginator(
+                $query->forPage($page, $perPage)->get()->map(fn (object $row): array => $this->presentList($row))->all(),
+                $total,
+                $perPage,
+                $page,
+                [
+                    'path' => LengthAwarePaginator::resolveCurrentPath(),
+                    'pageName' => 'page',
+                ],
+            ))->withQueryString();
+        }
+
         return $query
-            ->orderByDesc('received_on')
-            ->orderByDesc('id')
             ->paginate(15)
             ->withQueryString()
-            ->through(fn (object $row): array => $this->present($row));
+            ->through(fn (object $row): array => $this->presentList($row));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function presentList(object $row): array
+    {
+        $fromLead = $row instanceof Lead;
+        $status = (string) $row->status;
+
+        return [
+            'uuid' => $row->uuid,
+            'sender_name' => $fromLead ? $row->sender?->name : $row->sender_name,
+            'company_name' => $fromLead ? $row->contractor?->name : $row->company_name,
+            'contact_name' => $fromLead ? $row->contractorContact?->name : $row->contact_name,
+            'phone' => $fromLead ? $row->contractorContact?->phone_number : $row->phone,
+            'job_name' => $row->job_name,
+            'status' => $status,
+            'status_label' => Lead::STATUSES[$status] ?? $status,
+            'received_on' => $this->day($row->received_on),
+            'project_name' => $fromLead ? $row->project?->name : $row->project_name,
+            'project_uuid' => $fromLead ? $row->project?->uuid : $row->project_uuid,
+        ];
     }
 
     private function detail(Lead $lead): object
