@@ -20,85 +20,103 @@ class IntroductionEmailLayout
 <body style="margin:0;padding:0;background:#F4F6F8;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F4F6F8;border-collapse:collapse;">
 <tr>
-<td align="center" style="padding:32px 16px;">
-<table role="presentation" data-gateway-mail="letter" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;border-collapse:collapse;">
+<td align="center" style="padding:40px 24px;">
+<table role="presentation" data-gateway-mail="letter" width="720" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:720px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;border-collapse:collapse;">
 <tr>
-<td style="padding:28px 36px 0 36px;font-family:{$font};font-size:11px;line-height:1.4;letter-spacing:0.08em;color:#64748B;font-weight:600;">
+<td style="padding:44px 56px 0 56px;font-family:{$font};font-size:12px;line-height:1.4;letter-spacing:0.14em;color:#64748B;font-weight:600;">
 INTRODUCTION
 </td>
 </tr>
 <tr>
-<td style="padding:16px 36px 0 36px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="height:3px;line-height:3px;font-size:0;background:#0F2744;">&nbsp;</td></tr></table>
+<td style="padding:18px 56px 0 56px;">
+<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0"><tr><td style="height:3px;line-height:3px;font-size:0;background:#0F2744;">&nbsp;</td></tr></table>
 </td>
 </tr>
 <tr>
-<td style="padding:28px 36px 0 36px;font-family:{$font};font-size:16px;line-height:1.6;color:#1E293B;">
-<p style="margin:0 0 16px;">Hi {{contact_first_name}},</p>
-<p style="margin:0 0 16px;">My name is {{sender_name}} with {{company_name}}. {{referral_source}} referred your {{project_location}} {{door_type_summary}} request to us. We supply commercial and specialty door assemblies, and we include installation when the project requires it.</p>
-<p style="margin:0;">We are coordinating manufacturer pricing for {{opening_summary}}.</p>
+<td style="padding:36px 56px 0 56px;font-family:{$font};font-size:17px;line-height:1.75;color:#1E293B;">
+<p style="margin:0 0 22px;">Hi {{contact_first_name}},</p>
+<p style="margin:0 0 22px;">My name is {{sender_name}} with {{company_name}}. {{referral_source}} referred your {{project_location}} {{door_type_summary}} request to us.</p>
+<p style="margin:0;">We supply commercial and specialty door assemblies, and we include installation when the project requires it. We are coordinating manufacturer pricing for {{opening_summary}}.</p>
 </td>
 </tr>
 <tr>
-<td style="padding:24px 36px 0 36px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8FAFC;border:1px solid #E2E8F0;border-left:3px solid #0F2744;border-collapse:collapse;">
+<td style="padding:40px 56px 0 56px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;border-collapse:separate;">
 <tr>
-<td style="padding:16px 18px;font-family:{$font};">
-<p style="margin:0 0 10px;font-size:11px;line-height:1.4;letter-spacing:0.06em;font-weight:600;color:#64748B;">PROJECT SUMMARY</p>
+<td style="padding:28px 32px 8px 32px;font-family:{$font};font-size:12px;line-height:1.4;letter-spacing:0.12em;font-weight:600;color:#64748B;">PROJECT SUMMARY</td>
+</tr>
+<tr>
+<td style="padding:8px 32px 28px 32px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr>
-<td width="168" valign="top" style="padding:5px 12px 5px 0;font-family:{$font};font-size:13px;line-height:1.5;color:#64748B;">Project / Contract</td>
-<td valign="top" style="padding:5px 0;font-family:{$font};font-size:14px;line-height:1.5;color:#1E293B;font-weight:600;">{{project_name}}</td>
+<td width="50%" valign="top" style="padding:16px 24px 16px 0;font-family:{$font};">
+<p style="margin:0 0 6px;font-size:13px;line-height:1.4;color:#64748B;">Project / Contract</p>
+<p style="margin:0;font-size:16px;line-height:1.5;color:#1E293B;font-weight:600;">{{project_name}}</p>
+</td>
+<td width="50%" valign="top" style="padding:16px 0 16px 24px;font-family:{$font};">
+<p style="margin:0 0 6px;font-size:13px;line-height:1.4;color:#64748B;">Referred by</p>
+<p style="margin:0;font-size:16px;line-height:1.5;color:#1E293B;">{{referral_source}}</p>
+</td>
 </tr>
 <tr>
-<td width="168" valign="top" style="padding:5px 12px 5px 0;font-family:{$font};font-size:13px;line-height:1.5;color:#64748B;">Referred by</td>
-<td valign="top" style="padding:5px 0;font-family:{$font};font-size:14px;line-height:1.5;color:#1E293B;">{{referral_source}}</td>
-</tr>
-<tr>
-<td width="168" valign="top" style="padding:5px 12px 5px 0;font-family:{$font};font-size:13px;line-height:1.5;color:#64748B;">Scope</td>
-<td valign="top" style="padding:5px 0;font-family:{$font};font-size:14px;line-height:1.5;color:#1E293B;">{{scope_type}}</td>
-</tr>
-<tr>
-<td width="168" valign="top" style="padding:5px 12px 5px 0;font-family:{$font};font-size:13px;line-height:1.5;color:#64748B;">Expected pricing date</td>
-<td valign="top" style="padding:5px 0;font-family:{$font};font-size:14px;line-height:1.5;color:#1E293B;">{{pricing_return_date}}</td>
-</tr>
-</table>
+<td width="50%" valign="top" style="padding:16px 24px 0 0;font-family:{$font};">
+<p style="margin:0 0 6px;font-size:13px;line-height:1.4;color:#64748B;">Scope</p>
+<p style="margin:0;font-size:16px;line-height:1.5;color:#1E293B;">{{scope_type}}</p>
+</td>
+<td width="50%" valign="top" style="padding:16px 0 0 24px;font-family:{$font};">
+<p style="margin:0 0 6px;font-size:13px;line-height:1.4;color:#64748B;">Expected pricing date</p>
+<p style="margin:0;font-size:16px;line-height:1.5;color:#1E293B;">{{pricing_return_date}}</p>
 </td>
 </tr>
 </table>
 </td>
 </tr>
+</table>
+</td>
+</tr>
 <tr>
-<td style="padding:24px 36px 0 36px;font-family:{$font};font-size:16px;line-height:1.6;color:#1E293B;">
-<p style="margin:0 0 14px;">To help us confirm exact specifications and meet your schedule, please share or confirm:</p>
+<td style="padding:40px 56px 0 56px;font-family:{$font};font-size:17px;line-height:1.75;color:#1E293B;">
+<p style="margin:0 0 8px;">To confirm specifications and meet your schedule, please share:</p>
+</td>
+</tr>
+<tr>
+<td style="padding:8px 56px 0 56px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr>
-<td valign="top" style="padding:8px 0;border-top:1px solid #E2E8F0;font-family:{$font};font-size:15px;line-height:1.6;color:#1E293B;"><strong>Drawings &amp; addenda.</strong> Architectural drawings, door and hardware schedules, specifications, and addendums.</td>
+<td width="50%" valign="top" style="padding:20px 28px 8px 0;font-family:{$font};">
+<p style="margin:0 0 6px;font-size:16px;line-height:1.5;color:#0F2744;font-weight:700;">Drawings &amp; addenda</p>
+<p style="margin:0;font-size:15px;line-height:1.65;color:#1E293B;">Architectural drawings, door and hardware schedules, specifications, and addendums.</p>
+</td>
+<td width="50%" valign="top" style="padding:20px 0 8px 28px;font-family:{$font};">
+<p style="margin:0 0 6px;font-size:16px;line-height:1.5;color:#0F2744;font-weight:700;">Opening details</p>
+<p style="margin:0;font-size:15px;line-height:1.65;color:#1E293B;">Handing, wall thickness, and frame throat for each opening.</p>
+</td>
 </tr>
 <tr>
-<td valign="top" style="padding:8px 0;border-top:1px solid #E2E8F0;font-family:{$font};font-size:15px;line-height:1.6;color:#1E293B;"><strong>Opening details.</strong> Handing, wall thickness, and frame throat for each opening.</td>
-</tr>
-<tr>
-<td valign="top" style="padding:8px 0;border-top:1px solid #E2E8F0;font-family:{$font};font-size:15px;line-height:1.6;color:#1E293B;"><strong>Options &amp; finishes.</strong> Vision-lite preferences and color or finish requirements.</td>
-</tr>
-<tr>
-<td valign="top" style="padding:8px 0;border-top:1px solid #E2E8F0;border-bottom:1px solid #E2E8F0;font-family:{$font};font-size:15px;line-height:1.6;color:#1E293B;"><strong>Delivery &amp; schedule.</strong> Jobsite address, offloading, and target dates for frames and complete assemblies.</td>
+<td width="50%" valign="top" style="padding:24px 28px 0 0;font-family:{$font};">
+<p style="margin:0 0 6px;font-size:16px;line-height:1.5;color:#0F2744;font-weight:700;">Options &amp; finishes</p>
+<p style="margin:0;font-size:15px;line-height:1.65;color:#1E293B;">Vision-lite preferences and color or finish requirements.</p>
+</td>
+<td width="50%" valign="top" style="padding:24px 0 0 28px;font-family:{$font};">
+<p style="margin:0 0 6px;font-size:16px;line-height:1.5;color:#0F2744;font-weight:700;">Delivery &amp; schedule</p>
+<p style="margin:0;font-size:15px;line-height:1.65;color:#1E293B;">Jobsite address, offloading, and target dates for frames and complete assemblies.</p>
+</td>
 </tr>
 </table>
 </td>
 </tr>
 <tr>
-<td style="padding:24px 36px 0 36px;font-family:{$font};font-size:16px;line-height:1.6;color:#1E293B;">
-<p style="margin:0 0 16px;">Thank you for the opportunity. We will keep you updated as pricing and lead times are confirmed.</p>
+<td style="padding:40px 56px 0 56px;font-family:{$font};font-size:17px;line-height:1.75;color:#1E293B;">
+<p style="margin:0 0 22px;">Thank you for the opportunity. We will keep you updated as pricing and lead times are confirmed.</p>
 <p style="margin:0;">Best regards,</p>
 </td>
 </tr>
 <tr>
-<td style="padding:14px 36px 32px 36px;font-family:{$font};">
-<p style="margin:0;font-size:16px;line-height:1.5;color:#1E293B;font-weight:700;">{{sender_name}}</p>
-<p style="margin:2px 0 0;font-size:14px;line-height:1.5;color:#1E293B;">{{company_name}}</p>
-<p style="margin:8px 0 0;font-size:14px;line-height:1.5;color:#64748B;">{{sender_phone}}</p>
-<p style="margin:0;font-size:14px;line-height:1.5;color:#64748B;">{{sender_email}}</p>
+<td style="padding:28px 56px 48px 56px;font-family:{$font};">
+<p style="margin:0;font-size:17px;line-height:1.5;color:#1E293B;font-weight:700;">{{sender_name}}</p>
+<p style="margin:6px 0 0;font-size:16px;line-height:1.5;color:#1E293B;">{{company_name}}</p>
+<p style="margin:18px 0 0;font-size:15px;line-height:1.7;color:#64748B;">{{sender_phone}}</p>
+<p style="margin:0;font-size:15px;line-height:1.7;color:#64748B;">{{sender_email}}</p>
 </td>
 </tr>
 </table>

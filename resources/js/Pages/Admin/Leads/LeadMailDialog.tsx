@@ -147,7 +147,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
 
     return (
         <Dialog open={kind !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-            <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+            <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto sm:max-w-4xl">
                 <DialogHeader>
                     <DialogTitle>{title}</DialogTitle>
                     <DialogDescription>
@@ -190,7 +190,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
                             <div
                                 ref={bodyRef}
                                 key={`${kind}-${draft.template_name}-${draft.subject}`}
-                                className="min-h-40 rounded-md border border-input bg-background p-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                                className="min-h-[28rem] overflow-x-auto rounded-md border border-input bg-[#F4F6F8] p-2 focus:outline-none focus:ring-2 focus:ring-ring"
                                 contentEditable
                                 role="textbox"
                                 aria-label="Message"

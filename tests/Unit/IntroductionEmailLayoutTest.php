@@ -8,6 +8,7 @@ test('the introduction email is a restrained card and keeps its placeholders', f
 
     expect($html)->toContain('data-gateway-mail="letter"')
         ->and($html)->toContain('background:#F4F6F8')
+        ->and($html)->toContain('max-width:720px')
         ->and($html)->toContain('INTRODUCTION')
         ->and($html)->not->toContain('QUOTE &amp; SPECIFICATION REQUEST')
         ->and($html)->not->toContain('Gateway_Door_Systems_Logo.png')
