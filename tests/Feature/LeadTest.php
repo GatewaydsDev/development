@@ -508,9 +508,10 @@ test('send intro opens the introduction template when its category uses another 
         ->assertOk();
 
     expect($response->json('template_name'))->toBe('Email Introduction');
-    expect($response->json('subject'))->toBe('Introduction');
+    expect($response->json('subject'))->toBe('Harbor Doors LLC - Introduction');
+    expect($response->json('from'))->toBe($staff->name.' - Harbor Doors LLC');
     expect($response->json('to'))->toBe('ada@lopez.test');
-    expect($response->json('body'))->toContain('Hi Ada');
+    expect($response->json('body'))->toContain('Hi Ada Lopez');
     expect($response->json('body'))->toContain('Harbor Doors LLC');
     expect($response->json('body'))->not->toContain('Gateway Door Systems');
     expect($response->json('body'))->toContain($staff->name);
@@ -562,18 +563,20 @@ test('a prepared introduction email sends with the customer details and shows on
         ->getJson(route('admin.leads.email-preview', ['lead' => $lead, 'kind' => 'introduction']))
         ->assertOk()
         ->assertJsonPath('to', 'ada@lopez.test')
-        ->assertJsonPath('subject', 'Drawings for School addition')
+        ->assertJsonPath('subject', 'Gateway Door Systems LLC - Drawings for School addition')
         ->assertJsonPath('customer.contact', 'Ada Lopez')
         ->assertJsonPath('customer.company', 'Lopez Builders')
         ->assertJsonPath('body', '<p>Hello Ada Lopez</p>');
 
-    $this->mock(MicrosoftGraphMailService::class, function ($mock): void {
+    $from = $staff->name.' - Gateway Door Systems LLC';
+
+    $this->mock(MicrosoftGraphMailService::class, function ($mock) use ($from): void {
         $mock->shouldReceive('actingAs')->once()->andReturnSelf();
-        $mock->shouldReceive('sendComposed')->once()->withArgs(function (string $mailbox, array $to, string $subject, string $content, string $type, array $cc, array $bcc, string $importance, array $attachments, ?string $fromName): bool {
+        $mock->shouldReceive('sendComposed')->once()->withArgs(function (string $mailbox, array $to, string $subject, string $content, string $type, array $cc, array $bcc, string $importance, array $attachments, ?string $fromName) use ($from): bool {
             expect($mailbox)->toBe('');
             expect($to)->toBe(['ada@lopez.test']);
             expect($subject)->toBe('Drawings for School addition');
-            expect($fromName)->toBe('Gateway Door Systems LLC');
+            expect($fromName)->toBe($from);
 
             return true;
         });
@@ -582,6 +585,7 @@ test('a prepared introduction email sends with the customer details and shows on
     $this->actingAs($staff)
         ->post(route('admin.leads.email-send', $lead), [
             'kind' => 'introduction',
+            'from' => $from,
             'to' => 'Ada Lopez <ada@lopez.test>',
             'cc' => '',
             'subject' => 'Drawings for School addition',

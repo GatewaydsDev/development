@@ -149,6 +149,7 @@ class LeadController extends Controller
 
         $data = $request->validate([
             'kind' => ['required', 'string', Rule::in(['introduction', 'follow_up'])],
+            'from' => ['required', 'string', 'max:255'],
             'to' => ['required', 'string', 'max:2000'],
             'cc' => ['nullable', 'string', 'max:2000'],
             'subject' => ['required', 'string', 'max:255'],
@@ -174,6 +175,7 @@ class LeadController extends Controller
 
         $renderer = app(EmailTemplateRenderer::class);
         $companyName = $renderer->senderValues($user)['company_name'];
+        $fromName = trim($data['from']);
         $body = $renderer->sanitize($this->useCompanyName($data['body'], $companyName, true));
         $subject = $this->useCompanyName($data['subject'], $companyName, false);
         $type = $body !== strip_tags($body) ? 'HTML' : 'Text';
@@ -190,7 +192,7 @@ class LeadController extends Controller
                 [],
                 'normal',
                 [],
-                $companyName,
+                $fromName,
             );
         } catch (MicrosoftGraphException $exception) {
             throw ValidationException::withMessages([
@@ -1014,8 +1016,10 @@ class LeadController extends Controller
         }
 
         $companyName = trim((string) ($values['company_name'] ?? ''));
-        $subject = $this->useCompanyName($subject, $companyName !== '' ? $companyName : 'Gateway Door Systems LLC', false);
-        $body = $this->useCompanyName($body, $companyName !== '' ? $companyName : 'Gateway Door Systems LLC', true);
+        $companyName = $companyName !== '' ? $companyName : 'Gateway Door Systems LLC';
+        $subject = $this->companySubject($this->useCompanyName($subject, $companyName, false), $companyName);
+        $body = $this->useCompanyName($body, $companyName, true);
+        $body = $this->withContactLastName($body, $template ?? null, $firstName, $lastName);
 
         $mail = $this->outgoingMail([
             'email' => $email,
@@ -1028,6 +1032,7 @@ class LeadController extends Controller
 
         return [
             'kind' => $kind,
+            'from' => $this->mailFrom($user, $values),
             'to' => $mail['mailTo'],
             'cc' => $mail['mailCc'],
             'subject' => $subject,
@@ -1088,6 +1093,55 @@ class LeadController extends Controller
             'door_type_summary' => $job,
             'opening_summary' => $job,
         ];
+    }
+
+    /**
+     * @param  array<string, string>  $values
+     */
+    private function mailFrom(User $user, array $values): string
+    {
+        $user->loadMissing('employee');
+        $first = trim((string) ($user->employee?->first_name ?? ''));
+        $last = trim((string) ($user->employee?->last_name ?? ''));
+        $person = trim((string) ($values['current_user_name'] ?? $user->name));
+
+        if ($last !== '' && ! str_contains(mb_strtolower($person), mb_strtolower($last))) {
+            $person = trim(($first !== '' ? $first : $person).' '.$last);
+        } elseif ($first !== '' && $last !== '') {
+            $person = trim($first.' '.$last);
+        }
+
+        $company = trim((string) ($values['company_name'] ?? ''));
+
+        return collect([$person, $company])->filter()->implode(' - ');
+    }
+
+    private function withContactLastName(string $body, ?EmailTemplate $template, string $firstName, string $lastName): string
+    {
+        if ($template === null || $firstName === '' || $lastName === '') {
+            return $body;
+        }
+
+        $source = (string) $template->body;
+
+        if (! str_contains($source, '{{contact_first_name}}') || str_contains($source, '{{contact_last_name}}')) {
+            return $body;
+        }
+
+        return preg_replace('/'.preg_quote(e($firstName), '/').'/', e($firstName.' '.$lastName), $body, 1) ?? $body;
+    }
+
+    private function companySubject(string $subject, string $company): string
+    {
+        $subject = trim($subject);
+        $company = trim($company);
+        $prefix = $company.' - ';
+
+        if ($company === '' || $subject === '' || str_starts_with(mb_strtolower($subject), mb_strtolower($prefix))) {
+            return $subject;
+        }
+
+        return $prefix.$subject;
     }
 
     private function useCompanyName(string $text, string $companyName, bool $escape): string

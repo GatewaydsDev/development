@@ -61,7 +61,19 @@ class OutboundMailHtml
         }
 
         if (self::isCompanyLogo($src)) {
-            return '<img src="'.e($src).'" alt="Gateway Door Systems" width="220" style="display:block;width:220px;max-width:100%;height:auto;border:0;background:#050505;">';
+            $width = 220;
+
+            if (preg_match('/\bwidth\s*=\s*["\']?(\d+)/i', $tag, $widthMatch) === 1) {
+                $requested = (int) $widthMatch[1];
+
+                if ($requested >= 40 && $requested < 220) {
+                    $width = $requested;
+                }
+            }
+
+            $background = $width >= 220 ? 'background:#050505;' : '';
+
+            return '<img src="'.e($src).'" alt="Gateway Door Systems" width="'.$width.'" style="display:block;width:'.$width.'px;max-width:100%;height:auto;border:0;'.$background.'">';
         }
 
         $alt = '';

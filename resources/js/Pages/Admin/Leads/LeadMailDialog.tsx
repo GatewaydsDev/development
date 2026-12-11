@@ -21,6 +21,7 @@ type Customer = {
 
 type Draft = {
     kind: LeadMailKind;
+    from: string;
     to: string;
     cc: string;
     subject: string;
@@ -55,6 +56,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
     const [sending, setSending] = useState(false);
     const [error, setError] = useState('');
     const [draft, setDraft] = useState<Draft | null>(null);
+    const [from, setFrom] = useState('');
     const [to, setTo] = useState('');
     const [cc, setCc] = useState('');
     const [subject, setSubject] = useState('');
@@ -88,6 +90,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
                 }
 
                 setDraft(next);
+                setFrom(next.from);
                 setTo(next.to);
                 setCc(next.cc);
                 setSubject(next.subject);
@@ -117,6 +120,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
         setError('');
         router.post(route('admin.leads.email-send', leadUuid), {
             kind,
+            from,
             to,
             cc,
             subject,
@@ -165,6 +169,10 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
                 ) : null}
                 {draft ? (
                     <div className="grid gap-3">
+                        <div className="space-y-2">
+                            <InputLabel htmlFor="lead-mail-from" value="From" />
+                            <TextInput id="lead-mail-from" value={from} className="h-11 w-full" onChange={(event) => setFrom(event.target.value)} />
+                        </div>
                         <div className="space-y-2">
                             <InputLabel htmlFor="lead-mail-to" value="To" />
                             <TextInput id="lead-mail-to" value={to} className="h-11 w-full" onChange={(event) => setTo(event.target.value)} />
