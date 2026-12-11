@@ -37,6 +37,8 @@ type LeadRow = {
     follow_up_sent_at?: string | null;
     introduction_sent_by?: string | null;
     follow_up_sent_by?: string | null;
+    introduction_sent_type?: string | null;
+    follow_up_sent_type?: string | null;
 };
 
 type Props = {
@@ -108,8 +110,8 @@ function sentStamp(value?: string | null): string {
 
 function SentEmails({ lead }: { lead: LeadRow }) {
     const items = [
-        { label: 'Intro', at: lead.introduction_sent_at, by: lead.introduction_sent_by },
-        { label: 'Follow-up', at: lead.follow_up_sent_at, by: lead.follow_up_sent_by },
+        { label: 'Introduction', at: lead.introduction_sent_at, by: lead.introduction_sent_by, type: lead.introduction_sent_type },
+        { label: 'Follow-up', at: lead.follow_up_sent_at, by: lead.follow_up_sent_by, type: lead.follow_up_sent_type },
     ].flatMap((item) => {
         const when = sentStamp(item.at);
 
@@ -125,6 +127,9 @@ function SentEmails({ lead }: { lead: LeadRow }) {
             {items.map((item) => (
                 <div key={item.label} className="min-w-0 bg-transparent">
                     <p className="truncate text-xs font-medium leading-4">{item.label}</p>
+                    {item.type?.trim() ? (
+                        <p className="truncate text-xs leading-4 text-muted-foreground" title={item.type}>{item.type}</p>
+                    ) : null}
                     <p className="truncate text-xs leading-4 text-muted-foreground" title={item.when}>{item.when}</p>
                     {item.by?.trim() ? (
                         <p className="truncate text-xs leading-4 text-muted-foreground" title={item.by}>{item.by}</p>

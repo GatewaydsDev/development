@@ -609,6 +609,8 @@ test('a prepared introduction email sends with the customer details and shows on
             ->where('leads.data.0.status', 'introduction_sent')
             ->where('leads.data.0.introduction_sent_at', $fresh->introduction_sent_at?->format('Y-m-d\TH:i'))
             ->where('leads.data.0.introduction_sent_by', $staff->name)
+            ->where('leads.data.0.introduction_sent_type', 'Ask for drawings')
+            ->where('leads.data.0.follow_up_sent_type', null)
             ->where('leads.data.0.follow_up_sent_at', null)
             ->where('leads.data.0.follow_up_sent_by', null));
 });

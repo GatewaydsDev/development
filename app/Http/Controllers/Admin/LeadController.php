@@ -606,8 +606,11 @@ class LeadController extends Controller
             $perPage = 15;
             $page = LengthAwarePaginator::resolveCurrentPage();
 
+            $pageRows = $query->forPage($page, $perPage)->get();
+            $this->attachSentTemplateNames($pageRows);
+
             return (new LengthAwarePaginator(
-                $query->forPage($page, $perPage)->get()->map(fn (object $row): array => $this->presentList($row))->all(),
+                $pageRows->map(fn (object $row): array => $this->presentList($row))->all(),
                 $total,
                 $perPage,
                 $page,
@@ -618,10 +621,36 @@ class LeadController extends Controller
             ))->withQueryString();
         }
 
-        return $query
-            ->paginate(15)
-            ->withQueryString()
-            ->through(fn (object $row): array => $this->presentList($row));
+        $paginator = $query->paginate(15)->withQueryString();
+        $this->attachSentTemplateNames($paginator->getCollection());
+
+        return $paginator->through(fn (object $row): array => $this->presentList($row));
+    }
+
+    private function attachSentTemplateNames(iterable $rows): void
+    {
+        $ids = collect($rows)->pluck('id')->map(fn (mixed $id): int => (int) $id)->filter()->values();
+
+        if ($ids->isEmpty()) {
+            return;
+        }
+
+        $names = DB::table('leads')
+            ->leftJoin('contact_directory_email_templates as introduction_templates', 'introduction_templates.id', '=', 'leads.introduction_template_id')
+            ->leftJoin('contact_directory_email_templates as follow_templates', 'follow_templates.id', '=', 'leads.follow_up_template_id')
+            ->whereIn('leads.id', $ids->all())
+            ->get([
+                'leads.id',
+                'introduction_templates.name as introduction_template_name',
+                'follow_templates.name as follow_up_template_name',
+            ])
+            ->keyBy(fn (object $row): int => (int) $row->id);
+
+        foreach ($rows as $row) {
+            $match = $names->get((int) $row->id);
+            $row->introduction_template_name = $match->introduction_template_name ?? null;
+            $row->follow_up_template_name = $match->follow_up_template_name ?? null;
+        }
     }
 
     /**
@@ -648,7 +677,16 @@ class LeadController extends Controller
             'follow_up_sent_at' => $this->sentAt($row->follow_up_sent_at ?? null),
             'introduction_sent_by' => $fromLead ? $row->introductionSender?->name : ($row->introduction_sent_by ?? null),
             'follow_up_sent_by' => $fromLead ? $row->followUpSender?->name : ($row->follow_up_sent_by ?? null),
+            'introduction_sent_type' => $this->mailTypeName($row->introduction_template_name ?? null),
+            'follow_up_sent_type' => $this->mailTypeName($row->follow_up_template_name ?? null),
         ];
+    }
+
+    private function mailTypeName(mixed $name): ?string
+    {
+        $name = trim((string) $name);
+
+        return $name === '' ? null : $name;
     }
 
     private function detail(Lead $lead): object
