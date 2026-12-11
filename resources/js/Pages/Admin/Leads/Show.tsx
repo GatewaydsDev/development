@@ -18,9 +18,13 @@ import LeadMailDialog, { type LeadMailKind } from '@/Pages/Admin/Leads/LeadMailD
 import LeadMailList from '@/Pages/Admin/Leads/LeadMailList';
 import MailPicker, { type LeadEmailTemplate } from '@/Pages/Admin/Leads/MailPicker';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { type RequestFinding } from '@/lib/leadRequestScan';
+import { notesToHtml } from '@/lib/notesHtml';
+import { collapseRequestText, markRequestHtml, selectedRequestText, type RequestMarkStatus } from '@/lib/requestMarks';
+import ApprovedRequests, { RequestSelectionMenu } from '@/Pages/Admin/Leads/RequestItems';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeftIcon, BellIcon, BookmarkIcon, MailIcon, PencilIcon, PlusIcon, SquarePenIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 
 type Lead = {
     uuid: string;
@@ -45,6 +49,7 @@ type Lead = {
     arrival_detail?: string | null;
     message?: string | null;
     notes?: string | null;
+    request_items?: RequestFinding[];
     status: string;
     status_label: string;
     received_on: string;
@@ -132,6 +137,9 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
     const [detailError, setDetailError] = useState('');
     const [savingDetail, setSavingDetail] = useState(false);
     const [mailKind, setMailKind] = useState<LeadMailKind | null>(null);
+    const [mailTemplateId, setMailTemplateId] = useState<number | null>(null);
+    const requestTextRef = useRef<HTMLDivElement>(null);
+    const [requestSelection, setRequestSelection] = useState<{ text: string; status: RequestMarkStatus; top: number; left: number } | null>(null);
     const canCompose = Boolean(usePage().props.can?.viewMailbox);
     const sender = lead.sender_name || 'Lead';
     const step = nextStep[lead.status] ?? nextStep.new;
@@ -269,7 +277,7 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                     <section className="flex flex-col gap-3 rounded-lg border border-sky-200 bg-sky-50/70 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4 dark:border-sky-900 dark:bg-sky-950/30">
                         <p className="text-sm text-sky-950 dark:text-sky-100">{step.text}</p>
                         {step.href === '#introduction-email' ? (
-                            <Button type="button" className="shrink-0" onClick={() => setMailKind('introduction')}>
+                            <Button type="button" className="shrink-0" onClick={() => { setMailTemplateId(null); setMailKind('introduction'); }}>
                                 <SquarePenIcon className="size-4" />
                                 {step.label}
                             </Button>
@@ -289,8 +297,8 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                             </Button>
                         )}
                     </section>
-                    <FormSection title="Send email" icon={MailIcon} tone="sky" description="Choose a template. The message opens in the mailbox with this lead’s To, Cc, and the letter filled in. You can change the text before sending.">
-                        <LeadMailList leadUuid={lead.uuid} templates={emailTemplates} mailTo={mailTo || lead.email} mailCc={mailCc} canCompose={canCompose} />
+                    <FormSection title="Send email" icon={MailIcon} tone="sky" description="Choose a template. The letter opens here with this lead’s To, Cc, and details filled in. You can change the text before sending.">
+                        <LeadMailList templates={emailTemplates} mailTo={mailTo || lead.email} mailCc={mailCc} onOpen={(template) => { setMailKind('template'); setMailTemplateId(template.id); }} />
                     </FormSection>
                     <div id="introduction-email" className="scroll-mt-24">
                     <FormSection title="Introduction email" icon={MailIcon} tone="sky" description="Click Introduction email, or a saved letter, to review the customer details and send it.">
@@ -304,7 +312,7 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                             recipient={mailTo || lead.email}
                             copies={mailCc}
                             canCompose={canCompose}
-                            onReview={() => setMailKind('introduction')}
+                            onReview={() => { setMailTemplateId(null); setMailKind('introduction'); }}
                         />
                     </FormSection>
                     </div>
@@ -320,7 +328,7 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                             recipient={mailTo || lead.email}
                             copies={mailCc}
                             canCompose={canCompose}
-                            onReview={() => setMailKind('follow_up')}
+                            onReview={() => { setMailTemplateId(null); setMailKind('follow_up'); }}
                         />
                     </FormSection>
                     </div>
@@ -411,14 +419,88 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                     <FormSection title="Information" icon={UserPlusIcon} tone="sky">
                         <p className="whitespace-pre-wrap text-sm">{lead.information || 'No other information yet.'}</p>
                     </FormSection>
-                    <div className="grid gap-4 lg:grid-cols-2">
-                        <FormSection title="Request" icon={UserPlusIcon} tone="amber">
-                            <p className="whitespace-pre-wrap text-sm">{lead.message || 'No request was written down.'}</p>
-                        </FormSection>
-                        <FormSection title="Notes" icon={UserPlusIcon} tone="violet">
-                            <p className="whitespace-pre-wrap text-sm">{lead.notes || 'No notes yet.'}</p>
-                        </FormSection>
-                    </div>
+                    <FormSection title="Request" icon={UserPlusIcon} tone="amber">
+                        {lead.message?.trim() ? (
+                            <p className="mb-2 text-xs text-muted-foreground">Select any text to approve or disapprove it.</p>
+                        ) : null}
+                        {lead.message?.trim() ? (
+                            <div
+                                ref={requestTextRef}
+                                className="rich-text-content text-sm"
+                                onMouseUp={() => {
+                                    const root = requestTextRef.current;
+                                    const text = root ? selectedRequestText(root) : null;
+                                    const selection = window.getSelection();
+                                    const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+
+                                    if (!text || !range) {
+                                        setRequestSelection(null);
+
+                                        return;
+                                    }
+
+                                    const mark = (lead.request_items ?? []).find((item) => collapseRequestText(item.term) === text);
+                                    const rect = range.getBoundingClientRect();
+
+                                    setRequestSelection({
+                                        text: mark?.term ?? text,
+                                        status: mark?.status ?? 'pending',
+                                        top: rect.top - 40,
+                                        left: rect.left,
+                                    });
+                                }}
+                                onClick={(event) => {
+                                    const button = (event.target as HTMLElement).closest('button[data-request-index]');
+
+                                    if (!(button instanceof HTMLButtonElement)) {
+                                        return;
+                                    }
+
+                                    const item = (lead.request_items ?? [])[Number(button.dataset.requestIndex)];
+                                    const choice = button.dataset.requestStatus as RequestMarkStatus | undefined;
+
+                                    if (!item || (choice !== 'approved' && choice !== 'dismissed')) {
+                                        return;
+                                    }
+
+                                    router.post(route('admin.leads.request-items.decide', lead.uuid), {
+                                        term: item.term,
+                                        status: item.status === choice ? 'pending' : choice,
+                                    }, { preserveScroll: true });
+                                }}
+                                dangerouslySetInnerHTML={{ __html: markRequestHtml(notesToHtml(lead.message), (lead.request_items ?? []).map((item) => ({ term: item.term, status: item.status, manual: item.group === 'Selected' }))) }}
+                            />
+                        ) : (
+                            <p className="text-sm text-muted-foreground">No request was written down.</p>
+                        )}
+                        {requestSelection ? (
+                            <RequestSelectionMenu
+                                top={requestSelection.top}
+                                left={requestSelection.left}
+                                status={requestSelection.status}
+                                onChoose={(status) => {
+                                    router.post(route('admin.leads.request-items.decide', lead.uuid), {
+                                        term: requestSelection.text,
+                                        status,
+                                    }, { preserveScroll: true });
+                                    setRequestSelection(null);
+                                }}
+                            />
+                        ) : null}
+                        {(lead.request_items ?? []).length > 0 ? (
+                            <div className="mt-3 space-y-2 rounded-md border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
+                                <p className="text-sm font-medium">Approved</p>
+                                <ApprovedRequests items={(lead.request_items ?? []).filter((item) => item.status === 'approved')} />
+                            </div>
+                        ) : null}
+                    </FormSection>
+                    <FormSection title="Notes" icon={UserPlusIcon} tone="violet">
+                        {lead.notes?.trim() ? (
+                            <div className="rich-text-content text-sm" dangerouslySetInnerHTML={{ __html: notesToHtml(lead.notes) }} />
+                        ) : (
+                            <p className="text-sm text-muted-foreground">No notes yet.</p>
+                        )}
+                    </FormSection>
                 </div>
             </div>
             <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
@@ -438,7 +520,7 @@ export default function Show({ lead, reminders = [], details = [], emailTemplate
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
-            <LeadMailDialog leadUuid={lead.uuid} kind={mailKind} onClose={() => setMailKind(null)} />
+            <LeadMailDialog leadUuid={lead.uuid} kind={mailKind} templateId={mailTemplateId} onClose={() => { setMailKind(null); setMailTemplateId(null); }} />
         </AuthenticatedLayout>
     );
 }

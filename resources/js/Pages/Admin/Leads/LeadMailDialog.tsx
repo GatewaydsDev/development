@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
-export type LeadMailKind = 'introduction' | 'follow_up';
+export type LeadMailKind = 'introduction' | 'follow_up' | 'template';
 
 type Customer = {
     contact: string;
@@ -34,6 +34,7 @@ type Draft = {
 type Props = {
     leadUuid: string;
     kind: LeadMailKind | null;
+    templateId?: number | null;
     onClose: () => void;
 };
 
@@ -50,7 +51,7 @@ export function leadMailWhen(value?: string | null): string {
     return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
+export default function LeadMailDialog({ leadUuid, kind, templateId = null, onClose }: Props) {
     const bodyRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(false);
     const [sending, setSending] = useState(false);
@@ -62,7 +63,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
     const [subject, setSubject] = useState('');
 
     useEffect(() => {
-        if (!kind) {
+        if (!kind || (kind === 'template' && !templateId)) {
             setDraft(null);
             setError('');
             return;
@@ -72,8 +73,13 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
         setLoading(true);
         setError('');
         setDraft(null);
+        const preview = new URLSearchParams({ kind });
 
-        fetch(`${route('admin.leads.email-preview', leadUuid)}?kind=${kind}`, {
+        if (kind === 'template' && templateId) {
+            preview.set('template', String(templateId));
+        }
+
+        fetch(`${route('admin.leads.email-preview', leadUuid)}?${preview.toString()}`, {
             headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
         })
@@ -109,7 +115,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
         return () => {
             cancel = true;
         };
-    }, [kind, leadUuid]);
+    }, [kind, leadUuid, templateId]);
 
     const send = () => {
         if (!kind || !draft) {
@@ -120,6 +126,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
         setError('');
         router.post(route('admin.leads.email-send', leadUuid), {
             kind,
+            template_id: kind === 'template' ? templateId : undefined,
             from,
             to,
             cc,
@@ -133,7 +140,7 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
         });
     };
 
-    const title = kind === 'follow_up' ? 'Follow-up email' : 'Introduction email';
+    const title = kind === 'follow_up' ? 'Follow-up email' : kind === 'template' ? 'Send email' : 'Introduction email';
     const facts = draft ? [
         ['Contact', draft.customer.contact],
         ['Company', draft.customer.company],
@@ -147,60 +154,62 @@ export default function LeadMailDialog({ leadUuid, kind, onClose }: Props) {
 
     return (
         <Dialog open={kind !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-            <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto sm:max-w-4xl">
-                <DialogHeader>
+            <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+                <DialogHeader className="shrink-0 px-4 pt-4 pr-16 sm:px-6 sm:pt-6">
                     <DialogTitle>{title}</DialogTitle>
                     <DialogDescription>
                         {draft?.template_name || 'Review the letter, then send it.'}
                         {sent ? ` · Already sent ${sent}` : ''}
                     </DialogDescription>
                 </DialogHeader>
-                {loading ? <p className="text-sm text-muted-foreground">Loading the letter…</p> : null}
-                {error ? <InputError message={error} /> : null}
-                {facts.length > 0 ? (
-                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg bg-muted/40 p-3 text-sm">
-                        {facts.map(([label, value]) => (
-                            <div key={label} className="min-w-0">
-                                <dt className="text-xs text-muted-foreground">{label}</dt>
-                                <dd className="truncate" title={value}>{value}</dd>
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+                    {loading ? <p className="text-sm text-muted-foreground">Loading the letter…</p> : null}
+                    {error ? <InputError message={error} /> : null}
+                    {facts.length > 0 ? (
+                        <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg bg-muted/40 p-3 text-sm">
+                            {facts.map(([label, value]) => (
+                                <div key={label} className="min-w-0">
+                                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                                    <dd className="truncate" title={value}>{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    ) : null}
+                    {draft ? (
+                        <div className="grid gap-3">
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="lead-mail-from" value="From" />
+                                <TextInput id="lead-mail-from" value={from} className="h-11 w-full" onChange={(event) => setFrom(event.target.value)} />
                             </div>
-                        ))}
-                    </dl>
-                ) : null}
-                {draft ? (
-                    <div className="grid gap-3">
-                        <div className="space-y-2">
-                            <InputLabel htmlFor="lead-mail-from" value="From" />
-                            <TextInput id="lead-mail-from" value={from} className="h-11 w-full" onChange={(event) => setFrom(event.target.value)} />
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="lead-mail-to" value="To" />
+                                <TextInput id="lead-mail-to" value={to} className="h-11 w-full" onChange={(event) => setTo(event.target.value)} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="lead-mail-cc" value="Cc" />
+                                <TextInput id="lead-mail-cc" value={cc} className="h-11 w-full" onChange={(event) => setCc(event.target.value)} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel htmlFor="lead-mail-subject" value="Subject" />
+                                <TextInput id="lead-mail-subject" value={subject} className="h-11 w-full" onChange={(event) => setSubject(event.target.value)} />
+                            </div>
+                            <div className="space-y-2">
+                                <InputLabel value="Message" />
+                                <div
+                                    ref={bodyRef}
+                                    key={`${kind}-${draft.template_name}-${draft.subject}`}
+                                    className="min-h-[28rem] overflow-x-auto rounded-md border border-input bg-background p-4 focus:outline-none focus:ring-2 focus:ring-ring"
+                                    contentEditable
+                                    role="textbox"
+                                    aria-label="Message"
+                                    suppressContentEditableWarning
+                                    dangerouslySetInnerHTML={{ __html: draft.body }}
+                                />
+                            </div>
                         </div>
-                        <div className="space-y-2">
-                            <InputLabel htmlFor="lead-mail-to" value="To" />
-                            <TextInput id="lead-mail-to" value={to} className="h-11 w-full" onChange={(event) => setTo(event.target.value)} />
-                        </div>
-                        <div className="space-y-2">
-                            <InputLabel htmlFor="lead-mail-cc" value="Cc" />
-                            <TextInput id="lead-mail-cc" value={cc} className="h-11 w-full" onChange={(event) => setCc(event.target.value)} />
-                        </div>
-                        <div className="space-y-2">
-                            <InputLabel htmlFor="lead-mail-subject" value="Subject" />
-                            <TextInput id="lead-mail-subject" value={subject} className="h-11 w-full" onChange={(event) => setSubject(event.target.value)} />
-                        </div>
-                        <div className="space-y-2">
-                            <InputLabel value="Message" />
-                            <div
-                                ref={bodyRef}
-                                key={`${kind}-${draft.template_name}-${draft.subject}`}
-                                className="min-h-[28rem] overflow-x-auto rounded-md border border-input bg-background p-4 focus:outline-none focus:ring-2 focus:ring-ring"
-                                contentEditable
-                                role="textbox"
-                                aria-label="Message"
-                                suppressContentEditableWarning
-                                dangerouslySetInnerHTML={{ __html: draft.body }}
-                            />
-                        </div>
-                    </div>
-                ) : null}
-                <DialogFooter>
+                    ) : null}
+                </div>
+                <DialogFooter className="shrink-0 border-t border-border px-4 py-4 sm:px-6">
                     <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
                     <Button type="button" disabled={loading || sending || !draft} onClick={send}>
                         {sending ? 'Sending…' : 'Send email'}

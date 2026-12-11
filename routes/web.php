@@ -1406,6 +1406,9 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/leads/{lead}/details', [LeadController::class, 'storeDetail'])
             ->middleware('can:view-leads')
             ->name('leads.details.store');
+        Route::post('/leads/{lead}/request-items', [LeadController::class, 'decideRequestItem'])
+            ->middleware('can:view-leads')
+            ->name('leads.request-items.decide');
         Route::delete('/leads/{lead}/details/{detail}', [LeadController::class, 'destroyDetail'])
             ->middleware('can:view-leads')
             ->name('leads.details.destroy');

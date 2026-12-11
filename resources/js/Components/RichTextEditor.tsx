@@ -35,6 +35,8 @@ import TextStyle from '@tiptap/extension-text-style';
 import Underline from '@tiptap/extension-underline';
 import { Editor, EditorContent, useEditor } from '@tiptap/react';
 import { Extension } from '@tiptap/core';
+import { collapseRequestText, requestMarkExtension, requestMarkPluginKey, requestSelectionText, type RequestMark } from '@/lib/requestMarks';
+import { RequestSelectionMenu } from '@/Pages/Admin/Leads/RequestItems';
 import StarterKit from '@tiptap/starter-kit';
 import {
     ImportedBlockStyles,
@@ -1045,6 +1047,8 @@ type RichTextEditorProps = {
         }>;
     }>;
     insertHtmlRef?: { current: ((html: string) => void) | null };
+    requestMarks?: RequestMark[];
+    onRequestDecision?: (term: string, status: RequestMark['status']) => void;
 };
 
 const EDITOR_PICTURE_TARGET_BYTES = 1_500_000;
@@ -1164,6 +1168,8 @@ export default function RichTextEditor({
     placeholderGroupOrder,
     placeholderPages = [],
     insertHtmlRef,
+    requestMarks = [],
+    onRequestDecision,
 }: RichTextEditorProps) {
     const { i18n } = useTranslation();
     const documentLang = i18n.language?.startsWith('es') ? 'es' : 'en-US';
@@ -1201,6 +1207,10 @@ export default function RichTextEditor({
     const [tableHidesBorders, setTableHidesBorders] = useState(false);
     const [linkError, setLinkError] = useState<string | null>(null);
     const linkSelection = useRef<{ from: number; to: number } | null>(null);
+    const requestMarksRef = useRef(requestMarks);
+    const onRequestDecisionRef = useRef(onRequestDecision);
+    requestMarksRef.current = requestMarks;
+    onRequestDecisionRef.current = onRequestDecision;
     const editor = useEditor({
         extensions: [
             StarterKit.configure({
@@ -1234,6 +1244,10 @@ export default function RichTextEditor({
                     target: '_blank',
                 },
             }),
+            requestMarkExtension(
+                () => requestMarksRef.current,
+                (term, status) => onRequestDecisionRef.current?.(term, status),
+            ),
             Placeholder.configure({
                 includeChildren: true,
                 showOnlyCurrent: false,
@@ -1295,6 +1309,18 @@ export default function RichTextEditor({
             }
         },
     });
+
+    useEffect(() => {
+        if (!editor || editor.isDestroyed) {
+            return;
+        }
+
+        try {
+            editor.view.dispatch(editor.state.tr.setMeta(requestMarkPluginKey, true));
+        } catch {
+            // The editor view is not mounted on the first pass.
+        }
+    }, [editor, requestMarks]);
 
     useEffect(() => {
         if (!editor) {
@@ -2165,6 +2191,32 @@ export default function RichTextEditor({
         const value = textStyle[attribute] || blockStyle[attribute];
         return typeof value === 'string' ? value : null;
     };
+    const requestSelection = (() => {
+        if (!editor || !onRequestDecision || editor.isDestroyed || editor.state.selection.empty) {
+            return null;
+        }
+
+        try {
+            const raw = editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n');
+            const text = requestSelectionText(raw);
+            const coords = editor.view.coordsAtPos(editor.state.selection.from);
+
+            if (!text) {
+                return null;
+            }
+
+            const mark = requestMarks.find((item) => collapseRequestText(item.term) === text);
+
+            return {
+                text: mark?.term ?? text,
+                status: mark?.status ?? 'pending' as const,
+                top: coords.top - 40,
+                left: coords.left,
+            };
+        } catch {
+            return null;
+        }
+    })();
 
     return (
         <BidTextFieldValuesContext.Provider value={placeholderValues}>
@@ -3692,6 +3744,14 @@ export default function RichTextEditor({
             <div className={allowBlockDrag ? 'overflow-x-auto' : undefined}>
                 <EditorContent editor={editor} />
             </div>
+            {requestSelection ? (
+                <RequestSelectionMenu
+                    top={requestSelection.top}
+                    left={requestSelection.left}
+                    status={requestSelection.status}
+                    onChoose={(status) => onRequestDecision?.(requestSelection.text, status)}
+                />
+            ) : null}
             {pictureDropActive ? (
                 <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-md border-2 border-dashed border-emerald-600 bg-emerald-50/90 text-sm font-medium text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-100">
                     <span className="flex items-center gap-2">

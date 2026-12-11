@@ -62,6 +62,7 @@ class IntroductionEmailLayout
 <td valign="top" style="{$cell}">{{pricing_return_date}}</td>
 </tr>
 </table>
+{{approved_request_block}}
 <p style="margin:0 0 8px;{$text}">Please send or confirm:</p>
 <ul style="margin:0 0 16px;padding:0 0 0 18px;{$text}">
 <li style="margin:0 0 6px;">Architectural drawings, door and hardware schedules, specifications, and addenda.</li>
@@ -117,6 +118,7 @@ HTML;
 <td valign="top" style="{$cell}">{{pricing_return_date}}</td>
 </tr>
 </table>
+{{approved_request_block}}
 <p style="margin:0 0 8px;{$text}">Please send or confirm:</p>
 <ul style="margin:0 0 16px;padding:0 0 0 18px;{$text}">
 <li style="margin:0 0 6px;">Architectural drawings, door and hardware schedules, specifications, and addenda.</li>
@@ -159,9 +161,73 @@ HTML;
         return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 16px;">'.$rows.'</table>';
     }
 
+    /**
+     * @param  list<string>  $lines
+     */
+    public static function approvedRequestBlock(array $lines): string
+    {
+        $items = [];
+
+        foreach ($lines as $line) {
+            $line = trim((string) $line);
+
+            if (self::usable($line) === '') {
+                continue;
+            }
+
+            $items[] = $line;
+        }
+
+        if ($items === []) {
+            return '';
+        }
+
+        $text = self::textStyle();
+        $list = '';
+
+        foreach ($items as $index => $line) {
+            $margin = $index === array_key_last($items) ? '0' : '0 0 6px';
+            $list .= '<li style="margin:'.$margin.';">'.nl2br(e($line), false).'</li>';
+        }
+
+        return '<p style="margin:0 0 8px;'.$text.'">Approved from the request:</p>'
+            .'<ul style="margin:0 0 16px;padding:0 0 0 18px;'.$text.'">'.$list.'</ul>';
+    }
+
+    public static function placeApprovedRequest(string $html, string $block): string
+    {
+        if (str_contains($html, '{{approved_request_block}}')) {
+            return str_replace('{{approved_request_block}}', $block, $html);
+        }
+
+        if ($block === '' || str_contains($html, 'Approved from the request:')) {
+            return $html;
+        }
+
+        $marker = 'Please send or confirm:';
+        $position = strpos($html, $marker);
+
+        if ($position === false) {
+            $marker = 'Best regards,';
+            $position = strpos($html, $marker);
+        }
+
+        if ($position === false) {
+            return $html.$block;
+        }
+
+        $start = strrpos(substr($html, 0, $position), '<p');
+
+        if ($start === false) {
+            return $html.$block;
+        }
+
+        return substr($html, 0, $start).$block.substr($html, $start);
+    }
+
     public static function withoutIntroductionSentPlaceholder(string $html): string
     {
-        return str_replace('{{introduction_sent_block}}', '', $html);
+        return str_replace(['{{introduction_sent_block}}', '{{approved_request_block}}'], '', $html);
     }
 
     /**
@@ -200,6 +266,8 @@ HTML;
 
     public static function finish(string $html, string $referrerName): string
     {
+        $html = self::withoutIntroductionSentPlaceholder($html);
+
         if (trim($referrerName) === '') {
             $html = preg_replace('/<tr\b[^>]*\bdata-referral-row="1"[^>]*>.*?<\/tr>/is', '', $html) ?? $html;
         }

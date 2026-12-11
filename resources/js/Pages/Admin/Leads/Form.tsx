@@ -6,13 +6,18 @@ import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import MenuSelect from '@/Components/MenuSelect';
 import PhoneInput from '@/Components/PhoneInput';
+import RichTextEditor from '@/Components/RichTextEditor';
 import TextInput from '@/Components/TextInput';
+import { mergeSelectedRequests, scanRequest, type RequestFinding, type RequestKeyword } from '@/lib/leadRequestScan';
+import { notesToHtml } from '@/lib/notesHtml';
+import ApprovedRequests from '@/Pages/Admin/Leads/RequestItems';
+import { collapseRequestText } from '@/lib/requestMarks';
 import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, router, useForm } from '@inertiajs/react';
 import { BellIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 
 type Choice = { value: string; label: string };
 type ProjectChoice = { id: number; label: string };
@@ -48,6 +53,7 @@ type Lead = {
     arrival_detail?: string | null;
     message?: string | null;
     notes?: string | null;
+    request_items?: RequestFinding[];
     status: string;
     received_on: string;
     project_id?: number | null;
@@ -68,6 +74,7 @@ type Props = {
     followUpKinds?: Choice[];
     followUpTypes?: Choice[];
     followUpOutcomes?: Choice[];
+    requestKeywords?: RequestKeyword[];
 };
 
 type DetailRow = { label: string; value: string };
@@ -135,7 +142,7 @@ const emptyFollowUp = (): FollowUpRow => ({
     next_on: '',
 });
 
-export default function Form({ lead, today, sources, statuses, partyRoles, senders, contractors, phoneTypes, projects, details = [], followUps = [], followUpKinds = [], followUpTypes = [], followUpOutcomes = [] }: Props) {
+export default function Form({ lead, today, sources, statuses, partyRoles, senders, contractors, phoneTypes, projects, details = [], followUps = [], followUpKinds = [], followUpTypes = [], followUpOutcomes = [], requestKeywords = [] }: Props) {
     const editing = lead !== null;
     const form = useForm({
         lead_sender_id: lead?.lead_sender_id ? String(lead.lead_sender_id) : '',
@@ -173,6 +180,12 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
             note: row.note ?? '',
             next_on: row.next_on ?? '',
         })),
+        request_items: (lead?.request_items ?? []).map((item) => ({
+            term: item.term,
+            group: item.group,
+            excerpt: item.excerpt,
+            status: item.status,
+        })),
     });
     const errors = form.errors as Record<string, string | undefined>;
     const cancelHref = lead ? route('admin.leads.show', lead.uuid) : route('admin.leads.index');
@@ -181,6 +194,36 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
     const [contractorDraft, setContractorDraft] = useState<ContractorDraft>(() => emptyContractorDraft(form.data.party_role));
     const [contractorErrors, setContractorErrors] = useState<Record<string, string>>({});
     const selectedContractor = contractors.find((item) => String(item.id) === form.data.contractor_id);
+    const requestFindings = useMemo(() => {
+        const decisions = Object.fromEntries(form.data.request_items.map((item) => [item.term, item.status])) as Record<string, RequestFinding['status']>;
+
+        return mergeSelectedRequests(
+            form.data.message,
+            scanRequest(form.data.message, requestKeywords, decisions),
+            form.data.request_items,
+        );
+    }, [form.data.message, form.data.request_items, requestKeywords]);
+
+    const decideRequest = (term: string, status: RequestFinding['status']) => {
+        const clean = collapseRequestText(term);
+        const index = requestFindings.findIndex((item) => collapseRequestText(item.term) === clean);
+
+        if (index >= 0) {
+            form.setData('request_items', requestFindings.map((item, itemIndex) => (itemIndex === index ? { ...item, status } : item)));
+
+            return;
+        }
+
+        if (clean.length < 3) {
+            return;
+        }
+
+        form.setData('request_items', [
+            ...requestFindings,
+            { term: clean, group: 'Selected', excerpt: clean, status },
+        ]);
+    };
+    const approvedRequests = requestFindings.filter((item) => item.status === 'approved');
 
     const applyContractor = (contractorId: string, option?: ContractorChoice) => {
         if (contractorId === '') {
@@ -585,15 +628,22 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                         </div>
                     </FormSection>
                     <FormSection title="What they need" description="Keep the request and any notes with the lead." icon={NotebookPenIcon} tone="amber">
-                        <div className="grid gap-4 lg:grid-cols-2">
+                        <div className="space-y-4">
                             <div className="space-y-2">
                                 <InputLabel htmlFor="message" value="Request" />
-                                <textarea id="message" value={form.data.message} className={areaClass} onChange={(event) => form.setData('message', event.target.value)} />
+                                <p className="text-xs text-muted-foreground">Select any text to approve or disapprove it.</p>
+                                <RichTextEditor id="message" compact showPlaceholders={false} value={notesToHtml(form.data.message)} onChange={(html) => form.setData('message', html)} error={errors.message} requestMarks={requestFindings.map((item) => ({ term: item.term, status: item.status, manual: item.group === 'Selected' }))} onRequestDecision={decideRequest} />
                                 <InputError message={errors.message} />
+                                {requestFindings.length > 0 ? (
+                                    <div className="space-y-2 rounded-md border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
+                                        <p className="text-sm font-medium">Approved</p>
+                                        <ApprovedRequests items={approvedRequests} />
+                                    </div>
+                                ) : null}
                             </div>
                             <div className="space-y-2">
                                 <InputLabel htmlFor="notes" value="Notes" />
-                                <textarea id="notes" value={form.data.notes} className={areaClass} onChange={(event) => form.setData('notes', event.target.value)} />
+                                <RichTextEditor id="notes" compact showPlaceholders={false} value={notesToHtml(form.data.notes)} onChange={(html) => form.setData('notes', html)} error={errors.notes} />
                                 <InputError message={errors.notes} />
                             </div>
                         </div>

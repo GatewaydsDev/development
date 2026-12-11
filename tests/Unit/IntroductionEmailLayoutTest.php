@@ -131,7 +131,12 @@ test('the follow-up email uses the introduction layout and omits an unsent intro
         ->and($missing)->toBe('')
         ->and($emailSender)->not->toContain('Sent by')
         ->and($emailSender)->not->toContain('melissa@kern.test')
-        ->and(IntroductionEmailLayout::withoutIntroductionSentPlaceholder($html))->not->toContain('{{introduction_sent_block}}');
+        ->and(IntroductionEmailLayout::withoutIntroductionSentPlaceholder($html))->not->toContain('{{introduction_sent_block}}')
+        ->and($html)->toContain('{{approved_request_block}}')
+        ->and(IntroductionEmailLayout::approvedRequestBlock([]))->toBe('')
+        ->and(IntroductionEmailLayout::approvedRequestBlock(['8 metal door assemblies <script>']))->toContain('Approved from the request:')
+        ->and(IntroductionEmailLayout::approvedRequestBlock(['8 metal door assemblies <script>']))->toContain('8 metal door assemblies &lt;script&gt;')
+        ->and(IntroductionEmailLayout::approvedRequestBlock(['8 metal door assemblies <script>']))->not->toContain('<script>');
 });
 
 test('a sized company logo stays small when the message is prepared', function () {

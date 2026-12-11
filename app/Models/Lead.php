@@ -114,4 +114,9 @@ class Lead extends Model
     {
         return $this->hasMany(LeadDetail::class)->orderBy('position')->orderBy('id');
     }
+
+    public function requestItems(): HasMany
+    {
+        return $this->hasMany(LeadRequestItem::class)->orderBy('position')->orderBy('id');
+    }
 }

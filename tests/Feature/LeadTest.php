@@ -7,6 +7,7 @@ use App\Models\ContractorContact;
 use App\Models\Lead;
 use App\Models\LeadDetail;
 use App\Models\LeadReminder;
+use App\Models\LeadRequestItem;
 use App\Models\LeadSender;
 use App\Models\Project;
 use App\Models\User;
@@ -666,4 +667,180 @@ test('a follow-up letter matches the introduction layout and records when it was
     expect($unsent)->not->toContain('Introduction sent')
         ->and($unsent)->not->toContain('Sent by')
         ->and($unsent)->not->toContain('{{');
+});
+
+test('a request is split into keyword items that can be approved', function () {
+    $staff = leadStaff();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.store'), [
+            'lead_sender_id' => $sender->id,
+            'company_name' => 'Lopez Builders',
+            'source' => 'email',
+            'message' => 'Need your prices for blast doors and a hollow metal frame.',
+            'status' => 'new',
+            'received_on' => '2026-12-11',
+            'request_items' => [
+                ['term' => 'Need your prices for blast doors and a hollow metal frame.', 'status' => 'approved'],
+            ],
+        ])
+        ->assertRedirect();
+
+    $lead = Lead::query()->first();
+    $items = LeadRequestItem::query()->where('lead_id', $lead?->id)->orderBy('position')->get();
+
+    expect($items->pluck('term')->all())->toBe([
+        'Need your prices for blast doors and a hollow metal frame.',
+    ])
+        ->and($items->first()?->status)->toBe('approved');
+
+    $this->actingAs($staff)
+        ->get(route('admin.leads.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('leads.data.0.approved.0', 'Need your prices for blast doors and a hollow metal frame.'));
+
+    $preview = $this->actingAs($staff)
+        ->getJson(route('admin.leads.email-preview', ['lead' => $lead, 'kind' => 'introduction']))
+        ->assertOk()
+        ->json('body');
+
+    expect($preview)->toContain('Approved from the request:')
+        ->and($preview)->toContain('Need your prices for blast doors and a hollow metal frame.')
+        ->and($preview)->not->toContain('{{approved_request_block}}');
+
+    $this->actingAs($staff)
+        ->get(route('admin.leads.show', $lead))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('lead.request_items', fn ($rows) => collect($rows)->contains(
+                fn (array $row): bool => $row['term'] === 'Need your prices for blast doors and a hollow metal frame.' && $row['status'] === 'approved',
+            )));
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.request-items.decide', $lead), [
+            'term' => 'Need your prices for blast doors and a hollow metal frame.',
+            'status' => 'dismissed',
+        ])
+        ->assertRedirect();
+
+    expect($lead->requestItems()->value('status'))->toBe('dismissed');
+});
+
+test('a selected passage can be approved when it is not a detected keyword', function () {
+    $staff = leadStaff();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.store'), [
+            'lead_sender_id' => $sender->id,
+            'company_name' => 'Lopez Builders',
+            'source' => 'phone',
+            'message' => 'Please call me after 4.',
+            'status' => 'new',
+            'received_on' => '2026-12-11',
+            'request_items' => [
+                ['term' => 'after 4', 'status' => 'approved'],
+            ],
+        ])
+        ->assertRedirect();
+
+    $lead = Lead::query()->firstOrFail();
+    $item = LeadRequestItem::query()->where('lead_id', $lead->id)->first();
+
+    expect($item?->term)->toBe('after 4')
+        ->and($item?->group_label)->toBe('Selected')
+        ->and($item?->status)->toBe('approved');
+
+    $this->actingAs($staff)
+        ->get(route('admin.leads.show', $lead))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('lead.request_items.0.term', 'after 4')
+            ->where('lead.request_items.0.status', 'approved')
+            ->where('lead.request_items.0.group', 'Selected'));
+
+    $preview = $this->actingAs($staff)
+        ->getJson(route('admin.leads.email-preview', ['lead' => $lead, 'kind' => 'introduction']))
+        ->assertOk()
+        ->json('body');
+
+    expect($preview)->toContain('after 4')
+        ->and($preview)->toContain('Approved from the request:');
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.request-items.decide', $lead), [
+            'term' => 'not in the request',
+            'status' => 'approved',
+        ])
+        ->assertSessionHasErrors('term');
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.request-items.decide', $lead), [
+            'term' => 'call me',
+            'status' => 'dismissed',
+        ])
+        ->assertRedirect();
+
+    expect($lead->requestItems()->where('term', 'call me')->value('status'))->toBe('dismissed')
+        ->and($lead->requestItems()->where('term', 'after 4')->value('status'))->toBe('approved');
+});
+
+test('a send-email template opens on the lead and does not mark the introduction as sent', function () {
+    $staff = leadStaff();
+    $sender = LeadSender::query()->create(['name' => 'PlanHub']);
+    $template = EmailTemplate::query()->create([
+        'name' => 'Pricing request',
+        'category' => 'Sales team',
+        'subject' => 'Prices for {{lead_job_name}}',
+        'body' => '<p>Hello {{lead_contact_name}}</p>',
+        'is_active' => true,
+        'owner_id' => $staff->id,
+        'visibility' => 'organization',
+    ]);
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.store'), [
+            'lead_sender_id' => $sender->id,
+            'party_role' => 'subcontractor',
+            'company_name' => 'Lopez Builders',
+            'contact_name' => 'Ada Lopez',
+            'email' => 'ada@lopez.test',
+            'source' => 'phone',
+            'job_name' => 'School addition',
+            'status' => 'new',
+            'received_on' => '2026-12-11',
+        ])
+        ->assertRedirect();
+
+    $lead = Lead::query()->firstOrFail();
+
+    $this->actingAs($staff)
+        ->getJson(route('admin.leads.email-preview', ['lead' => $lead, 'kind' => 'template', 'template' => $template->id]))
+        ->assertOk()
+        ->assertJsonPath('template_name', 'Pricing request')
+        ->assertJsonPath('to', 'ada@lopez.test')
+        ->assertJsonPath('body', '<p>Hello Ada Lopez</p>');
+
+    $this->mock(MicrosoftGraphMailService::class, function ($mock): void {
+        $mock->shouldReceive('actingAs')->once()->andReturnSelf();
+        $mock->shouldReceive('sendComposed')->once()->andReturnSelf();
+    });
+
+    $this->actingAs($staff)
+        ->post(route('admin.leads.email-send', $lead), [
+            'kind' => 'template',
+            'template_id' => $template->id,
+            'from' => $staff->name,
+            'to' => 'ada@lopez.test',
+            'cc' => '',
+            'subject' => 'Prices for School addition',
+            'body' => '<p>Hello Ada Lopez</p>',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success', 'Email sent.');
+
+    expect($lead->fresh()->status)->toBe('new')
+        ->and($lead->fresh()->introduction_sent_at)->toBeNull();
 });

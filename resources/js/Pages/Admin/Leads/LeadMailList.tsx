@@ -1,26 +1,14 @@
 import type { LeadEmailTemplate } from '@/Pages/Admin/Leads/MailPicker';
-import { Link } from '@inertiajs/react';
 import { SquarePenIcon } from 'lucide-react';
 
 type Props = {
-    leadUuid: string;
     templates: LeadEmailTemplate[];
     mailTo?: string | null;
     mailCc?: string | null;
-    canCompose: boolean;
+    onOpen: (template: LeadEmailTemplate) => void;
 };
 
-export function leadComposeHref(leadUuid: string, template: LeadEmailTemplate, mailTo?: string | null, mailCc?: string | null): string {
-    return route('mailbox.index', {
-        compose: 1,
-        template: template.uuid,
-        lead: leadUuid,
-        to: mailTo || undefined,
-        cc: mailCc || undefined,
-    });
-}
-
-export default function LeadMailList({ leadUuid, templates, mailTo, mailCc, canCompose }: Props) {
+export default function LeadMailList({ templates, mailTo, mailCc, onOpen }: Props) {
     return (
         <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
@@ -31,10 +19,9 @@ export default function LeadMailList({ leadUuid, templates, mailTo, mailCc, canC
                 <p className="text-sm text-muted-foreground">No email template yet. Add one under Email templates, then choose it here.</p>
             ) : (
                 <ul className="divide-y overflow-hidden rounded-md border bg-background">
-                    {templates.map((template) => {
-                        const href = leadComposeHref(leadUuid, template, mailTo, mailCc);
-                        const line = (
-                            <>
+                    {templates.map((template) => (
+                        <li key={template.uuid}>
+                            <button type="button" className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted" onClick={() => onOpen(template)}>
                                 <span className="min-w-0">
                                     <span className="block truncate text-sm font-medium">{template.name}</span>
                                     <span className="block truncate text-xs text-muted-foreground">
@@ -45,26 +32,11 @@ export default function LeadMailList({ leadUuid, templates, mailTo, mailCc, canC
                                     <SquarePenIcon className="size-3.5" />
                                     Compose
                                 </span>
-                            </>
-                        );
-
-                        return (
-                            <li key={template.uuid}>
-                                {canCompose ? (
-                                    <Link href={href} className="flex items-center justify-between gap-3 px-3 py-2 hover:bg-muted">
-                                        {line}
-                                    </Link>
-                                ) : (
-                                    <div className="flex items-center justify-between gap-3 px-3 py-2 opacity-70">{line}</div>
-                                )}
-                            </li>
-                        );
-                    })}
+                            </button>
+                        </li>
+                    ))}
                 </ul>
             )}
-            {!canCompose ? (
-                <p className="text-sm text-muted-foreground">Mailbox access is required before a template can open a message.</p>
-            ) : null}
         </div>
     );
 }

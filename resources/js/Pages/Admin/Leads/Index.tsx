@@ -39,6 +39,7 @@ type LeadRow = {
     follow_up_sent_by?: string | null;
     introduction_sent_type?: string | null;
     follow_up_sent_type?: string | null;
+    approved?: string[];
 };
 
 type Props = {
@@ -137,6 +138,35 @@ function SentEmails({ lead }: { lead: LeadRow }) {
                 </div>
             ))}
         </div>
+    );
+}
+
+function ApprovedLines({ items }: { items?: string[] }) {
+    const lines = (items ?? []).map((item) => item.replace(/\s+/g, ' ').trim()).filter((item) => item !== '');
+
+    if (lines.length === 0) {
+        return null;
+    }
+
+    const shown = lines.slice(0, 3);
+
+    return (
+        <table className="w-full table-fixed text-xs leading-4">
+            <tbody>
+                {shown.map((text, index) => (
+                    <tr key={`${index}-${text.slice(0, 24)}`}>
+                        <td className="w-16 py-0 pr-2 align-top text-emerald-700 dark:text-emerald-300">{index === 0 ? 'Approved' : ''}</td>
+                        <td className="truncate py-0" title={text}>{text}</td>
+                    </tr>
+                ))}
+                {lines.length > shown.length ? (
+                    <tr>
+                        <td />
+                        <td className="py-0 text-muted-foreground">+{lines.length - shown.length} more</td>
+                    </tr>
+                ) : null}
+            </tbody>
+        </table>
     );
 }
 
@@ -264,6 +294,7 @@ export default function Index({ filters, statuses, leads }: Props) {
                                             </div>
                                         </div>
                                         <p className="text-xs text-muted-foreground">{received(lead.received_on) || '—'} · {lead.status_label}</p>
+                                        <ApprovedLines items={lead.approved} />
                                         <SentEmails lead={lead} />
                                         <MailActions lead={lead} onOpen={(kind) => setMail({ uuid: lead.uuid, kind })} />
                                     </article>
@@ -297,7 +328,7 @@ export default function Index({ filters, statuses, leads }: Props) {
                                                 <td colSpan={7} className="px-2 py-8 text-center text-muted-foreground">No leads yet.</td>
                                             </tr>
                                         ) : leads.data.map((lead) => (
-                                            <tr key={lead.uuid}>
+                                            <tr key={lead.uuid} className="align-top">
                                                 <td className={managementCell}>
                                                     <p className="truncate">{received(lead.received_on) || '—'}</p>
                                                     <p className="truncate text-xs leading-4 text-muted-foreground" title={lead.status_label}>{lead.status_label}</p>
@@ -343,7 +374,23 @@ export default function Index({ filters, statuses, leads }: Props) {
                                                     </div>
                                                 </td>
                                             </tr>
-                                        ))}
+                                        )).flatMap((row, index) => {
+                                            const lead = leads.data[index];
+                                            const approved = lead?.approved ?? [];
+
+                                            if (approved.length === 0) {
+                                                return [row];
+                                            }
+
+                                            return [
+                                                row,
+                                                <tr key={`${lead.uuid}-approved`}>
+                                                    <td colSpan={7} className="px-2 pb-1.5 pt-0">
+                                                        <ApprovedLines items={approved} />
+                                                    </td>
+                                                </tr>,
+                                            ];
+                                        })}
                                     </tbody>
                                 </table>
                             </div>

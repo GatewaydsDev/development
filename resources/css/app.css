@@ -1004,6 +1004,103 @@
     color: inherit;
   }
 
+  .rich-text-content .request-find-badge,
+  .request-selection-menu {
+    display: flex;
+    width: fit-content;
+    gap: 0.25rem;
+    margin: 0.45rem 0 0.15rem;
+    user-select: none;
+  }
+
+  .request-selection-menu {
+    margin: 0;
+    padding: 0.2rem;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  }
+
+  .rich-text-content .request-find-badge button,
+  .request-selection-menu button {
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    padding: 0.1rem 0.5rem;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: #334155;
+    cursor: pointer;
+  }
+
+  .rich-text-content .request-find-badge button.is-approved,
+  .request-selection-menu button.is-approved {
+    border-color: #059669;
+    background: #d1fae5;
+    color: #065f46;
+  }
+
+  .rich-text-content .request-find-badge button.is-dismissed,
+  .request-selection-menu button.is-dismissed {
+    border-color: #e11d48;
+    background: #ffe4e6;
+    color: #9f1239;
+  }
+
+  .rich-text-content .request-mark {
+    border-radius: 0.125rem;
+    background: #b9dcff;
+    color: inherit;
+    box-decoration-break: clone;
+  }
+
+  .rich-text-content .request-mark-approved {
+    background: #a7f3d0;
+  }
+
+  .rich-text-content .request-mark-dismissed {
+    background: #e5e7eb;
+    text-decoration: line-through;
+  }
+
+  .dark .request-selection-menu {
+    background: #18181b;
+  }
+
+  .dark .rich-text-content .request-find-badge button,
+  .dark .request-selection-menu button {
+    border-color: #3f3f46;
+    background: #18181b;
+    color: #e4e4e7;
+  }
+
+  .dark .rich-text-content .request-find-badge button.is-approved,
+  .dark .request-selection-menu button.is-approved {
+    border-color: #047857;
+    background: #064e3b;
+    color: #d1fae5;
+  }
+
+  .dark .rich-text-content .request-find-badge button.is-dismissed,
+  .dark .request-selection-menu button.is-dismissed {
+    border-color: #be123c;
+    background: #4c0519;
+    color: #fecdd3;
+  }
+
+  .dark .rich-text-content .request-mark {
+    background: #1e4d7b;
+  }
+
+  .dark .rich-text-content .request-mark-approved {
+    background: #065f46;
+  }
+
+  .dark .rich-text-content .request-mark-dismissed {
+    background: #3f3f46;
+  }
+
   .rich-text-content .tableWrapper {
     overflow-x: auto;
     margin: 0.75rem 0;
