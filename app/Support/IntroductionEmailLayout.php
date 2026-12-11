@@ -23,17 +23,8 @@ class IntroductionEmailLayout
 <td align="center" style="padding:32px 16px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;border-collapse:collapse;">
 <tr>
-<td style="padding:28px 36px 0 36px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr>
-<td valign="middle" width="64" style="vertical-align:middle;">
-<img src="/images/Gateway_Door_Systems_Logo.png" alt="Gateway Door Systems" width="52" height="52" style="display:block;width:52px;height:52px;border:0;">
-</td>
-<td valign="middle" align="right" style="vertical-align:middle;text-align:right;font-family:{$font};font-size:11px;line-height:1.4;letter-spacing:0.08em;color:#64748B;font-weight:600;">
-QUOTE &amp; SPECIFICATION REQUEST
-</td>
-</tr>
-</table>
+<td style="padding:28px 36px 0 36px;font-family:{$font};font-size:11px;line-height:1.4;letter-spacing:0.08em;color:#64748B;font-weight:600;">
+INTRODUCTION
 </td>
 </tr>
 <tr>
@@ -103,23 +94,11 @@ QUOTE &amp; SPECIFICATION REQUEST
 </td>
 </tr>
 <tr>
-<td style="padding:14px 36px 0 36px;font-family:{$font};">
+<td style="padding:14px 36px 32px 36px;font-family:{$font};">
 <p style="margin:0;font-size:16px;line-height:1.5;color:#1E293B;font-weight:700;">{{sender_name}}</p>
 <p style="margin:2px 0 0;font-size:14px;line-height:1.5;color:#1E293B;">{{company_name}}</p>
 <p style="margin:8px 0 0;font-size:14px;line-height:1.5;color:#64748B;">{{sender_phone}}</p>
 <p style="margin:0;font-size:14px;line-height:1.5;color:#64748B;">{{sender_email}}</p>
-</td>
-</tr>
-<tr>
-<td style="padding:28px 36px 32px 36px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr>
-<td style="border-top:1px solid #E2E8F0;padding-top:16px;font-family:{$font};font-size:12px;line-height:1.5;color:#64748B;">
-Commercial, Specialty &amp; Security Door Assemblies<br>
-This message is for the recipient named above and may contain project information for estimation only.
-</td>
-</tr>
-</table>
 </td>
 </tr>
 </table>
