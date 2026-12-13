@@ -228,8 +228,10 @@ export default function Dashboard({
     const canViewBids = Boolean(can.viewBids);
     const canViewQuotations = Boolean(can.viewQuotations);
     const canViewTakeoffs = Boolean(can.viewTakeoffs);
+    const companyMaster = Boolean(auth.companyMaster);
+    const canSeeProjects = Boolean(stats && charts);
     const showGraphics = Boolean(
-        canViewProjects ||
+        canSeeProjects ||
             charts?.quotations ||
             charts?.bids ||
             charts?.takeoffs ||
@@ -305,7 +307,7 @@ export default function Dashboard({
                         <h1 className="text-lg font-semibold tracking-tight text-foreground">
                             Dashboard
                         </h1>
-                        {canViewProjects && stats && (
+                        {canSeeProjects && stats && (
                             <Badge
                                 variant="secondary"
                                 className="dash-soft dash-text dash-border gap-1.5 border text-xs font-medium"
@@ -328,7 +330,7 @@ export default function Dashboard({
 
                 {showGraphics && charts && (
                     <div className="flex flex-col gap-5">
-                        {canViewProjects && (
+                        {canSeeProjects && (
                             <section className="flex flex-col gap-2">
                                 <SectionTitle icon={PieChartIcon}>Projects</SectionTitle>
                                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -413,16 +415,18 @@ export default function Dashboard({
                     </div>
                 )}
 
-                <section className="flex flex-col gap-2">
-                    <SectionTitle icon={MailIcon}>Mail</SectionTitle>
-                    <Deferred data="emailActivity" fallback={<EmailActivitySkeleton />}>
-                        <>
-                            {emailActivity && (
-                                <EmailActivityChart activity={emailActivity} style={chartStyle} palette={chartPalette} />
-                            )}
-                        </>
-                    </Deferred>
-                </section>
+                {!companyMaster && (
+                    <section className="flex flex-col gap-2">
+                        <SectionTitle icon={MailIcon}>Mail</SectionTitle>
+                        <Deferred data="emailActivity" fallback={<EmailActivitySkeleton />}>
+                            <>
+                                {emailActivity && (
+                                    <EmailActivityChart activity={emailActivity} style={chartStyle} palette={chartPalette} />
+                                )}
+                            </>
+                        </Deferred>
+                    </section>
+                )}
 
                 {!showGraphics && (
                     <Card className="h-full border-sky-200 bg-sky-50/70 shadow-sm dark:border-sky-900 dark:bg-sky-950/30">

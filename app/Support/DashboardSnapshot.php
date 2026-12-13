@@ -10,6 +10,7 @@ use App\Models\ProjectStatus;
 use App\Models\Quotation;
 use App\Models\Takeoff;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
 class DashboardSnapshot
@@ -40,15 +41,17 @@ class DashboardSnapshot
      */
     public static function for(User $user): array
     {
-        $canViewProjects = ProjectAccess::canView($user);
-        $canViewBids = BidAccess::canView($user);
-        $canViewQuotations = QuotationAccess::canView($user);
-        $canViewTakeoffs = TakeoffAccess::canView($user);
-        $canViewBudgets = ProjectAccess::canViewSensitiveFields($user);
+        $scoped = ClientPortalAccess::companyMaster($user);
+        $projects = $scoped ? ClientPortalAccess::projects($user) : Project::query();
+        $canViewProjects = $scoped || ProjectAccess::canView($user);
+        $canViewBids = ! $scoped && BidAccess::canView($user);
+        $canViewQuotations = ! $scoped && QuotationAccess::canView($user);
+        $canViewTakeoffs = ! $scoped && TakeoffAccess::canView($user);
+        $canViewBudgets = ! $scoped && ProjectAccess::canViewSensitiveFields($user);
 
         $stats = [
-            'totalProjects' => Project::query()->count(),
-            'activeProjects' => Project::query()
+            'totalProjects' => (clone $projects)->count(),
+            'activeProjects' => (clone $projects)
                 ->whereHas('status', fn ($query) => $query->whereNotIn('slug', ['completed', 'cancelled']))
                 ->count(),
         ];
@@ -57,10 +60,10 @@ class DashboardSnapshot
 
         $summary = [
             'projects' => $canViewBudgets
-                ? $money(round((float) Project::query()->sum('budget_amount'), 2))
+                ? $money(round((float) (clone $projects)->sum('budget_amount'), 2))
                 : null,
             'activeProjects' => $canViewBudgets
-                ? $money(round((float) Project::query()
+                ? $money(round((float) (clone $projects)
                     ->whereHas('status', fn ($query) => $query->whereNotIn('slug', ['completed', 'cancelled']))
                     ->sum('budget_amount'), 2))
                 : null,
@@ -104,12 +107,12 @@ class DashboardSnapshot
 
         return [
             'charts' => [
-                'byStatus' => $canViewProjects ? self::projectStatusChart() : [],
-                'byPriority' => $canViewProjects ? self::projectPriorityChart() : [],
+                'byStatus' => $canViewProjects ? self::projectStatusChart($projects) : [],
+                'byPriority' => $canViewProjects ? self::projectPriorityChart($projects) : [],
                 'quotations' => $canViewQuotations ? self::quotationChart() : null,
                 'bids' => $canViewBids ? self::bidChart() : null,
                 'takeoffs' => $canViewTakeoffs ? self::takeoffChart() : null,
-                'projectControl' => $user->hasPermission('view-project-control') ? self::projectControlChart() : null,
+                'projectControl' => ! $scoped && $user->hasPermission('view-project-control') ? self::projectControlChart() : null,
             ],
             'listVersion' => $canViewProjects ? ProjectListVersion::current() : null,
             'bidListVersion' => $canViewBids ? BidListVersion::current() : null,
@@ -128,9 +131,13 @@ class DashboardSnapshot
     /**
      * @return list<array{key: string, label: string, value: int}>
      */
-    private static function projectStatusChart(): array
+    /**
+     * @param  Builder<Project>  $projects
+     * @return list<array{key: string, label: string, value: int}>
+     */
+    private static function projectStatusChart(Builder $projects): array
     {
-        $statusCounts = Project::query()
+        $statusCounts = (clone $projects)
             ->selectRaw('project_status_id, COUNT(*) as project_count')
             ->groupBy('project_status_id')
             ->pluck('project_count', 'project_status_id');
@@ -150,9 +157,13 @@ class DashboardSnapshot
     /**
      * @return list<array{key: string, label: string, value: int}>
      */
-    private static function projectPriorityChart(): array
+    /**
+     * @param  Builder<Project>  $projects
+     * @return list<array{key: string, label: string, value: int}>
+     */
+    private static function projectPriorityChart(Builder $projects): array
     {
-        $priorityCounts = Project::query()
+        $priorityCounts = (clone $projects)
             ->selectRaw('priority, COUNT(*) as project_count')
             ->groupBy('priority')
             ->pluck('project_count', 'priority');

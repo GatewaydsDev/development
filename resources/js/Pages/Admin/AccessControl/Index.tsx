@@ -20,6 +20,8 @@ import {
     DialogTitle,
 } from "@/Components/ui/dialog";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
+import { LevelDragHandle, useLevelDrag } from "@/lib/userLevelOrder";
+import { cn } from "@/lib/utils";
 import { Head, Link, router, useForm } from "@inertiajs/react";
 import {
     FolderTreeIcon,
@@ -83,7 +85,10 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
     const [deleting, setDeleting] = useState<Level | null>(null);
     const [deleteBusy, setDeleteBusy] = useState(false);
 
-    const createForm = useForm({ name: "" });
+    const createForm = useForm({ name: "", parent_uuid: "" });
+    const levelIdentity = levels.map((level) => `${level.uuid}:${level.parent_id ?? ""}`).join("|");
+    const levelDrag = useLevelDrag(levels, levelIdentity);
+    const parents = levelDrag.rows.filter((level) => level.kind === "category" && !level.locked);
     const renameForm = useForm({ name: "" });
 
     const submitCreate: FormEventHandler = (event) => {
@@ -181,17 +186,26 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
                                 <div className="text-right">Actions</div>
                             </div>
                             <div>
-                                {levels.map((level, index) => {
+                                {levelDrag.rows.map((level, index) => {
                                     const nested = level.kind === "subcategory";
-                                    const last = nested && levels[index + 1]?.parent_id !== level.parent_id;
+                                    const last = nested && levelDrag.rows[index + 1]?.parent_id !== level.parent_id;
+                                    const nesting = levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "nest";
+                                    const before = levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "before";
 
                                     return (
                                     <div
                                         key={level.id}
-                                        className={`group grid items-center gap-4 border-b border-border py-3 pr-4 text-sm last:border-b-0 hover:bg-muted/30 ${levelTableColumns}`}
+                                        {...levelDrag.rowProps(level.uuid)}
+                                        className={cn(
+                                            "group relative grid items-center gap-4 border-b border-border py-3 pr-4 text-sm last:border-b-0 hover:bg-muted/30",
+                                            levelTableColumns,
+                                            nesting && "bg-emerald-50 ring-2 ring-inset ring-emerald-600 dark:bg-emerald-950/40",
+                                        )}
                                     >
+                                        {before && <span className="absolute inset-x-4 top-0 z-20 h-0.5 rounded-full bg-emerald-600" />}
                                         <div className={`${levelColumnCell} ${nested ? "bg-muted shadow-[1rem_0_0_0_var(--muted)] group-hover:bg-[color-mix(in_oklch,var(--muted)_55%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_55%,var(--card))]" : ""}`} data-level-column>
                                             <div className={`relative flex min-w-0 items-center gap-2 font-medium text-foreground ${nested ? "pl-7" : ""}`}>
+                                                <LevelDragHandle label={level.name} {...levelDrag.handleProps(level.uuid)} />
                                                 {nested && (
                                                     <>
                                                         <span className={`absolute left-1 w-px bg-emerald-600/80 ${last ? "top-[-0.75rem] h-[calc(50%+0.75rem)]" : "top-[-0.75rem] bottom-[-0.75rem]"}`} />
@@ -277,6 +291,14 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
                                     </div>
                                     );
                                 })}
+                                <div
+                                    {...levelDrag.endProps}
+                                    className={cn(
+                                        "h-2",
+                                        levelDrag.dragging && "mx-4 my-2 h-3 rounded-full border border-dashed border-emerald-600/60",
+                                        levelDrag.over?.mode === "end" && "bg-emerald-600",
+                                    )}
+                                />
                                 {levels.length === 0 && (
                                     <p className="px-4 py-10 text-center text-sm text-muted-foreground">
                                         No user levels yet.
@@ -302,7 +324,11 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
                             </DialogDescription>
                         </DialogHeader>
                         <div className="flex flex-col gap-2">
+                            <label className="text-sm font-medium text-foreground" htmlFor="new-level-name">
+                                Name
+                            </label>
                             <input
+                                id="new-level-name"
                                 autoFocus
                                 value={createForm.data.name}
                                 onChange={(event) =>
@@ -315,6 +341,25 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
                                 className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm focus:border-ring focus:ring-ring"
                             />
                             <InputError message={createForm.errors.name} />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                            <label className="text-sm font-medium text-foreground" htmlFor="new-level-parent">
+                                Parent category / level
+                            </label>
+                            <select
+                                id="new-level-parent"
+                                value={createForm.data.parent_uuid}
+                                onChange={(event) => createForm.setData("parent_uuid", event.target.value)}
+                                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm focus:border-ring focus:ring-ring"
+                            >
+                                <option value="">None (Top-Level)</option>
+                                {parents.map((level) => (
+                                    <option key={level.uuid} value={level.uuid}>
+                                        {level.name}
+                                    </option>
+                                ))}
+                            </select>
+                            <InputError message={createForm.errors.parent_uuid} />
                         </div>
                         <DialogFooter>
                             <Button

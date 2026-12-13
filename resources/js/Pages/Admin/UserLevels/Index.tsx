@@ -13,6 +13,7 @@ import { Button } from '@/Components/ui/button';
 import { cn } from '@/lib/utils';
 import { ManagementStats } from '@/Components/ManagementIndex';
 import { LevelHeader } from '@/Pages/Admin/UserLevels/Partials/LevelChrome';
+import { flattenDirectory, LevelDragHandle, nestDirectory, useLevelDrag } from '@/lib/userLevelOrder';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
 import {
@@ -52,9 +53,13 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
     const [query, setQuery] = useState('');
     const [permissionFilter, setPermissionFilter] = useState<PermissionFilter>('all');
     const term = query.trim().toLowerCase();
+    const identity = levels.map((level) => `${level.uuid}:${level.children.map((child) => child.uuid).join(',')}`).join('|');
+    const levelDrag = useLevelDrag(flattenDirectory(levels), identity);
+    const ordered = useMemo(() => nestDirectory(levelDrag.rows), [levelDrag.rows]);
+    const dragEnabled = term === '' && permissionFilter === 'all';
     const totals = useMemo(() => {
-        const subcategories = levels.reduce((count, level) => count + level.children.length, 0);
-        const rows = levels.flatMap((level) => [level, ...level.children]);
+        const subcategories = ordered.reduce((count, level) => count + level.children.length, 0);
+        const rows = ordered.flatMap((level) => [level, ...level.children]);
 
         return {
             categories: levels.length,
@@ -67,10 +72,10 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
                 .filter((level) => level.permission_mode === 'override')
                 .reduce((count, level) => count + (level.granted_count ?? 0), 0),
         };
-    }, [levels]);
+    }, [ordered]);
     const visible = useMemo(
         () =>
-            levels.flatMap((level) => {
+            ordered.flatMap((level) => {
                 const children = level.children.filter((child) => matches(child, term, permissionFilter));
                 const self = matches(level, term, permissionFilter);
 
@@ -80,7 +85,7 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
 
                 return [{ ...level, children }];
             }),
-        [levels, permissionFilter, term],
+        [ordered, permissionFilter, term],
     );
 
     const confirmDelete = () => {
@@ -185,24 +190,69 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
                         </p>
                     ) : (
                         <div className="flex flex-col gap-4">
-                            {visible.map((level) => (
-                                <article key={level.uuid} className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-                                    <LevelCard level={level} onDelete={setDeleting} />
+                            {visible.map((level) => {
+                                const nesting = dragEnabled && levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "nest";
+                                const before = dragEnabled && levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "before";
+
+                                return (
+                                <article
+                                    key={level.uuid}
+                                    className={cn(
+                                        "overflow-hidden rounded-xl border border-border bg-card shadow-sm",
+                                        nesting && "border-emerald-600 bg-emerald-50 ring-2 ring-emerald-600 dark:bg-emerald-950/40",
+                                    )}
+                                >
+                                    <LevelCard
+                                        level={level}
+                                        before={before}
+                                        onDelete={setDeleting}
+                                        drag={dragEnabled ? levelDrag.handleProps(level.uuid) : undefined}
+                                        drop={dragEnabled ? levelDrag.rowProps(level.uuid) : undefined}
+                                    />
                                     {level.children.length > 0 && (
                                         <div className="border-t border-border bg-muted/20">
-                                            {level.children.map((child, index) => (
+                                            {level.children.map((child, index) => {
+                                                const childNesting = dragEnabled && levelDrag.over?.uuid === child.uuid && levelDrag.over.mode === "nest";
+                                                const childBefore = dragEnabled && levelDrag.over?.uuid === child.uuid && levelDrag.over.mode === "before";
+                                                const childDrop = dragEnabled ? levelDrag.rowProps(child.uuid) : undefined;
+
+                                                return (
                                                 <LevelCard
                                                     key={child.uuid}
                                                     level={child}
                                                     nested
                                                     last={index === level.children.length - 1}
+                                                    before={childBefore}
+                                                    nesting={childNesting}
                                                     onDelete={setDeleting}
+                                                    drag={dragEnabled ? levelDrag.handleProps(child.uuid) : undefined}
+                                                    drop={childDrop ? {
+                                                        ...childDrop,
+                                                        onDragOver: (event) => {
+                                                            event.stopPropagation();
+                                                            childDrop.onDragOver(event);
+                                                        },
+                                                        onDrop: (event) => {
+                                                            event.stopPropagation();
+                                                            childDrop.onDrop(event);
+                                                        },
+                                                    } : undefined}
                                                 />
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     )}
                                 </article>
-                            ))}
+                                );
+                            })}
+                            <div
+                                {...(dragEnabled ? levelDrag.endProps : {})}
+                                className={cn(
+                                    "h-2 rounded-full",
+                                    dragEnabled && levelDrag.dragging && "h-3 border border-dashed border-emerald-600/60",
+                                    levelDrag.over?.mode === "end" && "bg-emerald-600",
+                                )}
+                            />
                         </div>
                     )}
                 </div>
@@ -257,19 +307,36 @@ function LevelCard({
     level,
     nested = false,
     last = false,
+    before = false,
+    nesting = false,
     onDelete,
+    drag,
+    drop,
 }: {
     level: LevelRow;
     nested?: boolean;
     last?: boolean;
+    before?: boolean;
+    nesting?: boolean;
     onDelete: (level: LevelRow) => void;
+    drag?: ReturnType<ReturnType<typeof useLevelDrag>["handleProps"]>;
+    drop?: ReturnType<ReturnType<typeof useLevelDrag>["rowProps"]>;
 }) {
     const granted = level.granted_count ?? 0;
     const permissionLabel = level.permission_mode === 'default' ? 'Default' : level.permission_mode === 'override' ? 'Override' : 'No permissions';
 
     return (
-        <div className={cn('grid items-center gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_8.5rem_11rem_14.5rem]', nested && 'border-t border-border/70')}>
+        <div
+            {...drop}
+            className={cn(
+                'group relative grid items-center gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_8.5rem_11rem_14.5rem]',
+                nested && 'border-t border-border/70',
+                nesting && 'bg-emerald-50 ring-2 ring-inset ring-emerald-600 dark:bg-emerald-950/40',
+            )}
+        >
+            {before && <span className="absolute inset-x-4 top-0 z-10 h-0.5 rounded-full bg-emerald-600" />}
             <div className={cn('relative flex min-w-0 items-center gap-3', nested && 'pl-8')}>
+                {drag && <LevelDragHandle label={level.name} {...drag} />}
                 {nested && (
                     <>
                         <span

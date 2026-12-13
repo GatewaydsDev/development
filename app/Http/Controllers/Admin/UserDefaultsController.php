@@ -9,7 +9,6 @@ use App\Models\UserLevel;
 use App\Support\UserDefaults;
 use App\Support\UserViews;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -49,7 +48,7 @@ class UserDefaultsController extends Controller
     {
         $levels = UserLevel::dropdownChoices();
 
-        return $this->orderedLevels(collect($levels)->map(function (array $level): array {
+        return UserLevel::arrange(collect($levels)->map(function (array $level): array {
             $parentId = isset($level['parent_id']) && $level['parent_id'] !== null
                 ? (int) $level['parent_id']
                 : null;
@@ -58,44 +57,10 @@ class UserDefaultsController extends Controller
                 'id' => (int) $level['id'],
                 'name' => $level['name'],
                 'parent_id' => $parentId,
+                'sort_order' => (int) ($level['sort_order'] ?? 0),
                 'parent_name' => $level['parent_name'] ?? null,
                 'kind' => $parentId ? 'subcategory' : 'category',
             ];
         }));
-    }
-
-    /**
-     * @param  Collection<int, array<string, mixed>>  $levels
-     * @return list<array<string, mixed>>
-     */
-    private function orderedLevels(Collection $levels): array
-    {
-        $categories = $levels
-            ->filter(fn (array $level): bool => $level['parent_id'] === null)
-            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
-            ->values();
-        $children = $levels
-            ->filter(fn (array $level): bool => $level['parent_id'] !== null)
-            ->groupBy('parent_id');
-        $ordered = [];
-        $placed = [];
-
-        foreach ($categories as $category) {
-            $ordered[] = $category;
-            $placed[$category['id']] = true;
-
-            foreach ($children->get($category['id'], collect())->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE) as $child) {
-                $ordered[] = $child;
-                $placed[$child['id']] = true;
-            }
-        }
-
-        foreach ($levels->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE) as $level) {
-            if (! isset($placed[$level['id']])) {
-                $ordered[] = $level;
-            }
-        }
-
-        return array_values($ordered);
     }
 }

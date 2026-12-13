@@ -97,6 +97,7 @@ class UserLevel extends Model
         'uuid',
         'name',
         'parent_id',
+        'sort_order',
         'permissions',
         'mobile_permissions',
     ];
@@ -128,7 +129,71 @@ class UserLevel extends Model
 
     public function children(): HasMany
     {
-        return $this->hasMany(self::class, 'parent_id');
+        return $this->hasMany(self::class, 'parent_id')->orderBy('sort_order')->orderBy('name');
+    }
+
+    public static function nextSortOrder(?int $parentId, ?int $ignoreId = null): int
+    {
+        $query = static::query()->when(
+            $parentId === null,
+            fn ($query) => $query->whereNull('parent_id'),
+            fn ($query) => $query->where('parent_id', $parentId),
+        );
+
+        if ($ignoreId !== null) {
+            $query->whereKeyNot($ignoreId);
+        }
+
+        return ((int) $query->max('sort_order')) + 1;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $levels
+     * @return list<array<string, mixed>>
+     */
+    public static function arrange(\Illuminate\Support\Collection $levels): array
+    {
+        $categories = self::siblingSort($levels->filter(
+            fn (array $level): bool => ($level['parent_id'] ?? null) === null,
+        ));
+        $children = $levels
+            ->filter(fn (array $level): bool => ($level['parent_id'] ?? null) !== null)
+            ->groupBy('parent_id');
+        $ordered = [];
+        $placed = [];
+
+        foreach ($categories as $category) {
+            $ordered[] = $category;
+            $placed[$category['id']] = true;
+
+            foreach (self::siblingSort($children->get($category['id'], collect())) as $child) {
+                $ordered[] = $child;
+                $placed[$child['id']] = true;
+            }
+        }
+
+        foreach (self::siblingSort($levels) as $level) {
+            if (! isset($placed[$level['id']])) {
+                $ordered[] = $level;
+            }
+        }
+
+        return array_values($ordered);
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $levels
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    private static function siblingSort(\Illuminate\Support\Collection $levels): \Illuminate\Support\Collection
+    {
+        return $levels
+            ->sort(function (array $left, array $right): int {
+                $order = ((int) ($left['sort_order'] ?? 0)) <=> ((int) ($right['sort_order'] ?? 0));
+
+                return $order !== 0 ? $order : strnatcasecmp((string) $left['name'], (string) $right['name']);
+            })
+            ->values();
     }
 
     public function usesDefaultPermissions(): bool
@@ -210,6 +275,7 @@ class UserLevel extends Model
                 'name' => $level->name,
                 'parent_id' => $level->parent_id === null ? null : (int) $level->parent_id,
                 'parent_name' => $level->parent?->name,
+                'sort_order' => (int) ($level->sort_order ?? 0),
             ])
             ->values()
             ->all();

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\HasUuidRouteKey;
 use App\Notifications\ResetPasswordNotification;
 use App\Support\AccountPhone;
+use App\Support\ClientPortalAccess;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -508,8 +509,16 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return false;
         }
 
+        if ($permission === 'view-mailbox' && ClientPortalAccess::companyMaster($this)) {
+            return false;
+        }
+
         if (is_array($this->permission_overrides) && array_key_exists($permission, $this->permission_overrides)) {
             return (bool) $this->permission_overrides[$permission];
+        }
+
+        if ($permission === 'view-dashboard' && ClientPortalAccess::companyMaster($this)) {
+            return true;
         }
 
         return $this->level?->hasPermission($permission) ?? false;
@@ -544,6 +553,18 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
     public function hasMobilePermission(string $permission): bool
     {
         if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        if ($permission === 'view-mailbox' && ClientPortalAccess::companyMaster($this)) {
+            return false;
+        }
+
+        if ($permission === 'view-dashboard' && ClientPortalAccess::companyMaster($this)) {
+            if (is_array($this->mobile_permission_overrides) && array_key_exists($permission, $this->mobile_permission_overrides)) {
+                return (bool) $this->mobile_permission_overrides[$permission];
+            }
+
             return true;
         }
 

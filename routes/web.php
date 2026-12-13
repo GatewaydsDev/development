@@ -1527,6 +1527,8 @@ Route::middleware(['auth', 'prevent-back-history', 'can:manage-access'])
             ->name('access-control.index');
         Route::get('/access-control/permissions', [AccessControlController::class, 'edit'])
             ->name('access-control.edit');
+        Route::patch('/access-control/level-order', [AccessControlController::class, 'reorder'])
+            ->name('access-control.levels.order');
         Route::patch('/access-control/levels/{level}', [AccessControlController::class, 'rename'])
             ->name('access-control.levels.rename');
         Route::delete('/access-control/levels/{level}', [AccessControlController::class, 'destroy'])

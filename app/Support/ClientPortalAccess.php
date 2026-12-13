@@ -25,6 +25,14 @@ class ClientPortalAccess
         return (bool) $user->clientCompanies()->first()?->pivot->is_master;
     }
 
+    /**
+     * The company owner (Client Master), not an internal super administrator.
+     */
+    public static function companyMaster(User $user): bool
+    {
+        return self::canOpen($user) && self::isMaster($user);
+    }
+
     public static function canManageTeam(User $user): bool
     {
         return self::canOpen($user)
@@ -50,7 +58,7 @@ class ClientPortalAccess
             return Project::query()->where($granted);
         }
 
-        $query = Project::query()->where('client_company_id', $company->id);
+        $query = $company->linkedProjects();
 
         if ($company->pivot->is_master || $company->pivot->all_projects || $user->hasPermission('manage-client-team')) {
             return $query;

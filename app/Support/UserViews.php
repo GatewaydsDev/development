@@ -11,6 +11,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -372,16 +373,21 @@ class UserViews
             return null;
         }
 
+        $orders = Schema::hasColumn('user_levels', 'sort_order')
+            ? DB::table('user_levels')->pluck('sort_order', 'id')
+            : collect();
+
         return DB::table('user_level_options')
             ->orderBy('id')
             ->get()
-            ->map(function (object $row): UserLevel {
+            ->map(function (object $row) use ($orders): UserLevel {
                 $level = new UserLevel;
                 $level->forceFill([
                     'id' => (int) $row->id,
                     'uuid' => $row->uuid,
                     'name' => $row->name,
                     'parent_id' => isset($row->parent_id) && $row->parent_id !== null ? (int) $row->parent_id : null,
+                    'sort_order' => (int) ($orders[$row->id] ?? 0),
                     'permissions' => self::json($row->permissions) ?: null,
                     'mobile_permissions' => self::json($row->mobile_permissions) ?: null,
                 ]);

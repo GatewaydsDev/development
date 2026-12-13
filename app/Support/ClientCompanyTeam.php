@@ -145,7 +145,7 @@ class ClientCompanyTeam
     public static function remove(ClientCompany $company, User $member): void
     {
         DB::transaction(function () use ($company, $member): void {
-            $member->clientProjects()->detach($company->projects()->pluck('id')->all());
+            $member->clientProjects()->detach($company->linkedProjects()->pluck('id')->all());
             $company->users()->detach($member->id);
         });
     }
@@ -155,7 +155,7 @@ class ClientCompanyTeam
      */
     private static function syncProjects(ClientCompany $company, User $member, array $projectIds): void
     {
-        $companyProjectIds = $company->projects()->pluck('id');
+        $companyProjectIds = $company->linkedProjects()->pluck('id');
         $member->clientProjects()->detach($companyProjectIds->all());
         $member->clientProjects()->attach(
             $companyProjectIds->intersect($projectIds)->values()->all(),

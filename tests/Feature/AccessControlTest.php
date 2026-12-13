@@ -403,6 +403,54 @@ test('access control lists each subcategory under its category', function () {
             }));
 });
 
+test('a new permissions level can sit under a parent and starts with no access', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $parent = UserLevel::firstOrCreate(['name' => UserLevel::CLIENT]);
+    $child = UserLevel::create(['name' => 'Temporary Child', 'parent_id' => $parent->id]);
+
+    $response = $this->actingAs($superAdmin)
+        ->from(route('admin.access-control.edit'))
+        ->post(route('admin.access-control.levels.store'), [
+            'name' => 'Billing Contact',
+            'parent_uuid' => $parent->uuid,
+        ]);
+
+    $created = UserLevel::query()->where('name', 'Billing Contact')->firstOrFail();
+
+    $response->assertSessionHasNoErrors()
+        ->assertRedirect(route('admin.access-control.edit', ['level' => $created->uuid]));
+    $keys = array_keys(config('access.permissions', []));
+
+    expect($created->parent_id)->toBe($parent->id)
+        ->and(collect($keys)->filter(fn (string $key): bool => $created->hasPermission($key))->count())->toBe(0)
+        ->and(collect($keys)->filter(fn (string $key): bool => $created->hasMobilePermission($key))->count())->toBe(0);
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.access-control.edit', ['level' => $created->uuid]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('selectedLevelId', $created->id)
+            ->where('levels', function ($levels) use ($created, $parent): bool {
+                $rows = collect($levels);
+                $childIndex = $rows->search(fn (array $level): bool => $level['id'] === $created->id);
+                $siblings = $rows->filter(fn (array $level): bool => ($level['parent_id'] ?? null) === $parent->id);
+
+                return $childIndex !== false
+                    && $siblings->last()['id'] === $created->id
+                    && $levels[$childIndex]['kind'] === 'subcategory'
+                    && $levels[$childIndex]['parent_id'] === $parent->id;
+            }));
+
+    $this->actingAs($superAdmin)
+        ->from(route('admin.access-control.edit'))
+        ->post(route('admin.access-control.levels.store'), [
+            'name' => 'Nested Too Far',
+            'parent_uuid' => $child->uuid,
+        ])
+        ->assertSessionHasErrors('parent_uuid');
+});
+
 test('grant permissions lists each subcategory under its category', function () {
     $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
     $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
@@ -655,4 +703,95 @@ test('the presence middleware records each device separately', function () {
     $this->actingAs($user)->withHeaders(['X-Device-Type' => 'tablet'])->post(route('presence.ping'));
 
     expect(UserPresenceDevice::query()->where('user_id', $user->id)->pluck('device')->sort()->values()->all())->toBe(['mobile', 'tablet']);
+});
+
+test('a level can be nested, reordered, promoted, and kept out of an invalid parent', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $client = UserLevel::firstOrCreate(['name' => UserLevel::CLIENT]);
+    $manager = UserLevel::firstOrCreate(['name' => 'Client Project Manager']);
+    $manager->forceFill([
+        'parent_id' => null,
+        'sort_order' => 4,
+        'permissions' => ['view-projects' => true],
+    ])->save();
+
+    $payloadFor = function (?string $managerParent) use ($manager, $client): array {
+        $parents = UserLevel::query()->pluck('uuid', 'id');
+
+        return UserLevel::query()->orderBy('id')->get()->map(function (UserLevel $level) use ($manager, $client, $managerParent, $parents): array {
+            $parentUuid = $level->parent_id ? $parents[$level->parent_id] ?? null : null;
+
+            if ($level->uuid === $manager->uuid) {
+                $parentUuid = $managerParent;
+            }
+
+            return [
+                'uuid' => $level->uuid,
+                'parent_uuid' => $parentUuid,
+                'sort_order' => $level->uuid === $manager->uuid ? 2 : (int) $level->sort_order,
+            ];
+        })->all();
+    };
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $payloadFor($client->uuid)])
+        ->assertOk()
+        ->assertJsonPath('message', 'Level order saved.');
+
+    $manager->refresh();
+    expect($manager->parent_id)->toBe($client->id)
+        ->and((int) $manager->sort_order)->toBe(2)
+        ->and($manager->permissions)->toMatchArray(['view-projects' => true]);
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $payloadFor(null)])
+        ->assertOk();
+
+    expect($manager->fresh()->parent_id)->toBeNull()
+        ->and($manager->fresh()->permissions)->toMatchArray(['view-projects' => true]);
+
+    $nested = $payloadFor($client->uuid);
+    $underSuperAdmin = collect($nested)->map(function (array $row) use ($superAdminLevel, $client): array {
+        if ($row['uuid'] === $superAdminLevel->uuid) {
+            $row['parent_uuid'] = $client->uuid;
+        }
+
+        return $row;
+    })->all();
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $underSuperAdmin])
+        ->assertStatus(422)
+        ->assertJsonPath('message', 'Super Admin stays at the top level.');
+
+    expect($superAdminLevel->fresh()->parent_id)->toBeNull();
+
+    $cycle = collect($payloadFor($client->uuid))->map(function (array $row) use ($client, $manager): array {
+        if ($row['uuid'] === $client->uuid) {
+            $row['parent_uuid'] = $manager->uuid;
+        }
+
+        return $row;
+    })->all();
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $cycle])
+        ->assertStatus(422);
+
+    expect($client->fresh()->parent_id)->toBeNull();
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), [
+            'levels' => [[
+                'uuid' => $manager->uuid,
+                'parent_uuid' => null,
+                'sort_order' => 0,
+            ]],
+        ])
+        ->assertStatus(422);
+
+    $this->actingAs(User::factory()->create())
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $payloadFor(null)])
+        ->assertForbidden();
 });

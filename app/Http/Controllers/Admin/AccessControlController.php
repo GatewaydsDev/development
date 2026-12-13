@@ -7,8 +7,11 @@ use App\Models\UserLevel;
 use App\Support\PermissionRealtime;
 use App\Support\UserLevelAccess;
 use App\Support\UserViews;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -21,11 +24,12 @@ class AccessControlController extends Controller
 
         $records = UserViews::accessLevels()
             ?? UserLevel::query()->with('parent:id,name')->withCount('users')->get();
-        $levels = $this->orderedLevels($records->map(fn (UserLevel $level): array => [
+        $levels = UserLevel::arrange($records->map(fn (UserLevel $level): array => [
             'id' => $level->id,
             'uuid' => $level->uuid,
             'name' => $level->name,
             'parent_id' => $level->parent_id ? (int) $level->parent_id : null,
+            'sort_order' => (int) ($level->sort_order ?? 0),
             'parent_name' => $level->getAttribute('parent_name') ?: $level->parent?->name,
             'kind' => $level->parent_id ? 'subcategory' : 'category',
             'locked' => $level->isSuperAdminLevel(),
@@ -46,39 +50,96 @@ class AccessControlController extends Controller
         ]);
     }
 
-    /**
-     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $levels
-     * @return list<array<string, mixed>>
-     */
-    private function orderedLevels(\Illuminate\Support\Collection $levels): array
+    public function reorder(Request $request): JsonResponse
     {
-        $categories = $levels
-            ->filter(fn (array $level): bool => $level['parent_id'] === null)
-            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
-            ->values();
-        $children = $levels
-            ->filter(fn (array $level): bool => $level['parent_id'] !== null)
-            ->groupBy('parent_id');
-        $ordered = [];
-        $placed = [];
+        $validated = $request->validate([
+            'levels' => ['required', 'array'],
+            'levels.*.uuid' => ['required', 'uuid'],
+            'levels.*.parent_uuid' => ['nullable', 'uuid'],
+            'levels.*.sort_order' => ['required', 'integer', 'min:0', 'max:10000'],
+        ]);
 
-        foreach ($categories as $category) {
-            $ordered[] = $category;
-            $placed[$category['id']] = true;
+        $records = UserLevel::query()->get()->keyBy('uuid');
+        $submitted = collect($validated['levels']);
 
-            foreach ($children->get($category['id'], collect())->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE) as $child) {
-                $ordered[] = $child;
-                $placed[$child['id']] = true;
+        if ($submitted->pluck('uuid')->unique()->count() !== $records->count() || $submitted->count() !== $records->count()) {
+            return response()->json(['message' => 'Save the full list of levels.'], 422);
+        }
+
+        $parents = [];
+
+        foreach ($submitted as $row) {
+            $level = $records->get($row['uuid']);
+            $parentUuid = $row['parent_uuid'] ?? null;
+
+            if (! $level instanceof UserLevel) {
+                return response()->json(['message' => 'That level was not found.'], 422);
+            }
+
+            if ($parentUuid !== null && ! $records->has($parentUuid)) {
+                return response()->json(['message' => 'Choose a level that exists.'], 422);
+            }
+
+            if ($parentUuid === $row['uuid']) {
+                return response()->json(['message' => 'A level cannot sit under itself.'], 422);
+            }
+
+            if ($level->isSuperAdminLevel() && $parentUuid !== null) {
+                return response()->json(['message' => 'Super Admin stays at the top level.'], 422);
+            }
+
+            if ($parentUuid !== null && $records->get($parentUuid)?->isSuperAdminLevel()) {
+                return response()->json(['message' => 'Levels cannot sit under Super Admin.'], 422);
+            }
+
+            $parents[$row['uuid']] = $parentUuid;
+        }
+
+        foreach ($parents as $uuid => $parentUuid) {
+            $seen = [];
+            $cursor = $parentUuid;
+
+            while ($cursor !== null) {
+                if ($cursor === $uuid || isset($seen[$cursor])) {
+                    return response()->json(['message' => 'A level cannot sit under its own subcategory.'], 422);
+                }
+
+                $seen[$cursor] = true;
+                $cursor = $parents[$cursor] ?? null;
             }
         }
 
-        foreach ($levels->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE) as $level) {
-            if (! isset($placed[$level['id']])) {
-                $ordered[] = $level;
+        $childCounts = [];
+
+        foreach ($parents as $parentUuid) {
+            if ($parentUuid !== null) {
+                $childCounts[$parentUuid] = ($childCounts[$parentUuid] ?? 0) + 1;
             }
         }
 
-        return array_values($ordered);
+        foreach ($parents as $uuid => $parentUuid) {
+            if ($parentUuid !== null && ($childCounts[$uuid] ?? 0) > 0) {
+                return response()->json(['message' => 'Move its subcategories out before nesting this level.'], 422);
+            }
+        }
+
+        DB::transaction(function () use ($submitted, $records): void {
+            foreach ($submitted as $row) {
+                $level = $records->get($row['uuid']);
+                $parent = filled($row['parent_uuid'] ?? null) ? $records->get($row['parent_uuid']) : null;
+
+                if (! $level instanceof UserLevel) {
+                    continue;
+                }
+
+                $level->forceFill([
+                    'parent_id' => $parent?->id,
+                    'sort_order' => (int) $row['sort_order'],
+                ])->save();
+            }
+        });
+
+        return response()->json(['message' => 'Level order saved.']);
     }
 
     public function rename(Request $request, UserLevel $level): RedirectResponse
@@ -104,6 +165,10 @@ class AccessControlController extends Controller
     {
         if ($level->isSuperAdminLevel()) {
             return back()->with('error', 'Super Admin cannot be deleted.');
+        }
+
+        if ($level->children()->exists()) {
+            return back()->with('error', 'Delete the subcategories under this level first.');
         }
 
         if ($level->users()->exists()) {
@@ -150,6 +215,7 @@ class AccessControlController extends Controller
                 'uuid' => $level->uuid,
                 'name' => $level->name,
                 'parent_id' => $level->parent_id ? (int) $level->parent_id : null,
+                'sort_order' => (int) ($level->sort_order ?? 0),
                 'parent_name' => $level->getAttribute('parent_name') ?: $level->parent?->name,
                 'kind' => $level->parent_id ? 'subcategory' : 'category',
                 'locked' => $level->isSuperAdminLevel(),
@@ -171,7 +237,7 @@ class AccessControlController extends Controller
 
         return Inertia::render('Admin/AccessControl/Edit', [
             'permissions' => $permissions,
-            'levels' => $this->orderedLevels($levels),
+            'levels' => UserLevel::arrange($levels),
             'selectedLevelId' => $this->selectedLevelId($request) ?? (is_array($defaultLevel) ? $defaultLevel['id'] : null),
         ]);
     }
@@ -180,9 +246,22 @@ class AccessControlController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'parent_uuid' => ['nullable', 'string', Rule::exists(UserLevel::class, 'uuid')],
             'grant_mobile' => ['sometimes', 'boolean'],
             'permissions' => ['sometimes', 'array'],
         ]);
+
+        $parent = null;
+
+        if (filled($validated['parent_uuid'] ?? null)) {
+            $parent = UserLevel::query()->where('uuid', $validated['parent_uuid'])->first();
+
+            if (! $parent || $parent->parent_id !== null || $parent->isSuperAdminLevel()) {
+                throw ValidationException::withMessages([
+                    'parent_uuid' => 'Choose a top-level category for this level.',
+                ]);
+            }
+        }
 
         $website = UserLevelAccess::normalize($validated['permissions'] ?? []);
         $grantMobile = filter_var($validated['grant_mobile'] ?? true, FILTER_VALIDATE_BOOLEAN);
@@ -191,6 +270,10 @@ class AccessControlController extends Controller
             : array_map(static fn (): bool => false, $website);
 
         $level = UserLevelAccess::create($validated['name'], $website, $mobile);
+        $level->forceFill([
+            'parent_id' => $parent?->id,
+            'sort_order' => UserLevel::nextSortOrder($parent?->id, $level->id),
+        ])->save();
 
         if (str_contains(url()->previous(), '/access-control')) {
             return redirect()

@@ -45,6 +45,7 @@ import {
     ArchiveRestoreIcon,
     BriefcaseBusinessIcon,
     ChevronDownIcon,
+    ChevronRightIcon,
     CircleHelpIcon,
     CrownIcon,
     EditIcon,
@@ -832,21 +833,77 @@ const userTableColumns =
 const userColumnCell =
     'sticky left-0 z-10 flex min-w-0 items-center gap-3 self-stretch bg-card pl-4 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_40%,var(--card))]';
 const userColumnHead =
-    'absolute inset-y-0 left-0 z-10 flex items-center bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)]';
+    'absolute inset-y-0 left-0 z-10 flex items-center whitespace-nowrap bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)]';
 
-function ClientBranch({ index, count }: { index: number; count: number }) {
+function clientRoleLabel(role?: UserRow['client_role']): string | null {
+    if (role === 'master') {
+        return 'Master';
+    }
+
+    if (role === 'manager') {
+        return 'Manager';
+    }
+
+    if (role === 'viewer') {
+        return 'Viewer';
+    }
+
+    return null;
+}
+
+function companyTree(members: UserRow[]): { leads: UserRow[]; children: UserRow[] } {
+    const masters = members.filter((member) => member.client_role === 'master');
+    const managers = members.filter((member) => member.client_role === 'manager');
+    const viewers = members.filter((member) => member.client_role !== 'master' && member.client_role !== 'manager');
+
+    if (masters.length > 0) {
+        return { leads: masters, children: [...managers, ...viewers] };
+    }
+
+    if (managers.length > 0) {
+        return { leads: managers, children: viewers };
+    }
+
+    return { leads: viewers, children: [] };
+}
+
+function ClientBranch({
+    depth,
+    index,
+    count,
+    continues = false,
+}: {
+    depth: 1 | 2;
+    index: number;
+    count: number;
+    continues?: boolean;
+}) {
     const last = index === count - 1;
+    const stopCompany = depth === 1 ? last && !continues : last;
 
     return (
-        <span aria-hidden="true" className="relative w-6 shrink-0 self-stretch">
+        <span aria-hidden="true" className={`relative shrink-0 self-stretch ${depth === 2 || continues ? 'w-11' : 'w-6'}`}>
             <span
-                className="absolute left-2 w-px bg-emerald-600/70 dark:bg-emerald-400/70"
-                style={{
-                    top: '-1rem',
-                    bottom: last ? '50%' : 'calc(-1rem - 1px)',
-                }}
+                className="absolute left-2.5 w-0.5 bg-emerald-600 dark:bg-emerald-400"
+                style={{ top: 0, bottom: stopCompany ? '50%' : 0 }}
             />
-            <span className="absolute left-2 top-1/2 h-px w-3 bg-emerald-600/70 dark:bg-emerald-400/70" />
+            {depth === 2 ? (
+                <span
+                    className="absolute left-7 w-0.5 bg-emerald-600 dark:bg-emerald-400"
+                    style={{ top: 0, bottom: last ? '50%' : 0 }}
+                />
+            ) : null}
+            {depth === 1 && continues ? (
+                <span className="absolute bottom-0 left-7 top-1/2 w-0.5 bg-emerald-600 dark:bg-emerald-400" />
+            ) : null}
+            <span
+                className="absolute top-1/2 h-0.5 bg-emerald-600 dark:bg-emerald-400"
+                style={{ left: depth === 2 ? '1.75rem' : '0.625rem', width: depth === 2 ? '0.9rem' : '0.75rem' }}
+            />
+            <span
+                className="absolute top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-emerald-600 dark:bg-emerald-400"
+                style={{ left: depth === 2 ? 'calc(1.75rem + 0.9rem - 3px)' : 'calc(0.625rem + 0.75rem - 3px)' }}
+            />
         </span>
     );
 }
@@ -868,7 +925,12 @@ export default function Index({
     const canImpersonate = Boolean(auth.can?.impersonateUsers);
     const isSuperAdminUser = Boolean(canArchiveUsers);
     const [search, setSearch] = useState(filters.search ?? '');
-    const [openGroups, setOpenGroups] = useState<string[]>([]);
+    const groupKey = clientGroups.map((group) => group.uuid).join('|');
+    const [openGroups, setOpenGroups] = useState<string[]>(() => clientGroups.map((group) => group.uuid));
+
+    useEffect(() => {
+        setOpenGroups(groupKey === '' ? [] : groupKey.split('|'));
+    }, [groupKey]);
     const [archiveTarget, setArchiveTarget] = useState<UserRow | null>(null);
     const [impersonationTarget, setImpersonationTarget] =
         useState<UserRow | null>(null);
@@ -976,13 +1038,23 @@ export default function Index({
         );
     };
 
-    const renderUser = (user: UserRow, branch?: { index: number; count: number }) => (
+    const renderUser = (
+        user: UserRow,
+        branch?: { depth: 1 | 2; index: number; count: number; continues?: boolean },
+    ) => (
                                         <div
                                             key={user.id}
                                             className={`group grid items-center gap-4 border-b border-border py-4 pr-4 transition-colors last:border-b-0 hover:bg-muted/40 ${userTableColumns}`}
                                         >
-                                            <div className={userColumnCell} data-user-column>
-                                                {branch && <ClientBranch index={branch.index} count={branch.count} />}
+                                            <div className={`${userColumnCell} ${branch ? 'border-l-4 border-emerald-600 dark:border-emerald-400' : ''}`} data-user-column>
+                                                {branch && (
+                                                    <ClientBranch
+                                                        depth={branch.depth}
+                                                        index={branch.index}
+                                                        count={branch.count}
+                                                        continues={branch.continues}
+                                                    />
+                                                )}
                                                 <span
                                                     className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${avatarTone(user.id)}`}
                                                     aria-hidden="true"
@@ -990,9 +1062,7 @@ export default function Index({
                                                     {initials(user.name)}
                                                 </span>
                                                 <div className="min-w-0">
-                                                    <p className="truncate font-semibold text-foreground">
-                                                        {user.name}
-                                                    </p>
+                                                    <p className="min-w-0 truncate font-semibold text-foreground">{user.name}</p>
                                                     <p className="truncate text-xs text-muted-foreground">
                                                         {user.job_title ?? 'No job title'}
                                                     </p>
@@ -1034,9 +1104,13 @@ export default function Index({
                                             </div>
                                             <div className="min-w-0">
                                                 <div className="flex flex-wrap gap-1">
-<UserLevelBadge name={user.level?.name} />
-{user.client_role === 'master' && <Badge>Master</Badge>}
-</div>
+                                                    <UserLevelBadge name={user.level?.name} />
+                                                    {clientRoleLabel(user.client_role) && (
+                                                        <Badge variant={user.client_role === 'viewer' ? 'outline' : 'secondary'}>
+                                                            {clientRoleLabel(user.client_role)}
+                                                        </Badge>
+                                                    )}
+                                                </div>
                                             </div>
                                             <div className="flex min-w-0 flex-col items-start gap-1">
                                                 <UserStatusControl user={user} />
@@ -1159,8 +1233,19 @@ export default function Index({
             current.includes(uuid) ? current.filter((id) => id !== uuid) : [...current, uuid],
         );
 
+    const addUserButton = canCreateUsers ? (
+        <Button asChild variant="create">
+            <Link href={route('admin.users.create')}>
+                <UserPlusIcon className="size-4" />
+                Add new
+            </Link>
+        </Button>
+    ) : null;
+
     return (
         <AuthenticatedLayout
+            stickyTitle="User management"
+            stickyActions={addUserButton}
             header={
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -1176,14 +1261,7 @@ export default function Index({
                             User management
                         </h2>
                     </div>
-                    {canCreateUsers && (
-                        <Button asChild variant="create">
-                            <Link href={route('admin.users.create')}>
-                                <UserPlusIcon className="size-4" />
-                                Add new
-                            </Link>
-                        </Button>
-                    )}
+                    {addUserButton}
                 </div>
             }
         >
@@ -1310,7 +1388,7 @@ export default function Index({
                                                             width: tableHeader.contentWidth || undefined,
                                                         }}
                                                     >
-                                                        <div className="invisible pl-4">User</div>
+                                                        <div className="invisible whitespace-nowrap pl-4">User changes</div>
                                                         <div>Contact</div>
                                                         <div>Company</div>
                                                         <div>Level</div>
@@ -1321,7 +1399,7 @@ export default function Index({
                                                         <div className="text-right">Actions</div>
                                                     </div>
                                                     <div className={userColumnHead} style={{ width: tableHeader.userWidth }}>
-                                                        User
+                                                        User changes
                                                     </div>
                                                 </div>
                                             </div>
@@ -1334,8 +1412,9 @@ export default function Index({
                                 <div className="w-full min-w-[72rem] sm:min-w-[96rem] md:min-w-[108rem] lg:min-w-[119rem]">
 
                                 {clientGroups.map((group) => {
-                                    const open = openGroups.includes(group.uuid) || search.trim() !== '';
-                                    const master = group.members.find((member) => member.client_role === 'master');
+                                    const open = openGroups.includes(group.uuid);
+                                    const { leads, children } = companyTree(group.members);
+                                    const master = leads.find((member) => member.client_role === 'master');
 
                                     return (
                                         <div key={group.uuid} className="min-w-full border-b border-border">
@@ -1343,28 +1422,49 @@ export default function Index({
                                                 type="button"
                                                 onClick={() => toggleGroup(group.uuid)}
                                                 aria-expanded={open}
-                                                className="sticky left-0 z-20 flex items-center justify-between gap-3 bg-[color-mix(in_oklch,var(--muted)_30%,var(--card))] px-4 py-4 text-left transition-colors hover:bg-[color-mix(in_oklch,var(--muted)_50%,var(--card))]"
+                                                className="relative sticky left-0 z-20 flex items-center justify-between gap-3 border-l-4 border-emerald-600 bg-emerald-50/80 px-4 py-4 text-left transition-colors hover:bg-emerald-50 dark:border-emerald-400 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50"
                                                 style={tableHeader.viewWidth > 0 ? { width: tableHeader.viewWidth } : undefined}
                                             >
+                                                {open && (
+                                                    <span aria-hidden="true" className="absolute bottom-0 left-[26px] h-1/2 w-0.5 bg-emerald-600 dark:bg-emerald-400" />
+                                                )}
                                                 <span className="flex min-w-0 items-center gap-3">
+                                                    <span className="w-6 shrink-0" aria-hidden="true" />
                                                     <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
                                                         <BuildingIcon className="size-5" />
                                                     </span>
                                                     <span className="min-w-0">
                                                         <span className="block truncate font-semibold text-foreground">{group.name}</span>
-                                                        <span className="block truncate text-xs text-muted-foreground">
-                                                            Client company · {group.members.length} user{group.members.length === 1 ? '' : 's'}
-                                                            {master ? ` · Master: ${master.name}` : ''}
+                                                        <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                                                            <Badge className="bg-emerald-700 text-white hover:bg-emerald-700 dark:bg-emerald-600">
+                                                                {group.members.length} {group.members.length === 1 ? 'user' : 'users'}
+                                                            </Badge>
+                                                            {children.length > 0 && (
+                                                                <Badge variant="outline" className="border-emerald-600 text-emerald-800 dark:border-emerald-400 dark:text-emerald-200">
+                                                                    {children.length} {children.length === 1 ? 'sub-user' : 'sub-users'}
+                                                                </Badge>
+                                                            )}
+                                                            {master && (
+                                                                <span className="truncate text-xs text-muted-foreground">Master {master.name}</span>
+                                                            )}
                                                         </span>
                                                     </span>
                                                 </span>
-                                                <ChevronDownIcon className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
+                                                <ChevronRightIcon className={`size-4 shrink-0 text-emerald-700 transition-transform dark:text-emerald-300 ${open ? 'rotate-90' : ''}`} />
                                             </button>
                                             {open && (
-                                                <div className="border-t border-border bg-muted/10">
-                                                    {group.members.map((member, index) =>
-                                                        renderUser(member, { index, count: group.members.length }),
-                                                    )}
+                                                <div className="bg-emerald-50/30 dark:bg-emerald-950/10">
+                                                    {leads.map((member, index) => renderUser(member, {
+                                                        depth: 1,
+                                                        index,
+                                                        count: leads.length,
+                                                        continues: index === leads.length - 1 && children.length > 0,
+                                                    }))}
+                                                    {children.map((member, index) => renderUser(member, {
+                                                        depth: 2,
+                                                        index,
+                                                        count: children.length,
+                                                    }))}
                                                 </div>
                                             )}
                                         </div>

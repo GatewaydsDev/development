@@ -248,6 +248,7 @@ export default function DashboardSidebar({
             : [],
     );
     const clientManagerNav = Boolean(page.props.auth.clientManagerNav);
+    const companyMaster = Boolean(page.props.auth.companyMaster);
     const [openGroups, setOpenGroups] = useState<string[]>(
         clientManagerNav ? ['Overview', 'Projects', 'Team', 'Account'] : ['Overview'],
     );
@@ -929,7 +930,7 @@ export default function DashboardSidebar({
                       },
                   ],
               },
-              ...staffGroups.filter((group) => group.label !== 'Overview' && group.label !== 'Account'),
+              ...staffGroups.filter((group) => group.label !== 'Overview' && group.label !== 'Account' && !(companyMaster && group.label === 'Email')),
           ].filter((group) => group.items.length > 0)
         : staffGroups;
 

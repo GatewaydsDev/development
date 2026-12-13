@@ -124,6 +124,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
                 'clientManagerNav' => $request->user() instanceof User && $request->user()->usesClientManagerMenu(),
+                'companyMaster' => $request->user() instanceof User && ClientPortalAccess::companyMaster($request->user()),
                 'permissionsRevision' => $request->user() instanceof User
                     ? $request->user()->permissionsRevision()
                     : null,

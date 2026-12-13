@@ -1,12 +1,23 @@
 import FormActionFab from "@/Components/FormActionFab";
+import InputError from "@/Components/InputError";
 import { Badge } from "@/Components/ui/badge";
 import { Button } from "@/Components/ui/button";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/Components/ui/dialog";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
+import { LevelDragHandle, useLevelDrag } from "@/lib/userLevelOrder";
 import { cn } from "@/lib/utils";
 import { Head, Link, useForm } from "@inertiajs/react";
 import {
     GlobeIcon,
     LockIcon,
+    PlusIcon,
     ShieldCheckIcon,
     SmartphoneIcon,
 } from "lucide-react";
@@ -119,7 +130,37 @@ export default function Edit({
     const [activeId, setActiveId] = useState(
         selectedLevelId ?? levels[0]?.id ?? null,
     );
+    const [createOpen, setCreateOpen] = useState(false);
+    const createForm = useForm({ name: "", parent_uuid: "" });
+    const parents = levels.filter((level) => level.parent_id == null && !level.locked);
     const active = levels.find((level) => level.id === activeId) ?? null;
+    const levelKey = levels.map((level) => level.id).join(",");
+    const levelIdentity = levels.map((level) => `${level.uuid}:${level.parent_id ?? ""}`).join("|");
+    const levelDrag = useLevelDrag(levels, levelIdentity);
+    const levelsReady = useRef(false);
+
+    useEffect(() => {
+        if (selectedLevelId) {
+            setActiveId(selectedLevelId);
+        }
+    }, [selectedLevelId]);
+
+    useEffect(() => {
+        if (!levelsReady.current) {
+            levelsReady.current = true;
+
+            return;
+        }
+
+        setData({
+            levels: Object.fromEntries(
+                levels.map((level) => [level.id, level.permissions]),
+            ),
+            mobile_levels: Object.fromEntries(
+                levels.map((level) => [level.id, level.mobile_permissions]),
+            ),
+        });
+    }, [levelKey]);
 
     const groups = useMemo(
         () =>
@@ -295,6 +336,22 @@ export default function Edit({
         patch(route("admin.access-control.update"));
     };
 
+    const openCreate = (parentUuid = "") => {
+        createForm.setData({ name: "", parent_uuid: parentUuid });
+        createForm.clearErrors();
+        setCreateOpen(true);
+    };
+
+    const submitCreate: FormEventHandler = (event) => {
+        event.preventDefault();
+        createForm.post(route("admin.access-control.levels.store"), {
+            onSuccess: () => {
+                setCreateOpen(false);
+                createForm.reset();
+            },
+        });
+    };
+
     return (
         <AuthenticatedLayout
             header={
@@ -331,21 +388,30 @@ export default function Edit({
                     saveLabel="Save permissions"
                     disabled={processing}
                 />
-                <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
-                    <aside className="flex flex-col gap-2 lg:sticky lg:top-20 lg:self-start">
+                <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+                    <aside className="flex max-h-[70vh] flex-col gap-2 lg:sticky lg:top-24 lg:max-h-[calc(100vh-8rem)] lg:self-start">
                         <p className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                             User levels
                         </p>
-                        <div className="flex gap-2 overflow-x-auto lg:flex-col">
-                            {levels.map((level, index) => {
+                        <Button type="button" variant="outline" size="sm" onClick={() => openCreate()}>
+                            <PlusIcon data-icon="inline-start" />
+                            Add level
+                        </Button>
+                        <div className="flex min-h-0 gap-2 overflow-x-auto lg:flex-1 lg:flex-col lg:overflow-y-auto lg:pr-1">
+                            {levelDrag.rows.map((level, index) => {
                                 const nested = level.kind === "subcategory";
-                                const previous = levels[index - 1];
-                                const next = levels[index + 1];
+                                const previous = levelDrag.rows[index - 1];
+                                const next = levelDrag.rows[index + 1];
                                 const first = nested && previous?.kind !== "subcategory";
                                 const last = nested && next?.parent_id !== level.parent_id;
+                                const nesting = levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "nest";
+                                const before = levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "before";
 
                                 return (
-                                <div key={level.id} className="relative shrink-0 lg:shrink">
+                                <div key={level.id} className="group relative shrink-0 lg:shrink" {...levelDrag.rowProps(level.uuid)}>
+                                    {before && (
+                                        <span className="absolute inset-x-2 top-0 z-10 h-0.5 rounded-full bg-emerald-600" />
+                                    )}
                                     {nested && (
                                         <>
                                             <span
@@ -358,31 +424,53 @@ export default function Edit({
                                             <span className="absolute left-2 top-1/2 hidden h-px w-3 bg-emerald-600/80 lg:block" />
                                         </>
                                     )}
+                                    <div className={cn("flex items-stretch gap-1", nested && "lg:ml-5")}>
+                                    <LevelDragHandle label={level.name} {...levelDrag.handleProps(level.uuid)} />
                                     <button
                                         type="button"
                                         onClick={() => setActiveId(level.id)}
                                         className={cn(
-                                            "flex w-full shrink-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left text-sm transition",
-                                            nested && "lg:ml-5 lg:w-[calc(100%-1.25rem)]",
-                                            level.id === activeId
+                                            "flex min-w-0 flex-1 shrink-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left text-sm transition",
+                                            nesting && "border-emerald-600 bg-emerald-50 ring-2 ring-emerald-600 dark:bg-emerald-950/50",
+                                            !nesting && level.id === activeId
                                                 ? "border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100"
-                                                : "border-border bg-card hover:bg-muted/50",
+                                                : !nesting && "border-border bg-card hover:bg-muted/50",
                                         )}
                                     >
-                                        <span className="flex items-center gap-2 font-medium">
-                                            {level.name}
+                                        <span className="flex min-w-0 items-center gap-2 font-medium">
+                                            <span className="truncate">{level.name}</span>
                                             {level.locked && (
-                                                <LockIcon className="size-3.5 text-muted-foreground" />
+                                                <LockIcon className="size-3.5 shrink-0 text-muted-foreground" />
                                             )}
                                         </span>
-                                        <span className="text-xs text-muted-foreground">
+                                        <span className="shrink-0 text-xs text-muted-foreground">
                                             {countFor(level, "web")}/
                                             {permissions.length}
                                         </span>
                                     </button>
+                                    {!nested && !level.locked && (
+                                        <button
+                                            type="button"
+                                            aria-label={`Add a level under ${level.name}`}
+                                            title={`Add under ${level.name}`}
+                                            onClick={() => openCreate(level.uuid)}
+                                            className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                                        >
+                                            <PlusIcon className="size-4" />
+                                        </button>
+                                    )}
+                                    </div>
                                 </div>
                                 );
                             })}
+                            <div
+                                {...levelDrag.endProps}
+                                className={cn(
+                                    "h-2 shrink-0 rounded-full",
+                                    levelDrag.dragging && "h-3 border border-dashed border-emerald-600/60",
+                                    levelDrag.over?.mode === "end" && "bg-emerald-600",
+                                )}
+                            />
                         </div>
                         <Button variant="outline" size="sm" asChild>
                             <Link href={route("admin.access-control.index")}>
@@ -684,6 +772,62 @@ export default function Edit({
                     )}
                 </div>
             </form>
+            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+                <DialogContent>
+                    <form onSubmit={submitCreate} className="flex flex-col gap-4">
+                        <DialogHeader>
+                            <DialogTitle>Add user level</DialogTitle>
+                            <DialogDescription>
+                                New levels start with no website or mobile permissions. Choose a parent to list this level under that category.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="flex flex-col gap-2">
+                            <label className="text-sm font-medium text-foreground" htmlFor="level-name">
+                                Name
+                            </label>
+                            <input
+                                id="level-name"
+                                autoFocus
+                                value={createForm.data.name}
+                                onChange={(event) => createForm.setData("name", event.target.value)}
+                                placeholder="e.g. Estimator"
+                                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm focus:border-ring focus:ring-ring"
+                            />
+                            <InputError message={createForm.errors.name} />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                            <label className="text-sm font-medium text-foreground" htmlFor="level-parent">
+                                Parent category / level
+                            </label>
+                            <select
+                                id="level-parent"
+                                value={createForm.data.parent_uuid}
+                                onChange={(event) => createForm.setData("parent_uuid", event.target.value)}
+                                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm focus:border-ring focus:ring-ring"
+                            >
+                                <option value="">None (Top-Level)</option>
+                                {parents.map((level) => (
+                                    <option key={level.uuid} value={level.uuid}>
+                                        {level.name}
+                                    </option>
+                                ))}
+                            </select>
+                            <InputError message={createForm.errors.parent_uuid} />
+                        </div>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={createForm.processing || createForm.data.name.trim().length < 2}
+                            >
+                                Create level
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
         </AuthenticatedLayout>
     );
 }

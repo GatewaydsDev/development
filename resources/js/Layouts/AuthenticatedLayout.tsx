@@ -584,7 +584,7 @@ export default function Authenticated({
                                     </span>
                                 </Link>
                             )}
-                            <UnreadMailButton />
+                            {auth.companyMaster ? null : <UnreadMailButton />}
                             <PushNotificationButton />
                                                         <RevisionAssignmentsMenu />
 
@@ -712,7 +712,7 @@ export default function Authenticated({
                                 <ZapIcon data-icon="inline-start" />
                             </Button>
                             <div id="mobile-chat-nav-slot" className="contents" />
-                            <UnreadMailButton />
+                            {auth.companyMaster ? null : <UnreadMailButton />}
                             <RevisionAssignmentsMenu />
                             <button
                                 type="button"

@@ -11,7 +11,7 @@ import {
 } from '@/Components/ui/card';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, router, useForm } from '@inertiajs/react';
-import { Trash2Icon, UserPlusIcon, UsersIcon } from 'lucide-react';
+import { CalendarCheckIcon, CameraIcon, HardHatIcon, Trash2Icon, UserPlusIcon, UsersIcon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 type Member = {
@@ -28,11 +28,52 @@ type Member = {
 
 type Project = { uuid: string; project_number: string | null; name: string };
 
+type Person = { name: string; role: string };
+
+type Schedule = {
+    project: string | null;
+    starts_on: string | null;
+    ends_on: string | null;
+    status_label: string;
+    people: Person[];
+};
+
+type Attendance = {
+    name: string;
+    project: string | null;
+    date: string;
+    status: string;
+};
+
+type ProgressPhoto = {
+    uuid: string;
+    caption: string | null;
+    task: string | null;
+    work_date: string | null;
+};
+
+type Progress = {
+    project: string;
+    uuid: string;
+    overall_progress: number | null;
+    tasks_done: number;
+    tasks_total: number;
+    tasks: Array<{ title: string; status_label: string; progress: number }>;
+    photos: ProgressPhoto[];
+};
+
+type FieldWork = {
+    schedules: Schedule[];
+    attendance: Attendance[];
+    progress: Progress[];
+};
+
 type Props = {
     company: string;
     isMaster: boolean;
     members: Member[];
     projects: Project[];
+    fieldWork?: FieldWork | null;
 };
 
 const selectClass =
@@ -78,6 +119,126 @@ function ProjectPicker({
                 </div>
             )}
         </div>
+    );
+}
+
+function FieldWorkPanels({ work }: { work: FieldWork }) {
+    return (
+        <>
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                        <HardHatIcon className="size-5 text-muted-foreground" />
+                        Work schedule and crew
+                    </CardTitle>
+                    <CardDescription>
+                        People assigned to this company’s projects, including the project manager. Only names are shown.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent>
+                    {work.schedules.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">No work schedule yet.</p>
+                    ) : (
+                        <div className="flex flex-col gap-3">
+                            {work.schedules.map((schedule) => (
+                                <div key={`${schedule.project}-${schedule.starts_on}-${schedule.ends_on}`} className="rounded-lg border border-border p-3">
+                                    <p className="font-medium text-foreground">
+                                        {schedule.project || 'Project'}
+                                        <span className="ml-2 text-sm font-normal text-muted-foreground">
+                                            {schedule.status_label}
+                                            {schedule.starts_on ? ` · ${schedule.starts_on}` : ''}
+                                            {schedule.ends_on ? ` to ${schedule.ends_on}` : ''}
+                                        </span>
+                                    </p>
+                                    {schedule.people.length === 0 ? (
+                                        <p className="mt-2 text-sm text-muted-foreground">No one is assigned.</p>
+                                    ) : (
+                                        <ul className="mt-2 flex flex-wrap gap-2">
+                                            {schedule.people.map((person) => (
+                                                <li key={`${person.role}-${person.name}`} className="rounded-full border border-border px-2.5 py-1 text-sm">
+                                                    {person.name}
+                                                    <span className="text-muted-foreground"> · {person.role}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </CardContent>
+            </Card>
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                        <CalendarCheckIcon className="size-5 text-muted-foreground" />
+                        Job attendance
+                    </CardTitle>
+                    <CardDescription>Who checked in on the company’s jobs, and who was scheduled today but has not.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    {work.attendance.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">No attendance recorded yet.</p>
+                    ) : (
+                        <ul className="divide-y divide-border">
+                            {work.attendance.map((row) => (
+                                <li key={`${row.date}-${row.project}-${row.name}-${row.status}`} className="flex items-center justify-between gap-3 py-2 text-sm">
+                                    <span className="min-w-0">
+                                        <span className="font-medium">{row.name}</span>
+                                        <span className="text-muted-foreground"> · {row.project || 'Project'} · {row.date}</span>
+                                    </span>
+                                    <span className={row.status === 'Present' ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground'}>{row.status}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </CardContent>
+            </Card>
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                        <CameraIcon className="size-5 text-muted-foreground" />
+                        Work progress
+                    </CardTitle>
+                    <CardDescription>Progress on the company’s projects, with the photos taken on site.</CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-5">
+                    {work.progress.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">No progress has been recorded yet.</p>
+                    ) : work.progress.map((job) => (
+                        <div key={job.uuid} className="flex flex-col gap-3">
+                            <div>
+                                <p className="font-medium">{job.project}</p>
+                                <p className="text-sm text-muted-foreground">
+                                    {job.overall_progress === null ? 'No tasks yet' : `${job.overall_progress}% complete`}
+                                    {` · ${job.tasks_done} of ${job.tasks_total} done`}
+                                </p>
+                            </div>
+                            {job.tasks.length > 0 ? (
+                                <ul className="flex flex-col gap-1 text-sm">
+                                    {job.tasks.map((task) => (
+                                        <li key={`${job.uuid}-${task.title}`} className="flex items-center justify-between gap-3">
+                                            <span className="min-w-0 truncate">{task.title}</span>
+                                            <span className="shrink-0 text-muted-foreground">{task.status_label} · {task.progress}%</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : null}
+                            {job.photos.length > 0 ? (
+                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                                    {job.photos.map((photo) => (
+                                        <a key={photo.uuid} href={route('portal.photos.show', photo.uuid)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-border">
+                                            <img src={route('portal.photos.show', photo.uuid)} alt={photo.caption ?? photo.task ?? 'Job photo'} className="aspect-square w-full object-cover" />
+                                            <span className="block p-2 text-xs text-muted-foreground">{photo.task ?? 'Photo'}{photo.work_date ? ` · ${photo.work_date}` : ''}</span>
+                                        </a>
+                                    ))}
+                                </div>
+                            ) : null}
+                        </div>
+                    ))}
+                </CardContent>
+            </Card>
+        </>
     );
 }
 
@@ -165,7 +326,7 @@ function MemberRow({ member, projects, isMaster }: { member: Member; projects: P
     );
 }
 
-export default function Team({ company, isMaster, members, projects }: Props) {
+export default function Team({ company, isMaster, members, projects, fieldWork = null }: Props) {
     const form = useForm({
         name: '',
         email: '',
@@ -264,6 +425,7 @@ export default function Team({ company, isMaster, members, projects }: Props) {
                         </form>
                     </CardContent>
                 </Card>
+                {fieldWork ? <FieldWorkPanels work={fieldWork} /> : null}
             </div>
         </AuthenticatedLayout>
     );

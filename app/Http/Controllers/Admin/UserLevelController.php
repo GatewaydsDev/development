@@ -22,7 +22,7 @@ class UserLevelController extends Controller
         $this->authorizeSuperAdmin($request);
 
         return Inertia::render('Admin/UserLevels/Index', [
-            'levels' => $this->applyModes(UserViews::levelDirectory() ?? $this->eloquentDirectory()),
+            'levels' => $this->sortDirectory($this->applyModes(UserViews::levelDirectory() ?? $this->eloquentDirectory())),
         ]);
     }
 
@@ -39,7 +39,9 @@ class UserLevelController extends Controller
 
         $level = new UserLevel;
         $attributes = $this->validatedLevel($request, $level);
-        $level->fill($attributes)->save();
+        $level->fill($attributes);
+        $level->sort_order = UserLevel::nextSortOrder($level->parent_id);
+        $level->save();
 
         $message = $level->parent_id !== null && $request->input('return_to') === $level->parent?->uuid
             ? 'Subcategory added.'
@@ -104,7 +106,14 @@ class UserLevelController extends Controller
         $this->authorizeSuperAdmin($request);
         abort_if($level->isSuperAdminLevel(), 403);
 
-        $level->fill($this->validatedLevel($request, $level))->save();
+        $previousParent = $level->parent_id;
+        $level->fill($this->validatedLevel($request, $level));
+
+        if ((int) ($previousParent ?? 0) !== (int) ($level->parent_id ?? 0)) {
+            $level->sort_order = UserLevel::nextSortOrder($level->parent_id, $level->id);
+        }
+
+        $level->save();
 
         if ($level->wasChanged(['permissions', 'mobile_permissions'])) {
             PermissionRealtime::publishLevel($level);
@@ -347,14 +356,42 @@ class UserLevelController extends Controller
     }
 
     /**
+     * @param  list<array<string, mixed>>  $levels
+     * @return list<array<string, mixed>>
+     */
+    private function sortDirectory(array $levels): array
+    {
+        $order = UserLevel::query()->pluck('sort_order', 'uuid');
+        $sort = function (array $rows) use ($order): array {
+            return collect($rows)
+                ->sort(function (array $left, array $right) use ($order): int {
+                    $rank = ((int) ($order[$left['uuid']] ?? 0)) <=> ((int) ($order[$right['uuid']] ?? 0));
+
+                    return $rank !== 0 ? $rank : strnatcasecmp((string) $left['name'], (string) $right['name']);
+                })
+                ->values()
+                ->all();
+        };
+
+        return collect($sort($levels))
+            ->map(function (array $level) use ($sort): array {
+                $level['children'] = $sort($level['children'] ?? []);
+
+                return $level;
+            })
+            ->all();
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function eloquentDirectory(): array
     {
         return UserLevel::query()
-            ->with(['children' => fn ($query) => $query->withCount('users')->orderBy('name'), 'parent:id,uuid,name'])
+            ->with(['children' => fn ($query) => $query->withCount('users')->orderBy('sort_order')->orderBy('name'), 'parent:id,uuid,name'])
             ->withCount('users')
             ->whereNull('parent_id')
+            ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
             ->map(fn (UserLevel $level): array => $this->summary($level))

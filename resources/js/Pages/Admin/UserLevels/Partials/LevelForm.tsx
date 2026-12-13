@@ -146,24 +146,29 @@ export default function LevelForm({
                             />
                         </div>
                         <InputError message={form.errors.kind} />
-                        {form.data.kind === 'subcategory' && (
-                            <label className="flex max-w-xl flex-col gap-1.5 text-sm font-medium text-foreground">
-                                Category
-                                <select
-                                    value={form.data.parent_uuid}
-                                    onChange={(event) => form.setData('parent_uuid', event.target.value)}
-                                    className="h-11 rounded-md border border-border bg-background px-3 text-sm font-normal"
-                                >
-                                    <option value="">Select a category</option>
-                                    {categories.map((category) => (
-                                        <option key={category.uuid} value={category.uuid}>
-                                            {category.name}
-                                        </option>
-                                    ))}
-                                </select>
-                                <InputError message={form.errors.parent_uuid} />
-                            </label>
-                        )}
+                        <label className="flex max-w-xl flex-col gap-1.5 text-sm font-medium text-foreground">
+                            Parent category / level
+                            <select
+                                value={form.data.kind === 'subcategory' ? form.data.parent_uuid : ''}
+                                onChange={(event) => {
+                                    const parentUuid = event.target.value;
+                                    form.setData({
+                                        ...form.data,
+                                        kind: parentUuid === '' ? 'category' : 'subcategory',
+                                        parent_uuid: parentUuid,
+                                    });
+                                }}
+                                className="h-11 rounded-md border border-border bg-background px-3 text-sm font-normal"
+                            >
+                                <option value="">None (Top-Level)</option>
+                                {categories.map((category) => (
+                                    <option key={category.uuid} value={category.uuid}>
+                                        {category.name}
+                                    </option>
+                                ))}
+                            </select>
+                            <InputError message={form.errors.parent_uuid} />
+                        </label>
                     </FormSection>
                     {level?.uuid && level.kind === 'category' && (
                         <SubcategorySection

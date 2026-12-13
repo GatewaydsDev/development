@@ -68,6 +68,7 @@ export type PageProps<
     auth: {
         user: User;
         clientManagerNav?: boolean;
+        companyMaster?: boolean;
         permissionsRevision?: string | null;
         can: {
             manageUsers: boolean;

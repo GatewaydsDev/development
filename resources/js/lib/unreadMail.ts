@@ -1,4 +1,5 @@
 import { notifyNewMail } from '@/Components/MailNotice';
+import { usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 type UnreadMessage = {
@@ -319,10 +320,21 @@ function readingMessage(messageId: string): boolean {
     return current.pathname.endsWith('/email') && current.searchParams.get('message') === messageId;
 }
 
+function useCompanyMaster(): boolean {
+    const page = usePage<{ auth?: { companyMaster?: boolean } }>();
+
+    return Boolean(page.props.auth?.companyMaster);
+}
+
 export function useUnreadMail(): number {
     const [count, setCount] = useState(shown);
+    const blocked = useCompanyMaster();
 
     useEffect(() => {
+        if (blocked) {
+            return;
+        }
+
         ensureUnreadMailPolling();
         listeners.add(setCount);
         setCount(shown);
@@ -330,15 +342,20 @@ export function useUnreadMail(): number {
         return () => {
             listeners.delete(setCount);
         };
-    }, []);
+    }, [blocked]);
 
-    return count;
+    return blocked ? 0 : count;
 }
 
 export function useUnreadMailMessages(): UnreadMessage[] {
     const [messages, setMessages] = useState(unreadMessagesList);
+    const blocked = useCompanyMaster();
 
     useEffect(() => {
+        if (blocked) {
+            return;
+        }
+
         ensureUnreadMailPolling();
         messageListeners.add(setMessages);
         setMessages(unreadMessagesList);
@@ -346,9 +363,9 @@ export function useUnreadMailMessages(): UnreadMessage[] {
         return () => {
             messageListeners.delete(setMessages);
         };
-    }, []);
+    }, [blocked]);
 
-    return messages;
+    return blocked ? [] : messages;
 }
 
 export function useUnreadMailMessageIds(): string[] {
