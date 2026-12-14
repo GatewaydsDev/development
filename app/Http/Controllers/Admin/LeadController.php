@@ -194,7 +194,7 @@ class LeadController extends Controller
         $composed = app(MailboxComposition::class)->apply($user, $body, $type, []);
 
         try {
-            $graph->actingAs($user)->sendComposed(
+            $graph->actingAs($user)->regarding($lead, $data['kind'])->sendComposed(
                 '',
                 $to,
                 $subject,

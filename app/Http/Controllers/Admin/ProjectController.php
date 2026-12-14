@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\UserActivityLogger;
 use App\Models\Bid;
 use App\Models\ClientCompany;
 use App\Models\Company;
@@ -478,6 +479,7 @@ class ProjectController extends Controller
 
         $record = $project->addendums()->where('uuid', $addendum)->firstOrFail();
         $this->authorize('view', $record);
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $record);
 
         return $record->documentResponse();
     }

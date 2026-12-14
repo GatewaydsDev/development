@@ -8,6 +8,7 @@ use App\Models\MailSavedRecipient;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
+use App\Services\UserActivityLogger;
 use App\Services\MailboxStateService;
 use App\Services\MicrosoftGraphMailService;
 use App\Services\MicrosoftGraphPageCursor;
@@ -174,6 +175,16 @@ class MailboxController extends Controller
         }
 
         $disposition = $request->boolean('download') || ! $file['inline'] ? 'attachment' : 'inline';
+        app(UserActivityLogger::class)->logFileAccess(
+            $user,
+            $request,
+            $disposition === 'attachment' ? 'download' : 'preview',
+            metadata: [
+                'message_id' => $messageId,
+                'attachment_id' => $attachmentId,
+                'filename' => $file['name'],
+            ],
+        );
 
         return response($file['bytes'], 200, [
             'Content-Type' => $file['contentType'],

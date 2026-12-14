@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\InternalChatGroup;
+use App\Services\UserActivityLogger;
 use App\Models\InternalMessage;
 use App\Models\InternalMessageAttachment;
 use App\Models\InternalMessageRead;
@@ -218,6 +219,12 @@ class InternalChatController extends Controller
         abort_unless($this->safePath($attachment->path) && Storage::disk('local')->exists($attachment->path), 404);
 
         $download = $request->boolean('download') || ! $attachment->is_image;
+        app(UserActivityLogger::class)->logFileAccess(
+            $request->user(),
+            $request,
+            $download ? 'download' : 'preview',
+            $attachment,
+        );
         $name = $this->safeName($attachment->original_name, pathinfo($attachment->original_name, PATHINFO_EXTENSION));
 
         return response()->file(Storage::disk('local')->path($attachment->path), [

@@ -10,6 +10,7 @@ use App\Models\ExpensePayment;
 use App\Models\User;
 use App\Exceptions\AiDraftException;
 use App\Services\ReceiptScanService;
+use App\Services\UserActivityLogger;
 use App\Support\ExpenseReceiptFile;
 use App\Support\ExpenseShareMail;
 use Illuminate\Database\Eloquent\Builder;
@@ -185,6 +186,7 @@ class ExpenseController extends Controller
         if ($request->boolean('preview')) {
             $preview = $this->receipts->previewPath($expense);
             abort_unless(is_string($preview), 404);
+            app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $expense);
 
             return $this->inlineFile($preview, 'image/jpeg', 'receipt.jpg');
         }
@@ -198,6 +200,7 @@ class ExpenseController extends Controller
 
         $name = $this->safeFilename($expense->receipt_name ?: basename($path));
         $type = str_ends_with(strtolower($name), '.pdf') ? 'application/pdf' : 'image/jpeg';
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'download', $expense);
 
         return $this->inlineFile($path, $type, $name);
     }

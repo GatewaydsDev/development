@@ -105,6 +105,9 @@ const eventLabels: Record<string, string> = {
     record_created: 'Created',
     record_updated: 'Updated',
     record_deleted: 'Deleted',
+    permission_changed: 'Access change',
+    email_sent: 'Email sent',
+    file_access: 'File access',
 };
 
 const groupColumns =

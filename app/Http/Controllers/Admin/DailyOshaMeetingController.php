@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\UserActivityLogger;
 use App\Http\Requests\StoreDailyOshaMeetingRequest;
 use App\Http\Requests\UpdateDailyOshaMeetingRequest;
 use App\Http\Resources\DailyOshaMeetingResource;
@@ -231,6 +232,7 @@ class DailyOshaMeetingController extends Controller
 
         $binary = base64_decode($matches[2], true);
         abort_if($binary === false || $binary === '', 404);
+        app(UserActivityLogger::class)->logFileAccess(request()->user(), request(), 'preview', $attendee);
 
         return response($binary, 200, [
             'Content-Type' => $matches[1],

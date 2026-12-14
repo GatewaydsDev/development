@@ -262,10 +262,14 @@ class ContractSigningController extends Controller
         $message = $this->renderedEmail($signing, $url);
 
         try {
-            Mail::to($signing->recipient_email)->send(new ContractSigningMail(
-                $message['subject'],
-                $message['body'],
-            ));
+            Mail::to($signing->recipient_email)->send(
+                (new ContractSigningMail($message['subject'], $message['body']))
+                    ->withSymfonyMessage(function (\Symfony\Component\Mime\Email $email) use ($signing): void {
+                        $email->getHeaders()->addTextHeader('X-Gateway-Audit-Model', $signing::class);
+                        $email->getHeaders()->addTextHeader('X-Gateway-Audit-Id', (string) $signing->getKey());
+                        $email->getHeaders()->addTextHeader('X-Gateway-Audit-Template', 'contract-signing');
+                    }),
+            );
         } catch (Throwable) {
             throw ValidationException::withMessages([
                 'recipient_email' => 'The contract email could not be sent.',

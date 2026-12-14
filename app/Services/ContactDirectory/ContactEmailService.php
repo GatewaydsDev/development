@@ -51,7 +51,7 @@ class ContactEmailService
             $composed = app(MailboxComposition::class)->apply($actor, $html, 'HTML', []);
 
             $providerMessageId = (string) Str::uuid();
-            $this->mailService->actingAs($actor)->sendComposed(
+            $this->mailService->actingAs($actor)->regarding($contact, 'contact-email')->sendComposed(
                 '',
                 $recipients,
                 $subject,

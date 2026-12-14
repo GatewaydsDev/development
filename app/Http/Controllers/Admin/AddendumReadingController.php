@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\UserActivityLogger;
 use App\Models\AddendumQuotationLink;
 use App\Models\AddendumReading;
 use App\Models\AddendumReadingForm;
@@ -308,6 +309,7 @@ class AddendumReadingController extends Controller
     {
         $this->assertScanner($request, $addendumReading);
         $this->authorize('view', $addendumReading);
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $addendumReading);
 
         return $addendumReading->documentResponse();
     }
@@ -318,6 +320,7 @@ class AddendumReadingController extends Controller
         $this->authorize('view', $addendumReading);
         $path = $addendumReading->previewDirectory().'/page-'.$page.'.jpg';
         abort_unless(\Illuminate\Support\Facades\Storage::disk('local')->exists($path), 404);
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $addendumReading);
 
         return \Illuminate\Support\Facades\Storage::disk('local')->response($path, 'page-'.$page.'.jpg', [
             'Content-Type' => 'image/jpeg',
@@ -331,6 +334,12 @@ class AddendumReadingController extends Controller
         $this->authorize('view', $addendumReading);
         $path = $addendumReading->previewDirectory().'/crop-'.$crop.'.jpg';
         abort_unless(\Illuminate\Support\Facades\Storage::disk('local')->exists($path), 404);
+        app(UserActivityLogger::class)->logFileAccess(
+            $request->user(),
+            $request,
+            $request->boolean('download') ? 'download' : 'preview',
+            $addendumReading,
+        );
         $name = 'drawing-section-'.($crop + 1).'.jpg';
 
         if ($request->boolean('download')) {

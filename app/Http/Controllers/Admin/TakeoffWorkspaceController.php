@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\AuthorizesTakeoffs;
 use App\Http\Controllers\Controller;
+use App\Services\UserActivityLogger;
 use App\Models\OpeningCategory;
 use App\Models\Takeoff;
 use App\Models\TakeoffAssemblyTemplate;
@@ -965,6 +966,7 @@ class TakeoffWorkspaceController extends Controller
     {
         $this->ownedDocument($takeoff, $document);
         $this->authorize('view', $document);
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $document);
         $filename = str_replace(['"', '\\', "\r", "\n"], '', $document->original_filename);
 
         return response()->file(Storage::disk(config('takeoffs.disk'))->path($document->storage_path), [
@@ -1578,6 +1580,7 @@ class TakeoffWorkspaceController extends Controller
         $this->ownedQuote($takeoff, $quote);
         $this->authorize('view', $quote);
         abort_unless($quote->storage_path, 404);
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $quote);
         $filename = str_replace(['"', '\\', "\r", "\n"], '', (string) $quote->original_filename);
 
         return response()->file(Storage::disk(config('takeoffs.disk'))->path($quote->storage_path), [

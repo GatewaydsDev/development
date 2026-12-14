@@ -27,6 +27,7 @@ use App\Observers\EmployeeObserver;
 use App\Observers\ProjectObserver;
 use App\Observers\QuotationObserver;
 use App\Observers\SkillObserver;
+use App\Listeners\LogOutgoingMail;
 use App\Services\UserActivityLogger;
 use App\Support\DocumentAppearance;
 use App\Support\LoginAudit;
@@ -36,6 +37,7 @@ use App\Support\TakeoffAccess;
 use App\Support\TakeoffOptionCache;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
@@ -64,6 +66,7 @@ class AppServiceProvider extends ServiceProvider
     {
         WordSettings::setOutputEscapingEnabled(true);
         ProductionHttps::enforce();
+        Event::listen(MessageSent::class, LogOutgoingMail::class);
         $this->registerActivityAuditing();
         $this->registerApiRateLimiter();
 
@@ -164,6 +167,10 @@ class AppServiceProvider extends ServiceProvider
                 action: 'logged in',
                 description: "{$user->name} logged in.",
                 request: request(),
+                metadata: [
+                    'email' => $user->email,
+                    'identifier' => $user->email,
+                ],
                 pageName: 'Login',
             );
         });

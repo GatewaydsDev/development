@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\MicrosoftGraphException;
 use App\Http\Controllers\Controller;
+use App\Services\UserActivityLogger;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Models\AddendumQuotationLink;
@@ -1233,6 +1234,7 @@ class SupplierQuotationController extends Controller
     {
         $this->authorize('view', $supplierQuotation);
         abort_unless($supplierQuotation->storage_path, 404);
+        app(UserActivityLogger::class)->logFileAccess(request()->user(), request(), 'preview', $supplierQuotation);
         $filename = str_replace(['"', '\\', "\r", "\n"], '', (string) $supplierQuotation->original_filename);
 
         return response()->file(Storage::disk(config('takeoffs.disk'))->path($supplierQuotation->storage_path), [

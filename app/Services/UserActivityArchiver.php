@@ -47,7 +47,19 @@ class UserActivityArchiver
                     ])->all();
 
                     UserActivityArchive::query()->insert($rows);
-                    UserActivity::query()->whereIn('id', $activities->pluck('id'))->delete();
+                    UserActivity::whileArchiving(function () use ($activities): void {
+                        if (DB::getDriverName() === 'mysql') {
+                            DB::statement('SET @gateway_activity_archive = 1');
+                        }
+
+                        try {
+                            UserActivity::query()->whereIn('id', $activities->pluck('id'))->delete();
+                        } finally {
+                            if (DB::getDriverName() === 'mysql') {
+                                DB::statement('SET @gateway_activity_archive = NULL');
+                            }
+                        }
+                    });
                     $moved += $activities->count();
                 });
             });

@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use RuntimeException;
 
 class UserActivity extends Model
 {
@@ -16,6 +18,17 @@ class UserActivity extends Model
     public const TYPE_RECORD_UPDATED = 'record_updated';
 
     public const TYPE_RECORD_DELETED = 'record_deleted';
+
+    public const TYPE_PERMISSION_CHANGED = 'permission_changed';
+
+    public const TYPE_EMAIL_SENT = 'email_sent';
+
+    public const TYPE_FILE_ACCESS = 'file_access';
+
+    /**
+     * The retention job sets this while it copies old rows into the archive.
+     */
+    public static bool $archiving = false;
 
     protected $fillable = [
         'user_id',
@@ -46,5 +59,37 @@ class UserActivity extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * @template TReturn
+     *
+     * @param  callable(): TReturn  $callback
+     * @return TReturn
+     */
+    public static function whileArchiving(callable $callback): mixed
+    {
+        $previous = self::$archiving;
+        self::$archiving = true;
+
+        try {
+            return $callback();
+        } finally {
+            self::$archiving = $previous;
+        }
+    }
+
+    protected function performUpdate(Builder $query)
+    {
+        throw new RuntimeException('Activity audit records cannot be changed.');
+    }
+
+    public function delete()
+    {
+        if (! self::$archiving) {
+            throw new RuntimeException('Activity audit records cannot be removed.');
+        }
+
+        return parent::delete();
     }
 }

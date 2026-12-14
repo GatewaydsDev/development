@@ -9,6 +9,7 @@ use App\Support\MailBounceFilter;
 use App\Support\OutboundMailHtml;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -25,11 +26,26 @@ class MicrosoftGraphMailService
 
     private ?int $connectTimeout = null;
 
+    private ?string $auditAction = null;
+
+    private ?Model $auditRecord = null;
+
+    private ?string $auditTemplate = null;
+
     public function actingAs(?User $user): self
     {
         $copy = clone $this;
         $copy->actor = $user;
         $copy->credentialOwner = null;
+
+        return $copy;
+    }
+
+    public function regarding(?Model $record, ?string $template = null): self
+    {
+        $copy = clone $this;
+        $copy->auditRecord = $record;
+        $copy->auditTemplate = $template;
 
         return $copy;
     }
@@ -128,19 +144,25 @@ class MicrosoftGraphMailService
         array $attachments = [],
         ?string $fromName = null,
     ): void {
-        $this->sendMessage(
-            $mailbox,
-            $to,
-            $subject,
-            $content,
-            $contentType,
-            null,
-            $attachments,
-            $cc,
-            $bcc,
-            $importance,
-            $fromName,
-        );
+        $this->auditAction = 'send_mailbox_message';
+
+        try {
+            $this->sendMessage(
+                $mailbox,
+                $to,
+                $subject,
+                $content,
+                $contentType,
+                null,
+                $attachments,
+                $cc,
+                $bcc,
+                $importance,
+                $fromName,
+            );
+        } finally {
+            $this->auditAction = null;
+        }
     }
 
     /**
@@ -235,30 +257,36 @@ class MicrosoftGraphMailService
 
     public function sendSavedDraft(string $mailbox, string $draftId): void
     {
-        $mailbox = $this->resolveMailbox($mailbox);
-        $this->assertGraphId($draftId);
+        $this->auditAction = 'send_mailbox_message';
 
         try {
-            $response = $this->graph(
-                'POST',
-                $this->userUrl($mailbox).'/messages/'.rawurlencode($draftId).'/send',
-                null,
-                true,
-            );
-        } catch (ConnectionException) {
-            throw new MicrosoftGraphException(
-                'Microsoft 365 did not confirm the message. It was not sent again.'
-            );
-        }
+            $mailbox = $this->resolveMailbox($mailbox);
+            $this->assertGraphId($draftId);
 
-        if ($response->failed()) {
-            throw new MicrosoftGraphException($this->failureMessage($response, true));
-        }
+            try {
+                $response = $this->graph(
+                    'POST',
+                    $this->userUrl($mailbox).'/messages/'.rawurlencode($draftId).'/send',
+                    null,
+                    true,
+                );
+            } catch (ConnectionException) {
+                throw new MicrosoftGraphException(
+                    'Microsoft 365 did not confirm the message. It was not sent again.'
+                );
+            }
 
-        try {
-            $this->auditSend($mailbox);
-        } catch (\Throwable $exception) {
-            report($exception);
+            if ($response->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($response, true));
+            }
+
+            try {
+                $this->auditSend($mailbox);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        } finally {
+            $this->auditAction = null;
         }
     }
 
@@ -1189,9 +1217,12 @@ class MicrosoftGraphMailService
         }
 
         try {
-            $this->auditSend($mailbox);
+            $recipients = array_merge(is_array($to) ? $to : [$to], $cc, $bcc);
+            $this->auditSend($mailbox, $recipients, $subject);
         } catch (\Throwable $exception) {
             report($exception);
+        } finally {
+            $this->auditAction = null;
         }
     }
 
@@ -1512,32 +1543,27 @@ class MicrosoftGraphMailService
         return $mailbox;
     }
 
-    private function auditSend(string $mailbox): void
+    /**
+     * @param  list<string>  $recipients
+     */
+    private function auditSend(string $mailbox, array $recipients = [], string $subject = ''): void
     {
-        $effective = $this->actor;
+        $effective = $this->actor instanceof User
+            ? $this->actor
+            : ($this->credentialOwner instanceof User ? $this->credentialOwner : null);
+        $action = $this->auditAction ?? 'sent email';
 
-        if (! $effective instanceof User) {
-            return;
-        }
-
-        $impersonatorId = session('impersonator_id');
-        $impersonator = is_numeric($impersonatorId)
-            ? User::query()->find((int) $impersonatorId)
-            : null;
-
-        app(UserActivityLogger::class)->log(
-            $effective,
-            'record_created',
-            'send_mailbox_message',
-            'Sent a message from the signed-in mailbox.',
-            request(),
-            $effective,
-            array_filter([
+        app(UserActivityLogger::class)->logEmail(
+            actor: $effective,
+            recipients: $recipients,
+            subjectLine: $subject,
+            template: $this->auditTemplate,
+            record: $this->auditRecord ?? ($action === 'send_mailbox_message' ? $effective : null),
+            metadata: array_filter([
                 'mailbox' => $mailbox,
-                'effective_user_id' => $effective->id,
-                'impersonator_id' => $impersonator?->id,
-                'impersonator_email' => $impersonator?->email,
-            ], fn (mixed $value): bool => $value !== null),
+                'effective_user_id' => $effective?->id,
+            ], fn (mixed $value): bool => $value !== null && $value !== ''),
+            action: $action,
         );
     }
 

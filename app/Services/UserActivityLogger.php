@@ -7,6 +7,7 @@ use App\Models\UserActivity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -47,9 +48,109 @@ class UserActivityLogger
             action: 'failed sign-in',
             description: $email === '' ? 'Failed sign-in.' : "Failed sign-in for {$email}.",
             request: $request,
-            metadata: $email === '' ? [] : ['email' => $email],
+            metadata: [
+                'email' => $email,
+                'identifier' => $email,
+            ],
             pageName: 'Login',
         );
+    }
+
+    /**
+     * @param  list<string>  $recipients
+     * @param  array<string, mixed>  $metadata
+     */
+    public function logEmail(
+        ?User $actor,
+        array $recipients,
+        string $subjectLine,
+        ?string $template = null,
+        ?Model $record = null,
+        ?string $recordType = null,
+        int|string|null $recordId = null,
+        array $metadata = [],
+        ?string $action = null,
+        ?Request $request = null,
+    ): ?UserActivity {
+        $recipients = $this->mailAddresses($recipients);
+        $subjectLine = Str::limit(trim($subjectLine), 255, '');
+        $recordId = is_numeric($recordId) ? (int) $recordId : (is_numeric($record?->getKey()) ? (int) $record->getKey() : null);
+
+        return $this->write(
+            user: $actor ?? (Auth::user() instanceof User ? Auth::user() : null),
+            eventType: UserActivity::TYPE_EMAIL_SENT,
+            action: $action ?? 'sent email',
+            description: $subjectLine === ''
+                ? 'Sent an email'.($recipients === [] ? '.' : ' to '.implode(', ', array_slice($recipients, 0, 3)).'.')
+                : 'Sent "'.$subjectLine.'"'.($recipients === [] ? '.' : ' to '.implode(', ', array_slice($recipients, 0, 3)).'.'),
+            request: $request ?? request(),
+            subject: $record,
+            metadata: array_filter([
+                ...$metadata,
+                'recipients' => $recipients,
+                'subject' => $subjectLine,
+                'template' => $template,
+                'record_type' => $record ? $record::class : $recordType,
+                'record_id' => $recordId,
+            ], fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []),
+            pageName: 'Email',
+        );
+    }
+
+    public function logFileAccess(
+        ?User $user,
+        Request $request,
+        string $mode = 'preview',
+        ?Model $record = null,
+        array $metadata = [],
+    ): ?UserActivity {
+        if (! $user instanceof User) {
+            return null;
+        }
+
+        $download = $mode === 'download';
+        $recordId = is_numeric($record?->getKey()) ? (int) $record->getKey() : null;
+
+        return $this->log(
+            user: $user,
+            eventType: UserActivity::TYPE_FILE_ACCESS,
+            action: $download ? 'downloaded file' : 'previewed file',
+            description: $record
+                ? class_basename($record).' #'.$record->getKey()
+                : ($download ? 'Downloaded a private file.' : 'Previewed a private file.'),
+            request: $request,
+            subject: $record,
+            metadata: array_filter([
+                ...$metadata,
+                'record_type' => $record ? $record::class : ($metadata['record_type'] ?? null),
+                'record_id' => $recordId ?? ($metadata['record_id'] ?? null),
+            ], fn (mixed $value): bool => $value !== null && $value !== ''),
+            pageName: 'Files',
+        );
+    }
+
+    private function recordId(mixed $id): ?int
+    {
+        return is_numeric($id) ? (int) $id : null;
+    }
+
+    /**
+     * @param  list<string>  $addresses
+     * @return list<string>
+     */
+    private function mailAddresses(array $addresses): array
+    {
+        $clean = [];
+
+        foreach ($addresses as $address) {
+            $address = Str::limit(strtolower(trim((string) $address)), 255, '');
+
+            if ($address !== '') {
+                $clean[] = $address;
+            }
+        }
+
+        return array_slice(array_values(array_unique($clean)), 0, 20);
     }
 
     /**
@@ -78,8 +179,8 @@ class UserActivityLogger
             'action' => $action,
             'page_name' => $pageName ?? $this->pageName($request),
             'description' => $description,
-            'subject_type' => $subject ? $subject::class : null,
-            'subject_id' => $subject?->getKey(),
+            'subject_type' => $subject ? $subject::class : (is_string($metadata['record_type'] ?? null) ? $metadata['record_type'] : null),
+            'subject_id' => $this->recordId($subject?->getKey() ?? ($metadata['record_id'] ?? null)),
             'route_name' => $request->route()?->getName(),
             'method' => $request->method(),
             'path' => $request->path(),
@@ -173,7 +274,13 @@ class UserActivityLogger
     public function changedAttributes(Model $model): array
     {
         return collect($model->getChanges())
-            ->except(['updated_at', 'created_at', 'remember_token', 'password'])
+            ->except([
+                'updated_at',
+                'created_at',
+                'remember_token',
+                'password',
+                'microsoft_client_secret',
+            ])
             ->map(fn (mixed $value, string $key): array => [
                 'from' => Arr::get($model->getOriginal(), $key),
                 'to' => $value,
