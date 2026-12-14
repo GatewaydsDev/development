@@ -107,6 +107,15 @@ class Takeoff extends Model
         return $this->hasMany(TakeoffSupplierQuote::class)->orderBy('id');
     }
 
+    protected function childRouteBindingRelationshipName($childType): string
+    {
+        return match ($childType) {
+            'quote' => 'supplierQuotes',
+            'package' => 'rfqPackages',
+            default => parent::childRouteBindingRelationshipName($childType),
+        };
+    }
+
     public function supplierQuotations(): HasMany
     {
         return $this->hasMany(SupplierQuotation::class)

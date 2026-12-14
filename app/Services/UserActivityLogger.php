@@ -25,8 +25,46 @@ class UserActivityLogger
         array $metadata = [],
         ?string $pageName = null,
     ): ?UserActivity {
-        $request ??= request();
+        return $this->write(
+            $user,
+            $eventType,
+            $action,
+            $description,
+            $request ?? request(),
+            $subject,
+            $metadata,
+            $pageName,
+        );
+    }
 
+    public function logFailedLogin(?User $user, Request $request): void
+    {
+        $email = Str::limit((string) $request->input('email'), 255, '');
+
+        $this->write(
+            user: $user,
+            eventType: UserActivity::TYPE_LOGIN,
+            action: 'failed sign-in',
+            description: $email === '' ? 'Failed sign-in.' : "Failed sign-in for {$email}.",
+            request: $request,
+            metadata: $email === '' ? [] : ['email' => $email],
+            pageName: 'Login',
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     */
+    private function write(
+        ?User $user,
+        string $eventType,
+        string $action,
+        ?string $description,
+        Request $request,
+        ?Model $subject = null,
+        array $metadata = [],
+        ?string $pageName = null,
+    ): ?UserActivity {
         if (! Schema::hasTable('user_activities')) {
             return null;
         }
@@ -35,7 +73,7 @@ class UserActivityLogger
         $description = $this->withImpersonatorDescription($description, $metadata);
 
         return UserActivity::create([
-            'user_id' => $user->id,
+            'user_id' => $user?->id,
             'event_type' => $eventType,
             'action' => $action,
             'page_name' => $pageName ?? $this->pageName($request),

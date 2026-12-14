@@ -1231,6 +1231,7 @@ class SupplierQuotationController extends Controller
 
     public function file(SupplierQuotation $supplierQuotation): BinaryFileResponse
     {
+        $this->authorize('view', $supplierQuotation);
         abort_unless($supplierQuotation->storage_path, 404);
         $filename = str_replace(['"', '\\', "\r", "\n"], '', (string) $supplierQuotation->original_filename);
 

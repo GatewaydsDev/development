@@ -18,6 +18,7 @@ import { useState } from 'react';
 
 type Attendee = {
     id: number;
+    uuid: string;
     employee_name: string;
     signature_data: string | null;
     signed_at: string | null;
@@ -118,7 +119,9 @@ export default function Show({ meeting, canManage }: { meeting: Meeting; canMana
                     </Card>
                     <div className="grid gap-4 md:grid-cols-2">
                         {meeting.attendees.map((attendee) => {
-                            const source = signatureSource(attendee.signature_data);
+                            const source = attendee.uuid
+                                ? route('admin.osha-meetings.signatures.show', [meeting.uuid, attendee.uuid])
+                                : signatureSource(attendee.signature_data);
 
                             return (
                                 <Card key={attendee.id} className="shadow-sm">

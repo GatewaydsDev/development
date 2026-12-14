@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Auth;
 
 use App\Models\User;
+use App\Services\UserActivityLogger;
 use App\Support\LoginLockout;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -48,6 +49,7 @@ class LoginRequest extends FormRequest
         $user = User::query()->where('email', $this->string('email')->toString())->first();
 
         if ($lockout->isLocked($user) && $user->account_status === LoginLockout::DEACTIVATED) {
+            $this->recordFailedLogin($user);
             $this->flashAlert('deactivated');
 
             throw ValidationException::withMessages([
@@ -56,6 +58,7 @@ class LoginRequest extends FormRequest
         }
 
         if ($lockout->isLocked($user)) {
+            $this->recordFailedLogin($user);
             $this->flashAlert('blocked', emailed: true);
 
             throw ValidationException::withMessages([
@@ -65,6 +68,7 @@ class LoginRequest extends FormRequest
 
         if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
+            $this->recordFailedLogin($user instanceof User ? $user : null);
 
             if ($user instanceof User && $lockout->applies($user)) {
                 $emailed = $lockout->recordFailure($user, $this);
@@ -103,6 +107,11 @@ class LoginRequest extends FormRequest
         }
     }
 
+    private function recordFailedLogin(?User $user): void
+    {
+        app(UserActivityLogger::class)->logFailedLogin($user, $this);
+    }
+
     private function flashAlert(string $type, int $attempt = LoginLockout::MAX_ATTEMPTS, int $left = 0, bool $emailed = false): void
     {
         session()->flash('login_alert', [
@@ -126,6 +135,7 @@ class LoginRequest extends FormRequest
         }
 
         event(new Lockout($this));
+        $this->recordFailedLogin(User::query()->where('email', $this->string('email')->toString())->first());
 
         $seconds = RateLimiter::availableIn($this->throttleKey());
 

@@ -25,6 +25,22 @@ test('successful logins update last login time and create an activity record', f
     ]);
 });
 
+test('a failed sign-in is written to the activity audit', function () {
+    $user = User::factory()->create();
+
+    $this->post('/login', [
+        'email' => $user->email,
+        'password' => 'wrong-password',
+    ])->assertSessionHasErrors('email');
+
+    $this->assertDatabaseHas('user_activities', [
+        'user_id' => $user->id,
+        'event_type' => UserActivity::TYPE_LOGIN,
+        'action' => 'failed sign-in',
+        'page_name' => 'Login',
+    ]);
+});
+
 test('dashboard receives authenticated user with last login at', function () {
     $user = User::factory()->create([
         'last_login_at' => now()->subDay(),

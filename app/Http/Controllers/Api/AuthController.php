@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\UserActivityLogger;
 use App\Models\User;
 use App\Models\UserLoginLog;
 use App\Models\UserPresenceDevice;
@@ -71,6 +72,7 @@ class AuthController extends Controller
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
             RateLimiter::hit($this->loginThrottleKey($email, $request->ip()));
+            app(UserActivityLogger::class)->logFailedLogin($user, $request);
 
             throw ValidationException::withMessages([
                 'email' => trans('auth.failed'),

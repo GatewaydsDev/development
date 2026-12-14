@@ -233,7 +233,7 @@ class QuotationController extends Controller
             ->latest('responsible_assigned_at')
             ->get();
 
-        abort_unless(QuotationAccess::canView($request->user()) || $assignedRevisions->isNotEmpty(), 403);
+        abort_unless($request->user()->can('view', $quotation) || $assignedRevisions->isNotEmpty(), 403);
 
         $quotation->load(['contractor.contacts', 'contacts', 'project', 'lineItems', 'convertedBid', 'creator:id,name,signature_path', 'revisions.user:id,name', 'revisions.responsibleUser:id,name', 'revisions.status:id,name', 'revisions.title:id,name', 'revisions.reviews.sender:id,name', 'tables.fields.field', 'tables.fields.product']);
 
@@ -272,7 +272,7 @@ class QuotationController extends Controller
 
     public function print(Request $request, Quotation $quotation): HttpResponse
     {
-        abort_unless(QuotationAccess::canView($request->user()), 403);
+        $this->authorize('view', $quotation);
 
         return $this->quotationDocument($request, $quotation)
             ->printResponse('admin.quotations.document')
@@ -281,14 +281,14 @@ class QuotationController extends Controller
 
     public function exportPdf(Request $request, Quotation $quotation): HttpResponse
     {
-        abort_unless(QuotationAccess::canView($request->user()), 403);
+        $this->authorize('view', $quotation);
 
         return $this->quotationDocument($request, $quotation)->pdfResponse();
     }
 
     public function exportWord(Request $request, Quotation $quotation): BinaryFileResponse
     {
-        abort_unless(QuotationAccess::canView($request->user()), 403);
+        $this->authorize('view', $quotation);
 
         return $this->quotationDocument($request, $quotation)->wordResponse();
     }

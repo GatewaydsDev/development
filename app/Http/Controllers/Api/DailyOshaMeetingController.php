@@ -15,7 +15,6 @@ use App\Models\User;
 use App\Services\DailyOshaMeetingWriter;
 use App\Support\DailyOshaMeetingCrew;
 use App\Support\DailyOshaMeetingViews;
-use App\Support\EmployeeAccess;
 use App\Support\OshaSectionAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -174,14 +173,7 @@ class DailyOshaMeetingController extends Controller
     {
         $user = $request->user();
 
-        if (
-            $user instanceof User
-            && EmployeeAccess::isForeman($user)
-            && ! OshaSectionAccess::canManage($user)
-            && (int) $meeting->foreman_id !== (int) $user->id
-        ) {
-            abort(404);
-        }
+        abort_unless($user instanceof User && $user->can('view', $meeting), 404);
     }
 
     /**

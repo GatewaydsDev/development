@@ -102,6 +102,7 @@ class QuotationController extends Controller
     public function show(Request $request, Quotation $quotation): JsonResponse
     {
         $user = $this->authorizeQuotation($request, 'view-quotations');
+        $this->authorize('view', $quotation);
 
         return response()->json([
             'quotation' => $this->quotationPayload($quotation),
@@ -112,6 +113,7 @@ class QuotationController extends Controller
     public function update(Request $request, Quotation $quotation): JsonResponse
     {
         $user = $this->authorizeQuotation($request, 'update-quotations');
+        $this->authorize('view', $quotation);
         $validated = $this->admin()->validatedQuotation($request, $quotation);
 
         DB::transaction(function () use ($quotation, $user, $validated): void {

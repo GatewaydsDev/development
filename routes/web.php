@@ -515,6 +515,10 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/osha-meetings/create', [DailyOshaMeetingController::class, 'create'])->middleware('can:view-osha-sections')->name('osha-meetings.create');
         Route::get('/osha-meetings/crew', [DailyOshaMeetingController::class, 'crew'])->middleware('can:view-osha-sections')->name('osha-meetings.crew');
         Route::post('/osha-meetings', [DailyOshaMeetingController::class, 'store'])->middleware('can:view-osha-sections')->name('osha-meetings.store');
+        Route::get('/osha-meetings/{dailyOshaMeeting}/attendees/{attendee}/signature', [DailyOshaMeetingController::class, 'signature'])
+            ->middleware('can:view-osha-sections')
+            ->scopeBindings()
+            ->name('osha-meetings.signatures.show');
         Route::get('/osha-meetings/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'show'])->middleware('can:view-osha-sections')->name('osha-meetings.show');
         Route::get('/osha-meetings/{dailyOshaMeeting}/edit', [DailyOshaMeetingController::class, 'edit'])->middleware('can:view-osha-sections')->name('osha-meetings.edit');
         Route::patch('/osha-meetings/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'update'])->middleware('can:view-osha-sections')->name('osha-meetings.update');
@@ -827,6 +831,7 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('quotations.convert-to-bid');
         Route::post('/quotations/{quotation}/revisions/{revision}/review-email', [QuotationController::class, 'sendRevisionReview'])
             ->middleware(['can:update-quotations', 'throttle:6,1,quotation-review-email'])
+            ->scopeBindings()
             ->name('quotations.revisions.review-email');
         Route::get('/quotations/{quotation}/edit', [QuotationController::class, 'edit'])
             ->middleware('can:update-quotations')
@@ -933,9 +938,11 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('takeoffs.documents.store');
         Route::post('/takeoffs/{takeoff}/documents/{document}/analysis', [ConstructionAnalysisController::class, 'store'])
             ->middleware('can:update-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.documents.analysis.store');
         Route::get('/takeoffs/{takeoff}/documents/{document}/analysis', [ConstructionAnalysisController::class, 'show'])
             ->middleware('can:view-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.documents.analysis.show');
         Route::patch('/takeoffs/{takeoff}/extracted-items', [ConstructionAnalysisController::class, 'verifyMany'])
             ->middleware('can:update-takeoffs')
@@ -948,6 +955,7 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('takeoffs.extracted-items.update');
         Route::post('/takeoffs/{takeoff}/documents/{document}/inventory', [ConstructionAnalysisController::class, 'save'])
             ->middleware('can:update-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.documents.inventory.save');
         Route::get('/takeoffs/{takeoff}/cross-reference', [DrawingCrossReferenceController::class, 'show'])
             ->middleware('can:view-takeoffs')
@@ -960,21 +968,27 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('takeoffs.cross-discrepancies.update');
         Route::post('/takeoffs/{takeoff}/documents/{document}/scan', [TakeoffWorkspaceController::class, 'scanDocument'])
             ->middleware('can:update-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.documents.scan');
         Route::get('/takeoffs/{takeoff}/documents/{document}/scan-progress/{progress}', [TakeoffWorkspaceController::class, 'scanProgress'])
             ->middleware('can:view-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.documents.scan-progress');
         Route::post('/takeoffs/{takeoff}/documents/{document}/proposals/confirm', [TakeoffWorkspaceController::class, 'confirmProposal'])
             ->middleware('can:update-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.proposals.confirm');
         Route::post('/takeoffs/{takeoff}/documents/{document}/proposals/dismiss', [TakeoffWorkspaceController::class, 'dismissProposal'])
             ->middleware('can:update-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.proposals.dismiss');
         Route::patch('/takeoffs/{takeoff}/documents/{document}', [TakeoffWorkspaceController::class, 'updateDocument'])
             ->middleware('can:update-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.documents.update');
         Route::patch('/takeoffs/{takeoff}/documents/{document}/rotation', [TakeoffWorkspaceController::class, 'updateRotation'])
             ->middleware('can:update-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.documents.rotation');
         Route::post('/takeoffs/{takeoff}/markups', [TakeoffWorkspaceController::class, 'storeMarkup'])
             ->middleware('can:update-takeoffs')
@@ -1005,9 +1019,11 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('takeoffs.openings.forget');
         Route::delete('/takeoffs/{takeoff}/documents/{document}', [TakeoffWorkspaceController::class, 'destroyDocument'])
             ->middleware('can:update-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.documents.destroy');
         Route::get('/takeoffs/{takeoff}/documents/{document}', [TakeoffWorkspaceController::class, 'showDocument'])
             ->middleware('can:view-takeoffs')
+            ->scopeBindings()
             ->name('takeoffs.documents.show');
         Route::post('/takeoffs/{takeoff}/counts', [TakeoffWorkspaceController::class, 'storeCount'])
             ->middleware('can:update-takeoffs')
@@ -1089,6 +1105,7 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('takeoffs.quotes.accept');
         Route::get('/takeoffs/{takeoff}/supplier-quotes/{quote}', [TakeoffWorkspaceController::class, 'showQuote'])
             ->middleware('can:view-takeoff-pricing')
+            ->scopeBindings()
             ->name('takeoffs.quotes.show');
         Route::post('/takeoffs/{takeoff}/templates', [TakeoffWorkspaceController::class, 'storeTemplate'])
             ->middleware('can:update-takeoffs')

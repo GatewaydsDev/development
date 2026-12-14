@@ -477,6 +477,7 @@ class ProjectController extends Controller
         );
 
         $record = $project->addendums()->where('uuid', $addendum)->firstOrFail();
+        $this->authorize('view', $record);
 
         return $record->documentResponse();
     }
@@ -566,7 +567,8 @@ class ProjectController extends Controller
 
     private function authorizeProjectOpen(Request $request, Project $project): void
     {
-        abort_unless($request->user() && ProjectAccess::canOpen($request->user(), $project), 403);
+        abort_unless($request->user() instanceof User, 403);
+        $this->authorize('open', $project);
     }
 
     public function projectListingQuery(Request $request): Builder

@@ -74,13 +74,18 @@ class ProjectAccess
     }
 
     /**
-     * A project with no designated logins stays open to everyone who can view projects.
+     * A client portal user only opens projects linked to their company.
+     * An internal project with no designated logins stays open to anyone who can view projects.
      * Once logins are designated, only those people and a super admin can open it.
      */
     public static function canOpen(User $user, Project $project): bool
     {
         if ($user->isSuperAdmin()) {
             return true;
+        }
+
+        if (ClientPortalAccess::canOpen($user)) {
+            return ClientPortalAccess::canViewProject($user, $project);
         }
 
         if (! $project->accessUsers()->exists()) {

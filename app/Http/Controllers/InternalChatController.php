@@ -213,15 +213,8 @@ class InternalChatController extends Controller
 
     public function file(Request $request, InternalMessageAttachment $attachment): BinaryFileResponse
     {
-        $user = $this->superAdmin($request);
-        $message = $attachment->message;
-        abort_unless(
-            $message instanceof InternalMessage
-            && ($message->user_id === $user->id
-                || $message->recipient_id === $user->id
-                || ($message->group_id !== null && $this->isMember($user, (int) $message->group_id))),
-            403,
-        );
+        $this->superAdmin($request);
+        $this->authorize('view', $attachment);
         abort_unless($this->safePath($attachment->path) && Storage::disk('local')->exists($attachment->path), 404);
 
         $download = $request->boolean('download') || ! $attachment->is_image;

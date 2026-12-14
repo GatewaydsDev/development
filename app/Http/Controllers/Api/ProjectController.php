@@ -125,7 +125,7 @@ class ProjectController extends Controller
     {
         $project = $this->findProject($project);
         $user = $this->authorizeProject($request, 'view-projects');
-        abort_unless(ProjectAccess::canOpen($user, $project), 403);
+        $this->authorize('open', $project);
 
         return response()->json([
             'project' => $this->projectPayload($project, $user),
@@ -137,7 +137,7 @@ class ProjectController extends Controller
     {
         $project = $this->findProject($project);
         $user = $this->authorizeProject($request, 'view-projects');
-        abort_unless(ProjectAccess::canOpen($user, $project), 403);
+        $this->authorize('open', $project);
 
         return ProjectDocument::for($project, $user)->pdfResponse();
     }
@@ -146,7 +146,7 @@ class ProjectController extends Controller
     {
         $project = $this->findProject($project);
         $user = $this->authorizeProject($request, 'view-projects');
-        abort_unless(ProjectAccess::canOpen($user, $project), 403);
+        $this->authorize('open', $project);
 
         return ProjectDocument::for($project, $user)->wordResponse();
     }
@@ -155,7 +155,7 @@ class ProjectController extends Controller
     {
         $project = $this->findProject($project);
         $user = $this->authorizeProject($request, 'update-projects');
-        abort_unless(ProjectAccess::canOpen($user, $project), 403);
+        $this->authorize('open', $project);
         $validated = $this->admin()->validatedProject($request, $project);
 
         DB::transaction(function () use ($request, $project, $validated): void {
@@ -177,7 +177,7 @@ class ProjectController extends Controller
     {
         $project = $this->findProject($project);
         $user = $this->authorizeProject($request, 'delete-projects');
-        abort_unless(ProjectAccess::canOpen($user, $project), 403);
+        $this->authorize('open', $project);
 
         $project->delete();
 

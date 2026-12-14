@@ -7,6 +7,7 @@ use App\Http\Requests\StoreDailyOshaMeetingRequest;
 use App\Http\Requests\UpdateDailyOshaMeetingRequest;
 use App\Http\Resources\DailyOshaMeetingResource;
 use App\Models\DailyOshaMeeting;
+use App\Models\DailyOshaMeetingAttendee;
 use App\Models\Employee;
 use App\Models\OshaSection;
 use App\Models\Project;
@@ -217,14 +218,30 @@ class DailyOshaMeetingController extends Controller
         return $user;
     }
 
-    private function visible(User $user, DailyOshaMeeting $meeting): void
+    public function signature(DailyOshaMeeting $dailyOshaMeeting, DailyOshaMeetingAttendee $attendee): \Illuminate\Http\Response
     {
-        if (
-            EmployeeAccess::isForeman($user)
-            && ! OshaSectionAccess::canManage($user)
-            && (int) $meeting->foreman_id !== (int) $user->id
-        ) {
+        abort_unless(request()->user()?->can('view', $dailyOshaMeeting), 404);
+        abort_unless((int) $attendee->daily_osha_meeting_id === (int) $dailyOshaMeeting->id, 404);
+
+        $value = (string) $attendee->signature_data;
+
+        if (! preg_match('#\Adata:(image/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\r\n]+)\z#', $value, $matches)) {
             abort(404);
         }
+
+        $binary = base64_decode($matches[2], true);
+        abort_if($binary === false || $binary === '', 404);
+
+        return response($binary, 200, [
+            'Content-Type' => $matches[1],
+            'Content-Disposition' => 'inline; filename="signature"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    private function visible(User $user, DailyOshaMeeting $meeting): void
+    {
+        abort_unless($user->can('view', $meeting), 404);
     }
 }

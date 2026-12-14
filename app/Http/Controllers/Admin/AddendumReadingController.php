@@ -307,6 +307,7 @@ class AddendumReadingController extends Controller
     public function document(Request $request, AddendumReading $addendumReading): StreamedResponse|BinaryFileResponse
     {
         $this->assertScanner($request, $addendumReading);
+        $this->authorize('view', $addendumReading);
 
         return $addendumReading->documentResponse();
     }
@@ -314,6 +315,7 @@ class AddendumReadingController extends Controller
     public function page(Request $request, AddendumReading $addendumReading, int $page): StreamedResponse|BinaryFileResponse
     {
         $this->assertScanner($request, $addendumReading);
+        $this->authorize('view', $addendumReading);
         $path = $addendumReading->previewDirectory().'/page-'.$page.'.jpg';
         abort_unless(\Illuminate\Support\Facades\Storage::disk('local')->exists($path), 404);
 
@@ -326,6 +328,7 @@ class AddendumReadingController extends Controller
     public function crop(Request $request, AddendumReading $addendumReading, int $crop): StreamedResponse|BinaryFileResponse
     {
         $this->assertScanner($request, $addendumReading);
+        $this->authorize('view', $addendumReading);
         $path = $addendumReading->previewDirectory().'/crop-'.$crop.'.jpg';
         abort_unless(\Illuminate\Support\Facades\Storage::disk('local')->exists($path), 404);
         $name = 'drawing-section-'.($crop + 1).'.jpg';

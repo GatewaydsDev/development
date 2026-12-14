@@ -164,6 +164,7 @@ class MailboxController extends Controller
         $messageId = EmailPlainText::decodeMessageId($message);
         $attachmentId = EmailPlainText::decodeMessageId($attachment);
         abort_unless($user instanceof User && $mailbox !== null, 403);
+        $this->authorize('viewMailboxAttachment', $user);
         abort_if($messageId === null || $attachmentId === null, 404);
 
         try {

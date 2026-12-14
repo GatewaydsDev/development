@@ -136,6 +136,23 @@ class DailyOshaMeetingViews
 
         if (EmployeeAccess::isForeman($user) && ! OshaSectionAccess::canManage($user)) {
             $query->where('foreman_id', $user->id);
+        } elseif (ClientPortalAccess::canOpen($user)) {
+            $query->whereIn('project_id', ClientPortalAccess::projects($user)->select('projects.id'));
+        } elseif (! $user->isSuperAdmin()) {
+            $query->where(function (Builder $query) use ($user): void {
+                $query->whereNull('project_id')
+                    ->orWhereNotExists(function (Builder $access): void {
+                        $access->selectRaw('1')
+                            ->from('project_access_users')
+                            ->whereColumn('project_access_users.project_id', 'daily_osha_meetings_listing.project_id');
+                    })
+                    ->orWhereExists(function (Builder $access) use ($user): void {
+                        $access->selectRaw('1')
+                            ->from('project_access_users')
+                            ->whereColumn('project_access_users.project_id', 'daily_osha_meetings_listing.project_id')
+                            ->where('project_access_users.user_id', $user->id);
+                    });
+            });
         }
 
         if ($date !== '') {

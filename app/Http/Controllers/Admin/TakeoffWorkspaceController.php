@@ -963,8 +963,8 @@ class TakeoffWorkspaceController extends Controller
 
     public function showDocument(Request $request, Takeoff $takeoff, TakeoffDocument $document): BinaryFileResponse
     {
-        abort_unless(TakeoffAccess::canView($this->takeoffUser($request)), 403);
         $this->ownedDocument($takeoff, $document);
+        $this->authorize('view', $document);
         $filename = str_replace(['"', '\\', "\r", "\n"], '', $document->original_filename);
 
         return response()->file(Storage::disk(config('takeoffs.disk'))->path($document->storage_path), [
@@ -1575,9 +1575,8 @@ class TakeoffWorkspaceController extends Controller
 
     public function showQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): BinaryFileResponse
     {
-        $user = $this->takeoffUser($request);
-        abort_unless(TakeoffAccess::canViewPricing($user), 403);
         $this->ownedQuote($takeoff, $quote);
+        $this->authorize('view', $quote);
         abort_unless($quote->storage_path, 404);
         $filename = str_replace(['"', '\\', "\r", "\n"], '', (string) $quote->original_filename);
 

@@ -33,7 +33,7 @@ Route::get('/status', fn (): array => [
 
 Route::prefix('auth')->group(function () {
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
-    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1');
     Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
     Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
 
@@ -87,7 +87,7 @@ Route::middleware('auth:sanctum')->prefix('daily-osha-meetings')->group(function
     Route::get('/', [DailyOshaMeetingController::class, 'index']);
     Route::post('/', [DailyOshaMeetingController::class, 'store']);
     Route::post('/{dailyOshaMeeting}/attendees', [DailyOshaMeetingController::class, 'storeAttendee']);
-    Route::delete('/{dailyOshaMeeting}/attendees/{attendee}', [DailyOshaMeetingController::class, 'destroyAttendee']);
+    Route::delete('/{dailyOshaMeeting}/attendees/{attendee}', [DailyOshaMeetingController::class, 'destroyAttendee'])->scopeBindings();
     Route::get('/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'show']);
     Route::match(['put', 'patch'], '/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'update']);
     Route::delete('/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'destroy']);

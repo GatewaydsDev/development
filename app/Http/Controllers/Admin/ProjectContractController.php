@@ -61,6 +61,7 @@ class ProjectContractController extends Controller
 
     public function show(ProjectContract $contract): Response
     {
+        $this->authorize('view', $contract);
         $contract->load(['project:id,uuid,name,project_number,client_company_id', 'project.clientCompany:id,name', 'terms']);
 
         return Inertia::render('Admin/Contracts/Show', [
@@ -70,6 +71,7 @@ class ProjectContractController extends Controller
 
     public function edit(ProjectContract $contract): Response
     {
+        $this->authorize('view', $contract);
         $contract->load('terms');
 
         return Inertia::render('Admin/Contracts/Form', [

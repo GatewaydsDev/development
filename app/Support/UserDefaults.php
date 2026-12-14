@@ -19,7 +19,7 @@ class UserDefaults
         try {
             return Crypt::decryptString($value);
         } catch (DecryptException) {
-            return null;
+            return $value;
         }
     }
 

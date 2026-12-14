@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\SafeEncrypted;
 use App\Models\Concerns\HasUuidRouteKey;
 use App\Notifications\ResetPasswordNotification;
 use App\Support\AccountPhone;
@@ -128,7 +129,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             'login_locked_at' => 'datetime',
             'password' => 'hashed',
             'is_master' => 'boolean',
-            'microsoft_client_secret' => 'encrypted',
+            'microsoft_client_secret' => SafeEncrypted::class,
             'mail_footer_colors' => 'array',
             'mail_stationery' => 'array',
             'permission_overrides' => 'array',

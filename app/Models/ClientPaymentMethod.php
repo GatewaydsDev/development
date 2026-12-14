@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\SafeEncrypted;
 use App\Models\Concerns\HasUuidRouteKey;
 use App\Models\Concerns\UsesClientPaymentView;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +23,14 @@ class ClientPaymentMethod extends Model
         'exp_month',
         'exp_year',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'customer_profile_id' => SafeEncrypted::class,
+            'payment_profile_id' => SafeEncrypted::class,
+        ];
+    }
 
     public function company(): BelongsTo
     {
