@@ -19,6 +19,7 @@ import {
     LockKeyholeIcon,
     MailIcon,
     RulerIcon,
+    TimerIcon,
     ScanFaceIcon,
     MailCheckIcon,
     ShieldAlertIcon,
@@ -29,11 +30,12 @@ import { FormEventHandler } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
 type LoginAlert = {
-    type: 'attempt' | 'blocked' | 'deactivated';
+    type: 'attempt' | 'blocked' | 'deactivated' | 'cooldown';
     attempt: number;
     max: number;
     left: number;
     emailed: boolean;
+    seconds?: number;
 };
 
 const loginMotion: Array<{ icon: LucideIcon; label: string }> = [
@@ -73,6 +75,56 @@ function LoginMotion() {
                         </div>
                     );
                 })}
+            </div>
+        </div>
+    );
+}
+
+function LoginCooldownCard({ seconds }: { seconds: number }) {
+    const total = Math.max(1, seconds);
+    const [left, setLeft] = useState(total);
+
+    useEffect(() => {
+        const started = Date.now();
+        const timer = window.setInterval(() => {
+            const elapsed = Math.floor((Date.now() - started) / 1000);
+            setLeft(Math.max(0, total - elapsed));
+        }, 250);
+
+        return () => window.clearInterval(timer);
+    }, [total]);
+
+    const ready = left <= 0;
+    const sweep = 2 * Math.PI * 22;
+    const remaining = ready ? 0 : (left / total) * sweep;
+
+    return (
+        <div role="alert" className="overflow-hidden rounded-xl border border-sky-300/70 bg-sky-50 text-sky-950 dark:border-sky-400/30 dark:bg-sky-500/10 dark:text-sky-50">
+            <div className="flex items-center gap-4 p-4">
+                <div className="relative grid size-16 shrink-0 place-items-center">
+                    <svg viewBox="0 0 56 56" className="absolute inset-0 size-16 -rotate-90" aria-hidden="true">
+                        <circle cx="28" cy="28" r="22" className="fill-none stroke-sky-200 dark:stroke-sky-400/20" strokeWidth="4" />
+                        <circle
+                            cx="28"
+                            cy="28"
+                            r="22"
+                            className="fill-none stroke-sky-600 transition-[stroke-dashoffset] duration-300 dark:stroke-sky-300"
+                            strokeWidth="4"
+                            strokeLinecap="round"
+                            strokeDasharray={sweep}
+                            strokeDashoffset={sweep - remaining}
+                        />
+                    </svg>
+                    <span className="text-lg font-semibold tabular-nums">{ready ? <TimerIcon className="size-5" /> : left}</span>
+                </div>
+                <div>
+                    <p className="text-sm font-semibold">{ready ? 'The door is open again' : 'Sign-in is taking a breather'}</p>
+                    <p className="mt-1 text-xs leading-5 opacity-80">
+                        {ready
+                            ? 'You can try your email and password again.'
+                            : `Too many tries in a row. Wait ${left} ${left === 1 ? 'second' : 'seconds'} so this account stays protected.`}
+                    </p>
+                </div>
             </div>
         </div>
     );
@@ -238,6 +290,12 @@ export default function Login({
                                 </div>
                             )}
 
+                            {loginAlert?.type === 'cooldown' && (
+                                <div className="mt-6">
+                                    <LoginCooldownCard seconds={loginAlert.seconds ?? 60} />
+                                </div>
+                            )}
+
                             <form
                                 onSubmit={submit}
                                 className="mt-8 flex flex-col gap-5"
@@ -262,7 +320,7 @@ export default function Login({
                                         }
                                     />
 
-                                    {!(loginAlert && errors.email) && (
+                                    {!(loginAlert && (errors.email || loginAlert.type === 'cooldown')) && (
                                         <InputError
                                             message={errors.email}
                                             className="text-destructive"
@@ -334,7 +392,7 @@ export default function Login({
                                         className="text-destructive"
                                     />
 
-                                    {loginAlert && errors.email && (
+                                    {loginAlert && loginAlert.type !== 'cooldown' && errors.email && (
                                         <LoginAlertCard alert={loginAlert} />
                                     )}
                                 </div>

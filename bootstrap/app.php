@@ -83,6 +83,21 @@ return Application::configure(basePath: dirname(__DIR__))
                 ]);
             }
 
+            if ($response->getStatusCode() === 429 && $request->is('login') && $request->isMethod('POST') && ! $request->expectsJson()) {
+                $seconds = max(1, (int) $response->headers->get('Retry-After', 60));
+
+                return back()->withErrors([
+                    'email' => 'Sign-in is paused for a moment.',
+                ])->with('login_alert', [
+                    'type' => 'cooldown',
+                    'attempt' => 0,
+                    'max' => 0,
+                    'left' => 0,
+                    'emailed' => false,
+                    'seconds' => $seconds,
+                ]);
+            }
+
             $status = $response->getStatusCode();
             $showErrorPage = in_array($status, [401, 403, 404, 419, 429, 500, 503], true)
                 && ($status !== 500 || ! config('app.debug'));

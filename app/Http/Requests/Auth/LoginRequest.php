@@ -137,13 +137,19 @@ class LoginRequest extends FormRequest
         event(new Lockout($this));
         $this->recordFailedLogin(User::query()->where('email', $this->string('email')->toString())->first());
 
-        $seconds = RateLimiter::availableIn($this->throttleKey());
+        $seconds = max(1, RateLimiter::availableIn($this->throttleKey()));
+
+        session()->flash('login_alert', [
+            'type' => 'cooldown',
+            'attempt' => 0,
+            'max' => 0,
+            'left' => 0,
+            'emailed' => false,
+            'seconds' => $seconds,
+        ]);
 
         throw ValidationException::withMessages([
-            'email' => trans('auth.throttle', [
-                'seconds' => $seconds,
-                'minutes' => ceil($seconds / 60),
-            ]),
+            'email' => 'Sign-in is paused for a moment.',
         ]);
     }
 

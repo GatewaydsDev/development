@@ -75,6 +75,30 @@ test('users can not authenticate with invalid password', function () {
     $this->assertGuest();
 });
 
+test('too many sign-in tries stay on the login page with a pause', function () {
+    $user = User::factory()->create();
+
+    foreach (range(1, 5) as $attempt) {
+        $this->from('/login')->post('/login', [
+            'email' => $user->email,
+            'password' => 'wrong-password',
+        ])->assertRedirect('/login');
+    }
+
+    $this->from('/login')->post('/login', [
+        'email' => $user->email,
+        'password' => 'wrong-password',
+    ])->assertRedirect('/login')
+        ->assertSessionHas('login_alert.type', 'cooldown');
+
+    $this->get('/login')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Auth/Login')
+            ->where('loginAlert.type', 'cooldown')
+            ->where('loginAlert.seconds', fn ($seconds) => (int) $seconds >= 1));
+});
+
 test('users can logout', function () {
     $user = User::factory()->create();
 
