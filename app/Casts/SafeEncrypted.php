@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Crypt;
 
 /**
- * Encrypts on save and still reads older plaintext until it is re-saved.
+ * Encrypts secret values on save and still reads older plaintext until it is re-saved.
+ *
+ * Searchable columns stay plaintext so MySQL views, indexes, and filters keep working.
  *
  * @implements CastsAttributes<string|null, string|null>
  */

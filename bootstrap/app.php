@@ -4,6 +4,7 @@ require_once __DIR__.'/../scripts/patch-php85-mysql-ssl.php';
 
 patchPhp85MysqlSslCa(dirname(__DIR__));
 
+use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\LogUserPageAccess;
 use App\Http\Middleware\PreventBackHistory;
@@ -51,6 +52,10 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request): bool => $request->exists('elements') || $request->exists('layout_elements'),
         ]);
 
+        $middleware->web(prepend: [
+            ForceHttps::class,
+        ]);
+
         $middleware->web(append: [
             SecurityHeaders::class,
             LogUserPageAccess::class,
@@ -59,7 +64,12 @@ return Application::configure(basePath: dirname(__DIR__))
             AddLinkHeadersForPreloadedAssets::class,
         ]);
 
+        $middleware->api(prepend: [
+            ForceHttps::class,
+        ]);
+
         $middleware->api(append: [
+            SecurityHeaders::class,
             TrackPresence::class,
             'throttle:api',
         ]);

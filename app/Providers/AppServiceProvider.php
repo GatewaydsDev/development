@@ -31,6 +31,7 @@ use App\Services\UserActivityLogger;
 use App\Support\DocumentAppearance;
 use App\Support\LoginAudit;
 use App\Support\LoginDevice;
+use App\Support\ProductionHttps;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffOptionCache;
 use Illuminate\Auth\Events\Login;
@@ -62,6 +63,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         WordSettings::setOutputEscapingEnabled(true);
+        ProductionHttps::enforce();
         $this->registerActivityAuditing();
         $this->registerApiRateLimiter();
 
