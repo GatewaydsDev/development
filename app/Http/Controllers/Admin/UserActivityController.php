@@ -28,6 +28,7 @@ class UserActivityController extends Controller
 
         $search = (string) $request->query('search', '');
         $viewingArchive = $request->boolean('archive');
+        $period = UserViews::activityPeriod($request);
         $query = ($viewingArchive
             ? UserActivityArchive::query()
             : UserActivity::query())
@@ -47,11 +48,14 @@ class UserActivityController extends Controller
                         });
                 });
             });
+        UserViews::constrainActivityPeriod($query, $period['days']);
 
         return Inertia::render('Admin/UserActivities/Index', [
             'filters' => [
                 'search' => $search,
                 'archive' => $viewingArchive,
+                'period' => $period['key'],
+                'period_label' => $period['label'],
             ],
             'archiveCount' => UserActivityArchive::query()->count(),
             'retentionMonths' => UserActivityArchiver::RETENTION_MONTHS,

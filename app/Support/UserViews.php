@@ -494,20 +494,87 @@ class UserViews
         $search = (string) $request->query('search', '');
         $viewingArchive = $request->boolean('archive');
         $source = $viewingArchive ? 'archive' : 'live';
+        $period = self::activityPeriod($request);
+        $view = self::activityPeriodView();
 
-        $base = DB::table('user_activity_listing')->where('source', $source);
+        $base = DB::table($view)->where('source', $source);
+        self::constrainActivityPeriod($base, $period['days'], $view === 'user_activity_period');
         $filtered = (clone $base)->when($search !== '', fn ($query) => self::searchActivities($query, $search));
 
         return [
             'filters' => [
                 'search' => $search,
                 'archive' => $viewingArchive,
+                'period' => $period['key'],
+                'period_label' => $period['label'],
             ],
             'archiveCount' => DB::table('user_activity_listing')->where('source', 'archive')->count(),
             'retentionMonths' => \App\Services\UserActivityArchiver::RETENTION_MONTHS,
             'stats' => self::activityStats($filtered),
             'activities' => self::activityGroups($request, $filtered),
         ];
+    }
+
+    /**
+     * @return array{key: string, days: int|null, label: string}
+     */
+    public static function activityPeriod(\Illuminate\Http\Request $request): array
+    {
+        $raw = strtolower(trim((string) $request->query('period', '10')));
+
+        if ($raw === 'all') {
+            return [
+                'key' => 'all',
+                'days' => null,
+                'label' => 'All activity',
+            ];
+        }
+
+        if (! preg_match('/^\d+$/', $raw)) {
+            $raw = '10';
+        }
+
+        $days = (int) $raw;
+
+        if ($days < 1) {
+            $days = 10;
+        }
+
+        $days = min($days, 3650);
+
+        return [
+            'key' => (string) $days,
+            'days' => $days,
+            'label' => 'Last '.$days.' '.($days === 1 ? 'day' : 'days'),
+        ];
+    }
+
+    /**
+     * @param  \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder<UserActivity>  $query
+     */
+    public static function constrainActivityPeriod(object $query, ?int $days, bool $useViewColumn = false): void
+    {
+        if ($days === null) {
+            return;
+        }
+
+        if ($useViewColumn) {
+            $query->where('days_ago', '<=', $days);
+
+            return;
+        }
+
+        $query->where('occurred_at', '>=', now()->subDays($days)->startOfDay());
+    }
+
+    private static function activityPeriodView(): string
+    {
+        $found = DB::select(
+            'select table_name from information_schema.views where table_schema = ? and table_name = ? limit 1',
+            [DB::getDatabaseName(), 'user_activity_period'],
+        );
+
+        return $found !== [] ? 'user_activity_period' : 'user_activity_listing';
     }
 
     /**

@@ -156,7 +156,7 @@ test('activity older than three months is archived and can be viewed separately'
         'route_name' => 'dashboard',
         'method' => 'GET',
         'path' => 'dashboard',
-        'occurred_at' => now()->subMonth(),
+        'occurred_at' => now()->subDays(2),
     ]);
 
     $this->artisan('user-activities:archive')->assertSuccessful();
@@ -173,17 +173,70 @@ test('activity older than three months is archived and can be viewed separately'
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('filters.archive', false)
+            ->where('filters.period', '10')
             ->where('archiveCount', 1)
             ->where('activities.data.0.activities', fn ($rows) => collect($rows)->pluck('page_name')->contains('Current dashboard')
                 && collect($rows)->pluck('page_name')->doesntContain('Old dashboard'))
         );
 
     $this->actingAs($superAdmin)
-        ->get(route('admin.user-activities.index', ['archive' => 1]))
+        ->get(route('admin.user-activities.index', ['archive' => 1, 'period' => 'all']))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('filters.archive', true)
+            ->where('filters.period', 'all')
             ->where('activities.data.0.activities.0.page_name', 'Old dashboard')
             ->where('activities.total', 1)
+        );
+});
+
+test('the activity audit opens on the last 10 days and can reach further back', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+
+    UserActivity::create([
+        'user_id' => $superAdmin->id,
+        'event_type' => UserActivity::TYPE_PAGE_VIEW,
+        'action' => 'viewed page',
+        'page_name' => 'Inside the window',
+        'occurred_at' => now()->subDays(2),
+    ]);
+    UserActivity::create([
+        'user_id' => $superAdmin->id,
+        'event_type' => UserActivity::TYPE_PAGE_VIEW,
+        'action' => 'viewed page',
+        'page_name' => 'Outside the window',
+        'occurred_at' => now()->subDays(20),
+    ]);
+
+    $names = function ($rows) {
+        return collect($rows)->pluck('page_name');
+    };
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.user-activities.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.period', '10')
+            ->where('filters.period_label', 'Last 10 days')
+            ->where('activities.data.0.activities', fn ($rows) => $names($rows)->contains('Inside the window')
+                && $names($rows)->doesntContain('Outside the window'))
+        );
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.user-activities.index', ['period' => 30]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.period', '30')
+            ->where('activities.data.0.activities', fn ($rows) => $names($rows)->contains('Inside the window')
+                && $names($rows)->contains('Outside the window'))
+        );
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.user-activities.index', ['period' => 45]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.period', '45')
+            ->where('filters.period_label', 'Last 45 days')
         );
 });
