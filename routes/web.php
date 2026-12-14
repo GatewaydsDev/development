@@ -17,6 +17,7 @@ use App\Http\Controllers\Admin\DailyTaskController;
 use App\Http\Controllers\Admin\DailyTaskTitleController;
 use App\Http\Controllers\Admin\DocumentSettingController;
 use App\Http\Controllers\Admin\DrawingCrossReferenceController;
+use App\Http\Controllers\Admin\DrawingDetectionController;
 use App\Http\Controllers\Admin\EditorImageController;
 use App\Http\Controllers\Admin\EmployeeAttendanceController;
 use App\Http\Controllers\Admin\EmployeeController;
@@ -1021,6 +1022,10 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->middleware('can:update-takeoffs')
             ->scopeBindings()
             ->name('takeoffs.documents.destroy');
+        Route::post('/takeoffs/{takeoff}/documents/{document}/detections', [DrawingDetectionController::class, 'store'])
+            ->middleware('can:view-takeoffs')
+            ->scopeBindings()
+            ->name('takeoffs.documents.detections');
         Route::get('/takeoffs/{takeoff}/documents/{document}', [TakeoffWorkspaceController::class, 'showDocument'])
             ->middleware('can:view-takeoffs')
             ->scopeBindings()

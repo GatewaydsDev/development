@@ -75,37 +75,50 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                 </form>
                     )}
                 >
-                <div className="overflow-x-auto">
-                    <table className="min-w-full text-sm">
+                <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
+                    <table className="w-full min-w-[72rem] text-sm">
                         <thead>
                             <tr className="border-b text-left">
-                                <th className={managementHeadCell}>Takeoff</th>
-                                <th className={managementHeadCell}>Project</th>
-                                <th className={managementHeadCell}>Revision</th>
-                                <th className={managementHeadCell}>Status</th>
-                                <th className={managementHeadCell}>Next step</th>
-                                {can.viewListOpenings ? <th className={managementHeadCell}>Openings</th> : null}
-                                {can.viewListSelling ? <th className={managementHeadCell}>Estimated selling</th> : null}
-                                <th className={managementHeadCell}>Updated</th>
+                                <th className={`${managementHeadCell} min-w-[18rem]`}>Takeoff</th>
+                                <th className={`${managementHeadCell} min-w-[16rem]`}>Project</th>
+                                <th className={`${managementHeadCell} w-px`}>Revision</th>
+                                <th className={`${managementHeadCell} w-px`}>Status</th>
+                                <th className={`${managementHeadCell} min-w-[14rem]`}>Next step</th>
+                                {can.viewListOpenings ? <th className={`${managementHeadCell} w-px`}>Openings</th> : null}
+                                {can.viewListSelling ? <th className={`${managementHeadCell} w-px`}>Estimated selling</th> : null}
+                                <th className={`${managementHeadCell} w-px`}>Updated</th>
                             </tr>
                         </thead>
                         <tbody>
                             {takeoffs.data.map((takeoff) => (
-                                <tr key={takeoff.uuid}>
-                                    <td className={managementCell}>
-                                        <Link href={route('admin.takeoffs.show', takeoff.uuid)}>
-                                            <EntityMark name={takeoff.title} subtitle={takeoff.project?.name} seed={takeoff.uuid.length} />
+                                <tr key={takeoff.uuid} className="align-top">
+                                    <td className={`${managementCell} min-w-[18rem] align-top`}>
+                                        <Link href={route('admin.takeoffs.show', takeoff.uuid)} className="block max-w-sm">
+                                            <EntityMark wrap name={takeoff.title} subtitle={takeoff.project?.name} seed={takeoff.uuid.length} />
                                         </Link>
                                     </td>
-                                    <td className={managementCell}>{takeoff.project?.project_number} {takeoff.project?.name}</td>
-                                    <td className={managementCell}>{takeoff.revision_number}{takeoff.revision_label ? ` ${takeoff.revision_label}` : ''}</td>
-                                    <td className={managementCell}><Badge variant="outline">{statusLabel[takeoff.status] ?? takeoff.status}</Badge></td>
-                                    <td className={managementCell}>
-                                        <Link className="font-medium text-emerald-800 dark:text-emerald-200" href={route('admin.takeoffs.show', takeoff.uuid)}>{takeoff.guide?.next ?? 'Open the takeoff'}</Link>
+                                    <td className={`${managementCell} min-w-[16rem] align-top`}>
+                                        {takeoff.project ? (
+                                            <div className="flex max-w-xs flex-col gap-0.5">
+                                                <p className="break-words font-medium leading-5 text-foreground">{takeoff.project.name}</p>
+                                                {takeoff.project.project_number ? (
+                                                    <p className="whitespace-nowrap text-xs leading-4 text-muted-foreground">{takeoff.project.project_number}</p>
+                                                ) : null}
+                                            </div>
+                                        ) : '—'}
                                     </td>
-                                    {can.viewListOpenings ? <td className={managementCell}>{takeoff.opening_count ?? '—'}</td> : null}
+                                    <td className={`${managementCell} w-px whitespace-nowrap align-middle tabular-nums`}>
+                                        {takeoff.revision_number}{takeoff.revision_label ? ` ${takeoff.revision_label}` : ''}
+                                    </td>
+                                    <td className={`${managementCell} w-px whitespace-nowrap align-middle`}>
+                                        <Badge variant="outline" className="whitespace-nowrap">{statusLabel[takeoff.status] ?? takeoff.status}</Badge>
+                                    </td>
+                                    <td className={`${managementCell} min-w-[14rem] align-top`}>
+                                        <Link className="block max-w-xs break-words font-medium leading-5 text-emerald-800 dark:text-emerald-200" href={route('admin.takeoffs.show', takeoff.uuid)}>{takeoff.guide?.next ?? 'Open the takeoff'}</Link>
+                                    </td>
+                                    {can.viewListOpenings ? <td className={`${managementCell} w-px whitespace-nowrap align-middle tabular-nums`}>{takeoff.opening_count ?? '—'}</td> : null}
                                     {can.viewListSelling ? (
-                                        <td className={managementCell}>
+                                        <td className={`${managementCell} w-px whitespace-nowrap align-middle tabular-nums`}>
                                             {takeoff.estimate ? (
                                                 <span title={`Estimated cost ${money(takeoff.estimate.cost)}, profit ${money(takeoff.estimate.profit)}, margin ${marginLabel(takeoff.estimate.margin)}`}>
                                                     {money(takeoff.estimate.selling)}
@@ -113,7 +126,7 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                                             ) : '—'}
                                         </td>
                                     ) : null}
-                                    <td className={managementCell}>{takeoff.updated_at || '—'}</td>
+                                    <td className={`${managementCell} w-px whitespace-nowrap align-middle tabular-nums`}>{takeoff.updated_at || '—'}</td>
                                 </tr>
                             ))}
                             {takeoffs.data.length === 0 ? (

@@ -12,11 +12,11 @@ import TextInput from '@/Components/TextInput';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/Components/ui/dropdown-menu';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import type { PageProps } from '@/types';
 import { cn } from '@/lib/utils';
-import { BadgeDollarSignIcon, BookmarkIcon, CheckIcon, ChevronDownIcon, CopyIcon, DoorOpenIcon, DownloadIcon, DraftingCompassIcon, EyeIcon, FileTextIcon, HistoryIcon, ListIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon, XIcon } from 'lucide-react';
+import { BadgeDollarSignIcon, BookmarkIcon, CheckIcon, ChevronDownIcon, CopyIcon, DoorOpenIcon, DownloadIcon, DraftingCompassIcon, EyeIcon, FileTextIcon, HistoryIcon, ListIcon, Maximize2Icon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon, UploadIcon, XIcon } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { countMark } from './pinLabels';
@@ -27,6 +27,8 @@ import TakeoffSteps from './Partials/TakeoffSteps';
 import OpeningReview from './Partials/OpeningReview';
 import QuoteRequestDialog from './Partials/QuoteRequestDialog';
 import DocumentAnalysisDialog from './Partials/DocumentAnalysisDialog';
+import DrawingReader from './Partials/DrawingReader';
+import { useDrawingScan } from './Partials/useDrawingScan';
 import CrossReferenceDialog from './Partials/CrossReferenceDialog';
 import PdfWorkspace, { savedCountTool, type CountTool, type PdfPoint } from './Partials/PdfWorkspace';
 import {
@@ -508,6 +510,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
     const [section, setSection] = useState<(typeof sections)[number]['id']>('workspace');
     const [scanOpen, setScanOpen] = useState(false);
     const [analysisOpen, setAnalysisOpen] = useState(false);
+    const [readerOpen, setReaderOpen] = useState(false);
     const [crossOpen, setCrossOpen] = useState(false);
     const [scanning, setScanning] = useState(false);
     const [scanPercent, setScanPercent] = useState(0);
@@ -567,8 +570,19 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
             // The drawing still stays selected for this visit.
         }
     }, [selectedDocumentId, takeoff.uuid]);
+    const [sheetPage, setSheetPage] = useState(1);
+    const [markCategories, setMarkCategories] = useState<string[]>(['Doors', 'Windows']);
+    const sheetScan = useDrawingScan();
+
+    useEffect(() => () => {
+        sheetScan.reset();
+    }, [sheetPage, selectedDocumentId, sheetScan.reset]);
     const [uploadingPdf, setUploadingPdf] = useState(false);
     const [uploadError, setUploadError] = useState<string | null>(null);
+    const [replaceOpen, setReplaceOpen] = useState(false);
+    const [replaceNotice, setReplaceNotice] = useState<string | null>(null);
+    const replaceFileRef = useRef<HTMLInputElement>(null);
+    const replaceConfirmed = useRef(false);
     const [countTool, setCountTool] = useState<CountTool>(() => savedCountTool());
     const [activeProposal, setActiveProposal] = useState<OpeningProposal | null>(null);
 
@@ -752,18 +766,104 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
         }
     }, [takeoff.documents]);
 
-    const uploadPdf = (file: File) => {
+    const uploadPdf = (file: File, replace = false) => {
         const data = new FormData();
         data.append('file', file);
         data.append('document_type', 'drawing');
+
+        if (replace) {
+            data.append('replace', '1');
+        }
+
         setUploadError(null);
+        setReplaceNotice(null);
         setUploadingPdf(true);
         router.post(route('admin.takeoffs.documents.store', takeoff.uuid), data, {
             forceFormData: true,
             preserveScroll: true,
+            onSuccess: () => {
+                if (!replace) {
+                    return;
+                }
+
+                sheetScan.reset();
+                setReaderOpen(false);
+                setSelectedOpeningId(null);
+                setSelectedOpeningIds([]);
+                setSelectedSectionId(null);
+                setActiveProposal(null);
+                setViewingSection(null);
+                setCreating(false);
+                setPaletteView('drawing');
+                setPendingMarker(null);
+                setDrafts({});
+                setQuery('');
+                setCategory('');
+                setLocation('');
+                setScope('');
+                setReview('');
+                setEditingOpeningId(null);
+                setRowForm(null);
+                setRowErrors({});
+                setNewOpeningErrors({});
+                setUndoIds([]);
+                clearOpeningSelection();
+
+                try {
+                    sessionStorage.removeItem(undoKey);
+                } catch {
+                    // The cleared list still comes back from the server.
+                }
+            },
             onError: (errors) => setUploadError(errors.file ?? 'The PDF could not be uploaded.'),
             onFinish: () => setUploadingPdf(false),
         });
+    };
+
+    const closeReplaceDialog = () => {
+        replaceConfirmed.current = true;
+        setReplaceOpen(false);
+    };
+
+    const chooseReplacementPdf = () => {
+        const input = replaceFileRef.current;
+
+        if (!input) {
+            setReplaceNotice('The file picker could not be opened. The current drawing was kept.');
+            closeReplaceDialog();
+
+            return;
+        }
+
+        setReplaceNotice(null);
+        setUploadError(null);
+        input.click();
+    };
+
+    const keepCurrentDrawing = () => {
+        setReplaceOpen(false);
+        setReplaceNotice('The current drawing was kept.');
+    };
+
+    const replacementChosen = (file: File | null) => {
+        if (!file) {
+            setReplaceNotice('No file was chosen. The current drawing was kept.');
+            closeReplaceDialog();
+
+            return;
+        }
+
+        const pdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+        if (!pdf) {
+            setReplaceNotice('Choose a PDF file. The current drawing was kept.');
+            closeReplaceDialog();
+
+            return;
+        }
+
+        closeReplaceDialog();
+        uploadPdf(file, true);
     };
 
     const lineByOpening = useMemo(
@@ -1701,6 +1801,22 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
     };
 
     const editable = can.update && takeoff.status !== 'archived';
+
+    useEffect(() => {
+        const input = replaceFileRef.current;
+
+        if (!input) {
+            return;
+        }
+
+        const onCancel = () => {
+            setReplaceNotice('No file was chosen. The current drawing was kept.');
+            closeReplaceDialog();
+        };
+        input.addEventListener('cancel', onCancel);
+
+        return () => input.removeEventListener('cancel', onCancel);
+    }, [section, can.viewDrawings, editable, replaceOpen]);
     const openingColumnCount = 8 + (can.viewOpeningQuotes ? 1 : 0) + (can.viewOpeningProducts ? 1 : 0) + (editable ? 1 : 0);
 
     const editOpening = (id: number) => {
@@ -2363,10 +2479,79 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                             <div className="flex min-w-0 flex-col gap-4">
                             {can.viewDrawings ? (
                             <div id="takeoff-drawing" className="min-w-0">
-                                <h3 className="mb-2 flex items-center gap-2 text-base font-semibold text-sky-800 dark:text-sky-200">
-                                    <DraftingCompassIcon className="size-4" />
-                                    Drawings
-                                </h3>
+                                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="flex items-center gap-2 text-base font-semibold text-sky-800 dark:text-sky-200">
+                                        <DraftingCompassIcon className="size-4" />
+                                        Drawings
+                                    </h3>
+                                    {takeoff.documents.length > 0 ? (
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            {editable ? (
+                                                <button type="button" onClick={() => { setReplaceNotice(null); setReplaceOpen(true); }} disabled={uploadingPdf} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-medium text-[#0a2540] ring-1 ring-sky-200 hover:bg-sky-50 disabled:opacity-60 dark:bg-[#2b2f36] dark:text-[#e6e8eb] dark:ring-sky-900">
+                                                    <UploadIcon className="size-4" />
+                                                    {uploadingPdf ? 'Uploading…' : 'Replace PDF'}
+                                                </button>
+                                            ) : null}
+                                            <button type="button" onClick={() => setReaderOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-3 py-2 text-sm font-medium text-white hover:bg-sky-800">
+                                                <Maximize2Icon className="size-4" />
+                                                Open Fullscreen
+                                            </button>
+                                        </div>
+                                    ) : null}
+                                </div>
+                                {replaceNotice ? <p className="mb-2 text-sm text-muted-foreground">{replaceNotice}</p> : null}
+                                <Dialog open={replaceOpen} onOpenChange={(next) => {
+                                    setReplaceOpen(next);
+
+                                    if (next) {
+                                        return;
+                                    }
+
+                                    if (replaceConfirmed.current) {
+                                        replaceConfirmed.current = false;
+
+                                        return;
+                                    }
+
+                                    setReplaceNotice('The current drawing was kept.');
+                                }}>
+                                    <DialogContent className="sm:max-w-lg">
+                                        <input
+                                            ref={replaceFileRef}
+                                            type="file"
+                                            accept=".pdf,application/pdf"
+                                            className="hidden"
+                                            onChange={(event) => {
+                                                const file = event.target.files?.[0] ?? null;
+                                                event.target.value = '';
+                                                replacementChosen(file);
+                                            }}
+                                        />
+                                        <DialogHeader>
+                                            <DialogTitle>Replace this drawing?</DialogTitle>
+                                            <DialogDescription>
+                                                Re-uploading a new PDF will clear the existing openings, detected marks, sections, and active selections for this takeoff. The current drawing stays in place until you choose a new PDF.
+                                            </DialogDescription>
+                                        </DialogHeader>
+                                        <DialogFooter>
+                                            <Button type="button" variant="outline" onClick={keepCurrentDrawing}>Keep current drawing</Button>
+                                            <Button type="button" onClick={chooseReplacementPdf}>Choose a new PDF</Button>
+                                        </DialogFooter>
+                                    </DialogContent>
+                                </Dialog>
+                                <DrawingReader
+                                    open={readerOpen}
+                                    takeoffUuid={takeoff.uuid}
+                                    documents={takeoff.documents}
+                                    openings={takeoff.openings.map((opening) => ({
+                                        id: opening.id,
+                                        tag: opening.tag,
+                                        label: opening.label,
+                                    }))}
+                                    documentId={selectedDocumentId}
+                                    canEdit={editable}
+                                    onClose={() => setReaderOpen(false)}
+                                />
                                 <OpeningReview
                                     proposals={takeoff.proposals ?? []}
                                     canEdit={editable}
@@ -2383,6 +2568,50 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                         }, { preserveScroll: true });
                                     }}
                                 />
+                                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                                    {['Doors', 'Windows', 'Acoustic Doors', 'Sliders'].map((name) => {
+                                        const selected = markCategories.includes(name);
+
+                                        return (
+                                            <button
+                                                key={name}
+                                                type="button"
+                                                className={`rounded-full px-2.5 py-1 text-xs font-medium ${selected ? 'bg-emerald-600 text-white' : 'bg-sky-50 text-sky-900 dark:bg-sky-950 dark:text-sky-100'}`}
+                                                onClick={() => setMarkCategories((current) => (
+                                                    current.includes(name) ? current.filter((item) => item !== name) : [...current, name]
+                                                ))}
+                                            >
+                                                {name}
+                                            </button>
+                                        );
+                                    })}
+                                    <button
+                                        type="button"
+                                        className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                                        disabled={!selectedDocumentId || (!sheetScan.active && markCategories.length === 0)}
+                                        onClick={() => {
+                                            if (!selectedDocumentId) {
+                                                return;
+                                            }
+
+                                            if (sheetScan.active) {
+                                                sheetScan.cancel();
+
+                                                return;
+                                            }
+
+                                            void sheetScan.start({
+                                                takeoffUuid: takeoff.uuid,
+                                                documentId: selectedDocumentId,
+                                                page: sheetPage,
+                                                categories: markCategories,
+                                            });
+                                        }}
+                                    >
+                                        {sheetScan.active ? 'Stop scan' : 'Find marks'}
+                                    </button>
+                                    {sheetScan.message ? <span className="text-xs text-muted-foreground">{sheetScan.message}</span> : null}
+                                </div>
                                 <PdfWorkspace
                                     documents={takeoff.documents}
                                     openings={takeoff.openings}
@@ -2417,6 +2646,15 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                         });
                                     } : undefined}
                                     selectedDocumentId={selectedDocumentId}
+                                    onPageChange={setSheetPage}
+                                    scan={sheetScan.active || sheetScan.detections.length > 0 ? {
+                                        active: sheetScan.active,
+                                        step: sheetScan.step,
+                                        categories: sheetScan.categories.length > 0 ? sheetScan.categories : markCategories,
+                                        boxes: sheetScan.detections,
+                                        highlight: sheetScan.highlight,
+                                        onCancel: sheetScan.cancel,
+                                    } : null}
                                     selectedOpeningId={selectedOpeningId}
                                     selectedMarkerId={selected?.markers[0]?.id ?? null}
                                     canEdit={editable}
@@ -2441,6 +2679,8 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                                     onRename={(openingId, callout) => router.patch(route('admin.takeoffs.openings.callout', [takeoff.uuid, openingId]), { callout }, { preserveScroll: true })}
                                     onRemove={(markerId) => router.delete(route('admin.takeoffs.markers.destroy', [takeoff.uuid, markerId]), { preserveScroll: true })}
                                     onUpload={editable ? uploadPdf : undefined}
+                                    onReplace={editable && takeoff.documents.length > 0 ? () => { setReplaceNotice(null); setReplaceOpen(true); } : undefined}
+                                    uploadNotice={replaceNotice}
                                     onScan={editable && selectedDocumentId ? reloadDrawing : undefined}
                                     onAnalyze={editable && selectedDocumentId ? () => setAnalysisOpen(true) : undefined}
                                     sections={takeoff.sections ?? []}

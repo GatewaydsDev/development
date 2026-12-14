@@ -119,7 +119,7 @@ export function ManagementCard({
     );
 }
 
-export function EntityMark({ name, subtitle, seed = 0 }: { name: string; subtitle?: string | null; seed?: number }) {
+export function EntityMark({ name, subtitle, seed = 0, wrap = false }: { name: string; subtitle?: string | null; seed?: number; wrap?: boolean }) {
     const label = name.trim() || '—';
     const initials = label
         .split(/\s+/)
@@ -129,7 +129,7 @@ export function EntityMark({ name, subtitle, seed = 0 }: { name: string; subtitl
         .join('') || '·';
 
     return (
-        <div className="flex min-w-0 items-center gap-3">
+        <div className={cn('flex min-w-0 gap-3', wrap ? 'items-start' : 'items-center')}>
             <span
                 className={cn(
                     'flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold',
@@ -140,8 +140,12 @@ export function EntityMark({ name, subtitle, seed = 0 }: { name: string; subtitl
                 {initials}
             </span>
             <div className="min-w-0">
-                <p className="truncate font-semibold text-foreground">{label}</p>
-                {subtitle ? <p className="truncate text-xs leading-4 text-muted-foreground" title={subtitle}>{subtitle}</p> : null}
+                <p className={cn('font-semibold text-foreground', wrap ? 'whitespace-normal break-words leading-5' : 'truncate')}>{label}</p>
+                {subtitle ? (
+                    <p className={cn('text-xs leading-4 text-muted-foreground', wrap ? 'mt-0.5 whitespace-normal break-words' : 'truncate')} title={wrap ? undefined : subtitle}>
+                        {subtitle}
+                    </p>
+                ) : null}
             </div>
         </div>
     );

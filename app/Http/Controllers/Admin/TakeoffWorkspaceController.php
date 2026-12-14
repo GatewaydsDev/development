@@ -9,6 +9,7 @@ use App\Models\OpeningCategory;
 use App\Models\Takeoff;
 use App\Models\TakeoffAssemblyTemplate;
 use App\Models\TakeoffCost;
+use App\Models\TakeoffCrossReference;
 use App\Models\TakeoffDocument;
 use App\Models\TakeoffGroup;
 use App\Models\TakeoffMarker;
@@ -61,20 +62,41 @@ class TakeoffWorkspaceController extends Controller
             'revision_label' => ['nullable', 'string', 'max:100'],
             'sheet_number' => ['nullable', 'string', 'max:50'],
             'sheet_title' => ['nullable', 'string', 'max:255'],
+            'replace' => ['sometimes', 'boolean'],
         ]);
 
+        $replace = $request->boolean('replace');
         $path = $this->storePdf($data['file'], 'takeoffs/'.$takeoff->id);
-        $document = $takeoff->documents()->create([
-            'original_filename' => $data['file']->getClientOriginalName(),
-            'storage_path' => $path,
-            'mime' => 'application/pdf',
-            'size' => $data['file']->getSize(),
-            'document_type' => $data['document_type'],
-            'revision_label' => $this->blank($data['revision_label'] ?? null),
-            'sheet_number' => $this->blank($data['sheet_number'] ?? null),
-            'sheet_title' => $this->blank($data['sheet_title'] ?? null),
-            'uploaded_by' => $user->id,
-        ]);
+        $removed = [];
+
+        try {
+            $document = DB::transaction(function () use ($takeoff, $data, $user, $path, $replace, &$removed): TakeoffDocument {
+                if ($replace) {
+                    $removed = $this->clearDrawingWork($takeoff);
+                }
+
+                return $takeoff->documents()->create([
+                    'original_filename' => $data['file']->getClientOriginalName(),
+                    'storage_path' => $path,
+                    'mime' => 'application/pdf',
+                    'size' => $data['file']->getSize(),
+                    'document_type' => $data['document_type'],
+                    'revision_label' => $this->blank($data['revision_label'] ?? null),
+                    'sheet_number' => $this->blank($data['sheet_number'] ?? null),
+                    'sheet_title' => $this->blank($data['sheet_title'] ?? null),
+                    'uploaded_by' => $user->id,
+                ]);
+            });
+        } catch (\Throwable $exception) {
+            Storage::disk(config('takeoffs.disk'))->delete($path);
+
+            throw $exception;
+        }
+
+        if ($removed !== []) {
+            Storage::disk(config('takeoffs.disk'))->delete($removed);
+        }
+
         $attached = TakeoffScopeImporter::attach(
             $takeoff,
             $document,
@@ -82,12 +104,59 @@ class TakeoffWorkspaceController extends Controller
         );
         $renamed = TakeoffNamer::apply($takeoff, $attached['scope']);
         $this->clearApproval($takeoff, $user);
-        $takeoff->record($user, 'document.uploaded', 'Uploaded '.$document->original_filename.'.', [
+        $takeoff->record($user, $replace ? 'document.replaced' : 'document.uploaded', ($replace ? 'Replaced the drawing with ' : 'Uploaded ').$document->original_filename.'.', [
             'document_id' => $document->id,
             'title' => $renamed ? $takeoff->title : null,
         ]);
+        $message = TakeoffScopeImporter::uploadedMessage($attached['import'], $attached['scope']);
 
-        return back()->with('success', TakeoffScopeImporter::uploadedMessage($attached['import'], $attached['scope']));
+        if ($replace) {
+            $message = 'The previous drawing was replaced. Openings, marks, and sections were cleared. '.$message;
+        }
+
+        return back()->with('success', $message);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function clearDrawingWork(Takeoff $takeoff): array
+    {
+        $documentIds = $takeoff->documents()->pluck('id');
+
+        if ($documentIds->isNotEmpty()) {
+            TakeoffMarker::query()->whereIn('document_id', $documentIds)->delete();
+            TakeoffMarkup::query()->whereIn('document_id', $documentIds)->delete();
+            TakeoffSection::query()->whereIn('document_id', $documentIds)->delete();
+        }
+
+        $takeoff->openings()->orderBy('id')->get()->each(function (TakeoffOpening $opening): void {
+            $opening->delete();
+        });
+        $takeoff->unsetRelation('openings');
+        $takeoff->resequenceCounts();
+        TakeoffSpecFields::sync($takeoff, TakeoffSpecFields::filledKeys($takeoff));
+
+        $paths = [];
+        $documents = $takeoff->documents()->get();
+
+        foreach ($documents as $document) {
+            if ($document->storage_path) {
+                $paths[] = $document->storage_path;
+                $paths[] = $document->storage_path.'.scope.json';
+                $paths[] = $document->storage_path.'.dismissed.json';
+            }
+        }
+
+        TakeoffDocument::withoutEvents(function () use ($documents): void {
+            $documents->each->delete();
+        });
+        TakeoffCrossReference::query()->where('takeoff_id', $takeoff->id)->delete();
+        $takeoff->unsetRelation('documents');
+        $takeoff->unsetRelation('markups');
+        $takeoff->unsetRelation('sections');
+
+        return $paths;
     }
 
     public function scanDocument(Request $request, Takeoff $takeoff, TakeoffDocument $document): RedirectResponse|JsonResponse|StreamedResponse
@@ -1886,6 +1955,8 @@ class TakeoffWorkspaceController extends Controller
             'marker.page' => ['required_with:marker', 'integer', 'min:1'],
             'marker.x' => ['required_with:marker', 'numeric', 'between:0,1'],
             'marker.y' => ['required_with:marker', 'numeric', 'between:0,1'],
+            'marker.x2' => ['nullable', 'numeric', 'between:0,1'],
+            'marker.y2' => ['nullable', 'numeric', 'between:0,1'],
         ]);
 
         if (! $request->boolean('is_bulk') && $this->blank($data['tag'] ?? null) === null) {
@@ -2029,6 +2100,8 @@ class TakeoffWorkspaceController extends Controller
             'page' => ['required', 'integer', 'min:1'],
             'x' => ['required', 'numeric', 'between:0,1'],
             'y' => ['required', 'numeric', 'between:0,1'],
+            'x2' => ['nullable', 'numeric', 'between:0,1'],
+            'y2' => ['nullable', 'numeric', 'between:0,1'],
         ];
     }
 

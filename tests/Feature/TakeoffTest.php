@@ -162,6 +162,68 @@ test('plans stay on private storage and require an authorized admin', function (
     $this->actingAs($admin)->get(route('admin.takeoffs.documents.show', [$takeoff, $document]))->assertOk();
 });
 
+test('replacing a drawing clears openings, marks, and sections before saving the new pdf', function () {
+    Storage::fake('local');
+    $admin = takeoffUser();
+    $takeoff = takeoffRecord($admin);
+    $document = $takeoff->documents()->create([
+        'original_filename' => 'level-1.pdf',
+        'storage_path' => 'takeoffs/level-1.pdf',
+        'mime' => 'application/pdf',
+        'size' => 128,
+        'document_type' => 'drawing',
+        'uploaded_by' => $admin->id,
+    ]);
+    $opening = $takeoff->openings()->create([
+        'tag' => 'D101',
+        'opening_type' => 'door',
+        'quantity' => '1.00',
+        'dimension_unit' => 'in',
+        'scope' => 'both',
+    ]);
+    $opening->markers()->create([
+        'document_id' => $document->id,
+        'page' => 1,
+        'x' => 0.2,
+        'y' => 0.3,
+    ]);
+    $takeoff->markups()->create([
+        'document_id' => $document->id,
+        'page' => 1,
+        'kind' => 'pen',
+        'color' => '#f97316',
+        'points' => [
+            ['x' => 0.2, 'y' => 0.3],
+            ['x' => 0.4, 'y' => 0.5],
+        ],
+        'created_by' => $admin->id,
+    ]);
+    $takeoff->sections()->create([
+        'document_id' => $document->id,
+        'page' => 1,
+        'title' => 'DOOR SCHEDULE',
+        'body' => 'D1 3-0 7-0 Lobby',
+        'x' => 0.1,
+        'y' => 0.1,
+        'x2' => 0.4,
+        'y2' => 0.3,
+        'created_by' => $admin->id,
+    ]);
+
+    $this->actingAs($admin)->post(route('admin.takeoffs.documents.store', $takeoff), [
+        'file' => takeoffPdf(),
+        'document_type' => 'drawing',
+        'replace' => '1',
+    ])->assertRedirect()->assertSessionHas('success');
+
+    expect($takeoff->openings()->count())->toBe(0)
+        ->and($takeoff->markups()->count())->toBe(0)
+        ->and($takeoff->sections()->count())->toBe(0)
+        ->and($takeoff->documents()->count())->toBe(1)
+        ->and($takeoff->documents()->first()->id)->not->toBe($document->id)
+        ->and(session('success'))->toContain('cleared');
+});
+
 test('extra markers and references do not change opening quantity', function () {
     Storage::fake('local');
     $admin = takeoffUser();

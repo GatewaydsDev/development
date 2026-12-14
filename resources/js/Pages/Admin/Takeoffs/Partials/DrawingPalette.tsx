@@ -68,6 +68,7 @@ type Props = {
     documentId: number | null;
     onDocument: (id: number) => void;
     onUpload?: () => void;
+    uploadLabel?: string;
     onScan?: () => void;
     onAnalyze?: () => void;
     onOpeningsPage?: () => void;
@@ -489,7 +490,7 @@ export default function DrawingPalette(props: Props) {
                             {props.onUpload ? (
                                 <Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={props.uploading} onClick={props.onUpload}>
                                     <UploadIcon data-icon="inline-start" />
-                                    {props.uploading ? 'Scanning…' : 'Upload'}
+                                    {props.uploading ? 'Uploading…' : (props.uploadLabel ?? 'Upload')}
                                 </Button>
                             ) : null}
                             {props.onScan ? (

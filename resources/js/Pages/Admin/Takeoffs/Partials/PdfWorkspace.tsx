@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import { arrangePinLabels, calloutBox, clampCallout, countMark, type PinAnchor } from '../pinLabels';
 import type { SheetMarkup, TakeoffDocument, TakeoffOpening, TakeoffSheetSection } from '../types';
 import DrawingPalette, { type MarkDraft } from './DrawingPalette';
+import DrawingScanOverlay from './DrawingScanOverlay';
+import type { ScanDetection } from './useDrawingScan';
 
 GlobalWorkerOptions.workerSrc = worker;
 
@@ -247,6 +249,8 @@ type Props = {
     onRemove: (markerId: number) => void;
     onDelete: (openingId: number) => void;
     onUpload?: (file: File) => void;
+    onReplace?: () => void;
+    uploadNotice?: string | null;
     onScan?: () => void;
     onAnalyze?: () => void;
     uploading?: boolean;
@@ -271,6 +275,15 @@ type Props = {
     inspector?: ReactNode;
     paletteView?: 'drawing' | 'inspector';
     onPaletteView?: (view: 'drawing' | 'inspector') => void;
+    onPageChange?: (page: number) => void;
+    scan?: {
+        active: boolean;
+        step: string;
+        categories: string[];
+        boxes: ScanDetection[];
+        highlight: boolean;
+        onCancel: () => void;
+    } | null;
 };
 
 export default function PdfWorkspace({
@@ -288,6 +301,8 @@ export default function PdfWorkspace({
     onRemove,
     onDelete,
     onUpload,
+    onReplace,
+    uploadNotice = null,
     onScan,
     onAnalyze,
     uploading = false,
@@ -312,6 +327,8 @@ export default function PdfWorkspace({
     inspector = null,
     paletteView = 'drawing',
     onPaletteView,
+    onPageChange,
+    scan = null,
 }: Props) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const peekRef = useRef<HTMLCanvasElement>(null);
@@ -383,6 +400,10 @@ export default function PdfWorkspace({
     const [sheetVersion, setSheetVersion] = useState(0);
     const document = documents.find((item) => item.id === selectedDocumentId) ?? documents[0] ?? null;
     const panning = tool === 'hand' || spaceHeld;
+
+    useEffect(() => {
+        onPageChange?.(page);
+    }, [page, onPageChange]);
 
     useEffect(() => {
         traceRef.current = trace;
@@ -1763,6 +1784,7 @@ export default function PdfWorkspace({
             />
             {error ? <p className="px-3 pt-3 text-sm text-destructive">{error}</p> : null}
             {uploadError ? <p className="px-3 pt-3 text-sm text-destructive">{uploadError}</p> : null}
+            {uploadNotice ? <p className="px-3 pt-3 text-sm text-muted-foreground">{uploadNotice}</p> : null}
             {!document ? (
                 <div className="m-3 flex min-w-0 flex-1 flex-col items-start gap-3 rounded-md border border-dashed bg-white p-6">
                     <p className="text-sm text-muted-foreground">Upload the drawing, then click each door or window on the sheet to build the scope.</p>
@@ -2221,6 +2243,16 @@ export default function PdfWorkspace({
                             />
                         );
                     })}
+                    {scan ? (
+                        <DrawingScanOverlay
+                            active={scan.active}
+                            step={scan.step}
+                            categories={scan.categories}
+                            boxes={scan.boxes}
+                            highlight={scan.highlight}
+                            onCancel={scan.onCancel}
+                        />
+                    ) : null}
                 </div>
                 {split ? null : <div className="w-[26rem] shrink-0" aria-hidden />}
                 {split && page < pageCount ? (
@@ -2264,7 +2296,8 @@ export default function PdfWorkspace({
                     }))}
                     documentId={document.id}
                     onDocument={onSelectDocument}
-                    onUpload={canEdit && onUpload ? choosePdf : undefined}
+                    onUpload={canEdit && document && onReplace ? onReplace : (canEdit && onUpload ? choosePdf : undefined)}
+                    uploadLabel={document && onReplace ? 'Replace PDF' : undefined}
                     onScan={canEdit && onScan ? onScan : undefined}
                     onAnalyze={canEdit && onAnalyze ? onAnalyze : undefined}
                     onOpeningsPage={canEdit && onOpeningsRegion && document ? () => onOpeningsRegion({

@@ -347,6 +347,24 @@
     animation: unsaved-dot-blink 1s ease-in-out infinite;
   }
 
+  @keyframes drawing-scan-beam {
+    0% { top: -8%; }
+    100% { top: 100%; }
+  }
+
+  .drawing-scan-beam {
+    animation: drawing-scan-beam 2.6s ease-in-out infinite;
+  }
+
+  @keyframes drawing-scan-found {
+    0% { box-shadow: 0 0 0 0 rgb(16 185 129 / 0.8); }
+    100% { box-shadow: 0 0 0 10px rgb(16 185 129 / 0); }
+  }
+
+  .drawing-scan-found {
+    animation: drawing-scan-found 0.8s ease-out both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .animate-bell-ring-loop,
     .animate-bell-shake,
@@ -354,8 +372,14 @@
     .inspector-save-pulse,
     .inspector-close-pulse,
     .inspector-save-cue,
-    .unsaved-dot-blink {
+    .unsaved-dot-blink,
+    .drawing-scan-beam,
+    .drawing-scan-found {
       animation: none;
+    }
+
+    .drawing-scan-beam {
+      top: 42%;
     }
 
     .inspector-save-pulse {
