@@ -183,7 +183,7 @@ class UserActivityLogger
             'subject_id' => $this->recordId($subject?->getKey() ?? ($metadata['record_id'] ?? null)),
             'route_name' => $request->route()?->getName(),
             'method' => $request->method(),
-            'path' => $request->path(),
+            'path' => Str::limit($request->path(), 255, ''),
             'url' => Str::limit($request->fullUrl(), 2048, ''),
             'ip_address' => $request->ip(),
             'user_agent' => Str::limit((string) $request->userAgent(), 1000, ''),

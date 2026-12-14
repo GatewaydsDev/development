@@ -363,6 +363,53 @@ test('a long microsoft attachment id can still be opened', function () {
         ]))
         ->assertOk()
         ->assertHeader('content-type', 'image/png');
+
+    $activity = UserActivity::query()->where('action', 'previewed file')->latest('id')->first();
+
+    expect($activity)->not->toBeNull()
+        ->and(strlen((string) $activity->path))->toBeLessThanOrEqual(255);
+});
+
+test('an attachment with a non-english name still downloads', function () {
+    $user = mailboxUser();
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', true);
+
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) use ($png) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response([
+                'access_token' => 'graph-token',
+                'expires_in' => 3600,
+            ]);
+        }
+
+        $path = rawurldecode((string) (parse_url($request->url(), PHP_URL_PATH) ?? ''));
+
+        if (str_contains($path, '/attachments/file-1')) {
+            return Http::response([
+                'id' => 'file-1',
+                'name' => 'Planta-ção.pdf',
+                'contentType' => 'image/png',
+                'contentBytes' => base64_encode($png),
+            ]);
+        }
+
+        return Http::response(['value' => []]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.attachment', [
+            'message' => EmailPlainText::encodeMessageId('msg-1'),
+            'attachment' => EmailPlainText::encodeMessageId('file-1'),
+        ]))
+        ->assertOk()
+        ->assertHeader('content-type', 'image/png');
 });
 
 test('guests cannot open the mailbox', function () {

@@ -22,6 +22,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -175,23 +177,43 @@ class MailboxController extends Controller
         }
 
         $disposition = $request->boolean('download') || ! $file['inline'] ? 'attachment' : 'inline';
-        app(UserActivityLogger::class)->logFileAccess(
-            $user,
-            $request,
-            $disposition === 'attachment' ? 'download' : 'preview',
-            metadata: [
-                'message_id' => $messageId,
-                'attachment_id' => $attachmentId,
-                'filename' => $file['name'],
-            ],
-        );
+
+        try {
+            app(UserActivityLogger::class)->logFileAccess(
+                $user,
+                $request,
+                $disposition === 'attachment' ? 'download' : 'preview',
+                metadata: [
+                    'message_id' => Str::limit($messageId, 1000, ''),
+                    'attachment_id' => Str::limit($attachmentId, 1000, ''),
+                    'filename' => $file['name'],
+                ],
+            );
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
 
         return response($file['bytes'], 200, [
             'Content-Type' => $file['contentType'],
-            'Content-Disposition' => $disposition.'; filename="'.$file['name'].'"',
+            'Content-Disposition' => $this->attachmentDisposition($disposition, $file['name']),
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    private function attachmentDisposition(string $disposition, string $filename): string
+    {
+        $ascii = trim((string) preg_replace('/[^A-Za-z0-9._ -]/', '', Str::ascii($filename)), ". \t");
+
+        if ($ascii === '') {
+            $ascii = 'attachment';
+        }
+
+        if ($ascii === $filename) {
+            return $disposition.'; filename="'.$ascii.'"';
+        }
+
+        return HeaderUtils::makeDisposition($disposition, $filename, $ascii);
     }
 
     public function updateState(
