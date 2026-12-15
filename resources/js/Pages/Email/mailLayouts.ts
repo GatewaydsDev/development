@@ -130,14 +130,22 @@ export function hasTemplateLayout(html: string): boolean {
     return html.includes('data-gateway-mail');
 }
 
+function previewHtml(html: string): string {
+    return html
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+        .replace(/<script\b[^>]*>/gi, '')
+        .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(/javascript\s*:/gi, '');
+}
+
 export function templateDocument(html: string): string {
-    const trimmed = html.trim();
+    const trimmed = previewHtml(html.trim());
 
     if (/<html[\s>]/i.test(trimmed)) {
         return trimmed;
     }
 
-    return `<!DOCTYPE html><html><body style="margin:0;padding:16px;">${trimmed}</body></html>`;
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:16px;">${trimmed}</body></html>`;
 }
 
 export function buildLayout(

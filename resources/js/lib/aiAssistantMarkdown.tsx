@@ -72,9 +72,15 @@ function inline(text: string, key: string): ReactNode[] {
         } else {
             const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
             const href = link ? safeHref(link[2]) : null;
+            const internal = href?.startsWith('/') ?? false;
             nodes.push(
                 href ? (
-                    <a key={tokenKey} href={href} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                    <a
+                        key={tokenKey}
+                        href={href}
+                        {...(internal ? {} : { target: '_blank', rel: 'noreferrer' })}
+                        className="underline underline-offset-2"
+                    >
                         {link?.[1]}
                     </a>
                 ) : (

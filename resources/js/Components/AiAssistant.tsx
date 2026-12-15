@@ -1,8 +1,7 @@
 import { findSecret } from '@/lib/aiSecretScan';
 import { renderAssistantMarkdown } from '@/lib/aiAssistantMarkdown';
-import { cn } from '@/lib/utils';
 import { router } from '@inertiajs/react';
-import { ChevronLeftIcon, LoaderCircleIcon, SendIcon, ShieldCheckIcon, SparklesIcon, XIcon } from 'lucide-react';
+import { ArrowUpIcon, ChevronLeftIcon, SparklesIcon, XIcon } from 'lucide-react';
 import { FormEvent, KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 
 type ChatMessage = {
@@ -12,6 +11,83 @@ type ChatMessage = {
 };
 
 const MESSAGE_LIMIT = 4000;
+const ASSISTANT_STORAGE_KEY = 'gateway-ai-assistant';
+
+type StoredAssistant = {
+    open: boolean;
+    draft: string;
+    messages: ChatMessage[];
+    nextId: number;
+};
+
+function emptyAssistant(): StoredAssistant {
+    return { open: false, draft: '', messages: [], nextId: 1 };
+}
+
+function readAssistant(): StoredAssistant {
+    if (typeof window === 'undefined') {
+        return emptyAssistant();
+    }
+
+    try {
+        const raw = window.sessionStorage.getItem(ASSISTANT_STORAGE_KEY);
+
+        if (!raw) {
+            return emptyAssistant();
+        }
+
+        const parsed = JSON.parse(raw) as Partial<StoredAssistant>;
+        const messages = Array.isArray(parsed.messages)
+            ? parsed.messages.filter((message): message is ChatMessage => {
+                return Boolean(
+                    message
+                    && typeof message === 'object'
+                    && typeof message.id === 'number'
+                    && (message.role === 'user' || message.role === 'assistant')
+                    && typeof message.content === 'string',
+                );
+            }).slice(-8)
+            : [];
+        const highest = messages.reduce((max, message) => Math.max(max, message.id), 0);
+
+        return {
+            open: parsed.open === true,
+            draft: typeof parsed.draft === 'string' ? parsed.draft.slice(0, MESSAGE_LIMIT) : '',
+            messages,
+            nextId: Math.max(highest + 1, typeof parsed.nextId === 'number' ? parsed.nextId : 1),
+        };
+    } catch {
+        return emptyAssistant();
+    }
+}
+
+let rememberedAssistant: StoredAssistant | null = null;
+
+function assistantState(): StoredAssistant {
+    rememberedAssistant ??= readAssistant();
+
+    return rememberedAssistant;
+}
+
+function rememberAssistant(next: StoredAssistant): void {
+    rememberedAssistant = next;
+
+    try {
+        window.sessionStorage.setItem(ASSISTANT_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+        // The open panel still survives this page visit.
+    }
+}
+
+function forgetAssistant(): void {
+    rememberedAssistant = emptyAssistant();
+
+    try {
+        window.sessionStorage.removeItem(ASSISTANT_STORAGE_KEY);
+    } catch {
+        // Signing out still closes the panel on this page.
+    }
+}
 
 function csrfToken(): string {
     return decodeURIComponent(
@@ -24,21 +100,32 @@ function csrfToken(): string {
 
 export default function AiAssistant() {
     const titleId = useId();
-    const [open, setOpen] = useState(false);
-    const [draft, setDraft] = useState('');
-    const [messages, setMessages] = useState<ChatMessage[]>([]);
+    const restored = useState(() => assistantState())[0];
+    const [open, setOpen] = useState(restored.open);
+    const [draft, setDraft] = useState(restored.draft);
+    const [messages, setMessages] = useState<ChatMessage[]>(restored.messages);
     const [sending, setSending] = useState(false);
     const [error, setError] = useState('');
-    const nextId = useRef(1);
+    const nextId = useRef(restored.nextId);
     const scroller = useRef<HTMLDivElement>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     const panel = useRef<HTMLElement>(null);
+
+    useEffect(() => {
+        rememberAssistant({
+            open,
+            draft,
+            messages,
+            nextId: nextId.current,
+        });
+    }, [open, draft, messages]);
 
     useEffect(() => {
         return router.on('start', (event) => {
             const url = String(event.detail.visit.url);
 
             if (url.includes('/logout')) {
+                forgetAssistant();
                 setMessages([]);
                 setDraft('');
                 setOpen(false);
@@ -175,15 +262,23 @@ export default function AiAssistant() {
             }
 
             nextId.current += 1;
-            setMessages((current) => [
-                ...current,
-                { id: nextId.current, role: 'assistant', content: payload.reply ?? '' },
-            ]);
+            const assistantId = nextId.current;
+            const reply = payload.reply ?? '';
+            setMessages((current) => {
+                const next = [...current, { id: assistantId, role: 'assistant' as const, content: reply }].slice(-8);
+                rememberAssistant({
+                    open: true,
+                    draft: '',
+                    messages: next,
+                    nextId: nextId.current,
+                });
+
+                return next;
+            });
 
             const href = payload.open?.href ?? '';
 
             if (href.startsWith('/') && !href.startsWith('//')) {
-                setOpen(false);
                 router.visit(href);
             }
         } catch {
@@ -203,6 +298,15 @@ export default function AiAssistant() {
     function onSubmit(event: FormEvent) {
         event.preventDefault();
         void send();
+    }
+
+    function usePrompt(text: string) {
+        setDraft(text);
+        setError('');
+        window.setTimeout(() => {
+            field.current?.focus();
+            resizeField();
+        }, 0);
     }
 
     if (!open) {
@@ -228,32 +332,29 @@ export default function AiAssistant() {
             aria-labelledby={titleId}
             aria-expanded={true}
             tabIndex={-1}
-            className="ai-assistant-panel fixed z-50 flex min-h-0 max-w-full flex-col overflow-hidden rounded-2xl border border-border bg-popover/95 shadow-[0_24px_70px_-28px_rgba(0,0,0,0.55)] backdrop-blur-md outline-none"
+            className="ai-assistant-panel fixed z-50 flex min-h-0 max-w-full flex-col overflow-hidden rounded-3xl border border-border bg-background text-foreground shadow-[0_24px_80px_-28px_rgba(0,0,0,0.55)] outline-none"
         >
-            <header className="flex shrink-0 items-start gap-2 border-b border-border px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
-                <div className="min-w-0 flex-1">
-                    <h2 id={titleId} className="text-sm font-semibold text-foreground">
-                        AI Assistant
-                    </h2>
-                    <p className="mt-1 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
-                        <ShieldCheckIcon className="size-3" aria-hidden="true" />
-                        Encrypted • Internal Only
-                    </p>
-                </div>
+            <header className="flex shrink-0 items-center gap-2 px-3 py-2.5">
+                <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+                    <SparklesIcon className="size-3.5" aria-hidden="true" />
+                </span>
+                <h2 id={titleId} className="min-w-0 flex-1 truncate text-sm font-medium">
+                    AI Assistant
+                </h2>
                 <button
                     type="button"
-                    className="shrink-0 whitespace-nowrap rounded-md px-2 py-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="shrink-0 rounded-full px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                     onClick={() => {
                         setMessages([]);
                         setDraft('');
                         setError('');
                     }}
                 >
-                    Clear Chat
+                    Clear
                 </button>
                 <button
                     type="button"
-                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
                     aria-label="Close assistant"
                     onClick={() => setOpen(false)}
                 >
@@ -261,66 +362,89 @@ export default function AiAssistant() {
                 </button>
             </header>
 
-            <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-3 sm:px-4" aria-live="polite">
+            <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overflow-x-hidden px-3 py-2" aria-live="polite">
                 {messages.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                        Ask how to use the workspace, or ask it to draft an email from a saved template. The mailbox opens for review, and nothing is sent until you send it.
-                    </p>
+                    <div className="flex flex-1 flex-col items-center justify-center px-3 text-center">
+                        <p className="text-xl font-medium tracking-tight">How can I help?</p>
+                        <p className="mt-2 max-w-[18rem] text-sm leading-5 text-muted-foreground">
+                            Ask about the workspace, or start an email from a saved template. Nothing is sent until you send it.
+                        </p>
+                        <div className="mt-5 flex w-full flex-col gap-2">
+                            {['How do I add a user?', 'Draft an introduction email'].map((prompt) => (
+                                <button
+                                    key={prompt}
+                                    type="button"
+                                    className="rounded-full border border-border px-3 py-2 text-left text-sm text-foreground hover:bg-muted"
+                                    onClick={() => usePrompt(prompt)}
+                                >
+                                    {prompt}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
                 ) : null}
                 {messages.map((message) => (
-                    <div
-                        key={message.id}
-                        className={cn(
-                            'max-w-[90%] break-words rounded-2xl px-3 py-2 text-sm leading-6',
-                            message.role === 'user'
-                                ? 'ml-auto bg-emerald-700 text-white'
-                                : 'mr-auto border border-border bg-muted/60 text-foreground',
-                        )}
-                    >
-                        {message.role === 'assistant' ? renderAssistantMarkdown(message.content) : message.content}
-                    </div>
+                    message.role === 'user' ? (
+                        <div key={message.id} className="ml-auto max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-sm leading-6">
+                            {message.content}
+                        </div>
+                    ) : (
+                        <div key={message.id} className="flex items-start gap-2.5">
+                            <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+                                <SparklesIcon className="size-3" aria-hidden="true" />
+                            </span>
+                            <div className="min-w-0 flex-1 break-words text-sm leading-6">
+                                {renderAssistantMarkdown(message.content)}
+                            </div>
+                        </div>
+                    )
                 ))}
                 {sending ? (
-                    <div className="mr-auto inline-flex items-center gap-2 rounded-2xl border border-border bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-                        <LoaderCircleIcon className="size-3 animate-spin" />
-                        Assistant is writing
+                    <div className="flex items-center gap-2.5 text-muted-foreground" role="status">
+                        <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+                            <SparklesIcon className="size-3" aria-hidden="true" />
+                        </span>
+                        <span className="ai-assistant-typing inline-flex items-center gap-1">
+                            <span />
+                            <span />
+                            <span />
+                        </span>
                     </div>
                 ) : null}
             </div>
 
-            <form onSubmit={onSubmit} className="shrink-0 border-t border-border px-3 py-2.5 sm:px-4 sm:py-3">
-                {error ? <p className="mb-2 text-xs text-destructive">{error}</p> : null}
-                <div className="flex items-end gap-2">
+            <form onSubmit={onSubmit} className="shrink-0 px-3 pb-3 pt-1">
+                {error ? <p className="mb-2 px-2 text-xs text-destructive">{error}</p> : null}
+                <div className="relative">
                     <textarea
                         ref={field}
                         value={draft}
                         rows={1}
                         maxLength={MESSAGE_LIMIT}
-                        placeholder="Ask the assistant"
-                        className="max-h-24 min-h-10 w-0 min-w-0 flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-h-40 sm:min-h-11"
+                        placeholder="Ask anything"
+                        className="ai-assistant-prompt max-h-24 min-h-14 w-full resize-none rounded-[1.6rem] border border-border bg-background px-4 pb-10 pt-3 text-sm shadow-none outline-none ring-0 placeholder:text-muted-foreground focus:outline-none focus:ring-0 sm:max-h-36"
                         onChange={(event) => {
                             setDraft(event.target.value);
                             resizeField();
                         }}
                         onKeyDown={onKeyDown}
                     />
+                    {draft.length > 0 ? (
+                        <span className="absolute bottom-3 left-4 text-[10px] text-muted-foreground">
+                            {draft.length}/{MESSAGE_LIMIT}
+                        </span>
+                    ) : null}
                     <button
                         type="submit"
-                        className="inline-flex size-11 items-center justify-center rounded-xl bg-emerald-700 text-white disabled:opacity-40"
+                        className="absolute bottom-2 right-2 inline-flex size-8 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30"
                         disabled={sending || draft.trim() === ''}
                         aria-label="Send message"
                     >
-                        <SendIcon className="size-4" />
+                        <ArrowUpIcon className="size-4" />
                     </button>
                 </div>
-                <div className="mt-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
-                    <span>
-                        {draft.length}/{MESSAGE_LIMIT}
-                    </span>
-                    <span className="hidden sm:inline">Enter to send, Shift+Enter for a new line</span>
-                </div>
-                <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
-                    Internal workspace assistant. Do not paste passwords, API keys, or unredacted CUI.
+                <p className="mt-2 px-2 text-center text-[11px] leading-4 text-muted-foreground">
+                    Enter to send. Shift+Enter for a new line. Do not paste passwords, API keys, or unredacted CUI.
                 </p>
             </form>
         </section>

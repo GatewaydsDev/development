@@ -1817,7 +1817,8 @@ export default function ComposeMail({
             {templatePreview ? (
                 <iframe
                     title={openedTemplate?.name ?? 'Email template'}
-                    sandbox="allow-same-origin"
+                    sandbox=""
+                    referrerPolicy="no-referrer"
                     srcDoc={templateDocument(templatePreview)}
                     className="min-h-96 w-full border-0 bg-white"
                 />
