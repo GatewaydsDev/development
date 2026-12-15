@@ -1,4 +1,5 @@
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
+import PaymentChangeWarning from '@/Components/PaymentChangeWarning';
 import type { CreatableOption } from '@/Components/CreatableSelect';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import {
@@ -291,6 +292,7 @@ export default function Index({
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full min-w-0 max-w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    <PaymentChangeWarning />
                     <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                         {cards.map((card) => (
                             <article key={card.title} className="min-w-0 rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">

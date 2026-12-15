@@ -1,4 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import PaymentChangeWarning from '@/Components/PaymentChangeWarning';
+import RecordEmailDrafts from '@/Components/RecordEmailDrafts';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -164,6 +166,8 @@ export default function Show({ bid, options }: ShowProps) {
 
             <div className="py-3 sm:py-8">
                 <div className="flex w-full flex-col gap-4 px-3 sm:gap-6 sm:px-6 lg:px-8">
+                    <PaymentChangeWarning />
+                    <RecordEmailDrafts recordType="bid" recordId={bid.uuid} />
                     <Card className="border-sky-200 bg-sky-50/70 max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900 dark:bg-sky-950/30">
                         <CardHeader className="p-3 sm:p-6">
                             <CardTitle className="flex items-center gap-2">

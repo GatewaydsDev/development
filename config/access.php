@@ -564,11 +564,24 @@ return [
             'group' => 'Administration',
             'description' => 'Open the system updates page.',
         ],
+        'view-security-manual' => [
+            'name' => 'Read the security manual',
+            'group' => 'Administration',
+            'description' => 'Read published security manuals, acknowledge the current version, and report a scam or workflow snag.',
+        ],
+        'manage-security-manual' => [
+            'name' => 'Manage the security manual',
+            'group' => 'Administration',
+            'parent' => 'view-security-manual',
+            'description' => 'Create, edit, and publish security manual versions and triage incident reports.',
+        ],
     ],
 
     'defaults' => [
         UserLevel::SUPER_ADMIN => [
             'view-dashboard',
+            'view-security-manual',
+            'manage-security-manual',
             'manage-profile',
             'view-users',
             'create-users',
@@ -642,6 +655,8 @@ return [
         ],
         UserLevel::ADMINISTRATOR => [
             'view-dashboard',
+            'view-security-manual',
+            'manage-security-manual',
             'view-work-schedule',
             'view-job-progress',
             'send-quality-control-reports',
@@ -722,6 +737,8 @@ return [
         ],
         UserLevel::ADMIN => [
             'view-dashboard',
+            'view-security-manual',
+            'manage-security-manual',
             'view-work-schedule',
             'view-job-progress',
             'send-quality-control-reports',
@@ -788,6 +805,7 @@ return [
         ],
         UserLevel::FOREMAN => [
             'view-dashboard',
+            'view-security-manual',
             'view-work-schedule',
             'view-job-progress',
             'view-daily-tasks',
@@ -820,11 +838,14 @@ return [
         ],
         UserLevel::EMPLOYEE => [
             'view-dashboard',
+            'view-security-manual',
             'manage-profile',
             'view-my-schedule',
         ],
         UserLevel::PROJECT_MANAGER => [
             'view-dashboard',
+            'view-security-manual',
+            'manage-security-manual',
             'manage-profile',
             'view-projects',
             'update-projects',
@@ -853,6 +874,7 @@ return [
         ],
         UserLevel::USER => [
             'view-dashboard',
+            'view-security-manual',
             'manage-profile',
         ],
         UserLevel::VISITOR => [

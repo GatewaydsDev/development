@@ -327,6 +327,12 @@ class HandleInertiaRequests extends Middleware
                     'viewDashboard' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-dashboard')
                         : false,
+                    'viewSecurityManual' => $request->user() instanceof User
+                        ? \App\Support\SecurityManualAccess::canView($request->user())
+                        : false,
+                    'manageSecurityManual' => $request->user() instanceof User
+                        ? \App\Support\SecurityManualAccess::canManage($request->user())
+                        : false,
                     'manageClientTeam' => $request->user()
                         ? ClientPortalAccess::canManageTeam($request->user())
                         : false,

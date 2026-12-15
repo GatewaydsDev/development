@@ -3,7 +3,7 @@ import UserAvatar from '@/Components/UserAvatar';
 import { PageProps } from '@/types';
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import { usePage } from '@inertiajs/react';
-import { ArrowLeftIcon, CheckIcon, DownloadIcon, FileTextIcon, MessageCircleIcon, PaperclipIcon, SendIcon, UserPlusIcon, UsersIcon, XIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowLeftIcon, CheckIcon, CopyIcon, DownloadIcon, FileTextIcon, MessageCircleIcon, PaperclipIcon, ReplyIcon, SearchIcon, SendIcon, SmileIcon, UserPlusIcon, UsersIcon, XIcon } from 'lucide-react';
 import { setUnreadChat } from '@/lib/unreadChat';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,6 +18,18 @@ type ChatAttachment = {
     url: string;
 };
 
+type ChatReply = {
+    id: number;
+    name: string;
+    body: string;
+};
+
+type ChatReaction = {
+    emoji: string;
+    count: number;
+    mine: boolean;
+};
+
 type ChatMessage = {
     id: number;
     body: string | null;
@@ -30,7 +42,13 @@ type ChatMessage = {
         avatar_url?: string | null;
     };
     attachments: ChatAttachment[];
+    reply?: ChatReply | null;
+    reactions?: ChatReaction[];
+    pending?: boolean;
+    failed?: boolean;
 };
+
+const QUICK_EMOJI = ['👍', '❤️', '✅', '👀', '🎉', '😊'];
 
 type ChatPerson = {
     id: number;
@@ -71,6 +89,35 @@ function fileSize(bytes: number): string {
     }
 
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function dayLabel(value: string | null): string {
+    if (!value) {
+        return '';
+    }
+
+    const date = new Date(value);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+
+    if (date.toDateString() === today.toDateString()) {
+        return 'Today';
+    }
+
+    if (date.toDateString() === yesterday.toDateString()) {
+        return 'Yesterday';
+    }
+
+    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function clockLabel(value: string | null): string {
+    if (!value) {
+        return '';
+    }
+
+    return new Date(value).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
 function whenLabel(value: string | null): string {
@@ -171,11 +218,22 @@ export default function InternalChat() {
     const [body, setBody] = useState('');
     const [files, setFiles] = useState<File[]>([]);
     const [sending, setSending] = useState(false);
+    const [loadingThread, setLoadingThread] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [listQuery, setListQuery] = useState('');
+    const [threadQuery, setThreadQuery] = useState('');
+    const [reply, setReply] = useState<ChatMessage | null>(null);
+    const [emojiOpen, setEmojiOpen] = useState(false);
+    const [awayFromLatest, setAwayFromLatest] = useState(false);
+    const [readThrough, setReadThrough] = useState(0);
+    const [typingNames, setTypingNames] = useState<string[]>([]);
+    const [dragging, setDragging] = useState(false);
     const [viewer, setViewer] = useState<ChatAttachment | null>(null);
     const [besideFormActions, setBesideFormActions] = useState(false);
     const [mobileNavSlot, setMobileNavSlot] = useState<HTMLElement | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
+    const pinnedRef = useRef(true);
+    const typingSent = useRef(0);
     const fileRef = useRef<HTMLInputElement>(null);
     const knownLatest = useRef<number | null>(null);
     const openRef = useRef(open);
@@ -284,18 +342,25 @@ export default function InternalChat() {
         });
 
         if (!response.ok) {
+            setLoadingThread(false);
+
             return;
         }
 
         const payload = await readJson(response);
         const incoming = Array.isArray(payload.messages) ? payload.messages as ChatMessage[] : [];
+        setReadThrough(typeof payload.read_through === 'number' ? payload.read_through : 0);
+        setTypingNames(Array.isArray(payload.typing) ? payload.typing.filter((name): name is string => typeof name === 'string') : []);
+        setLoadingThread(false);
         const people = Array.isArray(payload.participants) ? payload.participants as ChatPerson[] : [];
 
         setParticipants(people);
         setGroups(Array.isArray(payload.groups) ? payload.groups as ChatGroup[] : []);
         setMessages((current) => {
             if (after === 0) {
-                return incoming;
+                const pending = current.filter((message) => message.id < 0);
+
+                return [...incoming, ...pending];
             }
 
             const seen = new Set(current.map((message) => message.id));
@@ -418,19 +483,26 @@ export default function InternalChat() {
 
         if (!person && !group) {
             setMessages([]);
+            setTypingNames([]);
+            setLoadingThread(false);
             void loadPeople();
 
             return;
         }
 
+        pinnedRef.current = true;
+        setAwayFromLatest(false);
+        setLoadingThread(true);
+        setThreadQuery('');
+        setReply(null);
         void loadMessages(0).then(() => window.setTimeout(scrollToEnd, 40));
     }, [open, person, group]);
 
     useEffect(() => {
-        if (open) {
+        if (open && pinnedRef.current) {
             scrollToEnd();
         }
-    }, [messages, open]);
+    }, [messages, typingNames, open]);
 
     if (!enabled) {
         return null;
@@ -438,6 +510,13 @@ export default function InternalChat() {
 
     const chatTitle = group?.name ?? person?.name ?? '';
     const inChat = person !== null || group !== null;
+    const directoryQuery = listQuery.trim().toLowerCase();
+    const visibleGroups = groups.filter((item) => directoryQuery === '' || item.name.toLowerCase().includes(directoryQuery) || item.members.some((member) => member.name.toLowerCase().includes(directoryQuery)));
+    const visiblePeople = participants.filter((item) => directoryQuery === '' || item.name.toLowerCase().includes(directoryQuery));
+    const messageQuery = threadQuery.trim().toLowerCase();
+    const visibleMessages = messageQuery === ''
+        ? messages
+        : messages.filter((message) => (message.body ?? '').toLowerCase().includes(messageQuery) || message.user.name.toLowerCase().includes(messageQuery) || message.attachments.some((file) => file.name.toLowerCase().includes(messageQuery)));
 
     const leaveChat = () => {
         setPerson(null);
@@ -510,20 +589,125 @@ export default function InternalChat() {
         leaveChat();
     };
 
-    const send = async (event: FormEvent) => {
-        event.preventDefault();
-        const text = body.trim();
+    const noteTyping = () => {
+        const now = Date.now();
 
-        if ((!person && !group) || (text === '' && files.length === 0) || sending) {
+        if (now - typingSent.current < 2500 || (!person && !group)) {
             return;
         }
 
+        typingSent.current = now;
+        void fetch(route('internal-chat.typing'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': csrfToken(),
+            },
+            body: JSON.stringify(group ? { group_id: group.id } : { with_user_id: person?.id }),
+        });
+    };
+
+    const toggleReaction = async (message: ChatMessage, emoji: string) => {
+        if (message.id < 0) {
+            return;
+        }
+
+        const response = await fetch(route('internal-chat.react', message.id), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': csrfToken(),
+            },
+            body: JSON.stringify({ emoji }),
+        });
+        const payload = await readJson(response);
+
+        if (!response.ok) {
+            setError(typeof payload.message === 'string' ? payload.message : 'That reaction could not be saved.');
+
+            return;
+        }
+
+        const reactions = Array.isArray(payload.reactions) ? payload.reactions as ChatReaction[] : [];
+        setMessages((current) => current.map((item) => item.id === message.id ? { ...item, reactions } : item));
+    };
+
+    const copyMessage = async (message: ChatMessage) => {
+        const text = message.body?.trim() ?? '';
+
+        if (text === '') {
+            return;
+        }
+
+        await navigator.clipboard.writeText(text);
+        toast.message('Message copied');
+    };
+
+    const addFiles = (picked: File[]) => {
+        setFiles((current) => [...current, ...picked].slice(0, 5));
+    };
+
+    const send = async (event?: FormEvent) => {
+        event?.preventDefault();
+        const text = body.trim();
+        const outgoing = files;
+        const quoted = reply;
+
+        if ((!person && !group) || (text === '' && outgoing.length === 0) || sending) {
+            return;
+        }
+
+        const pendingId = -Date.now();
+        const optimistic: ChatMessage = {
+            id: pendingId,
+            body: text || null,
+            created_at: new Date().toISOString(),
+            mine: true,
+            pending: true,
+            user: {
+                id: auth.user.id,
+                name: auth.user.name,
+            },
+            attachments: outgoing.map((file, index) => ({
+                id: pendingId - index - 1,
+                name: file.name,
+                mime: file.type,
+                size: file.size,
+                image: file.type.startsWith('image/'),
+                url: '',
+            })),
+            reply: quoted ? { id: quoted.id, name: quoted.user.name, body: quoted.body?.trim() || 'Attachment' } : null,
+        };
+
+        pinnedRef.current = true;
+        setAwayFromLatest(false);
+        setMessages((current) => [...current, optimistic]);
+        setBody('');
+        setFiles([]);
+        setReply(null);
+        setEmojiOpen(false);
         setSending(true);
         setError(null);
+
+        if (fileRef.current) {
+            fileRef.current.value = '';
+        }
+
         const form = new FormData();
         form.append(group ? 'group_id' : 'recipient_id', String(group ? group.id : person!.id));
         form.append('body', text);
-        files.forEach((file) => form.append('files[]', file));
+
+        if (quoted && quoted.id > 0) {
+            form.append('reply_to_message_id', String(quoted.id));
+        }
+
+        outgoing.forEach((file) => form.append('files[]', file));
 
         const response = await fetch(route('internal-chat.store'), {
             method: 'POST',
@@ -539,6 +723,10 @@ export default function InternalChat() {
         setSending(false);
 
         if (!response.ok) {
+            setMessages((current) => current.filter((item) => item.id !== pendingId));
+            setBody(text);
+            setFiles(outgoing);
+            setReply(quoted);
             const errors = payload.errors as Record<string, string[]> | undefined;
             setError(errors?.body?.[0] ?? errors?.files?.[0] ?? (typeof payload.message === 'string' ? payload.message : 'The message could not be sent.'));
 
@@ -547,16 +735,18 @@ export default function InternalChat() {
 
         const created = payload.message as ChatMessage | undefined;
 
+        setMessages((current) => {
+            const withoutPending = current.filter((item) => item.id !== pendingId);
+
+            if (!created?.id || withoutPending.some((item) => item.id === created.id)) {
+                return withoutPending;
+            }
+
+            return [...withoutPending, created];
+        });
+
         if (created?.id) {
-            setMessages((current) => current.some((item) => item.id === created.id) ? current : [...current, created]);
             knownLatest.current = created.id;
-        }
-
-        setBody('');
-        setFiles([]);
-
-        if (fileRef.current) {
-            fileRef.current.value = '';
         }
     };
 
@@ -565,7 +755,7 @@ export default function InternalChat() {
             {open ? (
                 <section
                     aria-label="Super administrator chat"
-                    className={`fixed z-[45] flex max-h-[min(70dvh,calc(100dvh-7rem))] w-auto flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl md:end-16 md:top-1/2 md:h-[min(70dvh,36rem)] md:max-h-none md:w-[24rem] md:-translate-y-1/2 ${besideFormActions ? 'start-3 end-[max(6.25rem,calc(env(safe-area-inset-right)+5.5rem))] bottom-[max(7.25rem,calc(env(safe-area-inset-bottom)+6.25rem))] md:start-auto md:bottom-auto' : 'inset-x-3 bottom-[max(5.75rem,calc(env(safe-area-inset-bottom)+4.75rem))] md:inset-x-auto md:bottom-auto'}`}
+                    className={`fixed z-[45] flex h-[min(36rem,calc(100dvh-6.5rem))] w-[min(26rem,calc(100vw-1.5rem))] max-w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl start-1/2 -translate-x-1/2 md:start-auto md:translate-x-0 ${besideFormActions ? 'bottom-[max(6.5rem,calc(env(safe-area-inset-bottom)+5.5rem))] md:end-28 md:bottom-[max(1rem,env(safe-area-inset-bottom))]' : 'bottom-[max(1rem,env(safe-area-inset-bottom))] md:end-4'}`}
                 >
                     <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
                         <div className="flex min-w-0 items-start gap-2">
@@ -660,6 +850,15 @@ export default function InternalChat() {
                     ) : null}
                     {picker ? null : !inChat ? (
                         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
+                            <label className="relative block">
+                                <SearchIcon className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                                <input
+                                    value={listQuery}
+                                    onChange={(event) => setListQuery(event.target.value)}
+                                    placeholder="Search teammates or groups"
+                                    className="min-h-11 w-full rounded-md border border-border bg-background py-2 ps-9 pe-3 text-sm"
+                                />
+                            </label>
                             <Button
                                 type="button"
                                 variant="outline"
@@ -670,7 +869,7 @@ export default function InternalChat() {
                                 <UsersIcon className="size-4" />
                                 New group chat
                             </Button>
-                            {groups.map((item) => (
+                            {visibleGroups.map((item) => (
                                 <button
                                     key={`group-${item.id}`}
                                     type="button"
@@ -700,9 +899,13 @@ export default function InternalChat() {
                             ))}
                             {participants.length === 0 ? (
                                 <p className="px-2 py-6 text-center text-sm text-muted-foreground">
-                                    No other super administrators are available.
+                                    No other teammates are available.
                                 </p>
-                            ) : participants.map((item) => (
+                            ) : visiblePeople.length === 0 && visibleGroups.length === 0 ? (
+                                <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+                                    No matches for that search.
+                                </p>
+                            ) : visiblePeople.map((item) => (
                                 <button
                                     key={item.id}
                                     type="button"
@@ -724,66 +927,196 @@ export default function InternalChat() {
                             ))}
                         </div>
                     ) : (
-                    <div ref={listRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
-                        {messages.length === 0 ? (
+                    <div className="relative min-h-0 flex-1">
+                    <div
+                        ref={listRef}
+                        onScroll={() => {
+                            const list = listRef.current;
+
+                            if (!list) {
+                                return;
+                            }
+
+                            const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+                            pinnedRef.current = nearBottom;
+                            setAwayFromLatest(!nearBottom);
+                        }}
+                        className="flex h-full flex-col gap-3 overflow-y-auto px-3 py-3"
+                    >
+                        <label className="relative block">
+                            <SearchIcon className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <input
+                                value={threadQuery}
+                                onChange={(event) => setThreadQuery(event.target.value)}
+                                placeholder="Search this conversation"
+                                className="min-h-10 w-full rounded-md border border-border bg-background py-2 ps-9 pe-3 text-sm"
+                            />
+                        </label>
+                        {loadingThread && messages.length === 0 ? (
+                            <div className="grid gap-3" aria-hidden="true">
+                                <div className="h-14 w-3/4 animate-pulse rounded-2xl bg-muted" />
+                                <div className="ms-auto h-14 w-2/3 animate-pulse rounded-2xl bg-emerald-100 dark:bg-emerald-950" />
+                                <div className="h-14 w-1/2 animate-pulse rounded-2xl bg-muted" />
+                            </div>
+                        ) : visibleMessages.length === 0 ? (
                             <p className="px-2 py-6 text-center text-sm text-muted-foreground">
-                                No messages yet. Write to {chatTitle}.
+                                {messageQuery ? 'No messages match that search.' : `No messages yet. Write to ${chatTitle}.`}
                             </p>
-                        ) : messages.map((message) => (
-                            <article key={message.id} className={message.mine ? 'ms-8' : 'me-8'}>
-                                <div className={`flex items-end gap-2 ${message.mine ? 'flex-row-reverse' : ''}`}>
-                                    <UserAvatar
-                                        name={message.user.name}
-                                        avatarUrl={message.user.avatar_url}
-                                        initials={message.user.initials}
-                                        className="size-8"
-                                    />
-                                    <div className={`min-w-0 rounded-2xl px-3 py-2 ${message.mine ? 'bg-emerald-700 text-white' : 'bg-muted text-foreground'}`}>
-                                        <p className={`text-xs font-medium ${message.mine ? 'text-emerald-100' : 'text-muted-foreground'}`}>
-                                            {message.user.name}
-                                            <span className="ms-2 font-normal">{whenLabel(message.created_at)}</span>
-                                        </p>
-                                        {message.body ? (
-                                            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{message.body}</p>
-                                        ) : null}
-                                        {message.attachments.length > 0 ? (
-                                            <div className="mt-2 grid gap-2">
-                                                {message.attachments.map((file) => file.image ? (
+                        ) : visibleMessages.map((message, index) => {
+                            const previous = visibleMessages[index - 1];
+                            const showDay = dayLabel(message.created_at) !== dayLabel(previous?.created_at ?? null);
+                            const receipt = !message.mine ? null : message.pending ? 'Sending' : message.id <= readThrough ? 'Read' : 'Sent';
+
+                            return (
+                            <div key={message.id} className="grid gap-3">
+                                {showDay ? (
+                                    <p className="mx-auto rounded-full bg-muted px-3 py-1 text-[11px] font-medium text-muted-foreground">
+                                        {dayLabel(message.created_at)}
+                                    </p>
+                                ) : null}
+                            <article className={`group flex ${message.mine ? 'justify-end' : 'justify-start'}`}>
+                                <div className={`flex max-w-[88%] items-end gap-2 ${message.mine ? 'flex-row-reverse' : ''}`}>
+                                    {message.mine ? null : (
+                                        <UserAvatar
+                                            name={message.user.name}
+                                            avatarUrl={message.user.avatar_url}
+                                            initials={message.user.initials}
+                                            className="size-7 shrink-0"
+                                        />
+                                    )}
+                                    <div className="min-w-0">
+                                        {message.mine ? null : (
+                                            <p className="mb-1 px-1 text-xs font-medium text-muted-foreground">{message.user.name}</p>
+                                        )}
+                                        <div className={`rounded-2xl px-3 py-2 ${message.mine ? 'rounded-br-md bg-emerald-700 text-white' : 'rounded-bl-md border border-border bg-muted text-foreground'} ${message.pending ? 'opacity-70' : ''}`}>
+                                            {message.reply ? (
+                                                <p className={`mb-2 border-s-2 ps-2 text-xs ${message.mine ? 'border-white/50 text-emerald-100' : 'border-emerald-700 text-muted-foreground'}`}>
+                                                    <span className="font-medium">{message.reply.name}</span>
+                                                    <span className="mt-0.5 block truncate">{message.reply.body}</span>
+                                                </p>
+                                            ) : null}
+                                            {message.body ? (
+                                                <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>
+                                            ) : null}
+                                            {message.attachments.length > 0 ? (
+                                                <div className="mt-2 grid gap-2">
+                                                    {message.attachments.map((file) => file.image && file.url ? (
+                                                        <button
+                                                            key={file.id}
+                                                            type="button"
+                                                            className="block overflow-hidden rounded-xl text-left"
+                                                            onClick={() => setViewer(file)}
+                                                        >
+                                                            <img src={file.url} alt={file.name} className="max-h-40 w-full rounded-xl bg-white object-cover" />
+                                                            <span className={`mt-1 block truncate text-xs ${message.mine ? 'text-emerald-100' : 'text-muted-foreground'}`}>{file.name}</span>
+                                                        </button>
+                                                    ) : (
+                                                        <a
+                                                            key={file.id}
+                                                            href={file.url ? `${file.url}?download=1` : undefined}
+                                                            className={`flex items-center gap-2 rounded-xl border px-2 py-1.5 text-sm ${message.mine ? 'border-white/30' : 'border-border bg-background'} ${file.url ? '' : 'pointer-events-none'}`}
+                                                        >
+                                                            <FileTextIcon className="size-4 shrink-0" />
+                                                            <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                                                            <span className="shrink-0 text-xs opacity-70">{fileSize(file.size)}</span>
+                                                        </a>
+                                                    ))}
+                                                </div>
+                                            ) : null}
+                                        </div>
+                                        <div className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] text-muted-foreground">
+                                            <time dateTime={message.created_at ?? undefined}>{clockLabel(message.created_at)}</time>
+                                            {receipt ? <span>{receipt}</span> : null}
+                                        </div>
+                                        {(message.reactions ?? []).length > 0 ? (
+                                            <div className="mt-1 flex flex-wrap gap-1">
+                                                {(message.reactions ?? []).map((reaction) => (
                                                     <button
-                                                        key={file.id}
+                                                        key={reaction.emoji}
                                                         type="button"
-                                                        className="block text-left"
-                                                        onClick={() => setViewer(file)}
+                                                        onClick={() => void toggleReaction(message, reaction.emoji)}
+                                                        className={`rounded-full border px-2 py-0.5 text-xs ${reaction.mine ? 'border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40' : 'border-border bg-background'}`}
                                                     >
-                                                        <img src={file.url} alt={file.name} className="max-h-40 max-w-full rounded-md bg-white" />
-                                                        <span className={`mt-1 block text-xs font-medium ${message.mine ? 'text-emerald-100' : 'text-emerald-700 dark:text-emerald-300'}`}>Open</span>
+                                                        {reaction.emoji} {reaction.count}
                                                     </button>
-                                                ) : (
-                                                    <a
-                                                        key={file.id}
-                                                        href={`${file.url}?download=1`}
-                                                        className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm ${message.mine ? 'border-white/30' : 'border-border bg-background'}`}
-                                                    >
-                                                        <FileTextIcon className="size-4 shrink-0" />
-                                                        <span className="min-w-0 truncate">{file.name}</span>
-                                                        <span className="shrink-0 text-xs opacity-70">{fileSize(file.size)}</span>
-                                                    </a>
                                                 ))}
                                             </div>
                                         ) : null}
+                                        <div className="mt-1 flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                                            {QUICK_EMOJI.slice(0, 5).map((emoji) => (
+                                                <button key={emoji} type="button" className="rounded-md px-1 text-sm hover:bg-muted" aria-label={`React ${emoji}`} onClick={() => void toggleReaction(message, emoji)}>
+                                                    {emoji}
+                                                </button>
+                                            ))}
+                                            <button type="button" className="rounded-md p-1 hover:bg-muted" aria-label="Reply" onClick={() => setReply(message)}>
+                                                <ReplyIcon className="size-3.5" />
+                                            </button>
+                                            {message.body ? (
+                                                <button type="button" className="rounded-md p-1 hover:bg-muted" aria-label="Copy message" onClick={() => void copyMessage(message)}>
+                                                    <CopyIcon className="size-3.5" />
+                                                </button>
+                                            ) : null}
+                                        </div>
                                     </div>
                                 </div>
                             </article>
-                        ))}
+                            </div>
+                            );
+                        })}
+                        {typingNames.length > 0 ? (
+                            <p className="px-1 text-xs text-muted-foreground">
+                                {typingNames.join(', ')} {typingNames.length === 1 ? 'is' : 'are'} typing…
+                            </p>
+                        ) : null}
+                    </div>
+                    {awayFromLatest ? (
+                        <button
+                            type="button"
+                            className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium shadow"
+                            onClick={() => {
+                                pinnedRef.current = true;
+                                setAwayFromLatest(false);
+                                scrollToEnd();
+                            }}
+                        >
+                            <ArrowDownIcon className="size-3.5" />
+                            Jump to latest
+                        </button>
+                    ) : null}
                     </div>
                     )}
                     {inChat && !picker ? (
-                    <form onSubmit={(event) => void send(event)} className="grid gap-2 border-t border-border p-3">
+                    <form
+                        onSubmit={(event) => void send(event)}
+                        onDragOver={(event) => {
+                            event.preventDefault();
+                            setDragging(true);
+                        }}
+                        onDragLeave={() => setDragging(false)}
+                        onDrop={(event) => {
+                            event.preventDefault();
+                            setDragging(false);
+                            addFiles(Array.from(event.dataTransfer.files ?? []));
+                        }}
+                        className={`grid gap-2 border-t border-border p-3 ${dragging ? 'bg-emerald-50 dark:bg-emerald-950/30' : ''}`}
+                    >
+                        {reply ? (
+                            <div className="flex items-start justify-between gap-2 rounded-md border border-border bg-muted px-3 py-2 text-xs">
+                                <p className="min-w-0">
+                                    <span className="font-medium">Replying to {reply.user.name}</span>
+                                    <span className="mt-0.5 block truncate text-muted-foreground">{reply.body?.trim() || 'Attachment'}</span>
+                                </p>
+                                <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}>
+                                    <XIcon className="size-3.5" />
+                                </button>
+                            </div>
+                        ) : null}
                         {files.length > 0 ? (
                             <ul className="flex flex-wrap gap-2">
                                 {files.map((file) => (
-                                    <li key={`${file.name}-${file.size}`} className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs">
+                                    <li key={`${file.name}-${file.size}-${file.lastModified}`} className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs">
                                         <span className="max-w-40 truncate">{file.name}</span>
+                                        <span className="text-muted-foreground">{fileSize(file.size)}</span>
                                         <button
                                             type="button"
                                             aria-label={`Remove ${file.name}`}
@@ -804,20 +1137,54 @@ export default function InternalChat() {
                                 accept="image/jpeg,image/png,image/gif,image/webp,.pdf,.txt,.csv,.doc,.docx,.xls,.xlsx"
                                 className="sr-only"
                                 onChange={(event) => {
-                                    const picked = Array.from(event.target.files ?? []).slice(0, 5);
-                                    setFiles(picked);
+                                    addFiles(Array.from(event.target.files ?? []));
+
+                                    if (fileRef.current) {
+                                        fileRef.current.value = '';
+                                    }
                                 }}
                             />
                             <Button type="button" variant="outline" size="icon" aria-label="Attach a file" onClick={() => fileRef.current?.click()}>
                                 <PaperclipIcon />
                             </Button>
+                            <div className="relative">
+                                <Button type="button" variant="outline" size="icon" aria-label="Insert emoji" onClick={() => setEmojiOpen((value) => !value)}>
+                                    <SmileIcon />
+                                </Button>
+                                {emojiOpen ? (
+                                    <div className="absolute bottom-12 start-0 z-10 flex gap-1 rounded-lg border border-border bg-card p-2 shadow-lg">
+                                        {QUICK_EMOJI.map((emoji) => (
+                                            <button
+                                                key={emoji}
+                                                type="button"
+                                                className="rounded-md px-1 text-lg hover:bg-muted"
+                                                onClick={() => {
+                                                    setBody((current) => `${current}${emoji}`);
+                                                    setEmojiOpen(false);
+                                                }}
+                                            >
+                                                {emoji}
+                                            </button>
+                                        ))}
+                                    </div>
+                                ) : null}
+                            </div>
                             <textarea
                                 value={body}
-                                onChange={(event) => setBody(event.target.value)}
-                                rows={2}
+                                onChange={(event) => {
+                                    setBody(event.target.value);
+                                    noteTyping();
+                                }}
+                                onKeyDown={(event) => {
+                                    if (event.key === 'Enter' && !event.shiftKey) {
+                                        event.preventDefault();
+                                        void send();
+                                    }
+                                }}
+                                rows={1}
                                 maxLength={4000}
                                 placeholder={`Message ${chatTitle}`}
-                                className="min-h-11 flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
+                                className="max-h-32 min-h-11 flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
                             />
                             <Button type="submit" className="min-h-11 bg-emerald-700 text-white hover:bg-emerald-800" disabled={sending} aria-label="Send message">
                                 <SendIcon />
@@ -827,19 +1194,20 @@ export default function InternalChat() {
                     ) : null}
                 </section>
             ) : null}
-            <button
-                type="button"
-                onClick={() => setOpen((value) => !value)}
-                aria-label={unread > 0 ? `Open internal chat, ${unread} new messages` : 'Open internal chat'}
-                className={`fixed end-0 top-1/2 z-40 hidden size-14 -translate-y-1/2 items-center justify-center rounded-l-full rounded-r-none bg-emerald-700 pe-3 text-white shadow-lg shadow-emerald-950/20 hover:bg-emerald-800 md:flex ${unread > 0 ? 'ring-4 ring-red-500/40' : ''}`}
-            >
-                <MessageCircleIcon className="size-6" />
-                {unread > 0 ? (
-                    <span className="absolute -end-1 -top-1 flex min-w-6 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">
-                        {unread > 99 ? '99+' : unread}
-                    </span>
-                ) : null}
-            </button>
+            {open ? null : (
+                <button
+                    type="button"
+                    onClick={() => setOpen(true)}
+                    aria-expanded={false}
+                    aria-label={unread > 0 ? `Open internal chat, ${unread} new messages` : 'Open internal chat'}
+                    className="internal-chat-tab"
+                >
+                    <MessageCircleIcon className="size-5 shrink-0" />
+                    {unread > 0 ? (
+                        <span className="absolute start-0.5 top-1 size-2 rounded-full bg-red-500 ring-2 ring-white" />
+                    ) : null}
+                </button>
+            )}
             {mobileNavSlot
                 ? createPortal(
                     <button

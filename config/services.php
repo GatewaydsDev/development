@@ -53,6 +53,8 @@ return [
         'model' => env('AI_MODEL'),
         'search_model' => env('AI_SEARCH_MODEL', env('AI_MODEL')),
         'search_timeout' => (int) env('AI_SEARCH_TIMEOUT', 12),
+        'chat_model' => env('AI_CHAT_MODEL', env('AI_MODEL')),
+        'chat_timeout' => (int) env('AI_CHAT_TIMEOUT', 25),
         'vision_model' => env('AI_VISION_MODEL', env('AI_MODEL')),
         'vision_timeout' => (int) env('AI_VISION_TIMEOUT', 90),
     ],

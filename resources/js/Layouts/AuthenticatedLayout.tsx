@@ -7,6 +7,7 @@ import PushNotificationButton from '@/Components/PushNotificationButton';
 import FollowUpReminders from '@/Components/FollowUpReminders';
 import ContactFollowUpReminders from '@/Components/ContactFollowUpReminders';
 import TabUnreadBadge from '@/Components/TabUnreadBadge';
+import AiAssistant from '@/Components/AiAssistant';
 import InternalChat from '@/Components/InternalChat';
 import DashboardSnapDrawer from '@/Components/DashboardSnapDrawer';
 import QuickSearch, { QuickSearchButton } from '@/Components/QuickSearch';
@@ -899,6 +900,7 @@ export default function Authenticated({
             <DashboardSnapDrawer />
             <QuickSearch />
             <InternalChat />
+            {can.viewDashboard ? <AiAssistant /> : null}
         </div>
     );
 }

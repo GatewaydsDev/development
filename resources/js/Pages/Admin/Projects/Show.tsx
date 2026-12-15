@@ -1,4 +1,6 @@
 import { isoToMaskedDate } from '@/Components/DateMaskInput';
+import PaymentChangeWarning from '@/Components/PaymentChangeWarning';
+import RecordEmailDrafts from '@/Components/RecordEmailDrafts';
 import { isEmptyHtml } from '@/Pages/Admin/Bids/bidText';
 import ActionHint from '@/Components/ActionHint';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -260,6 +262,8 @@ export default function Show({ project, options, clientCompany = null, clientCom
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    <PaymentChangeWarning />
+                    <RecordEmailDrafts recordType="project" recordId={project.uuid} />
                     {project.nda ? <NdaBanner /> : null}
                     <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
                         <CardHeader className="gap-4 sm:grid sm:grid-cols-[1fr_auto] sm:items-start">

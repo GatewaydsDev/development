@@ -1,4 +1,5 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import PaymentChangeWarning from '@/Components/PaymentChangeWarning';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import {
@@ -236,6 +237,9 @@ export default function Index({ filters, takeoffs }: { filters: { search: string
         }>
             <Head title="Supplier quotations" />
             <div className="px-4 py-6 sm:px-6 lg:px-8">
+                <div className="mb-4">
+                    <PaymentChangeWarning />
+                </div>
                 <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
                     Each takeoff can hold quotations from different suppliers. An opening on that takeoff can choose one and bring those products in.
                 </p>

@@ -1,4 +1,6 @@
 import { isoToMaskedDate } from '@/Components/DateMaskInput';
+import PaymentChangeWarning from '@/Components/PaymentChangeWarning';
+import RecordEmailDrafts from '@/Components/RecordEmailDrafts';
 import { RevisionReviewPanel } from '@/Components/RevisionAssignments';
 import RevisionReviewEmail from '@/Pages/Admin/Quotations/Partials/RevisionReviewEmail';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -239,6 +241,8 @@ export default function Show({
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    <PaymentChangeWarning />
+                    <RecordEmailDrafts recordType="quotation" recordId={quotation.uuid} />
                     <RevisionReviewPanel assignments={assignedRevisions} />
 
                     <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">

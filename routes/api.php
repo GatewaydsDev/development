@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\ForemanScheduleController;
 use App\Http\Controllers\Api\JobProgressOverviewController;
 use App\Http\Controllers\Api\DailyOshaMeetingController;
 use App\Http\Controllers\Api\OshaSectionController;
+use App\Http\Controllers\Api\SecurityManualController as ApiSecurityManualController;
 use App\Http\Controllers\Api\LoginLogController;
 use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\ProjectController;
@@ -91,6 +92,13 @@ Route::middleware('auth:sanctum')->prefix('daily-osha-meetings')->group(function
     Route::get('/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'show']);
     Route::match(['put', 'patch'], '/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'update']);
     Route::delete('/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'destroy']);
+});
+
+Route::middleware('auth:sanctum')->prefix('security-manuals')->group(function () {
+    Route::get('/', [ApiSecurityManualController::class, 'index']);
+    Route::get('/{securityManual}', [ApiSecurityManualController::class, 'show']);
+    Route::post('/{securityManual}/acknowledge', [ApiSecurityManualController::class, 'acknowledge']);
+    Route::post('/reports', [ApiSecurityManualController::class, 'storeReport']);
 });
 
 Route::middleware('auth:sanctum')->prefix('osha-sections')->group(function () {

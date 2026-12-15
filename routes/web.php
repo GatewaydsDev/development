@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AccessControlController;
 use App\Http\Controllers\Admin\AddendumReadingController;
 use App\Http\Controllers\Admin\AccountController;
 use App\Http\Controllers\Admin\AiDraftController;
+use App\Http\Controllers\AiAssistantController;
 use App\Http\Controllers\Admin\AnalysisDashboardController;
 use App\Http\Controllers\Admin\BidCatalogController;
 use App\Http\Controllers\Admin\BidController;
@@ -32,6 +33,8 @@ use App\Http\Controllers\Admin\ManufacturerRfqController;
 use App\Http\Controllers\Admin\MyScheduleController;
 use App\Http\Controllers\Admin\DailyOshaMeetingController;
 use App\Http\Controllers\Admin\OshaSectionController;
+use App\Http\Controllers\Admin\ProposalEmailController;
+use App\Http\Controllers\Admin\SecurityManualController;
 use App\Http\Controllers\Admin\PresenceController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\ProfessionController;
@@ -165,6 +168,10 @@ Route::get('/dashboard', DashboardController::class)
     ->middleware(['auth', 'verified', 'prevent-back-history', 'can:view-dashboard'])
     ->name('dashboard');
 
+Route::post('/api/ai-chat', [AiAssistantController::class, 'store'])
+    ->middleware(['auth', 'verified', 'prevent-back-history', 'can:view-dashboard'])
+    ->name('ai-assistant.chat');
+
 Route::middleware(['auth', 'verified', 'prevent-back-history', 'can:view-client-portal'])
     ->prefix('portal')
     ->name('portal.')
@@ -263,6 +270,12 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
     Route::delete('/internal-chat/groups/{group}/members', [InternalChatController::class, 'leaveGroup'])
         ->middleware('throttle:30,1,internal-chat-groups')
         ->name('internal-chat.groups.leave');
+    Route::post('/internal-chat/typing', [InternalChatController::class, 'typing'])
+        ->middleware('throttle:60,1,internal-chat-typing')
+        ->name('internal-chat.typing');
+    Route::post('/internal-chat/messages/{message}/react', [InternalChatController::class, 'react'])
+        ->middleware('throttle:60,1,internal-chat-react')
+        ->name('internal-chat.react');
     Route::post('/internal-chat/read', [InternalChatController::class, 'markRead'])
         ->middleware('throttle:60,1,internal-chat-read-state')
         ->name('internal-chat.read');
@@ -506,6 +519,16 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/user-activities', [UserActivityController::class, 'index'])
             ->middleware('can:view-user-activity')
             ->name('user-activities.index');
+        Route::get('/security-manuals', [SecurityManualController::class, 'index'])->middleware('can:view-security-manual')->name('security-manuals.index');
+        Route::get('/security-manuals/create', [SecurityManualController::class, 'create'])->middleware('can:manage-security-manual')->name('security-manuals.create');
+        Route::post('/security-manuals', [SecurityManualController::class, 'store'])->middleware('can:manage-security-manual')->name('security-manuals.store');
+        Route::get('/security-manuals/{securityManual}', [SecurityManualController::class, 'show'])->middleware('can:view-security-manual')->name('security-manuals.show');
+        Route::get('/security-manuals/{securityManual}/edit', [SecurityManualController::class, 'edit'])->middleware('can:manage-security-manual')->name('security-manuals.edit');
+        Route::patch('/security-manuals/{securityManual}', [SecurityManualController::class, 'update'])->middleware('can:manage-security-manual')->name('security-manuals.update');
+        Route::post('/security-manuals/{securityManual}/acknowledge', [SecurityManualController::class, 'acknowledge'])->middleware('can:view-security-manual')->name('security-manuals.acknowledge');
+        Route::post('/security-reports', [SecurityManualController::class, 'storeReport'])->middleware('can:view-security-manual')->name('security-manuals.reports.store');
+        Route::patch('/security-reports/{securityIncidentReport}', [SecurityManualController::class, 'updateReport'])->middleware('can:manage-security-manual')->name('security-incidents.update');
+        Route::post('/proposal-emails', [ProposalEmailController::class, 'store'])->name('proposal-emails.store');
         Route::get('/osha-sections', [OshaSectionController::class, 'index'])->middleware('can:view-osha-sections')->name('osha-sections.index');
         Route::get('/osha-sections/create', [OshaSectionController::class, 'create'])->middleware('can:manage-osha-sections')->name('osha-sections.create');
         Route::post('/osha-sections', [OshaSectionController::class, 'store'])->middleware('can:manage-osha-sections')->name('osha-sections.store');

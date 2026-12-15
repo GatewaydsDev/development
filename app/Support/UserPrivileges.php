@@ -64,6 +64,8 @@ class UserPrivileges
     {
         return [
             'viewDashboard' => self::granted($user, 'view-dashboard'),
+            'viewSecurityManual' => self::granted($user, 'view-security-manual'),
+            'manageSecurityManual' => self::granted($user, 'manage-security-manual'),
             'manageProfile' => self::granted($user, 'manage-profile'),
             'manageOwnAccount' => $user->canManageOwnAccount(),
             'manageUsers' => self::granted($user, 'view-users')

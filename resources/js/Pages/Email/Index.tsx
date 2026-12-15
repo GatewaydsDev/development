@@ -614,6 +614,30 @@ export default function Index({
             return;
         }
 
+        const storedDraft = window.sessionStorage.getItem('gateway-mail-draft');
+
+        if (!template && storedDraft) {
+            window.sessionStorage.removeItem('gateway-mail-draft');
+            composeApplied.current = true;
+
+            try {
+                const parsed = JSON.parse(storedDraft) as { subject?: string; body?: string };
+                setDraft({
+                    saved: true,
+                    to: params.get('to') ?? '',
+                    cc: params.get('cc') ?? '',
+                    bcc: '',
+                    subject: String(parsed.subject ?? '').slice(0, 255),
+                    body: String(parsed.body ?? '').slice(0, 20000),
+                });
+                setDraftKey((key) => key + 1);
+            } catch {
+                window.sessionStorage.removeItem('gateway-mail-draft');
+            }
+
+            return;
+        }
+
         if (!template && (params.get('to') ?? '') === '') {
             composeApplied.current = true;
             return;

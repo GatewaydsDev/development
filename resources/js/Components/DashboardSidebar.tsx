@@ -279,6 +279,7 @@ export default function DashboardSidebar({
     const canManageProjectControl = Boolean(can.manageProjectControl);
     const canOpenDailyTasks = Boolean(can.openDailyTasks);
     const canViewOshaSections = Boolean(can.viewOshaSections);
+    const canViewSecurityManual = Boolean(can.viewSecurityManual);
     const canViewJobProgress = Boolean(can.viewJobProgress);
     const canViewWorkSchedule =
         canViewEmployees && Boolean(can.viewWorkSchedule);
@@ -548,6 +549,16 @@ export default function DashboardSidebar({
                               href: route('admin.job-progress.index'),
                               icon: GaugeIcon,
                               active: isRouteActive('admin.job-progress.*'),
+                          },
+                      ]
+                    : []),
+                ...(canViewSecurityManual
+                    ? [
+                          {
+                              title: 'Security manual',
+                              href: route('admin.security-manuals.index'),
+                              icon: ShieldCheckIcon,
+                              active: isRouteActive('admin.security-manuals.*'),
                           },
                       ]
                     : []),

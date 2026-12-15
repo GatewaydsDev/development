@@ -74,6 +74,21 @@ class QuickSearchGuide
     }
 
     /**
+     * Workspace pages for a question, without calling the model.
+     *
+     * @return array{answer: string|null, links: list<array{title: string, detail: string, href: string}>}
+     */
+    public function offline(User $user, string $query): array
+    {
+        $fallback = $this->fallback($query, $this->catalog($user, $query));
+
+        return [
+            'answer' => $fallback['answer'],
+            'links' => $fallback['links'],
+        ];
+    }
+
+    /**
      * @param  array<string, array{title: string, detail: string, href: string}>  $catalog
      * @return array{answer: string|null, links: list<array{title: string, detail: string, href: string}>}
      */
