@@ -2667,10 +2667,33 @@ html[data-page-skeleton] main .page-skeleton-media * {
   }
 }
 
+.ai-assistant-panel {
+  left: 50%;
+  width: min(24rem, calc(100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  transform: translateX(-50%);
+  bottom: max(0.5rem, env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px));
+  height: min(
+    26rem,
+    calc(100dvh - var(--app-sticky-top, 4.75rem) - 0.75rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px)))
+  );
+}
+
+@media (min-width: 768px) {
+  .ai-assistant-panel {
+    left: auto;
+    right: 1rem;
+    bottom: max(1.5rem, var(--ai-keyboard-inset, 0px));
+    width: 400px;
+    height: auto;
+    max-height: min(620px, calc(100dvh - 3rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px))));
+    transform: none;
+  }
+}
+
 .ai-assistant-tab {
   position: fixed;
   right: 0;
-  bottom: 24px;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
   z-index: 50;
   display: inline-flex;
   align-items: center;

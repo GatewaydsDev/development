@@ -67,6 +67,34 @@ export default function AiAssistant() {
         scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
     }, [messages, sending, open]);
 
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+
+        const viewport = window.visualViewport;
+        const element = panel.current;
+
+        if (!viewport || !element) {
+            return;
+        }
+
+        const sync = () => {
+            const keyboard = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+            element.style.setProperty('--ai-keyboard-inset', `${Math.round(keyboard)}px`);
+        };
+
+        sync();
+        viewport.addEventListener('resize', sync);
+        viewport.addEventListener('scroll', sync);
+
+        return () => {
+            viewport.removeEventListener('resize', sync);
+            viewport.removeEventListener('scroll', sync);
+            element.style.removeProperty('--ai-keyboard-inset');
+        };
+    }, [open]);
+
     function resizeField() {
         const element = field.current;
 
@@ -74,8 +102,9 @@ export default function AiAssistant() {
             return;
         }
 
+        const cap = window.matchMedia('(max-width: 767px)').matches ? 96 : 160;
         element.style.height = '0px';
-        element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
+        element.style.height = `${Math.min(element.scrollHeight, cap)}px`;
     }
 
     async function send() {
@@ -188,9 +217,9 @@ export default function AiAssistant() {
             aria-labelledby={titleId}
             aria-expanded={true}
             tabIndex={-1}
-            className="fixed bottom-0 right-0 z-50 flex w-full max-h-[min(620px,100dvh)] flex-col overflow-hidden rounded-t-2xl border border-border bg-popover/95 shadow-[0_24px_70px_-28px_rgba(0,0,0,0.55)] backdrop-blur-md outline-none sm:bottom-6 sm:right-4 sm:w-[400px] sm:rounded-2xl"
+            className="ai-assistant-panel fixed z-50 flex min-h-0 max-w-full flex-col overflow-hidden rounded-2xl border border-border bg-popover/95 shadow-[0_24px_70px_-28px_rgba(0,0,0,0.55)] backdrop-blur-md outline-none"
         >
-            <header className="flex items-start gap-3 border-b border-border px-4 py-3">
+            <header className="flex shrink-0 items-start gap-2 border-b border-border px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
                 <div className="min-w-0 flex-1">
                     <h2 id={titleId} className="text-sm font-semibold text-foreground">
                         AI Assistant
@@ -202,7 +231,7 @@ export default function AiAssistant() {
                 </div>
                 <button
                     type="button"
-                    className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="shrink-0 whitespace-nowrap rounded-md px-2 py-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                     onClick={() => {
                         setMessages([]);
                         setDraft('');
@@ -213,7 +242,7 @@ export default function AiAssistant() {
                 </button>
                 <button
                     type="button"
-                    className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                     aria-label="Close assistant"
                     onClick={() => setOpen(false)}
                 >
@@ -221,7 +250,7 @@ export default function AiAssistant() {
                 </button>
             </header>
 
-            <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" aria-live="polite">
+            <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-3 sm:px-4" aria-live="polite">
                 {messages.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
                         Ask how to use the workspace. Answers stay in this browser until you clear the chat or sign out.
@@ -231,7 +260,7 @@ export default function AiAssistant() {
                     <div
                         key={message.id}
                         className={cn(
-                            'max-w-[90%] rounded-2xl px-3 py-2 text-sm leading-6',
+                            'max-w-[90%] break-words rounded-2xl px-3 py-2 text-sm leading-6',
                             message.role === 'user'
                                 ? 'ml-auto bg-emerald-700 text-white'
                                 : 'mr-auto border border-border bg-muted/60 text-foreground',
@@ -248,7 +277,7 @@ export default function AiAssistant() {
                 ) : null}
             </div>
 
-            <form onSubmit={onSubmit} className="border-t border-border px-4 py-3">
+            <form onSubmit={onSubmit} className="shrink-0 border-t border-border px-3 py-2.5 sm:px-4 sm:py-3">
                 {error ? <p className="mb-2 text-xs text-destructive">{error}</p> : null}
                 <div className="flex items-end gap-2">
                     <textarea
@@ -257,7 +286,7 @@ export default function AiAssistant() {
                         rows={1}
                         maxLength={MESSAGE_LIMIT}
                         placeholder="Ask the assistant"
-                        className="max-h-40 min-h-11 flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="max-h-24 min-h-10 w-0 min-w-0 flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-h-40 sm:min-h-11"
                         onChange={(event) => {
                             setDraft(event.target.value);
                             resizeField();
@@ -277,7 +306,7 @@ export default function AiAssistant() {
                     <span>
                         {draft.length}/{MESSAGE_LIMIT}
                     </span>
-                    <span>Enter to send, Shift+Enter for a new line</span>
+                    <span className="hidden sm:inline">Enter to send, Shift+Enter for a new line</span>
                 </div>
                 <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
                     Internal workspace assistant. Do not paste passwords, API keys, or unredacted CUI.
