@@ -2690,6 +2690,25 @@ html[data-page-skeleton] main .page-skeleton-media * {
   }
 }
 
+.ai-assistant-live {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: #047857;
+  box-shadow: 0 0 0 0 rgba(4, 120, 87, 0.7);
+  animation: ai-assistant-live 1.4s infinite;
+}
+
+@keyframes ai-assistant-live {
+  70% {
+    box-shadow: 0 0 0 6px rgba(4, 120, 87, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(4, 120, 87, 0);
+  }
+}
+
 .ai-assistant-panel textarea.ai-assistant-prompt {
   border-radius: 1.6rem;
   box-shadow: none;
@@ -2798,5 +2817,9 @@ html[data-page-skeleton] main .page-skeleton-media * {
   .ai-assistant-typing span {
     animation: none;
     opacity: 0.7;
+  }
+
+  .ai-assistant-live {
+    animation: none;
   }
 }

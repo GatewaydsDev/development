@@ -14,6 +14,7 @@ use App\Support\ProjectEmailContext;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
 use Illuminate\Support\Facades\Http;
+use Inertia\Testing\AssertableInertia as Assert;
 
 function assistantAdmin(): User
 {
@@ -451,4 +452,92 @@ test('a lead or project page gives the assistant the lead, the approved scope, a
         ->and($response->json('reply'))->toContain('already sent')
         ->and($response->json('reply'))->toContain('ada@lopez.test')
         ->and($response->json('reply'))->toContain('Follow up email');
+});
+
+test('an email for a company fills from the matching active lead', function () {
+    Http::fake();
+    $admin = assistantAdmin();
+    $lost = Contractor::query()->create(['name' => 'Baci Construction', 'role' => 'contractor']);
+    Lead::query()->create([
+        'user_id' => $admin->id,
+        'contractor_id' => $lost->id,
+        'source' => 'email',
+        'job_name' => 'Baci Construction',
+        'status' => 'lost',
+        'received_on' => '2026-01-01',
+        'email_from' => 'old@baci.test',
+    ]);
+    $contractor = Contractor::query()->create(['name' => 'Beci Construction Inc', 'role' => 'contractor']);
+    $lead = Lead::query()->create([
+        'user_id' => $admin->id,
+        'contractor_id' => $contractor->id,
+        'source' => 'email',
+        'job_name' => 'Beci Construction Inc',
+        'city' => 'Edison',
+        'status' => 'new',
+        'received_on' => '2026-12-15',
+        'email_from' => 'olsibeci@example.com',
+    ]);
+    $lead->requestItems()->create([
+        'term' => '8 acoustic doors',
+        'status' => LeadRequestItem::APPROVED,
+        'position' => 1,
+        'group_label' => 'Doors',
+        'excerpt' => '8 acoustic doors',
+    ]);
+    $template = EmailTemplate::query()->create([
+        'name' => 'Email Introduction',
+        'category' => 'Introduction Team',
+        'subject' => 'Pricing for {{project_line}}',
+        'body' => '<p>{{greeting}} {{project_line}}</p>{{approved_request_block}}',
+        'is_active' => true,
+        'owner_id' => $admin->id,
+        'visibility' => 'organization',
+    ]);
+
+    $response = $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email for baci construction'))
+        ->assertOk();
+    $href = (string) $response->json('open.href');
+
+    expect($href)->toContain('template='.$template->uuid)
+        ->and($href)->toContain('lead='.$lead->uuid)
+        ->and($href)->toContain('to=olsibeci%40example.com')
+        ->and($href)->not->toContain('old%40baci.test')
+        ->and($response->json('reply'))->toContain('Beci Construction Inc')
+        ->and($response->json('reply'))->toContain('filled it from that lead')
+        ->and($response->json('reply'))->toContain('contact email on the lead');
+
+    $this->actingAs($admin)
+        ->get(route('mailbox.index', [
+            'compose' => 1,
+            'lead' => $lead->uuid,
+            'template' => $template->uuid,
+        ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('emailTemplates.0.subject', fn (string $subject): bool => str_contains($subject, 'Beci Construction Inc') && str_contains($subject, 'Edison'))
+            ->where('emailTemplates.0.body', fn (string $body): bool => str_contains($body, '8 acoustic doors') && str_contains($body, 'Beci Construction Inc'))
+        );
+
+    $other = Contractor::query()->create(['name' => 'Beci Glass', 'role' => 'contractor']);
+    Lead::query()->create([
+        'user_id' => $admin->id,
+        'contractor_id' => $other->id,
+        'source' => 'email',
+        'job_name' => 'Beci Glass',
+        'status' => 'waiting_drawings',
+        'received_on' => '2026-12-16',
+    ]);
+
+    $choice = $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email for baci'))
+        ->assertOk()
+        ->assertJsonPath('open', null);
+
+    expect($choice->json('reply'))->toContain('Beci Construction Inc')
+        ->and($choice->json('reply'))->toContain('Beci Glass')
+        ->and($choice->json('reply'))->toContain('active lead');
+
+    Http::assertNothingSent();
 });

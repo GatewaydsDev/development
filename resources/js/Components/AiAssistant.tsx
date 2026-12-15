@@ -19,10 +19,11 @@ type StoredAssistant = {
     draft: string;
     messages: ChatMessage[];
     nextId: number;
+    assisting: boolean;
 };
 
 function emptyAssistant(): StoredAssistant {
-    return { open: false, draft: '', messages: [], nextId: 1 };
+    return { open: false, draft: '', messages: [], nextId: 1, assisting: false };
 }
 
 function readAssistant(): StoredAssistant {
@@ -56,6 +57,7 @@ function readAssistant(): StoredAssistant {
             draft: typeof parsed.draft === 'string' ? parsed.draft.slice(0, MESSAGE_LIMIT) : '',
             messages,
             nextId: Math.max(highest + 1, typeof parsed.nextId === 'number' ? parsed.nextId : 1),
+            assisting: parsed.assisting === true,
         };
     } catch {
         return emptyAssistant();
@@ -63,6 +65,11 @@ function readAssistant(): StoredAssistant {
 }
 
 let rememberedAssistant: StoredAssistant | null = null;
+let assistantHandedOff = false;
+
+function phoneAssistant(): boolean {
+    return window.matchMedia('(max-width: 1023px)').matches;
+}
 
 function assistantState(): StoredAssistant {
     rememberedAssistant ??= readAssistant();
@@ -116,6 +123,7 @@ export default function AiAssistant() {
     const [draft, setDraft] = useState(restored.draft);
     const [messages, setMessages] = useState<ChatMessage[]>(restored.messages);
     const [sending, setSending] = useState(false);
+    const [assisting, setAssisting] = useState(restored.assisting);
     const [error, setError] = useState('');
     const [mobileNavSlot, setMobileNavSlot] = useState<HTMLElement | null>(null);
     const nextId = useRef(restored.nextId);
@@ -128,24 +136,46 @@ export default function AiAssistant() {
     }, []);
 
     useEffect(() => {
+        const handedOff = assistantHandedOff && phoneAssistant();
+
         rememberAssistant({
-            open,
+            open: handedOff ? false : open,
             draft,
             messages,
             nextId: nextId.current,
+            assisting: handedOff ? true : assisting,
         });
-    }, [open, draft, messages]);
+    }, [open, draft, messages, assisting]);
 
     useEffect(() => {
         return router.on('start', (event) => {
             const url = String(event.detail.visit.url);
 
             if (url.includes('/logout')) {
+                assistantHandedOff = false;
                 forgetAssistant();
                 setMessages([]);
                 setDraft('');
+                setAssisting(false);
                 setOpen(false);
+
+                return;
             }
+
+            if (!phoneAssistant()) {
+                return;
+            }
+
+            const current = assistantState();
+
+            if (!current.open) {
+                return;
+            }
+
+            assistantHandedOff = true;
+            rememberAssistant({ ...current, open: false, assisting: true });
+            setAssisting(true);
+            setOpen(false);
         });
     }, []);
 
@@ -156,6 +186,8 @@ export default function AiAssistant() {
 
         const onKey = (event: globalThis.KeyboardEvent) => {
             if (event.key === 'Escape') {
+                assistantHandedOff = false;
+                setAssisting(false);
                 setOpen(false);
             }
         };
@@ -281,21 +313,33 @@ export default function AiAssistant() {
             nextId.current += 1;
             const assistantId = nextId.current;
             const reply = payload.reply ?? '';
+            const href = payload.open?.href ?? '';
+            const reroute = href.startsWith('/') && !href.startsWith('//');
+            const handoff = reroute && phoneAssistant();
+
+            if (handoff) {
+                assistantHandedOff = true;
+            }
+
             setMessages((current) => {
                 const next = [...current, { id: assistantId, role: 'assistant' as const, content: reply }].slice(-8);
                 rememberAssistant({
-                    open: true,
+                    open: !handoff,
                     draft: '',
                     messages: next,
                     nextId: nextId.current,
+                    assisting: handoff,
                 });
 
                 return next;
             });
 
-            const href = payload.open?.href ?? '';
+            if (handoff) {
+                setAssisting(true);
+                setOpen(false);
+            }
 
-            if (href.startsWith('/') && !href.startsWith('//')) {
+            if (reroute) {
                 router.visit(href);
             }
         } catch {
@@ -317,6 +361,12 @@ export default function AiAssistant() {
         void send();
     }
 
+    function toggleAssistant() {
+        assistantHandedOff = false;
+        setAssisting(false);
+        setOpen((value) => !value);
+    }
+
     function usePrompt(text: string) {
         setDraft(text);
         setError('');
@@ -326,22 +376,29 @@ export default function AiAssistant() {
         }, 0);
     }
 
+    const assistance = assisting && !open;
     const mobileButton = mobileNavSlot
         ? createPortal(
             <button
                 type="button"
-                onClick={() => setOpen((value) => !value)}
-                aria-label={open ? 'Close AI Assistant' : 'Open AI Assistant'}
+                onClick={toggleAssistant}
+                aria-label={open ? 'Close AI Assistant' : assistance ? 'AI assistance in progress' : 'Open AI Assistant'}
                 aria-pressed={open}
-                title="AI"
+                title={assistance ? 'AI assistance in progress' : 'AI'}
                 className={`inline-flex h-11 items-center gap-1 rounded-md border px-2 transition focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background ${
                     open
                         ? 'border-emerald-700 bg-emerald-700 text-white'
-                        : 'border-border bg-background text-foreground hover:bg-muted'
+                        : assistance
+                            ? 'border-emerald-600 bg-background text-emerald-800 dark:text-emerald-200'
+                            : 'border-border bg-background text-foreground hover:bg-muted'
                 }`}
             >
                 <SparklesIcon className="size-3.5" aria-hidden="true" />
                 <span className="text-[11px] font-bold leading-none tracking-tight">AI</span>
+                {assistance ? (
+                    <span className="ai-assistant-live" aria-hidden="true" />
+                ) : null}
+                {assistance ? <span className="sr-only">AI assistance in progress</span> : null}
             </button>,
             mobileNavSlot,
         )
@@ -353,7 +410,11 @@ export default function AiAssistant() {
             className="ai-assistant-tab"
             aria-expanded={false}
             aria-label="Open AI Assistant"
-            onClick={() => setOpen(true)}
+            onClick={() => {
+                assistantHandedOff = false;
+                setAssisting(false);
+                setOpen(true);
+            }}
         >
             <ChevronLeftIcon className="size-4 shrink-0" aria-hidden="true" />
             <SparklesIcon className="size-4 shrink-0" aria-hidden="true" />
@@ -403,7 +464,11 @@ export default function AiAssistant() {
                     type="button"
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
                     aria-label="Close assistant"
-                    onClick={() => setOpen(false)}
+                    onClick={() => {
+                        assistantHandedOff = false;
+                        setAssisting(false);
+                        setOpen(false);
+                    }}
                 >
                     <XIcon className="size-4" />
                 </button>

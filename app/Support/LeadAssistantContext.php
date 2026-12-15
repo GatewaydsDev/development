@@ -51,6 +51,61 @@ class LeadAssistantContext
         return $project instanceof Project ? self::forProject($user, $project) : null;
     }
 
+    /**
+     * Active leads whose company, job, or contact matches the phrase.
+     * A single exact name wins over a broader list.
+     *
+     * @return Collection<int, Lead>
+     */
+    public static function matching(User $user, string $phrase): Collection
+    {
+        $phrase = trim(str_replace(['%', '_'], '', $phrase));
+
+        if (mb_strlen($phrase) < 2 || ! $user->hasPermission('view-leads')) {
+            return collect();
+        }
+
+        $leads = Lead::query()
+            ->where('status', '!=', 'lost')
+            ->with([
+                'contractor:id,name',
+                'contractorContact:id,name',
+                'project:id,uuid,name,is_nda',
+            ])
+            ->orderByDesc('updated_at')
+            ->get([
+                'id',
+                'uuid',
+                'job_name',
+                'status',
+                'contractor_id',
+                'contractor_contact_id',
+                'project_id',
+                'updated_at',
+            ])
+            ->filter(fn (Lead $lead): bool => self::leadMatches($lead, $phrase))
+            ->filter(function (Lead $lead) use ($user): bool {
+                $project = $lead->project;
+
+                return ! $project instanceof Project || ProjectAccess::canOpen($user, $project);
+            })
+            ->values();
+        $exact = $leads->filter(fn (Lead $lead): bool => self::leadContains($lead, $phrase));
+
+        return ($exact->count() === 1 ? $exact : $leads->take(8))->values();
+    }
+
+    public static function forLead(User $user, Lead $lead): ?self
+    {
+        if (! $user->hasPermission('view-leads')) {
+            return null;
+        }
+
+        $full = Lead::query()->find($lead->id);
+
+        return $full instanceof Lead ? self::fromLead($user, $full) : null;
+    }
+
     public static function forProject(User $user, Project $project): ?self
     {
         if (! ProjectAccess::canOpen($user, $project) || ! $user->hasPermission('view-leads')) {
@@ -121,6 +176,18 @@ class LeadAssistantContext
         return null;
     }
 
+    public function label(): string
+    {
+        $company = trim((string) ($this->data['company_name'] ?? ''));
+        $title = trim((string) ($this->data['lead_title'] ?? ''));
+
+        if ($company !== '') {
+            return $company;
+        }
+
+        return $title !== '' ? $title : 'that lead';
+    }
+
     public function leadUuid(): ?string
     {
         return $this->leadUuid;
@@ -167,7 +234,7 @@ class LeadAssistantContext
             return null;
         }
 
-        $contactEmail = self::address($lead->contractorContact?->email);
+        $contactEmail = self::address($lead->contractorContact?->email) ?? self::address($lead->email_from);
         $sent = self::sentEmails($lead, $contactEmail);
         $details = $lead->details
             ->map(fn (LeadDetail $detail): array => [
@@ -398,9 +465,117 @@ class LeadAssistantContext
         return mb_substr($text, 0, $limit);
     }
 
+    private static function leadMatches(Lead $lead, string $phrase): bool
+    {
+        if (self::leadContains($lead, $phrase)) {
+            return true;
+        }
+
+        $tokens = self::distinctiveTokens(self::normalize($phrase));
+
+        if ($tokens === []) {
+            return false;
+        }
+
+        $words = [];
+
+        foreach (self::leadNames($lead) as $name) {
+            foreach (preg_split('/[^a-z0-9]+/', $name) ?: [] as $word) {
+                if ($word !== '') {
+                    $words[] = $word;
+                }
+            }
+        }
+
+        foreach ($tokens as $token) {
+            $hit = false;
+
+            foreach ($words as $word) {
+                if ($word === $token || str_contains($word, $token)) {
+                    $hit = true;
+                    break;
+                }
+
+                if (
+                    strlen($token) >= 4
+                    && strlen($word) >= 4
+                    && abs(strlen($token) - strlen($word)) <= 1
+                    && levenshtein($token, $word) <= 1
+                ) {
+                    $hit = true;
+                    break;
+                }
+            }
+
+            if (! $hit) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function leadContains(Lead $lead, string $phrase): bool
+    {
+        $needle = self::normalize($phrase);
+
+        if ($needle === '') {
+            return false;
+        }
+
+        foreach (self::leadNames($lead) as $name) {
+            if (str_contains($name, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function leadNames(Lead $lead): array
+    {
+        return array_values(array_filter(array_map(
+            fn (mixed $name): string => self::normalize((string) $name),
+            [$lead->job_name, $lead->contractor?->name, $lead->contractorContact?->name],
+        )));
+    }
+
+    private static function normalize(string $value): string
+    {
+        $value = mb_strtolower(trim($value));
+        $value = preg_replace('/[^a-z0-9]+/u', ' ', $value) ?? $value;
+
+        return trim($value);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function distinctiveTokens(string $normalized): array
+    {
+        $generic = [
+            'and', 'co', 'company', 'construction', 'contractor', 'contractors', 'corp',
+            'corporation', 'group', 'inc', 'incorporated', 'llc', 'ltd', 'services', 'systems', 'the',
+        ];
+
+        return array_values(array_filter(
+            preg_split('/[^a-z0-9]+/', $normalized) ?: [],
+            fn (string $token): bool => strlen($token) >= 3 && ! in_array($token, $generic, true),
+        ));
+    }
+
     private static function address(mixed $value): ?string
     {
-        $email = strtolower(trim((string) $value));
+        $text = trim((string) $value);
+
+        if (preg_match('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $text, $match) !== 1) {
+            return null;
+        }
+
+        $email = strtolower($match[0]);
 
         return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null;
     }

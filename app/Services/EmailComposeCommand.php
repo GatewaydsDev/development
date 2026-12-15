@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ContactDirectory\EmailTemplate;
+use App\Models\Lead;
 use App\Models\Project;
 use App\Models\User;
 use App\Support\LeadAssistantContext;
@@ -32,21 +33,22 @@ class EmailComposeCommand
         }
 
         $projectPhrase = $this->namedProject($message);
+        $partyPhrase = $projectPhrase ?? $this->namedParty($message);
         $project = null;
 
-        if ($projectPhrase !== null) {
-            if (! ProjectAccess::canView($user)) {
-                return [
-                    'reply' => 'That project could not be opened from this account. Nothing was sent.',
-                    'open' => null,
-                ];
-            }
+        if ($projectPhrase !== null && ! ProjectAccess::canView($user)) {
+            return [
+                'reply' => 'That project could not be opened from this account. Nothing was sent.',
+                'open' => null,
+            ];
+        }
 
-            $matches = app(ProjectEmailContext::class)->matches($user, $projectPhrase);
+        if ($partyPhrase !== null && ProjectAccess::canView($user)) {
+            $matches = app(ProjectEmailContext::class)->matches($user, $partyPhrase);
 
-            if ($matches->count() !== 1) {
+            if ($matches->count() > 1) {
                 return [
-                    'reply' => $this->projectChoices($projectPhrase, $matches),
+                    'reply' => $this->projectChoices($partyPhrase, $matches),
                     'open' => null,
                 ];
             }
@@ -59,6 +61,42 @@ class EmailComposeCommand
 
             if ($fromProject instanceof LeadAssistantContext) {
                 $context = $fromProject;
+            }
+        }
+
+        if ($partyPhrase !== null && ! $context instanceof LeadAssistantContext) {
+            $leadMatches = LeadAssistantContext::matching($user, $partyPhrase);
+
+            if (! $project instanceof Project && $projectPhrase !== null && $leadMatches->isEmpty()) {
+                return [
+                    'reply' => $this->projectChoices($partyPhrase, collect()),
+                    'open' => null,
+                ];
+            }
+
+            if (! $project instanceof Project && $leadMatches->count() > 1) {
+                return [
+                    'reply' => $this->leadChoices($partyPhrase, $leadMatches),
+                    'open' => null,
+                ];
+            }
+
+            $lead = $leadMatches->count() === 1 ? $leadMatches->first() : null;
+
+            if ($lead instanceof Lead) {
+                $sameProject = ! $project instanceof Project
+                    || $lead->project_id === null
+                    || (int) $lead->project_id === (int) $project->id;
+                $fromLead = $sameProject ? LeadAssistantContext::forLead($user, $lead) : null;
+
+                if ($fromLead instanceof LeadAssistantContext) {
+                    $context = $fromLead;
+                    $linked = $lead->project;
+
+                    if (! $project instanceof Project && $linked instanceof Project) {
+                        $project = $linked;
+                    }
+                }
             }
         }
 
@@ -143,8 +181,12 @@ class EmailComposeCommand
 
         if ($switched && $context instanceof LeadAssistantContext) {
             $reply = $context->introductionNotice().' Opened the “'.$template->name.'” follow-up template instead. Review it before you send.';
+        } elseif ($project instanceof Project && $context instanceof LeadAssistantContext) {
+            $reply = 'Opened the “'.$template->name.'” template for '.$project->name.' and filled it from the lead '.$context->label().'. Review it before you send.';
         } elseif ($project instanceof Project) {
             $reply = 'Opened the “'.$template->name.'” template for '.$project->name.' and filled it from that project. Review it before you send.';
+        } elseif ($context instanceof LeadAssistantContext) {
+            $reply = 'Opened the “'.$template->name.'” template for '.$context->label().' and filled it from that lead. Review it before you send.';
         } else {
             $reply = 'Opened the “'.$template->name.'” template in the mailbox and filled it in. Review it before you send.';
         }
@@ -274,6 +316,46 @@ class EmailComposeCommand
             ->implode(', ');
 
         return 'More than one project matches “'.$phrase.'”. Tell me which to use: '.$names.'. Nothing was sent.';
+    }
+
+    private function namedParty(string $message): ?string
+    {
+        if (preg_match('/\b(?:for|about|regarding)\s+([^\n,]{2,80})/iu', $message, $match) !== 1) {
+            return null;
+        }
+
+        $name = preg_replace('/\b(?:to|using|with|template|email|e-mail)\b.*$/iu', '', $match[1]) ?? $match[1];
+        $name = trim($name, " \t.,;:");
+        $name = preg_replace('/^(?:the|a|an)\s+/iu', '', $name) ?? $name;
+        $name = trim($name);
+
+        if ($name === '' || filter_var($name, FILTER_VALIDATE_EMAIL)) {
+            return null;
+        }
+
+        return $name;
+    }
+
+    /**
+     * @param  Collection<int, Lead>  $leads
+     */
+    private function leadChoices(string $phrase, Collection $leads): string
+    {
+        $phrase = mb_substr(trim($phrase), 0, 80);
+        $names = $leads
+            ->map(function (Lead $lead): string {
+                $company = trim((string) $lead->contractor?->name);
+                $job = trim((string) $lead->job_name);
+
+                if ($company !== '' && $job !== '' && strcasecmp($company, $job) !== 0) {
+                    return $job.' ('.$company.')';
+                }
+
+                return $job !== '' ? $job : ($company !== '' ? $company : 'Lead');
+            })
+            ->implode(', ');
+
+        return 'More than one active lead matches “'.$phrase.'”. Tell me which to use: '.$names.'. Nothing was sent.';
     }
 
     private function asksForIntroduction(string $message): bool

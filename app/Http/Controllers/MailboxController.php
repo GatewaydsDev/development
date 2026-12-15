@@ -710,6 +710,11 @@ class MailboxController extends Controller
             return [];
         }
         $contact = (string) ($lead->contractorContact?->name ?? '');
+        $contactEmail = $this->emailAddress($lead->contractorContact?->email);
+
+        if ($contactEmail === '') {
+            $contactEmail = $this->emailAddress($lead->email_from);
+        }
         $job = (string) ($lead->job_name ?? '');
         $city = (string) ($lead->city ?? '');
         $address = collect([
@@ -725,9 +730,10 @@ class MailboxController extends Controller
             'lead_company' => (string) ($lead->contractor?->name ?? ''),
             'lead_job_name' => $job,
             'lead_city' => $city,
-            'lead_email' => (string) ($lead->contractorContact?->email ?? ''),
+            'lead_email' => $contactEmail,
             'contact_first_name' => trim(explode(' ', $contact)[0] ?? ''),
-            'contact_email' => (string) ($lead->contractorContact?->email ?? ''),
+            'contact_email' => $contactEmail,
+            'referrer_name' => trim((string) ($lead->referred_by ?? '')),
             'approved_request_lines' => $lead->requestItems
                 ->where('status', \App\Models\LeadRequestItem::APPROVED)
                 ->pluck('term')
@@ -760,6 +766,19 @@ class MailboxController extends Controller
         }
 
         return app(ProjectEmailContext::class)->values($user, $project);
+    }
+
+    private function emailAddress(mixed $value): string
+    {
+        $text = trim((string) $value);
+
+        if (preg_match('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $text, $match) !== 1) {
+            return '';
+        }
+
+        $email = strtolower($match[0]);
+
+        return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : '';
     }
 
     /**
