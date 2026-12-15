@@ -9,6 +9,7 @@ use App\Services\EmailComposeCommand;
 use App\Services\QuickSearchGuide;
 use App\Services\UserActivityLogger;
 use App\Support\AiSecretScanner;
+use App\Support\LeadAssistantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -44,6 +45,8 @@ class AiAssistantController extends Controller
             'messages' => ['required', 'array', 'min:1', 'max:8'],
             'messages.*.role' => ['required', 'string', 'in:user,assistant'],
             'messages.*.content' => ['required', 'string', 'max:4000'],
+            'context' => ['sometimes', 'array'],
+            'context.page' => ['nullable', 'string', 'max:300'],
         ]);
 
         $turns = array_map(fn (array $message): array => [
@@ -71,7 +74,8 @@ class AiAssistantController extends Controller
             }
         }
 
-        $compose = app(EmailComposeCommand::class)->match($user, $latest['content']);
+        $leadContext = LeadAssistantContext::forPage($user, $validated['context']['page'] ?? null);
+        $compose = app(EmailComposeCommand::class)->match($user, $latest['content'], $leadContext);
 
         if ($compose !== null) {
             $this->audit($audit, $user, $request, false, null, $characters, count($turns), null, null, 'compose');
@@ -83,7 +87,7 @@ class AiAssistantController extends Controller
         }
 
         try {
-            $result = $assistant->reply($turns);
+            $result = $assistant->reply($turns, $leadContext?->prompt());
         } catch (AiDraftException $exception) {
             $offline = $this->offlineReply($user, $latest['content'], $exception);
 

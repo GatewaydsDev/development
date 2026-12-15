@@ -702,6 +702,7 @@ export default function Authenticated({
 
                         <div className="flex shrink-0 items-center gap-1 lg:hidden">
                             <QuickSearchButton compact />
+                            <div id="mobile-ai-nav-slot" className="contents" />
                             <div id="mobile-chat-nav-slot" className="contents" />
                             {auth.companyMaster ? null : <UnreadMailButton />}
                             <RevisionAssignmentsMenu />

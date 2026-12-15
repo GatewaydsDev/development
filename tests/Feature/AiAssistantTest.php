@@ -1,6 +1,12 @@
 <?php
 
 use App\Models\ContactDirectory\EmailTemplate;
+use App\Models\Contractor;
+use App\Models\ContractorContact;
+use App\Models\Lead;
+use App\Models\LeadDetail;
+use App\Models\LeadRequestItem;
+use App\Models\LeadSender;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
@@ -341,4 +347,108 @@ test('an email for a named project fills the template and asks when several proj
         ->and($filled['unresolved'])->toContain('custom_note');
 
     Http::assertNothingSent();
+});
+
+test('a lead or project page gives the assistant the lead, the approved scope, and the emails already sent', function () {
+    config([
+        'services.ai.base_url' => 'https://ai.test/v1',
+        'services.ai.key' => 'test-key',
+        'services.ai.chat_model' => 'gemma-test',
+    ]);
+    Http::fake([
+        'https://ai.test/v1/chat/completions' => Http::response([
+            'choices' => [['message' => ['content' => 'Use the approved doors only.']]],
+            'usage' => ['prompt_tokens' => 40, 'completion_tokens' => 6],
+        ]),
+    ]);
+    $admin = assistantAdmin();
+    $introduction = EmailTemplate::query()->create([
+        'name' => 'Email Introduction',
+        'category' => 'Introduction Team',
+        'subject' => 'Introduction',
+        'body' => '<p>Hello</p>',
+        'is_active' => true,
+        'owner_id' => $admin->id,
+        'visibility' => 'organization',
+    ]);
+    $followUp = EmailTemplate::query()->create([
+        'name' => 'Follow up email',
+        'category' => 'Follow up email',
+        'subject' => 'Following up',
+        'body' => '<p>{{introduction_sent_block}}{{approved_request_block}}Following up.</p>',
+        'is_active' => true,
+        'owner_id' => $admin->id,
+        'visibility' => 'organization',
+    ]);
+    $contractor = Contractor::query()->create(['name' => 'Lopez Builders', 'role' => 'subcontractor']);
+    $contact = ContractorContact::query()->create([
+        'contractor_id' => $contractor->id,
+        'name' => 'Ada Lopez',
+        'title' => 'Estimator',
+        'email' => 'ada@lopez.test',
+        'phone_number' => '555-0100',
+    ]);
+    $project = Project::query()->create(['name' => 'Harbor lab', 'site_city' => 'Newark', 'site_state' => 'NJ']);
+    $lead = Lead::query()->create([
+        'user_id' => $admin->id,
+        'lead_sender_id' => LeadSender::query()->create(['name' => 'PlanHub'])->id,
+        'project_id' => $project->id,
+        'contractor_id' => $contractor->id,
+        'contractor_contact_id' => $contact->id,
+        'introduction_template_id' => $introduction->id,
+        'source' => 'email',
+        'job_name' => 'Harbor lab doors',
+        'city' => 'Newark',
+        'notes' => 'Call before visiting the site.',
+        'status' => 'introduction_sent',
+        'received_on' => '2026-12-15',
+        'introduction_sent_at' => '2026-12-14 09:30:00',
+    ]);
+    $lead->requestItems()->create(['term' => '8 hollow metal doors', 'status' => LeadRequestItem::APPROVED, 'position' => 1, 'group_label' => 'Doors', 'excerpt' => '8 hollow metal doors']);
+    $lead->requestItems()->create(['term' => '2 borrowed lights', 'status' => LeadRequestItem::PENDING, 'position' => 2, 'group_label' => 'Doors', 'excerpt' => '2 borrowed lights']);
+    $lead->requestItems()->create(['term' => 'wood veneer panels', 'status' => LeadRequestItem::DISMISSED, 'position' => 3, 'group_label' => 'Doors', 'excerpt' => 'wood veneer panels']);
+    $lead->details()->create(['label' => LeadDetail::FINAL_BID_EMAIL, 'value' => 'bids@school.test', 'position' => 1]);
+
+    $ask = function (string $page) use ($admin) {
+        return $this->actingAs($admin)->postJson(route('ai-assistant.chat'), [
+            'messages' => [['role' => 'user', 'content' => 'What is approved on this lead?']],
+            'context' => ['page' => $page],
+        ])->assertOk();
+    };
+
+    $ask(route('admin.leads.show', $lead, false));
+    $ask(route('admin.projects.show', $project, false));
+
+    Http::assertSent(function ($request): bool {
+        $system = collect($request->data()['messages'] ?? [])->firstWhere('role', 'system');
+        $prompt = (string) ($system['content'] ?? '');
+
+        return str_contains($prompt, 'Harbor lab doors')
+            && str_contains($prompt, '8 hollow metal doors')
+            && str_contains($prompt, '2 borrowed lights')
+            && str_contains($prompt, 'wood veneer panels')
+            && str_contains($prompt, 'bids@school.test')
+            && str_contains($prompt, '"has_sent_introduction_email":true')
+            && str_contains($prompt, 'do not draft another introduction')
+            && str_contains($prompt, 'Introduction Team');
+    });
+
+    $stored = json_encode(UserActivity::query()->where('user_id', $admin->id)->latest('id')->first()?->getAttributes());
+
+    expect($stored)->not->toContain('ada@lopez.test')
+        ->and($stored)->not->toContain('Harbor lab doors');
+
+    $response = $this->actingAs($admin)->postJson(route('ai-assistant.chat'), [
+        'messages' => [['role' => 'user', 'content' => 'Send the introduction email']],
+        'context' => ['page' => route('admin.leads.show', $lead, false)],
+    ])->assertOk();
+
+    $href = (string) $response->json('open.href');
+
+    expect($href)->toContain('template='.$followUp->uuid)
+        ->and($href)->toContain('lead='.$lead->uuid)
+        ->and($href)->not->toContain('template='.$introduction->uuid)
+        ->and($response->json('reply'))->toContain('already sent')
+        ->and($response->json('reply'))->toContain('ada@lopez.test')
+        ->and($response->json('reply'))->toContain('Follow up email');
 });

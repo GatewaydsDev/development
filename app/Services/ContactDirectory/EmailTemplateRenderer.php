@@ -210,10 +210,18 @@ class EmailTemplateRenderer
             ->map(function (EmailTemplate $template) use ($values, $letter): array {
                 $rendered = $this->render($template, $values);
                 $subject = $this->swapTokens($rendered['subject'], $letter, false);
-                $body = IntroductionEmailLayout::finish(
-                    $this->swapTokens($this->toHtml($rendered['body']), $letter, true),
-                    $letter['referrer_name'],
+                $body = $this->swapTokens($this->toHtml($rendered['body']), $letter, true);
+                $body = str_replace(
+                    '{{introduction_sent_block}}',
+                    IntroductionEmailLayout::introductionSentBlock($values['introduction_sent_at'] ?? null, $values['introduction_sent_by'] ?? null),
+                    $body,
                 );
+                $approvedLines = preg_split('/\r\n|\r|\n/', (string) ($values['approved_request_lines'] ?? '')) ?: [];
+                $body = IntroductionEmailLayout::placeApprovedRequest(
+                    $body,
+                    IntroductionEmailLayout::approvedRequestBlock($approvedLines),
+                );
+                $body = IntroductionEmailLayout::finish($body, $letter['referrer_name']);
                 $subject = IntroductionEmailLayout::finish($subject, $letter['referrer_name']);
                 $unresolved = array_values(array_unique([
                     ...$rendered['unresolved'],

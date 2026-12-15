@@ -1,0 +1,407 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\ContactDirectory\EmailTemplate;
+use App\Models\Contractor;
+use App\Models\Lead;
+use App\Models\LeadDetail;
+use App\Models\LeadReminder;
+use App\Models\LeadRequestItem;
+use App\Models\Project;
+use App\Models\User;
+use App\Models\UserActivity;
+use Illuminate\Support\Collection;
+
+class LeadAssistantContext
+{
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function __construct(
+        private array $data,
+        private ?string $leadUuid,
+        private ?string $projectUuid,
+    ) {}
+
+    public static function forPage(User $user, ?string $page): ?self
+    {
+        $record = self::recordFromPage($page);
+
+        if ($record === null) {
+            return null;
+        }
+
+        if ($record['type'] === 'lead') {
+            if (! $user->hasPermission('view-leads')) {
+                return null;
+            }
+
+            $lead = Lead::query()->where('uuid', $record['uuid'])->first();
+
+            return $lead instanceof Lead ? self::fromLead($user, $lead) : null;
+        }
+
+        if (! ProjectAccess::canView($user)) {
+            return null;
+        }
+
+        $project = Project::query()->where('uuid', $record['uuid'])->first();
+
+        return $project instanceof Project ? self::forProject($user, $project) : null;
+    }
+
+    public static function forProject(User $user, Project $project): ?self
+    {
+        if (! ProjectAccess::canOpen($user, $project) || ! $user->hasPermission('view-leads')) {
+            return null;
+        }
+
+        $lead = self::leadForProject($project);
+
+        return $lead instanceof Lead ? self::fromLead($user, $lead) : null;
+    }
+
+    public function prompt(): string
+    {
+        $json = json_encode($this->data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}';
+
+        return str_ireplace('</lead_context', '</ lead_context', $json);
+    }
+
+    public function introductionAlreadySent(): bool
+    {
+        return $this->data['has_sent_introduction_email'] === true;
+    }
+
+    public function introductionNotice(): string
+    {
+        $sent = collect($this->data['sent_emails'] ?? [])
+            ->filter(fn (mixed $row): bool => is_array($row) && in_array($row['template_type'] ?? '', ['Introduction email', 'Introduction Team'], true))
+            ->sortBy('sent_at')
+            ->first();
+        $when = is_array($sent) ? trim((string) ($sent['sent_at'] ?? '')) : '';
+        $recipient = is_array($sent) ? trim((string) ($sent['recipient'] ?? '')) : '';
+        $notice = 'An introduction email was already sent';
+
+        if ($when !== '') {
+            $notice .= ' on '.$when;
+        }
+
+        if ($recipient !== '') {
+            $notice .= ' to '.$recipient;
+        }
+
+        return $notice.'.';
+    }
+
+    public function contactEmail(): ?string
+    {
+        return $this->address($this->data['contact_email'] ?? null);
+    }
+
+    public function finalBidEmail(): ?string
+    {
+        $rows = $this->data['important_information'] ?? [];
+
+        if (! is_array($rows)) {
+            return null;
+        }
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            if (mb_strtolower(trim((string) ($row['label'] ?? ''))) === mb_strtolower(LeadDetail::FINAL_BID_EMAIL)) {
+                return $this->address($row['value'] ?? null);
+            }
+        }
+
+        return null;
+    }
+
+    public function leadUuid(): ?string
+    {
+        return $this->leadUuid;
+    }
+
+    public function projectUuid(): ?string
+    {
+        return $this->projectUuid;
+    }
+
+    /**
+     * @return array{type: string, uuid: string}|null
+     */
+    private static function recordFromPage(?string $page): ?array
+    {
+        $path = parse_url(trim((string) $page), PHP_URL_PATH);
+
+        if (! is_string($path) || preg_match('#/(leads|projects)/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:/|$)#i', $path, $match) !== 1) {
+            return null;
+        }
+
+        return [
+            'type' => strtolower($match[1]) === 'leads' ? 'lead' : 'project',
+            'uuid' => strtolower($match[2]),
+        ];
+    }
+
+    private static function fromLead(User $user, Lead $lead): ?self
+    {
+        $lead->loadMissing([
+            'sender:id,name',
+            'contractor:id,name,role',
+            'contractorContact:id,name,title,email,phone_number',
+            'project:id,uuid,name,project_number,site_city,site_state,is_nda',
+            'details:id,lead_id,label,value,position',
+            'reminders:id,lead_id,kind,subject,note,remind_at,next_on',
+            'requestItems:id,lead_id,term,status,position',
+            'introductionSender:id,name',
+            'followUpSender:id,name',
+        ]);
+        $project = $lead->project;
+
+        if ($project instanceof Project && ! ProjectAccess::canOpen($user, $project)) {
+            return null;
+        }
+
+        $contactEmail = self::address($lead->contractorContact?->email);
+        $sent = self::sentEmails($lead, $contactEmail);
+        $details = $lead->details
+            ->map(fn (LeadDetail $detail): array => [
+                'label' => self::plain($detail->label, 120),
+                'value' => self::plain($detail->value, 500),
+            ])
+            ->filter(fn (array $row): bool => $row['label'] !== '' && $row['value'] !== '')
+            ->values()
+            ->all();
+
+        return new self([
+            'lead_title' => self::plain($lead->job_name, 200),
+            'sender' => self::plain($lead->sender?->name, 200),
+            'company_name' => self::plain($lead->contractor?->name, 200),
+            'role' => self::plain($lead->contractorContact?->title ?: self::roleLabel($lead->contractor?->role), 120),
+            'contact_name' => self::plain($lead->contractorContact?->name, 200),
+            'contact_email' => $contactEmail ?? '',
+            'phone' => self::plain($lead->contractorContact?->phone_number ?: $lead->arrival_phone, 80),
+            'city' => self::plain($lead->city ?: $project?->site_city, 120),
+            'state' => self::plain($project?->site_state, 40),
+            'status' => Lead::STATUSES[$lead->status] ?? (string) $lead->status,
+            'project' => trim(implode(' ', array_filter([
+                self::plain($project?->project_number, 40),
+                self::plain($project?->name, 200),
+            ]))),
+            'approved_request_items' => self::requestLines($lead, LeadRequestItem::APPROVED),
+            'pending_request_items' => self::requestLines($lead, LeadRequestItem::PENDING),
+            'disapproved_request_items' => self::requestLines($lead, LeadRequestItem::DISMISSED),
+            'important_information' => $details,
+            'reminders' => $lead->reminders->take(10)->map(fn (LeadReminder $reminder): array => [
+                'kind' => LeadReminder::KINDS[$reminder->kind] ?? (string) $reminder->kind,
+                'subject' => self::plain($reminder->subject, 200),
+                'note' => self::plain($reminder->note, 500),
+                'remind_at' => $reminder->remind_at?->format('M j, Y g:i A') ?? '',
+            ])->values()->all(),
+            'notes' => self::plain($lead->notes, 1500),
+            'has_sent_introduction_email' => collect($sent)->contains(
+                fn (array $row): bool => in_array($row['template_type'], ['Introduction email', 'Introduction Team'], true),
+            ),
+            'sent_emails' => $sent,
+        ], $lead->uuid, $project?->uuid);
+    }
+
+    private static function leadForProject(Project $project): ?Lead
+    {
+        $linked = self::chooseLead(Lead::query()->where('project_id', $project->id)->get());
+
+        if ($linked instanceof Lead) {
+            return $linked;
+        }
+
+        $name = trim((string) $project->name);
+
+        if ($name !== '') {
+            $named = self::chooseLead(Lead::query()->whereRaw('lower(job_name) = ?', [mb_strtolower($name)])->get());
+
+            if ($named instanceof Lead) {
+                return $named;
+            }
+        }
+
+        $contractorIds = $project->contractors()->pluck('contractors.id');
+
+        if ($contractorIds->isEmpty()) {
+            return null;
+        }
+
+        return self::chooseLead(Lead::query()->whereIn('contractor_id', $contractorIds->all())->get());
+    }
+
+    /**
+     * @param  Collection<int, Lead>  $leads
+     */
+    private static function chooseLead(Collection $leads): ?Lead
+    {
+        $lead = $leads
+            ->sortBy([
+                fn (Lead $lead): int => $lead->status === 'lost' ? 1 : 0,
+                fn (Lead $lead): int => -1 * (int) ($lead->updated_at?->getTimestamp() ?? 0),
+            ])
+            ->first();
+
+        return $lead instanceof Lead ? $lead : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function requestLines(Lead $lead, string $status): array
+    {
+        return $lead->requestItems
+            ->where('status', $status)
+            ->take(30)
+            ->map(fn (LeadRequestItem $item): string => self::plain($item->term, 500))
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<array{template_type: string, subject: string, recipient: string, sent_at: string}>
+     */
+    private static function sentEmails(Lead $lead, ?string $contactEmail): array
+    {
+        $rows = [];
+        $templates = EmailTemplate::query()
+            ->whereIn('id', array_filter([$lead->introduction_template_id, $lead->follow_up_template_id]))
+            ->get()
+            ->keyBy('id');
+
+        if ($lead->introduction_sent_at !== null) {
+            $introduction = $templates->get($lead->introduction_template_id);
+            $rows[] = self::sentRow(
+                self::templateType(trim(($introduction?->name ?? '').' '.($introduction?->category ?? '')), 'introduction'),
+                '',
+                $contactEmail ?? '',
+                $lead->introduction_sent_at->format('M j, Y g:i A'),
+            );
+        }
+
+        if ($lead->follow_up_sent_at !== null) {
+            $followUp = $templates->get($lead->follow_up_template_id);
+            $rows[] = self::sentRow(
+                self::templateType(trim(($followUp?->name ?? '').' '.($followUp?->category ?? '')), 'follow_up'),
+                '',
+                $contactEmail ?? '',
+                $lead->follow_up_sent_at->format('M j, Y g:i A'),
+            );
+        }
+
+        $activities = UserActivity::query()
+            ->where('event_type', UserActivity::TYPE_EMAIL_SENT)
+            ->where('subject_type', $lead->getMorphClass())
+            ->where('subject_id', $lead->id)
+            ->orderByDesc('occurred_at')
+            ->limit(15)
+            ->get();
+
+        foreach ($activities as $activity) {
+            $metadata = is_array($activity->metadata) ? $activity->metadata : [];
+            $recipients = $metadata['recipients'] ?? [];
+            $recipient = is_array($recipients) ? implode(', ', array_filter(array_map('strval', $recipients))) : '';
+            $rows[] = self::sentRow(
+                self::templateType((string) ($metadata['template'] ?? ''), (string) ($metadata['template'] ?? '')),
+                (string) ($metadata['subject'] ?? ''),
+                $recipient,
+                $activity->occurred_at?->format('M j, Y g:i A') ?? '',
+            );
+        }
+
+        $unique = [];
+
+        foreach ($rows as $row) {
+            $key = mb_strtolower($row['template_type'].'|'.$row['sent_at'].'|'.$row['recipient']);
+
+            if (! isset($unique[$key])) {
+                $unique[$key] = $row;
+            } elseif ($unique[$key]['subject'] === '' && $row['subject'] !== '') {
+                $unique[$key] = $row;
+            }
+        }
+
+        return array_slice(array_values($unique), 0, 15);
+    }
+
+    /**
+     * @return array{template_type: string, subject: string, recipient: string, sent_at: string}
+     */
+    private static function sentRow(string $type, string $subject, string $recipient, string $sentAt): array
+    {
+        return [
+            'template_type' => $type,
+            'subject' => self::plain($subject, 200),
+            'recipient' => self::plain($recipient, 300),
+            'sent_at' => $sentAt,
+        ];
+    }
+
+    private static function templateType(?string $name, ?string $kind): string
+    {
+        $haystack = mb_strtolower(trim((string) $name.' '.$kind));
+
+        if (str_contains($haystack, 'introduction team')) {
+            return 'Introduction Team';
+        }
+
+        if (str_contains($haystack, 'sales team')) {
+            return 'Sales team';
+        }
+
+        if (str_contains($haystack, 'follow')) {
+            return 'Follow up email';
+        }
+
+        if (str_contains($haystack, 'introduction') || $kind === 'introduction') {
+            return 'Introduction email';
+        }
+
+        $name = trim((string) $name);
+
+        return $name !== '' ? $name : 'Email';
+    }
+
+    private static function roleLabel(?string $role): string
+    {
+        return match ($role) {
+            Contractor::ROLE_SUBCONTRACTOR => 'Subcontractor',
+            Contractor::ROLE_OWNER => 'Owner',
+            Contractor::ROLE_CONTRACTOR => 'Contractor',
+            default => trim((string) $role),
+        };
+    }
+
+    private static function plain(mixed $value, int $limit): string
+    {
+        $text = trim(preg_replace('/\s+/', ' ', strip_tags((string) $value)) ?? '');
+
+        if ($text === '') {
+            return '';
+        }
+
+        $rule = app(AiSecretScanner::class)->detect($text);
+
+        if ($rule !== null && $rule !== 'high_entropy') {
+            return '[omitted]';
+        }
+
+        return mb_substr($text, 0, $limit);
+    }
+
+    private static function address(mixed $value): ?string
+    {
+        $email = strtolower(trim((string) $value));
+
+        return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null;
+    }
+}

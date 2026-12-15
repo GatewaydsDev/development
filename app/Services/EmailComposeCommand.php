@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\LeadAssistantContext;
 use App\Support\ProjectAccess;
 use App\Support\ProjectEmailContext;
 use Illuminate\Support\Collection;
@@ -17,7 +18,7 @@ class EmailComposeCommand
      *
      * @return array{reply: string, open: array{href: string}|null}|null
      */
-    public function match(User $user, string $message): ?array
+    public function match(User $user, string $message, ?LeadAssistantContext $context = null): ?array
     {
         if (! $this->isEmailCommand($message)) {
             return null;
@@ -53,6 +54,14 @@ class EmailComposeCommand
             $project = $matches->first();
         }
 
+        if ($project instanceof Project) {
+            $fromProject = LeadAssistantContext::forProject($user, $project);
+
+            if ($fromProject instanceof LeadAssistantContext) {
+                $context = $fromProject;
+            }
+        }
+
         $templates = EmailTemplate::query()
             ->availableTo($user)
             ->where(function ($query) use ($user): void {
@@ -62,55 +71,96 @@ class EmailComposeCommand
             ->orderBy('name')
             ->get(['uuid', 'name', 'category', 'subject']);
 
-        $words = $this->searchWords($message);
-        $ranked = $templates
-            ->map(fn (EmailTemplate $template): array => [
-                'template' => $template,
-                'score' => $this->score($template, $message, $words),
-            ])
-            ->filter(fn (array $row): bool => $row['score'] > 0)
-            ->sortBy([
-                fn (array $row): int => -$row['score'],
-                fn (array $row): string => $row['template']->name,
-            ])
-            ->values();
+        $switched = $context instanceof LeadAssistantContext
+            && $context->introductionAlreadySent()
+            && $this->asksForIntroduction($message)
+            && ! $this->asksForFollowUp($message);
+        $template = null;
 
-        $winner = $ranked->first();
-        $runnerUp = $ranked->get(1);
+        if ($switched) {
+            $template = $templates->first(fn (EmailTemplate $candidate): bool => $this->isFollowUp($candidate));
 
-        if (! is_array($winner) || (is_array($runnerUp) && $runnerUp['score'] === $winner['score'])) {
-            return [
-                'reply' => $this->choices($templates, $ranked),
-                'open' => null,
-            ];
+            if (! $template instanceof EmailTemplate) {
+                return [
+                    'reply' => $context->introductionNotice().' No follow-up template is available, so nothing was opened. Nothing was sent.',
+                    'open' => null,
+                ];
+            }
         }
 
-        /** @var EmailTemplate $template */
-        $template = $winner['template'];
+        if (! $template instanceof EmailTemplate) {
+            $words = $this->searchWords($message);
+            $ranked = $templates
+                ->map(fn (EmailTemplate $candidate): array => [
+                    'template' => $candidate,
+                    'score' => $this->score($candidate, $message, $words),
+                ])
+                ->filter(fn (array $row): bool => $row['score'] > 0)
+                ->sortBy([
+                    fn (array $row): int => -$row['score'],
+                    fn (array $row): string => $row['template']->name,
+                ])
+                ->values();
+
+            $winner = $ranked->first();
+            $runnerUp = $ranked->get(1);
+
+            if (! is_array($winner) || (is_array($runnerUp) && $runnerUp['score'] === $winner['score'])) {
+                return [
+                    'reply' => $this->choices($templates, $ranked),
+                    'open' => null,
+                ];
+            }
+
+            /** @var EmailTemplate $template */
+            $template = $winner['template'];
+        }
+
         $role = preg_match('/\bestimator\b/i', $message) === 1 ? 'estimator' : null;
         $to = $this->recipient($message);
+        $usedFinalBid = false;
+
+        if ($to === null && $context instanceof LeadAssistantContext && preg_match('/\bfinal bid\b/i', $message) === 1) {
+            $to = $context->finalBidEmail();
+            $usedFinalBid = $to !== null;
+        }
 
         if ($to === null && $project instanceof Project && $role !== null) {
             $to = app(ProjectEmailContext::class)->recipientEmail($project, $role);
+        }
+
+        if ($to === null && $context instanceof LeadAssistantContext) {
+            $to = $context->contactEmail();
         }
 
         $href = route('mailbox.index', array_filter([
             'compose' => 1,
             'template' => $template->uuid,
             'to' => $to,
-            'project' => $project?->uuid,
+            'project' => $project?->uuid ?? $context?->projectUuid(),
+            'lead' => $context?->leadUuid(),
         ]), false);
 
-        $reply = $project instanceof Project
-            ? 'Opened the “'.$template->name.'” template for '.$project->name.' and filled it from that project. Review it before you send.'
-            : 'Opened the “'.$template->name.'” template in the mailbox and filled it in. Review it before you send.';
+        if ($switched && $context instanceof LeadAssistantContext) {
+            $reply = $context->introductionNotice().' Opened the “'.$template->name.'” follow-up template instead. Review it before you send.';
+        } elseif ($project instanceof Project) {
+            $reply = 'Opened the “'.$template->name.'” template for '.$project->name.' and filled it from that project. Review it before you send.';
+        } else {
+            $reply = 'Opened the “'.$template->name.'” template in the mailbox and filled it in. Review it before you send.';
+        }
 
         if ($to !== null && $this->recipient($message) !== null) {
             $reply .= ' The To field uses the address from your request.';
+        } elseif ($usedFinalBid) {
+            $reply .= ' The To field uses the final bid email saved on the lead.';
         } elseif ($to !== null && $role === 'estimator') {
             $reply .= ' The To field uses the estimator on that project.';
+        } elseif ($to !== null && $context instanceof LeadAssistantContext && $context->contactEmail() === $to) {
+            $reply .= ' The To field uses the contact email on the lead.';
         } elseif ($role === 'estimator') {
             $reply .= ' The estimator on that project has no email address, so the To field is still empty.';
+        } elseif ($context instanceof LeadAssistantContext && $to === null) {
+            $reply .= ' This lead has no contact email saved, so the To field is still empty.';
         }
 
         $reply .= ' Any field still marked open needs a value before you send.';
@@ -224,6 +274,21 @@ class EmailComposeCommand
             ->implode(', ');
 
         return 'More than one project matches “'.$phrase.'”. Tell me which to use: '.$names.'. Nothing was sent.';
+    }
+
+    private function asksForIntroduction(string $message): bool
+    {
+        return preg_match('/\b(introduction|intro)\b/i', $message) === 1;
+    }
+
+    private function asksForFollowUp(string $message): bool
+    {
+        return preg_match('/\bfollow-?up\b/i', $message) === 1;
+    }
+
+    private function isFollowUp(EmailTemplate $template): bool
+    {
+        return str_contains(mb_strtolower($template->name.' '.$template->category), 'follow');
     }
 
     private function recipient(string $message): ?string

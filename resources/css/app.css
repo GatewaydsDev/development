@@ -2731,7 +2731,7 @@ html[data-page-skeleton] main .page-skeleton-media * {
   right: 0;
   bottom: max(0.75rem, env(safe-area-inset-bottom));
   z-index: 50;
-  display: inline-flex;
+  display: none;
   align-items: center;
   gap: 0.5rem;
   border: 0;
@@ -2772,6 +2772,12 @@ html[data-page-skeleton] main .page-skeleton-media * {
 
 @media (min-width: 768px) {
   .internal-chat-tab {
+    display: inline-flex;
+  }
+}
+
+@media (min-width: 1024px) {
+  .ai-assistant-tab {
     display: inline-flex;
   }
 }

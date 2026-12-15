@@ -687,7 +687,7 @@ class MailboxController extends Controller
     {
         $uuid = request()->query('lead');
 
-        if (! is_string($uuid) || $uuid === '' || ! Gate::forUser($user)->allows('view-projects')) {
+        if (! is_string($uuid) || $uuid === '' || (! Gate::forUser($user)->allows('view-leads') && ! Gate::forUser($user)->allows('view-projects'))) {
             return [];
         }
 
@@ -697,8 +697,18 @@ class MailboxController extends Controller
             return [];
         }
 
-        $lead->loadMissing(['contractor:id,name', 'contractorContact:id,name,email', 'project:id,name,project_number,site_address_line_1,site_address_line_2,site_city,site_state,site_postal_code']);
+        $lead->loadMissing([
+            'contractor:id,name',
+            'contractorContact:id,name,email',
+            'project:id,name,project_number,site_address_line_1,site_address_line_2,site_city,site_state,site_postal_code',
+            'requestItems:id,lead_id,term,status',
+            'introductionSender:id,name',
+        ]);
         $project = $lead->project;
+
+        if ($project instanceof Project && ! ProjectAccess::canOpen($user, $project)) {
+            return [];
+        }
         $contact = (string) ($lead->contractorContact?->name ?? '');
         $job = (string) ($lead->job_name ?? '');
         $city = (string) ($lead->city ?? '');
@@ -718,6 +728,12 @@ class MailboxController extends Controller
             'lead_email' => (string) ($lead->contractorContact?->email ?? ''),
             'contact_first_name' => trim(explode(' ', $contact)[0] ?? ''),
             'contact_email' => (string) ($lead->contractorContact?->email ?? ''),
+            'approved_request_lines' => $lead->requestItems
+                ->where('status', \App\Models\LeadRequestItem::APPROVED)
+                ->pluck('term')
+                ->implode("\n"),
+            'introduction_sent_at' => $lead->introduction_sent_at?->toIso8601String() ?? '',
+            'introduction_sent_by' => (string) ($lead->introductionSender?->name ?? ''),
             'recipient_name' => $contact,
             'job_name' => $job,
             'project_name' => (string) ($project?->name ?? $job),

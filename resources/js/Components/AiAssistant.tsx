@@ -3,6 +3,7 @@ import { renderAssistantMarkdown } from '@/lib/aiAssistantMarkdown';
 import { router } from '@inertiajs/react';
 import { ArrowUpIcon, ChevronLeftIcon, SparklesIcon, XIcon } from 'lucide-react';
 import { FormEvent, KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 type ChatMessage = {
     id: number;
@@ -89,6 +90,16 @@ function forgetAssistant(): void {
     }
 }
 
+function assistantPage(): string | null {
+    const path = window.location.pathname;
+
+    if (/\/(?:leads|projects)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/|$)/i.test(path)) {
+        return path;
+    }
+
+    return null;
+}
+
 function csrfToken(): string {
     return decodeURIComponent(
         document.cookie
@@ -106,10 +117,15 @@ export default function AiAssistant() {
     const [messages, setMessages] = useState<ChatMessage[]>(restored.messages);
     const [sending, setSending] = useState(false);
     const [error, setError] = useState('');
+    const [mobileNavSlot, setMobileNavSlot] = useState<HTMLElement | null>(null);
     const nextId = useRef(restored.nextId);
     const scroller = useRef<HTMLDivElement>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     const panel = useRef<HTMLElement>(null);
+
+    useEffect(() => {
+        setMobileNavSlot(document.getElementById('mobile-ai-nav-slot'));
+    }, []);
 
     useEffect(() => {
         rememberAssistant({
@@ -239,6 +255,7 @@ export default function AiAssistant() {
                         role: message.role,
                         content: message.content,
                     })),
+                    ...(assistantPage() ? { context: { page: assistantPage() } } : {}),
                 }),
             });
             const payload = (await response.json().catch(() => null)) as {
@@ -309,23 +326,53 @@ export default function AiAssistant() {
         }, 0);
     }
 
-    if (!open) {
-        return (
+    const mobileButton = mobileNavSlot
+        ? createPortal(
             <button
                 type="button"
-                className="ai-assistant-tab"
-                aria-expanded={false}
-                aria-label="Open AI Assistant"
-                onClick={() => setOpen(true)}
+                onClick={() => setOpen((value) => !value)}
+                aria-label={open ? 'Close AI Assistant' : 'Open AI Assistant'}
+                aria-pressed={open}
+                title="AI"
+                className={`inline-flex h-11 items-center gap-1 rounded-md border px-2 transition focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background ${
+                    open
+                        ? 'border-emerald-700 bg-emerald-700 text-white'
+                        : 'border-border bg-background text-foreground hover:bg-muted'
+                }`}
             >
-                <ChevronLeftIcon className="size-4 shrink-0" aria-hidden="true" />
-                <SparklesIcon className="size-4 shrink-0" aria-hidden="true" />
-                <span className="whitespace-nowrap text-sm font-medium">AI Assistant</span>
-            </button>
+                <SparklesIcon className="size-3.5" aria-hidden="true" />
+                <span className="text-[11px] font-bold leading-none tracking-tight">AI</span>
+            </button>,
+            mobileNavSlot,
+        )
+        : null;
+
+    const desktopTab = open ? null : (
+        <button
+            type="button"
+            className="ai-assistant-tab"
+            aria-expanded={false}
+            aria-label="Open AI Assistant"
+            onClick={() => setOpen(true)}
+        >
+            <ChevronLeftIcon className="size-4 shrink-0" aria-hidden="true" />
+            <SparklesIcon className="size-4 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap text-sm font-medium">AI Assistant</span>
+        </button>
+    );
+
+    if (!open) {
+        return (
+            <>
+                {mobileButton}
+                {desktopTab}
+            </>
         );
     }
 
     return (
+        <>
+        {mobileButton}
         <section
             ref={panel}
             role="dialog"
@@ -448,5 +495,6 @@ export default function AiAssistant() {
                 </p>
             </form>
         </section>
+        </>
     );
 }
