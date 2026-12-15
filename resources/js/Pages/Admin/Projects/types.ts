@@ -64,6 +64,7 @@ export type ProjectOptions = {
     companies: Array<{
         uuid: string;
         name: string;
+        is_nda?: boolean;
         users?: Array<{
             uuid: string;
             name: string;
@@ -221,6 +222,12 @@ export type ProjectPayload = {
     estimated_end_date: string | null;
     completed_at: string | null;
     public_notes: string | null;
+    nda?: boolean;
+    is_nda?: boolean;
+    nda_signed_at?: string | null;
+    nda_expires_at?: string | null;
+    nda_notes?: string | null;
+    nda_user_ids?: number[];
     site_address_line_1?: string | null;
     site_address_line_2?: string | null;
     site_city?: string | null;
@@ -383,6 +390,11 @@ export type ProjectFormData = {
     prices: ProjectPriceFormData[];
     public_notes: string;
     internal_notes: string;
+    is_nda: boolean;
+    nda_signed_at: string;
+    nda_expires_at: string;
+    nda_notes: string;
+    nda_user_ids: number[];
     contractors: ProjectContractorFormData[];
     company_uuids: string[];
     scopes: ProjectScopeFormData[];
@@ -547,6 +559,11 @@ export function projectToFormData(
                   : [],
         public_notes: project?.public_notes ?? '',
         internal_notes: project?.internal_notes ?? '',
+        is_nda: Boolean(project?.nda ?? project?.is_nda),
+        nda_signed_at: (project?.nda_signed_at ?? '').slice(0, 10),
+        nda_expires_at: (project?.nda_expires_at ?? '').slice(0, 10),
+        nda_notes: project?.nda_notes ?? '',
+        nda_user_ids: project?.nda_user_ids ?? [],
         company_uuids: project?.companies?.map((company) => company.uuid) ?? [],
         contractors:
             project?.contractors && project.contractors.length > 0

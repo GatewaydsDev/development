@@ -27,6 +27,7 @@ import type { PageProps } from '@/types';
 import { useEffect, useState } from 'react';
 import { formatCurrency } from '@/lib/money';
 import { cn } from '@/lib/utils';
+import { NdaBadge, NdaBanner } from '@/Components/NdaFields';
 import {
     BriefcaseIcon,
     CalendarDaysIcon,
@@ -242,8 +243,9 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                 {project.name}
                             </span>
                         </nav>
-                        <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                        <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
                             Project details
+                            {project.nda ? <NdaBadge /> : null}
                         </h2>
                     </div>
                     <ProjectActions
@@ -258,12 +260,14 @@ export default function Show({ project, options, clientCompany = null, clientCom
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    {project.nda ? <NdaBanner /> : null}
                     <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
                         <CardHeader className="gap-4 sm:grid sm:grid-cols-[1fr_auto] sm:items-start">
                             <div>
                                 <CardTitle className="flex items-center gap-2">
                                     <BriefcaseIcon className="size-5 text-muted-foreground" />
                                     {project.name}
+                                    {project.nda ? <NdaBadge /> : null}
                                 </CardTitle>
                                 <CardDescription>
                                     {project.project_number || project.uuid}

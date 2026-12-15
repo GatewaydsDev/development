@@ -60,6 +60,7 @@ import {
 } from 'react-hook-form';
 import { z } from 'zod';
 import { type PageProps } from '@/types';
+import NdaFields from '@/Components/NdaFields';
 import {
     blankAddendum,
     blankBidDate,
@@ -182,6 +183,11 @@ function projectSchema(options: ProjectOptions, canEditCoreFields: boolean) {
                     amount: optionalMoneySchema,
                 }),
             ),
+            is_nda: z.boolean(),
+            nda_signed_at: z.string(),
+            nda_expires_at: z.string(),
+            nda_notes: z.string().trim().max(5000, 'NDA notes must be 5,000 characters or less.'),
+            nda_user_ids: z.array(z.number()),
             public_notes: z
                 .string()
                 .trim()
@@ -643,6 +649,7 @@ export default function ProjectForm({
     const [checkingName, setCheckingName] = useState(false);
     const [nameTaken, setNameTaken] = useState(false);
     const nameCheckRequest = useRef(0);
+    const ndaTouched = useRef(Boolean(project?.id));
     const canEditCoreFields = options.can.create || options.can.update;
     const canViewSensitive = options.can.viewSensitiveFields;
     const canViewCompanies = options.can.viewCompanies;
@@ -948,6 +955,19 @@ export default function ProjectForm({
             shouldValidate: true,
         });
     };
+
+    useEffect(() => {
+        if (project?.id || ndaTouched.current) {
+            return;
+        }
+
+        const selected = new Set(data.company_uuids ?? []);
+        const inherited = (options.companies ?? []).some((company) => selected.has(company.uuid) && company.is_nda);
+
+        if (inherited && !data.is_nda) {
+            setData('is_nda', true);
+        }
+    }, [data.company_uuids, data.is_nda, options.companies, project?.id]);
     const setContractorRow = (
         index: number,
         fields: Partial<ProjectFormData['contractors'][number]>,
@@ -2640,6 +2660,32 @@ export default function ProjectForm({
                             </div>
                         )}
 
+                    <NdaFields
+                        value={{
+                            is_nda: Boolean(data.is_nda),
+                            nda_signed_at: data.nda_signed_at ?? '',
+                            nda_expires_at: data.nda_expires_at ?? '',
+                            nda_notes: data.nda_notes ?? '',
+                            nda_user_ids: data.nda_user_ids ?? [],
+                        }}
+                        users={(options.accessUsers ?? []).map((user) => ({ id: user.id, name: user.name }))}
+                        currentUserId={auth.user?.id ?? null}
+                        errors={{
+                            is_nda: validationErrors.is_nda?.message,
+                            nda_signed_at: validationErrors.nda_signed_at?.message,
+                            nda_expires_at: validationErrors.nda_expires_at?.message,
+                            nda_notes: validationErrors.nda_notes?.message,
+                            nda_user_ids: validationErrors.nda_user_ids?.message,
+                        }}
+                        onChange={(next) => {
+                            ndaTouched.current = true;
+                            setData('is_nda', next.is_nda);
+                            setData('nda_signed_at', next.nda_signed_at);
+                            setData('nda_expires_at', next.nda_expires_at);
+                            setData('nda_notes', next.nda_notes);
+                            setData('nda_user_ids', next.nda_user_ids);
+                        }}
+                    />
                     <section className="flex flex-col gap-5 rounded-xl border p-5 border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
                         <FormSectionHeading icon={NotebookPenIcon} title="Notes" description="Notes that stay with this project." />
                         <div className="flex flex-col gap-2">

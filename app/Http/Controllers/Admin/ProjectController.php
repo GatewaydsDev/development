@@ -28,6 +28,7 @@ use App\Support\BidAccess;
 use App\Support\BidApplicationText;
 use App\Support\PostalCode;
 use App\Support\ClientCompanyTeam;
+use App\Support\NdaAccess;
 use App\Support\ProjectAccess;
 use App\Support\ProjectDocument;
 use App\Support\ProjectListDocument;
@@ -233,6 +234,7 @@ class ProjectController extends Controller
 
             $this->syncProjectRelations($request, $project, $validated);
             $this->syncPrices($project, $validated);
+            $this->syncNda($request, $project, $validated);
 
             return $project;
         });
@@ -301,6 +303,7 @@ class ProjectController extends Controller
                     ? 'United States'
                     : null,
                 'created_by' => $request->user()->id,
+                'is_nda' => NdaAccess::houseIsNda(),
             ]);
 
             $contractorId = $this->quickContractorId($validated);
@@ -325,6 +328,7 @@ class ProjectController extends Controller
     {
         $this->authorizeProjectView($request);
         $this->authorizeProjectOpen($request, $project);
+        NdaAccess::logView($request->user(), $request, $project);
 
         $project->load([
             'assignee:id,name',
@@ -406,6 +410,7 @@ class ProjectController extends Controller
 
             $this->syncProjectRelations($request, $project, $validated);
             $this->syncPrices($project, $validated);
+            $this->syncNda($request, $project, $validated, inherit: false);
         });
 
         return redirect()
@@ -826,6 +831,7 @@ class ProjectController extends Controller
         $user = $request->user();
         $isProjectManager = $user->hasUserLevel(UserLevel::PROJECT_MANAGER);
         $this->dropHiddenProjectSections($request, $user);
+        NdaAccess::prepare($request);
 
         StateInitials::prepare($request, 'site_state');
         PostalCode::prepare($request, 'site_postal_code');
@@ -841,6 +847,7 @@ class ProjectController extends Controller
             'estimated_end_date' => ['nullable', 'date', 'after_or_equal:estimated_start_date'],
             'completed_at' => ['nullable', 'date'],
             'public_notes' => ['nullable', 'string', 'max:60000'],
+            ...NdaAccess::rules(),
         ];
 
         if (! $isProjectManager) {
@@ -1043,6 +1050,20 @@ class ProjectController extends Controller
      * @param  array<string, mixed>  $validated
      * @return array<string, mixed>
      */
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function syncNda(Request $request, Project $project, array $validated, bool $inherit = true): void
+    {
+        if ($inherit && ! $request->exists('is_nda')) {
+            NdaAccess::inheritOntoProject($project->fresh() ?? $project);
+        }
+
+        if ($request->exists('nda_user_ids')) {
+            NdaAccess::sync($project, is_array($validated['nda_user_ids'] ?? null) ? $validated['nda_user_ids'] : []);
+        }
+    }
+
     public function projectAttributes(Request $request, array $validated): array
     {
         $user = $request->user();
@@ -1054,6 +1075,13 @@ class ProjectController extends Controller
             'completed_at' => $validated['completed_at'] ?? null,
             'public_notes' => BidApplicationText::sanitize($validated['public_notes'] ?? null),
         ];
+
+        if (array_key_exists('is_nda', $validated)) {
+            $attributes = [
+                ...$attributes,
+                ...NdaAccess::attributes($validated),
+            ];
+        }
 
         if (array_key_exists('assigned_to', $validated)) {
             $attributes['assigned_to'] = $validated['assigned_to'];
@@ -1571,6 +1599,12 @@ class ProjectController extends Controller
             'estimated_end_date' => $project->estimated_end_date?->toDateString(),
             'completed_at' => $project->completed_at?->toDateString(),
             'public_notes' => $summary ? null : $project->public_notes,
+            'nda' => NdaAccess::covered($project),
+            'is_nda' => (bool) $project->is_nda,
+            'nda_signed_at' => $summary ? null : $project->nda_signed_at?->toDateString(),
+            'nda_expires_at' => $summary ? null : $project->nda_expires_at?->toDateString(),
+            'nda_notes' => $summary ? null : $project->nda_notes,
+            'nda_user_ids' => $summary ? [] : $project->ndaUsers()->pluck('users.id')->map(fn (mixed $id): int => (int) $id)->all(),
             'site_address_line_1' => $project->site_address_line_1,
             'site_address_line_2' => $project->site_address_line_2,
             'site_city' => $project->site_city,
@@ -1903,7 +1937,7 @@ class ProjectController extends Controller
         $companies = ContactCompany::query()
             ->where('is_active', true)
             ->orderBy('name')
-            ->get(['id', 'uuid', 'name']);
+            ->get(['id', 'uuid', 'name', 'is_nda']);
         $clients = ClientCompany::query()
             ->whereIn('contact_company_id', $companies->pluck('id'))
             ->with(['users.level:id,name'])
@@ -1917,6 +1951,7 @@ class ProjectController extends Controller
                 return [
                     'uuid' => $company->uuid,
                     'name' => $company->name,
+                    'is_nda' => (bool) $company->is_nda,
                     'users' => $client
                         ? $client->users
                             ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)

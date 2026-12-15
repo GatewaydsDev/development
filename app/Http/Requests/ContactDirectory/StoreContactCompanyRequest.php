@@ -4,6 +4,7 @@ namespace App\Http\Requests\ContactDirectory;
 
 use App\Http\Requests\ContactDirectory\Concerns\ValidatesContactMethods;
 use App\Models\ContactDirectory\CompanyAddress;
+use App\Support\NdaAccess;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -26,6 +27,7 @@ class StoreContactCompanyRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->prepareContactMethods();
+        NdaAccess::prepare($this);
 
         if (is_string($this->input('notes'))) {
             $this->merge(['notes' => app(\App\Services\ContactDirectory\EmailTemplateRenderer::class)->sanitize($this->input('notes'))]);
@@ -56,6 +58,7 @@ class StoreContactCompanyRequest extends FormRequest
             'addresses.*.postal_code' => ['nullable', 'string', 'max:20', 'regex:/^[0-9-]*$/'],
             'notes' => ['nullable', 'string'],
             'is_active' => ['nullable', 'boolean'],
+            ...NdaAccess::rules(),
             ...$this->contactMethodRules(),
             'phone_numbers.*.id' => ['prohibited'],
             'email_addresses.*.id' => ['prohibited'],

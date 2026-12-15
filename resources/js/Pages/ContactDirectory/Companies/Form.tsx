@@ -7,6 +7,7 @@ import TextInput from '@/Components/TextInput';
 import FormSection, { FormAddButton, FormRemoveButton } from '@/Components/ContactDirectory/FormSection';
 import RichTextEditor from '@/Components/RichTextEditor';
 import { notesToHtml } from '@/lib/notesHtml';
+import NdaFields, { emptyNda, ndaDate, type NdaUserOption } from '@/Components/NdaFields';
 import { Building2Icon, MapPinIcon, NotebookPenIcon } from 'lucide-react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { PageProps } from '@/types';
@@ -42,9 +43,11 @@ type Company = {
     id: number; uuid: string; name: string; website: string | null;
     addresses: AddressRecord[];
     notes: string | null; is_active: boolean; phone_numbers: PhoneRecord[]; email_addresses: EmailRecord[];
+    is_nda?: boolean; nda_signed_at?: string | null; nda_expires_at?: string | null; nda_notes?: string | null;
+    nda_users?: { id: number }[];
 };
 
-export default function CompanyForm({ company, addressTypes }: PageProps<{ company: Company | null; addressTypes: { id: number; name: string }[] }>) {
+export default function CompanyForm({ company, addressTypes, ndaUsers = [], auth }: PageProps<{ company: Company | null; addressTypes: { id: number; name: string }[]; ndaUsers?: NdaUserOption[] }>) {
     const editing = company !== null;
     const cancelHref = company ? route('contact-directory.companies.show', company.uuid) : route('contact-directory.companies.index');
     const form = useForm({
@@ -55,6 +58,12 @@ export default function CompanyForm({ company, addressTypes }: PageProps<{ compa
             city: address.city ?? '', state: address.state ?? '', postal_code: address.postal_code ?? '', country: address.country ?? '',
         })),
         notes: company?.notes ?? '', is_active: company?.is_active ?? true,
+        ...emptyNda(),
+        is_nda: Boolean(company?.is_nda),
+        nda_signed_at: ndaDate(company?.nda_signed_at),
+        nda_expires_at: ndaDate(company?.nda_expires_at),
+        nda_notes: company?.nda_notes ?? '',
+        nda_user_ids: (company?.nda_users ?? []).map((user) => user.id),
         phones: withPrimary(company?.phone_numbers.map(phoneRow) ?? []),
         emails: emailRows(company?.email_addresses ?? []),
     });
@@ -95,6 +104,19 @@ export default function CompanyForm({ company, addressTypes }: PageProps<{ compa
                                 </div>
                             </div>
                             </FormSection>
+                            <NdaFields
+                                value={{
+                                    is_nda: form.data.is_nda,
+                                    nda_signed_at: form.data.nda_signed_at,
+                                    nda_expires_at: form.data.nda_expires_at,
+                                    nda_notes: form.data.nda_notes,
+                                    nda_user_ids: form.data.nda_user_ids,
+                                }}
+                                users={ndaUsers}
+                                currentUserId={auth.user?.id ?? null}
+                                errors={errors}
+                                onChange={(next) => form.setData({ ...form.data, ...next })}
+                            />
                             <ContactMethodFields phones={form.data.phones} emails={form.data.emails} setRows={(field, rows) => form.setData(field, rows)} errors={errors} />
                             <FormSection title="Company addresses" description="Add every office or location. Mark one location as the main office." icon={MapPinIcon} tone="violet" addScope>
                             <div data-add-list className="space-y-4">

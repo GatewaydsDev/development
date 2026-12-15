@@ -8,6 +8,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { FilterIcon, PlusIcon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { marginLabel, money, statusLabel, type TakeoffAbilities, type TakeoffSummary } from './types';
+import { NdaBadge } from '@/Components/NdaFields';
 
 type Props = {
     filters: { search: string; status: string; project_id: string | number };
@@ -95,6 +96,7 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                                     <td className={`${managementCell} min-w-[18rem] align-top`}>
                                         <Link href={route('admin.takeoffs.show', takeoff.uuid)} className="block max-w-sm">
                                             <EntityMark wrap name={takeoff.title} subtitle={takeoff.project?.name} seed={takeoff.uuid.length} />
+                                            {takeoff.nda ? <span className="mt-1 inline-flex"><NdaBadge /></span> : null}
                                         </Link>
                                     </td>
                                     <td className={`${managementCell} min-w-[16rem] align-top`}>

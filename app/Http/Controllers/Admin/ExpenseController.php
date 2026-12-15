@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Events\ExpenseChanged;
+use Barryvdh\DomPDF\Facade\Pdf;
 use App\Http\Controllers\Controller;
 use App\Models\Contact;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
+use App\Models\Project;
 use App\Models\User;
 use App\Exceptions\AiDraftException;
 use App\Services\ReceiptScanService;
@@ -21,9 +23,11 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ExpenseController extends Controller
 {
@@ -33,31 +37,15 @@ class ExpenseController extends Controller
     {
         $this->authorizeExpenses($request);
 
-        $search = trim((string) $request->query('search', ''));
-        $category = trim((string) $request->query('category', ''));
-        $group = trim((string) $request->query('group', ''));
-
-        if (strlen($category) > 80) {
-            $category = '';
-        }
-
-        if (strlen($group) > 160) {
-            $group = '';
-        }
-
-        $filtered = Expense::query()
-            ->when($category !== '', fn ($query) => $query->where('category', $category))
-            ->when($group !== '', fn ($query) => $query->where('group_name', $group))
-            ->when($search !== '', function ($query) use ($search): void {
-                $query->where(function ($query) use ($search): void {
-                    $query
-                        ->where('payee', 'like', "%{$search}%")
-                        ->orWhere('person_name', 'like', "%{$search}%")
-                        ->orWhere('description', 'like', "%{$search}%")
-                        ->orWhere('group_name', 'like', "%{$search}%")
-                        ->orWhere('notes', 'like', "%{$search}%");
-                });
-            });
+        $filters = $this->filterState($request);
+        $search = $filters['search'];
+        $category = $filters['category'];
+        $group = $filters['group'];
+        $status = $filters['status'];
+        $allocation = $filters['allocation'];
+        $from = $filters['from'];
+        $to = $filters['to'];
+        $filtered = $this->filteredExpenses($filters);
 
         $total = (string) $filtered->clone()->sum('amount');
         $expenseIds = $filtered->clone()->pluck('id');
@@ -69,19 +57,34 @@ class ExpenseController extends Controller
             ->whereIn('expense_id', $expenseIds)
             ->where('status', 'scheduled')
             ->sum('amount');
+        $outstanding = max(0, (float) $total - (float) $paid);
+        $count = $filtered->clone()->count();
 
         return Inertia::render('Admin/Expenses/Index', [
             'filters' => [
                 'search' => $search,
                 'category' => $category,
                 'group' => $group,
+                'status' => $status,
+                'allocation' => $allocation,
+                'from' => $from,
+                'to' => $to,
             ],
             'categories' => $this->categoryLabels(),
             'groups' => $this->groupSummaries($filtered),
+            'allocations' => $this->allocationOptions(),
+            'summary' => [
+                'recorded' => number_format((float) $total, 2, '.', ''),
+                'count' => $count,
+                'paid' => number_format((float) $paid, 2, '.', ''),
+                'outstanding' => number_format($outstanding, 2, '.', ''),
+                'recurring_monthly' => $this->recurringMonthly($filtered),
+            ],
             'total' => number_format((float) $total, 2, '.', ''),
             'paid' => number_format((float) $paid, 2, '.', ''),
             'scheduled' => number_format((float) $scheduled, 2, '.', ''),
-            'count' => $filtered->clone()->count(),
+            'count' => $count,
+            'editor' => $this->formOptions(),
             'expenses' => $filtered
                 ->with(['recorder:id,name', 'payments'])
                 ->orderByRaw('case when group_name is null or group_name = ? then 1 else 0 end', [''])
@@ -129,11 +132,19 @@ class ExpenseController extends Controller
         $user = $this->authorizeExpenses($request);
         $validated = $this->validated($request);
 
-        $expense = Expense::query()->create([
-            ...$validated['expense'],
-            'user_id' => $user->id,
-        ]);
-        $this->syncPayments($expense, $validated['payments']);
+        $expense = DB::transaction(function () use ($user, $validated): Expense {
+            $attributes = $validated['expense'];
+            $year = (int) substr((string) $attributes['spent_on'], 0, 4);
+            $attributes['expense_number'] = Expense::nextNumber($year > 0 ? $year : (int) now()->year);
+            $created = Expense::query()->create([
+                ...$attributes,
+                'user_id' => $user->id,
+            ]);
+            $this->syncPayments($created, $validated['payments']);
+            $created->syncLedgerState();
+
+            return $created;
+        });
         $this->storeReceipt($expense, $request->file('receipt'));
         $this->publishExpense('saved', $expense);
 
@@ -157,12 +168,92 @@ class ExpenseController extends Controller
 
         $expense->save();
         $this->syncPayments($expense, $validated['payments']);
+        $expense->syncLedgerState();
         $this->storeReceipt($expense, $request->file('receipt'));
         $this->publishExpense('saved', $expense);
 
         return redirect()
             ->route('admin.expenses.index')
             ->with('success', 'The expense was updated.');
+    }
+
+    public function markPaid(Request $request, Expense $expense): RedirectResponse
+    {
+        $this->authorizeExpenses($request);
+
+        DB::transaction(function () use ($expense): void {
+            $expense->load('payments');
+            $paid = (float) $expense->payments->where('status', 'paid')->sum('amount');
+            $remaining = round((float) $expense->amount - $paid, 2);
+
+            if ($remaining > 0) {
+                $expense->payments()->create([
+                    'due_on' => now()->toDateString(),
+                    'paid_on' => now()->toDateString(),
+                    'amount' => number_format($remaining, 2, '.', ''),
+                    'status' => 'paid',
+                    'method' => $this->paymentMethodKey((string) ($expense->payment_method ?: 'Corporate Card')),
+                ]);
+            } else {
+                $expense->payments()->where('status', 'scheduled')->update([
+                    'status' => 'paid',
+                    'paid_on' => now()->toDateString(),
+                ]);
+            }
+
+            $expense->syncLedgerState();
+        });
+
+        return redirect()
+            ->route('admin.expenses.index')
+            ->with('success', 'The expense was marked paid.');
+    }
+
+    public function export(Request $request): StreamedResponse|\Illuminate\Http\Response
+    {
+        $this->authorizeExpenses($request);
+        $filters = $this->filterState($request);
+        $rows = $this->filteredExpenses($filters)
+            ->with('payments')
+            ->orderByDesc('spent_on')
+            ->orderByDesc('id')
+            ->limit(2000)
+            ->get()
+            ->map(fn (Expense $expense): array => $this->payload($expense));
+        $format = $request->query('format') === 'pdf' ? 'pdf' : 'csv';
+        $filename = 'expenses-'.now()->toDateString();
+
+        if ($format === 'pdf') {
+            return Pdf::loadView('expenses.ledger', [
+                'rows' => $rows,
+                'filters' => $filters,
+            ])->setPaper('letter', 'landscape')->download($filename.'.pdf');
+        }
+
+        return response()->streamDownload(function () use ($rows): void {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, ['Expense number', 'Date', 'Vendor', 'Memo', 'Allocation', 'Category', 'Method', 'Approval', 'Payment status', 'Total', 'Paid', 'Balance', 'Recurring']);
+
+            foreach ($rows as $row) {
+                fputcsv($handle, [
+                    $row['expense_number'],
+                    $row['expense_date'],
+                    $row['vendor_name'],
+                    $row['description'],
+                    $row['department_or_project'],
+                    $row['category_label'],
+                    $row['payment_method'],
+                    $row['approval_status'],
+                    $row['payment_status'],
+                    $row['amount'],
+                    $row['paid_amount'],
+                    $row['balance'],
+                    $row['is_recurring'] ? 'Yes' : 'No',
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename.'.csv', ['Content-Type' => 'text/csv']);
     }
 
     public function destroy(Request $request, Expense $expense): RedirectResponse
@@ -304,13 +395,30 @@ class ExpenseController extends Controller
      */
     private function validated(Request $request): array
     {
+        $request->merge([
+            'spent_on' => $request->filled('spent_on') ? $request->input('spent_on') : $request->input('expense_date'),
+            'payee' => $request->filled('payee') ? $request->input('payee') : $request->input('vendor_name'),
+            'project_id' => $request->input('project_id') === '' ? null : $request->input('project_id'),
+            'due_date' => $request->input('due_date') === '' ? null : $request->input('due_date'),
+            'department_or_project' => $request->input('department_or_project') === '' ? null : $request->input('department_or_project'),
+        ]);
+
         $validated = $request->validate([
             'spent_on' => ['required', 'date'],
+            'expense_date' => ['nullable', 'date'],
+            'due_date' => ['nullable', 'date'],
             'person_name' => ['required', 'string', 'max:160'],
             'payee' => ['required', 'string', 'max:160'],
+            'vendor_name' => ['nullable', 'string', 'max:160'],
             'description' => ['required', 'string', 'max:255'],
             'category' => ['required', 'string', 'max:80'],
             'group_name' => ['nullable', 'string', 'max:160'],
+            'department_or_project' => ['nullable', 'string', 'max:160'],
+            'project_id' => ['nullable', 'integer', 'exists:projects,id'],
+            'payment_method' => ['nullable', Rule::in(Expense::PAYMENT_METHODS)],
+            'approval_status' => ['nullable', Rule::in(Expense::APPROVAL_STATUSES)],
+            'is_recurring' => ['sometimes', 'boolean'],
+            'billing_cycle' => ['nullable', Rule::in(array_keys(Expense::FREQUENCIES))],
             'amount' => ['required', 'numeric', 'min:0.01', 'max:99999999.99'],
             'tax_amount' => ['nullable', 'numeric', 'min:0', 'max:99999999.99'],
             'address' => ['nullable', 'string', 'max:255'],
@@ -319,6 +427,7 @@ class ExpenseController extends Controller
             'recurring_ends_on' => ['nullable', 'date', 'after_or_equal:recurring_starts_on'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'receipt' => ['nullable', 'file', 'mimes:pdf,jpeg,jpg,png,webp,gif', 'max:5120'],
+            'receipt_warning_confirmed' => ['sometimes', 'boolean'],
             'remove_receipt' => ['sometimes', 'boolean'],
             'payments' => ['nullable', 'array', 'max:60'],
             'payments.*.id' => ['nullable', 'integer'],
@@ -328,6 +437,14 @@ class ExpenseController extends Controller
             'payments.*.status' => ['required', Rule::in(array_keys(ExpensePayment::STATUSES))],
             'payments.*.method' => ['required', Rule::in(array_keys(ExpensePayment::METHODS))],
         ]);
+
+        $this->rejectPlaceholders($validated);
+        $this->requireReceiptWarning($request, $validated);
+
+        if ($request->boolean('is_recurring') && ! filled($validated['recurring_frequency'] ?? null)) {
+            $validated['recurring_frequency'] = $validated['billing_cycle'] ?? 'monthly';
+            $validated['recurring_starts_on'] = $validated['recurring_starts_on'] ?? $validated['spent_on'];
+        }
 
         $recurring = filled($validated['recurring_frequency'] ?? null);
         $notes = trim((string) ($validated['notes'] ?? ''));
@@ -348,17 +465,37 @@ class ExpenseController extends Controller
             ];
         }
 
+        $vendor = trim((string) ($validated['vendor_name'] ?? $validated['payee']));
+        $payee = trim($validated['payee']) !== '' ? trim($validated['payee']) : $vendor;
+        $projectId = filled($validated['project_id'] ?? null) ? (int) $validated['project_id'] : null;
+        $allocation = trim((string) ($validated['department_or_project'] ?? ''));
+
+        if ($projectId !== null && $allocation === '') {
+            $allocation = (string) Project::query()->whereKey($projectId)->value('name');
+        }
+
+        $method = $validated['payment_method'] ?? $this->ledgerMethod($payments[0]['method'] ?? 'card');
+
         return [
             'expense' => [
                 'spent_on' => $validated['spent_on'],
+                'expense_date' => $validated['spent_on'],
+                'due_date' => $validated['due_date'] ?? ($payments[0]['due_on'] ?? $validated['spent_on']),
                 'person_name' => trim($validated['person_name']),
-                'payee' => trim($validated['payee']),
+                'payee' => $payee,
+                'vendor_name' => $vendor !== '' ? $vendor : $payee,
                 'description' => trim($validated['description']),
                 'category' => $this->categoryValue(trim($validated['category'])),
                 'group_name' => $groupName === '' ? null : $groupName,
+                'department_or_project' => $allocation === '' ? null : $allocation,
+                'project_id' => $projectId,
+                'payment_method' => $method,
+                'approval_status' => $validated['approval_status'] ?? 'Submitted',
                 'amount' => number_format((float) $validated['amount'], 2, '.', ''),
                 'tax_amount' => filled($validated['tax_amount'] ?? null) ? number_format((float) $validated['tax_amount'], 2, '.', '') : null,
                 'address' => filled($validated['address'] ?? null) ? trim($validated['address']) : null,
+                'is_recurring' => $recurring,
+                'billing_cycle' => $recurring ? $validated['recurring_frequency'] : null,
                 'recurring_frequency' => $recurring ? $validated['recurring_frequency'] : null,
                 'recurring_starts_on' => $recurring ? $validated['recurring_starts_on'] : null,
                 'recurring_ends_on' => $recurring ? ($validated['recurring_ends_on'] ?? null) : null,
@@ -366,6 +503,55 @@ class ExpenseController extends Controller
             ],
             'payments' => $payments,
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function rejectPlaceholders(array $validated): void
+    {
+        $errors = [];
+
+        foreach (['person_name', 'payee', 'vendor_name', 'description', 'group_name', 'department_or_project', 'notes', 'address'] as $field) {
+            $value = $validated[$field] ?? null;
+
+            if (! is_string($value) || trim($value) === '') {
+                continue;
+            }
+
+            $lower = mb_strtolower(trim($value));
+
+            if ($lower === 'null' || $lower === 'undefined' || str_contains($value, '{{') || str_contains($value, '}}')) {
+                $errors[$field] = 'Enter a real value. Template placeholders are not allowed.';
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function requireReceiptWarning(Request $request, array $validated): void
+    {
+        if ((float) $validated['amount'] <= 25 || $request->hasFile('receipt') || $request->boolean('receipt_warning_confirmed')) {
+            return;
+        }
+
+        $expense = $request->route('expense');
+        $keepsReceipt = $expense instanceof Expense
+            && filled($expense->receipt_path)
+            && ! $request->boolean('remove_receipt');
+
+        if ($keepsReceipt) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'receipt' => 'Attach a receipt for expenses over $25, or confirm that this one can be saved without a receipt.',
+        ]);
     }
 
     /**
@@ -462,7 +648,138 @@ class ExpenseController extends Controller
             'paymentStatuses' => ExpensePayment::STATUSES,
             'paymentMethods' => ExpensePayment::METHODS,
             'people' => $this->people(),
+            'projects' => Project::query()
+                ->orderBy('name')
+                ->limit(300)
+                ->get(['id', 'name', 'project_number'])
+                ->map(fn (Project $project): array => [
+                    'id' => $project->id,
+                    'name' => $project->name,
+                    'project_number' => $project->project_number,
+                ])
+                ->all(),
+            'approvalStatuses' => Expense::APPROVAL_STATUSES,
+            'ledgerMethods' => Expense::PAYMENT_METHODS,
+            'allocationChoices' => Expense::ALLOCATIONS,
         ];
+    }
+
+    /**
+     * @return array{search: string, category: string, group: string, status: string, allocation: string, from: string, to: string}
+     */
+    private function filterState(Request $request): array
+    {
+        $category = trim((string) $request->query('category', ''));
+        $group = trim((string) $request->query('group', ''));
+        $status = trim((string) $request->query('status', 'all'));
+
+        return [
+            'search' => trim((string) $request->query('search', '')),
+            'category' => strlen($category) > 80 ? '' : $category,
+            'group' => strlen($group) > 160 ? '' : $group,
+            'status' => in_array($status, ['all', 'unpaid', 'paid', 'recurring'], true) ? $status : 'all',
+            'allocation' => trim((string) $request->query('allocation', '')),
+            'from' => $this->queryDate($request->query('from')),
+            'to' => $this->queryDate($request->query('to')),
+        ];
+    }
+
+    private function queryDate(mixed $value): string
+    {
+        $value = trim((string) $value);
+
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1 ? $value : '';
+    }
+
+    /**
+     * @param  array{search: string, category: string, group: string, status: string, allocation: string, from: string, to: string}  $filters
+     * @return Builder<Expense>
+     */
+    private function filteredExpenses(array $filters): Builder
+    {
+        return Expense::query()
+            ->when($filters['category'] !== '', fn (Builder $query) => $query->where('category', $filters['category']))
+            ->when($filters['group'] !== '', fn (Builder $query) => $query->where('group_name', $filters['group']))
+            ->when($filters['status'] === 'unpaid', fn (Builder $query) => $query->whereIn('payment_status', ['Unpaid', 'Scheduled']))
+            ->when($filters['status'] === 'paid', fn (Builder $query) => $query->where('payment_status', 'Paid'))
+            ->when($filters['status'] === 'recurring', fn (Builder $query) => $query->where(function (Builder $query): void {
+                $query->where('is_recurring', true)->orWhereNotNull('recurring_frequency');
+            }))
+            ->when($filters['allocation'] !== '', fn (Builder $query) => $query->where('department_or_project', $filters['allocation']))
+            ->when($filters['from'] !== '', fn (Builder $query) => $query->whereDate('expense_date', '>=', $filters['from']))
+            ->when($filters['to'] !== '', fn (Builder $query) => $query->whereDate('expense_date', '<=', $filters['to']))
+            ->when($filters['search'] !== '', function (Builder $query) use ($filters): void {
+                $search = $filters['search'];
+                $query->where(function (Builder $query) use ($search): void {
+                    $query
+                        ->where('payee', 'like', "%{$search}%")
+                        ->orWhere('vendor_name', 'like', "%{$search}%")
+                        ->orWhere('expense_number', 'like', "%{$search}%")
+                        ->orWhere('person_name', 'like', "%{$search}%")
+                        ->orWhere('description', 'like', "%{$search}%")
+                        ->orWhere('group_name', 'like', "%{$search}%")
+                        ->orWhere('department_or_project', 'like', "%{$search}%")
+                        ->orWhere('notes', 'like', "%{$search}%");
+                });
+            });
+    }
+
+    /**
+     * @param  Builder<Expense>  $filtered
+     */
+    private function recurringMonthly(Builder $filtered): string
+    {
+        $total = 0.0;
+
+        $filtered->clone()
+            ->where(function (Builder $query): void {
+                $query->where('is_recurring', true)->orWhereNotNull('recurring_frequency');
+            })
+            ->orderBy('id')
+            ->each(function (Expense $expense) use (&$total): void {
+                $total += $expense->monthlyCommitment();
+            });
+
+        return number_format($total, 2, '.', '');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function allocationOptions(): array
+    {
+        $saved = Expense::query()
+            ->whereNotNull('department_or_project')
+            ->where('department_or_project', '!=', '')
+            ->distinct()
+            ->orderBy('department_or_project')
+            ->pluck('department_or_project')
+            ->all();
+
+        return array_values(array_unique([...Expense::ALLOCATIONS, ...$saved]));
+    }
+
+    private function ledgerMethod(string $method): string
+    {
+        return match ($method) {
+            'transfer' => 'ACH',
+            'check' => 'Check',
+            'cash' => 'Cash',
+            'other' => 'Reimbursement',
+            'card' => 'Corporate Card',
+            default => in_array($method, Expense::PAYMENT_METHODS, true) ? $method : 'Corporate Card',
+        };
+    }
+
+    private function paymentMethodKey(string $method): string
+    {
+        return match ($method) {
+            'ACH' => 'transfer',
+            'Check' => 'check',
+            'Cash' => 'cash',
+            'Reimbursement' => 'other',
+            default => 'card',
+        };
     }
 
     /**
@@ -656,6 +973,19 @@ class ExpenseController extends Controller
             'recorded_by' => $expense->recorder?->name,
             'paid_amount' => number_format((float) $expense->payments->where('status', 'paid')->sum('amount'), 2, '.', ''),
             'scheduled_amount' => number_format((float) $expense->payments->where('status', 'scheduled')->sum('amount'), 2, '.', ''),
+            'balance' => number_format(max(0, (float) $expense->amount - (float) $expense->payments->where('status', 'paid')->sum('amount')), 2, '.', ''),
+            'expense_number' => $expense->expense_number,
+            'expense_date' => $expense->expense_date?->toDateString() ?: $expense->spent_on?->toDateString(),
+            'due_date' => $expense->due_date?->toDateString(),
+            'vendor_name' => $expense->vendor_name ?: $expense->payee,
+            'payment_method' => $expense->payment_method ?: 'Corporate Card',
+            'department_or_project' => $expense->department_or_project ?: '',
+            'project_id' => $expense->project_id,
+            'approval_status' => $expense->approval_status ?: 'Submitted',
+            'payment_status' => $expense->payment_status ?: 'Unpaid',
+            'is_recurring' => (bool) ($expense->is_recurring || $expense->recurring_frequency),
+            'billing_cycle' => $expense->billing_cycle ?: ($expense->recurring_frequency ?: ''),
+            'next_billing_date' => $expense->next_billing_date?->toDateString() ?: $expense->nextChargeOn()?->toDateString(),
             'payments' => $expense->payments->map(fn (ExpensePayment $payment): array => [
                 'id' => $payment->id,
                 'due_on' => $payment->due_on?->toDateString(),

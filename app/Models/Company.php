@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasNdaUsers;
 use App\Models\Concerns\HasUuidRouteKey;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class Company extends Model
 {
-    use HasUuidRouteKey;
+    use HasNdaUsers, HasUuidRouteKey;
 
     protected $fillable = [
         'uuid',
@@ -29,12 +30,19 @@ class Company extends Model
         'contact_url',
         'notes',
         'is_active',
+        'is_nda',
+        'nda_signed_at',
+        'nda_expires_at',
+        'nda_notes',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'is_nda' => 'boolean',
+            'nda_signed_at' => 'date',
+            'nda_expires_at' => 'date',
         ];
     }
 

@@ -84,6 +84,18 @@ class ProjectAccess
             return true;
         }
 
+        if (NdaAccess::covered($project)) {
+            if (! NdaAccess::allows($user, $project)) {
+                return false;
+            }
+
+            if (ClientPortalAccess::canOpen($user)) {
+                return ClientPortalAccess::canViewProject($user, $project);
+            }
+
+            return true;
+        }
+
         if (ClientPortalAccess::canOpen($user)) {
             return ClientPortalAccess::canViewProject($user, $project);
         }
@@ -104,6 +116,8 @@ class ProjectAccess
             return;
         }
 
+        NdaAccess::constrainProjects($query, $user, $projectColumn);
+
         $query->where(function (Builder $query) use ($user, $projectColumn): void {
             $query->whereNotExists(function ($query) use ($projectColumn): void {
                 $query->selectRaw('1')
@@ -115,6 +129,8 @@ class ProjectAccess
                     ->whereColumn('project_access_users.project_id', $projectColumn)
                     ->where('project_access_users.user_id', $user->id);
             });
+
+            NdaAccess::orProjectGrant($query, $user, $projectColumn);
         });
     }
 }

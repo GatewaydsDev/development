@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasNdaUsers;
 use App\Models\Concerns\HasUuidRouteKey;
 use App\Models\ContactDirectory\ContactCompany;
 use Illuminate\Database\Eloquent\Model;
@@ -12,7 +13,7 @@ use Illuminate\Support\Str;
 
 class Project extends Model
 {
-    use HasUuidRouteKey;
+    use HasNdaUsers, HasUuidRouteKey;
 
     public const PRIORITIES = [
         'low',
@@ -54,6 +55,10 @@ class Project extends Model
         'budget_amount',
         'public_notes',
         'internal_notes',
+        'is_nda',
+        'nda_signed_at',
+        'nda_expires_at',
+        'nda_notes',
     ];
 
     protected function casts(): array
@@ -63,6 +68,9 @@ class Project extends Model
             'estimated_end_date' => 'date',
             'completed_at' => 'datetime',
             'budget_amount' => 'decimal:2',
+            'is_nda' => 'boolean',
+            'nda_signed_at' => 'date',
+            'nda_expires_at' => 'date',
         ];
     }
 

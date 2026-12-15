@@ -7,6 +7,7 @@ use App\Http\Requests\ContactDirectory\StoreContactCompanyRequest;
 use App\Http\Requests\ContactDirectory\UpdateContactCompanyRequest;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Services\ContactDirectory\CompanyAddresses;
+use App\Support\NdaAccess;
 use App\Services\ContactDirectory\CompanyContactMethods;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -21,6 +22,7 @@ class ContactCompanyController extends Controller
         $filters = $request->only(['search', 'is_active']);
 
         $companies = ContactCompany::query()
+            ->tap(fn ($query) => NdaAccess::constrainContactCompanies($query, $request->user()))
             ->with(['primaryPhone', 'primaryEmail', 'headquarters'])
             ->withCount('contacts')
             ->when((string) ($filters['search'] ?? '') !== '', function ($query) use ($filters): void {
@@ -52,19 +54,26 @@ class ContactCompanyController extends Controller
 
     public function create(): Response
     {
-        return Inertia::render('ContactDirectory/Companies/Form', ['company' => null, 'addressTypes' => $this->addressTypes()]);
+        return Inertia::render('ContactDirectory/Companies/Form', [
+            'company' => null,
+            'addressTypes' => $this->addressTypes(),
+            'ndaUsers' => NdaAccess::staff(),
+        ]);
     }
 
     public function edit(ContactCompany $company): Response
     {
         return Inertia::render('ContactDirectory/Companies/Form', [
-            'company' => $company->load(['phoneNumbers', 'emailAddresses', 'addresses']),
+            'company' => $company->load(['phoneNumbers', 'emailAddresses', 'addresses', 'ndaUsers:id,name']),
             'addressTypes' => $this->addressTypes(),
+            'ndaUsers' => NdaAccess::staff(),
         ]);
     }
 
     public function show(Request $request, ContactCompany $company): Response
     {
+        abort_unless(NdaAccess::allows($request->user(), $company), 403);
+        NdaAccess::logView($request->user(), $request, $company);
         $company->load(['phoneNumbers', 'emailAddresses', 'addresses.type'])->loadCount('contacts');
 
         $contacts = $company->contacts()
@@ -84,9 +93,10 @@ class ContactCompanyController extends Controller
     {
         $data = $request->validated();
         $company = DB::transaction(function () use ($data, $methods, $addresses) {
-            $company = ContactCompany::create(collect($data)->except(['phone_numbers', 'email_addresses', 'addresses'])->all());
+            $company = ContactCompany::create(collect($data)->except(['phone_numbers', 'email_addresses', 'addresses', 'nda_user_ids'])->all());
             $methods->sync($company, $data);
             $addresses->sync($company, $data);
+            NdaAccess::sync($company, is_array($data['nda_user_ids'] ?? null) ? $data['nda_user_ids'] : []);
 
             return $company;
         });
@@ -99,9 +109,12 @@ class ContactCompanyController extends Controller
         $data = $request->validated();
         DB::transaction(function () use ($company, $data, $methods, $addresses): void {
             $company = ContactCompany::query()->whereKey($company->id)->lockForUpdate()->firstOrFail();
-            $company->update(collect($data)->except(['phone_numbers', 'email_addresses', 'addresses'])->all());
+            $company->update(collect($data)->except(['phone_numbers', 'email_addresses', 'addresses', 'nda_user_ids'])->all());
             $methods->sync($company, $data);
             $addresses->sync($company, $data);
+            if (array_key_exists('nda_user_ids', $data)) {
+                NdaAccess::sync($company, is_array($data['nda_user_ids']) ? $data['nda_user_ids'] : []);
+            }
         });
 
         return redirect()->route('contact-directory.companies.show', $company)->with('success', 'Company updated successfully.');

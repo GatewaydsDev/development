@@ -24,6 +24,7 @@ export type TakeoffSummary = {
     uuid: string;
     title: string;
     status: string;
+    nda?: boolean;
     revision_number: number;
     revision_label?: string | null;
     opening_count: number;
@@ -283,6 +284,12 @@ export type TakeoffDetail = {
     uuid: string;
     title: string;
     status: string;
+    nda?: boolean;
+    is_nda?: boolean;
+    nda_signed_at?: string | null;
+    nda_expires_at?: string | null;
+    nda_notes?: string | null;
+    nda_user_ids?: number[];
     revision_number: number;
     revision_label: string | null;
     revisions: TakeoffRevisionDraft[];

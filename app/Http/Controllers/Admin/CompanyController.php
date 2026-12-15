@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Company;
+use App\Support\NdaAccess;
 use App\Support\PostalCode;
 use App\Support\StateInitials;
 use Illuminate\Http\RedirectResponse;
@@ -14,13 +15,22 @@ use Inertia\Response;
 
 class CompanyController extends Controller
 {
-    public function show(): Response
+    public function show(Request $request): Response
     {
         $company = Company::query()
             ->latest()
             ->first();
 
+        if ($company instanceof Company && ! NdaAccess::allows($request->user(), $company)) {
+            abort(403);
+        }
+
+        if ($company instanceof Company) {
+            NdaAccess::logView($request->user(), $request, $company);
+        }
+
         return Inertia::render('Admin/Company/Show', [
+            'ndaUsers' => NdaAccess::staff(),
             'company' => $company
                 ? [
                     'id' => $company->id,
@@ -44,6 +54,11 @@ class CompanyController extends Controller
                     'contact_url' => $company->contact_url,
                     'notes' => $company->notes,
                     'is_active' => $company->is_active,
+                    'is_nda' => (bool) $company->is_nda,
+                    'nda_signed_at' => $company->nda_signed_at?->toDateString(),
+                    'nda_expires_at' => $company->nda_expires_at?->toDateString(),
+                    'nda_notes' => $company->nda_notes,
+                    'nda_user_ids' => $company->ndaUsers()->pluck('users.id')->map(fn (mixed $id): int => (int) $id)->all(),
                 ]
                 : null,
         ]);
@@ -53,11 +68,14 @@ class CompanyController extends Controller
     {
         abort_if(Company::query()->exists(), 403);
 
-        Company::create($this->companyDataWithLogo(
-            $request,
-            null,
-            $this->validatedCompanyData($request),
-        ));
+        $validated = $this->validatedCompanyData($request);
+        $userIds = $validated['nda_user_ids'] ?? [];
+        unset($validated['nda_user_ids']);
+        $company = Company::create($this->companyDataWithLogo($request, null, $validated));
+
+        if ($request->exists('nda_user_ids')) {
+            NdaAccess::sync($company, is_array($userIds) ? $userIds : []);
+        }
 
         return redirect()
             ->route('admin.company.show')
@@ -66,11 +84,14 @@ class CompanyController extends Controller
 
     public function update(Request $request, Company $company): RedirectResponse
     {
-        $company->update($this->companyDataWithLogo(
-            $request,
-            $company,
-            $this->validatedCompanyData($request),
-        ));
+        $validated = $this->validatedCompanyData($request);
+        $userIds = $validated['nda_user_ids'] ?? [];
+        unset($validated['nda_user_ids']);
+        $company->update($this->companyDataWithLogo($request, $company, $validated));
+
+        if ($request->exists('nda_user_ids')) {
+            NdaAccess::sync($company, is_array($userIds) ? $userIds : []);
+        }
 
         return redirect()
             ->route('admin.company.show')
@@ -98,6 +119,7 @@ class CompanyController extends Controller
         StateInitials::prepare($request, 'state');
         PostalCode::prepare($request, 'postal_code');
         $this->prepareWebsite($request);
+        NdaAccess::prepare($request);
 
         return $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -118,6 +140,7 @@ class CompanyController extends Controller
             'is_active' => ['boolean'],
             'logo' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,svg', 'max:2048'],
             'remove_logo' => ['boolean'],
+            ...NdaAccess::rules(),
         ]);
     }
 

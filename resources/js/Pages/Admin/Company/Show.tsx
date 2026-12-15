@@ -20,6 +20,8 @@ import {
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
+import NdaFields, { emptyNda, ndaDate, type NdaUserOption } from '@/Components/NdaFields';
+import { NdaBadge, NdaBanner } from '@/Components/NdaFields';
 import { ImageIcon, Trash2Icon } from 'lucide-react';
 import { ChangeEvent, FormEventHandler, useEffect, useState } from 'react';
 
@@ -59,10 +61,16 @@ type Company = {
     contact_url: string | null;
     notes: string | null;
     is_active: boolean;
+    is_nda?: boolean;
+    nda_signed_at?: string | null;
+    nda_expires_at?: string | null;
+    nda_notes?: string | null;
+    nda_user_ids?: number[];
 };
 
 type ShowProps = {
     company: Company | null;
+    ndaUsers?: NdaUserOption[];
 };
 
 type CompanyFormData = {
@@ -82,12 +90,18 @@ type CompanyFormData = {
     contact_url: string;
     notes: string;
     is_active: boolean;
+    is_nda: boolean;
+    nda_signed_at: string;
+    nda_expires_at: string;
+    nda_notes: string;
+    nda_user_ids: number[];
     logo: File | null;
     remove_logo: boolean;
 };
 
-export default function Show({ company }: ShowProps) {
-    const can = usePage<PageProps>().props.auth?.can ?? {};
+export default function Show({ company, ndaUsers = [] }: ShowProps) {
+    const page = usePage<PageProps>().props;
+    const can = page.auth?.can ?? {};
     const canSave = company ? Boolean(can.updateCompany) : Boolean(can.createCompany);
     const canDelete = Boolean(company && can.deleteCompany);
     const [localLogoPreviewUrl, setLocalLogoPreviewUrl] = useState<string | null>(
@@ -113,6 +127,12 @@ export default function Show({ company }: ShowProps) {
             contact_url: company?.contact_url ?? '',
             notes: company?.notes ?? '',
             is_active: company?.is_active ?? true,
+            ...emptyNda(),
+            is_nda: Boolean(company?.is_nda),
+            nda_signed_at: ndaDate(company?.nda_signed_at),
+            nda_expires_at: ndaDate(company?.nda_expires_at),
+            nda_notes: company?.nda_notes ?? '',
+            nda_user_ids: company?.nda_user_ids ?? [],
             logo: null,
             remove_logo: false,
         });
@@ -192,8 +212,9 @@ export default function Show({ company }: ShowProps) {
                         <span>/</span>
                         <span className="text-foreground">Company</span>
                     </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                    <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
                         Company profile
+                        {company?.is_nda ? <NdaBadge /> : null}
                     </h2>
                 </div>
             }
@@ -304,6 +325,21 @@ export default function Show({ company }: ShowProps) {
                                         />
                                         <InputError message={errors.speciality} />
                                     </div>
+
+                                    {company?.is_nda ? <NdaBanner /> : null}
+                                    <NdaFields
+                                        value={{
+                                            is_nda: data.is_nda,
+                                            nda_signed_at: data.nda_signed_at,
+                                            nda_expires_at: data.nda_expires_at,
+                                            nda_notes: data.nda_notes,
+                                            nda_user_ids: data.nda_user_ids,
+                                        }}
+                                        users={ndaUsers}
+                                        currentUserId={page.auth?.user?.id ?? null}
+                                        errors={errors}
+                                        onChange={(next) => setData({ ...data, ...next })}
+                                    />
 
                                     <div className="flex flex-col gap-2">
                                         <InputLabel

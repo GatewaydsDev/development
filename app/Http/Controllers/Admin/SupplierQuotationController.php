@@ -27,6 +27,7 @@ use App\Models\UserLevel;
 use App\Services\MicrosoftGraphMailService;
 use App\Support\BidApplicationText;
 use App\Support\MailboxComposition;
+use App\Support\NdaAccess;
 use App\Support\ProjectAccess;
 use App\Support\SupplierQuotationOverview;
 use App\Support\SupplierQuotationPdfReader;
@@ -446,10 +447,37 @@ class SupplierQuotationController extends Controller
     /**
      * @param  array<string, mixed>|null  $data
      */
+    private function assertExternalNdaConfirmed(Request $request, ?SupplierQuotation $quotation): void
+    {
+        $covered = false;
+
+        if ($quotation instanceof SupplierQuotation) {
+            $quotation->loadMissing('takeoff');
+            $covered = $quotation->takeoff instanceof Takeoff && NdaAccess::covered($quotation->takeoff);
+        }
+
+        if (! $covered && $request->filled('takeoff_id')) {
+            $takeoff = Takeoff::query()->find($request->integer('takeoff_id'));
+            $covered = $takeoff instanceof Takeoff && NdaAccess::covered($takeoff);
+        }
+
+        if (! $covered && $request->filled('project_id')) {
+            $project = Project::query()->find($request->integer('project_id'));
+            $covered = $project instanceof Project && NdaAccess::covered($project);
+        }
+
+        if ($covered && ! $request->boolean('nda_confirmed')) {
+            throw ValidationException::withMessages([
+                'nda_confirmed' => 'Confirm that this NDA material may be sent outside the company.',
+            ]);
+        }
+    }
+
     private function deliverSupplierRequest(Request $request, MicrosoftGraphMailService $graph, ?SupplierQuotation $quotation = null, ?array $data = null): void
     {
         $sender = $request->user();
         abort_unless($sender instanceof User, 403);
+        $this->assertExternalNdaConfirmed($request, $quotation);
 
         $data ??= $request->validate([
             'email_subject' => ['required', 'string', 'max:255'],
@@ -1234,7 +1262,7 @@ class SupplierQuotationController extends Controller
     {
         $this->authorize('view', $supplierQuotation);
         abort_unless($supplierQuotation->storage_path, 404);
-        app(UserActivityLogger::class)->logFileAccess(request()->user(), request(), 'preview', $supplierQuotation);
+        app(UserActivityLogger::class)->logFileAccess(request()->user(), request(), 'preview', $supplierQuotation, NdaAccess::fileMetadata($supplierQuotation));
         $filename = str_replace(['"', '\\', "\r", "\n"], '', (string) $supplierQuotation->original_filename);
 
         return response()->file(Storage::disk(config('takeoffs.disk'))->path($supplierQuotation->storage_path), [
@@ -1896,7 +1924,7 @@ class SupplierQuotationController extends Controller
             ProjectAccess::limitToAccessible($query, $user);
         }
 
-        return $query
+        return NdaAccess::markRows($query
             ->get(['id', 'name', 'project_number', 'site_address_line_1', 'site_address_line_2', 'site_city', 'site_state', 'site_postal_code'])
             ->map(function (Project $project): array {
                 $label = trim(($project->project_number ? $project->project_number.' — ' : '').$project->name);
@@ -1916,7 +1944,7 @@ class SupplierQuotationController extends Controller
                 ];
             })
             ->values()
-            ->all();
+            ->all(), 'project');
     }
 
     /**
@@ -1957,10 +1985,10 @@ class SupplierQuotationController extends Controller
     private function takeoffs(): array
     {
         if (SupplierQuotationOverview::available()) {
-            return SupplierQuotationOverview::takeoffOptions();
+            return NdaAccess::markRows(SupplierQuotationOverview::takeoffOptions(), 'takeoff');
         }
 
-        return Takeoff::query()
+        return NdaAccess::markRows(Takeoff::query()
             ->with([
                 'project:id,name,project_number',
                 'openings:id,takeoff_id,tag,opening_type,quantity,fire_requirement,ballistic_requirement,scheduled_thickness',
@@ -2004,7 +2032,7 @@ class SupplierQuotationController extends Controller
                         ->all(),
                 ];
             })
-            ->all();
+            ->all(), 'takeoff');
     }
 
     /**

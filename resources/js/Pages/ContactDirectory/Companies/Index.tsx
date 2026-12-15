@@ -10,6 +10,7 @@ import SimpleSelect from '@/Components/ContactDirectory/SimpleSelect';
 import { BuildingIcon, MailIcon, MapPinIcon, PhoneIcon, PlusIcon, SearchIcon } from 'lucide-react';
 import RecordActionLink from '@/Components/ContactDirectory/RecordActionLink';
 import { formatPhoneDisplay } from '@/lib/phoneFormatting';
+import { NdaBadge } from '@/Components/NdaFields';
 import type { PageProps } from '@/types';
 
 type Company = {
@@ -22,6 +23,7 @@ type Company = {
     country: string | null;
     headquarters?: { city: string | null; state: string | null; country: string | null } | null;
     is_active: boolean;
+    is_nda?: boolean;
     contacts_count: number;
     primary_phone?: { phone_number: string; extension: string | null; country?: string | null } | null;
     primary_email?: { email_address: string } | null;
@@ -127,6 +129,7 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                                                     {company.name}
                                                 </Link>
                                                 {!company.is_active && <Badge variant="outline">Inactive</Badge>}
+                                                {company.is_nda ? <NdaBadge /> : null}
                                             </div>
                                             {company.website && (
                                                 <p className="mt-0.5 truncate text-xs text-muted-foreground">{company.website}</p>

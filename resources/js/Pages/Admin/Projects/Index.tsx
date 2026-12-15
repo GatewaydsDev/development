@@ -18,6 +18,7 @@ import {
 import { Head, Link, router } from '@inertiajs/react';
 import { formatCurrency } from '@/lib/money';
 import { cn } from '@/lib/utils';
+import { NdaBadge } from '@/Components/NdaFields';
 import {
     BriefcaseIcon,
     EditIcon,
@@ -474,8 +475,9 @@ export default function Index({
                                                 <DirectoryFieldLabel hideFrom="xl">
                                                     Project
                                                 </DirectoryFieldLabel>
-                                                <p className="break-words text-base font-semibold text-foreground xl:truncate xl:text-sm xl:font-medium">
-                                                    {project.name}
+                                                <p className="flex flex-wrap items-center gap-2 break-words text-base font-semibold text-foreground xl:text-sm xl:font-medium">
+                                                    <span className="xl:truncate">{project.name}</span>
+                                                    {project.nda ? <NdaBadge /> : null}
                                                 </p>
                                                 <p className="break-words text-sm text-muted-foreground xl:truncate">
                                                     {project.project_number ||

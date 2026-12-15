@@ -20,6 +20,8 @@ use App\Models\TakeoffOpeningType;
 use App\Models\TakeoffRevisionEntry;
 use App\Models\TaxState;
 use App\Models\User;
+use App\Services\UserActivityLogger;
+use App\Support\NdaAccess;
 use App\Support\ProjectAccess;
 use App\Support\ProjectControlTakeoff;
 use App\Support\SupplierQuotationOverview;
@@ -78,9 +80,17 @@ class TakeoffController extends Controller
     {
         abort_unless(TakeoffAccess::canCreate($this->takeoffUser($request)), 403);
 
+        $projects = TakeoffViews::projects();
+        $flagged = array_flip(NdaAccess::flaggedProjectIds(array_map(fn (array $project): int => (int) $project['id'], $projects)));
+
         return Inertia::render('Admin/Takeoffs/Create', [
-            'projects' => TakeoffViews::projects(),
+            'projects' => array_map(function (array $project) use ($flagged): array {
+                $project['nda'] = isset($flagged[(int) $project['id']]);
+
+                return $project;
+            }, $projects),
             'projectId' => $request->integer('project_id') ?: null,
+            'ndaUsers' => NdaAccess::staff(),
         ]);
     }
 
@@ -94,11 +104,13 @@ class TakeoffController extends Controller
             $request->merge(['project_id' => null]);
         }
 
+        NdaAccess::prepare($request);
         $data = $request->validate([
             'project_id' => ['nullable', 'integer', 'exists:projects,id'],
             'title' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:60000'],
             'file' => ['nullable', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            ...NdaAccess::rules(),
         ]);
 
         $file = $request->file('file');
@@ -196,6 +208,7 @@ class TakeoffController extends Controller
                         : null,
                     'internal_notes' => $projectInfo['notes'] ?? null,
                     'created_by' => $user->id,
+                    'is_nda' => NdaAccess::houseIsNda(),
                 ]);
                 $project = $createdProject;
             }
@@ -232,7 +245,12 @@ class TakeoffController extends Controller
             'markup_rate' => '0.000000',
             'created_by' => $user->id,
             'updated_by' => $user->id,
+            ...$this->takeoffNdaAttributes($request, $data, $project),
         ]);
+
+        if ($request->exists('nda_user_ids')) {
+            NdaAccess::sync($takeoff, is_array($data['nda_user_ids'] ?? null) ? $data['nda_user_ids'] : []);
+        }
 
         $scope = ['openings' => [], 'notes' => []];
         $import = ['created' => [], 'skipped' => 0, 'markers_added' => 0];
@@ -317,6 +335,8 @@ class TakeoffController extends Controller
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canView($user), 403);
+        abort_unless(NdaAccess::allows($user, $takeoff), 403);
+        NdaAccess::logView($user, $request, $takeoff);
 
         if (TakeoffViews::ready()) {
             $overview = TakeoffOverview::query()->find($takeoff->id);
@@ -358,6 +378,7 @@ class TakeoffController extends Controller
             'doorTypes' => TakeoffViews::doorTypes(),
             'openingCategories' => OpeningCategory::choices(),
             'openingTypes' => TakeoffOpeningType::choices(),
+            'ndaUsers' => NdaAccess::staff(),
         ]);
     }
 
@@ -365,7 +386,9 @@ class TakeoffController extends Controller
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canUpdate($user), 403);
+        abort_unless(NdaAccess::allows($user, $takeoff), 403);
 
+        NdaAccess::prepare($request);
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'revision_number' => ['sometimes', 'integer', 'min:1', 'max:9999'],
@@ -385,6 +408,7 @@ class TakeoffController extends Controller
             'install_markup_percent' => ['nullable', 'numeric', 'min:0', 'max:1000'],
             'install_margin_percent' => ['nullable', 'numeric', 'min:0', 'max:99.99'],
             'transaction_fee_applicable' => ['nullable', 'boolean'],
+            ...NdaAccess::rules(),
         ]);
 
         $revisionRows = TakeoffAccess::canViewRevisions($user) ? $request->input('revisions') : null;
@@ -425,6 +449,13 @@ class TakeoffController extends Controller
             'notes' => $data['notes'] ?? null,
             'status' => $data['status'],
         ];
+
+        if (array_key_exists('is_nda', $data)) {
+            $changes = [
+                ...$changes,
+                ...NdaAccess::attributes($data),
+            ];
+        }
 
         if (array_key_exists('revision_number', $data)) {
             $changes['revision_number'] = $data['revision_number'];
@@ -490,6 +521,10 @@ class TakeoffController extends Controller
         DB::transaction(function () use ($takeoff, $changes, $openingDrafts, $user, $request, &$savedOpenings): void {
             $takeoff->fill($changes)->save();
 
+            if ($request->exists('nda_user_ids')) {
+                NdaAccess::sync($takeoff, is_array($data['nda_user_ids'] ?? null) ? $data['nda_user_ids'] : []);
+            }
+
             if (TakeoffAccess::canViewRevisions($user) && $request->exists('revisions')) {
                 $this->syncRevisionEntries($takeoff, $user, $request->input('revisions', []));
             }
@@ -538,10 +573,11 @@ class TakeoffController extends Controller
                 'install_markup_rate',
                 'install_margin_rate',
                 'transaction_fee_applicable',
+                'is_nda',
                 'updated_at',
             ])
             ->with([
-                'project:id,name,project_number',
+                'project:id,name,project_number,is_nda',
                 'openings.costs',
                 'openings.inclusions.product:id,name',
                 'openings.group.costs',
@@ -562,6 +598,7 @@ class TakeoffController extends Controller
             })
             ->when($filters['status'] ?? null, fn ($query, string $status) => $query->where('status', $status))
             ->when($filters['project_id'] ?? null, fn ($query, int $projectId) => $query->where('project_id', $projectId))
+            ->tap(fn ($query) => NdaAccess::constrainTakeoffs($query, $user))
             ->latest('updated_at')
             ->paginate(20)
             ->withQueryString()
@@ -613,6 +650,7 @@ class TakeoffController extends Controller
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canDelete($user), 403);
+        abort_unless(NdaAccess::allows($user, $takeoff), 403);
 
         if ($takeoff->quotationLines()->exists()) {
             return back()->with('error', 'This takeoff was transferred to a quotation. Archive it instead of deleting it.');
@@ -627,6 +665,11 @@ class TakeoffController extends Controller
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canExport($user), 403);
+        abort_unless(NdaAccess::allows($user, $takeoff), 403);
+        app(UserActivityLogger::class)->logFileAccess($user, $request, 'download', $takeoff, [
+            'export' => 'csv',
+            ...NdaAccess::fileMetadata($takeoff),
+        ]);
 
         $rows = $takeoff->openings()->orderBy('sort_order')->orderBy('id')->get()->map(function (TakeoffOpening $opening): array {
             return [
@@ -1082,5 +1125,18 @@ class TakeoffController extends Controller
                 ])->values()->all(),
             ])
             ->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function takeoffNdaAttributes(Request $request, array $data, Project $project): array
+    {
+        if (! $request->exists('is_nda')) {
+            return ['is_nda' => NdaAccess::covered($project)];
+        }
+
+        return NdaAccess::attributes($data);
     }
 }

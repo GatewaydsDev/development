@@ -14,6 +14,8 @@ import { Button } from '@/Components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/Components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import NdaFields, { emptyNda, ndaDate, type NdaUserOption } from '@/Components/NdaFields';
+import { NdaBadge, NdaBanner } from '@/Components/NdaFields';
 import type { PageProps } from '@/types';
 import { cn } from '@/lib/utils';
 import { BadgeDollarSignIcon, BookmarkIcon, CheckIcon, ChevronDownIcon, CopyIcon, DoorOpenIcon, DownloadIcon, DraftingCompassIcon, EyeIcon, FileTextIcon, HistoryIcon, ListIcon, Maximize2Icon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon, UploadIcon, XIcon } from 'lucide-react';
@@ -57,6 +59,7 @@ type Props = {
     priceStateId?: number | null;
     alreadyExistsMessage?: string | null;
     supplierQuotations?: SupplierQuote[];
+    ndaUsers?: NdaUserOption[];
 };
 
 function copiedLines(body: string): string[] {
@@ -492,7 +495,7 @@ function openingSpecs(opening: TakeoffDetail['openings'][number]): string {
     ].filter(Boolean).join(' · ') || '—';
 }
 
-export default function Show({ takeoff, templates, quotations, can, openingTypes = [], costProducts = [], alreadyExistsMessage = null, supplierQuotations = [] }: Props) {
+export default function Show({ takeoff, templates, quotations, can, openingTypes = [], costProducts = [], alreadyExistsMessage = null, supplierQuotations = [], ndaUsers = [] }: Props) {
     const [existsNotice, setExistsNotice] = useState(alreadyExistsMessage);
     const countedOpeningId = usePage<PageProps>().props.flash?.counted_opening_id;
 
@@ -676,6 +679,12 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
         install_markup_percent: takeoff.install_markup_percent ?? '',
         install_margin_percent: takeoff.install_margin_percent ?? '',
         transaction_fee_applicable: takeoff.transaction_fee_applicable ?? false,
+        ...emptyNda(),
+        is_nda: Boolean(takeoff.nda ?? takeoff.is_nda),
+        nda_signed_at: ndaDate(takeoff.nda_signed_at),
+        nda_expires_at: ndaDate(takeoff.nda_expires_at),
+        nda_notes: takeoff.nda_notes ?? '',
+        nda_user_ids: takeoff.nda_user_ids ?? [],
     });
     const selected = takeoff.openings.find((opening) => opening.id === selectedOpeningId) ?? null;
     const unsavedCount = Object.keys(drafts).length;
@@ -1971,8 +1980,9 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                         <span>/</span>
                         <span className="text-foreground">{takeoff.title}</span>
                     </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                    <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
                         {takeoff.title}
+                        {takeoff.nda ? <NdaBadge /> : null}
                     </h2>
                 </div>
             }
@@ -1991,6 +2001,7 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                 )
                 : null}
             <div className="space-y-4 px-4 py-6 pb-28 sm:px-6 lg:px-8">
+                {takeoff.nda ? <NdaBanner /> : null}
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                         <p className="text-sm text-muted-foreground">
@@ -2080,6 +2091,21 @@ export default function Show({ takeoff, templates, quotations, can, openingTypes
                             onChange={(event) => details.setData('title', event.target.value)}
                         />
                     </label>
+                    <div className="md:col-span-4">
+                        <NdaFields
+                            value={{
+                                is_nda: Boolean(details.data.is_nda),
+                                nda_signed_at: details.data.nda_signed_at,
+                                nda_expires_at: details.data.nda_expires_at,
+                                nda_notes: details.data.nda_notes,
+                                nda_user_ids: details.data.nda_user_ids,
+                            }}
+                            users={ndaUsers}
+                            currentUserId={catalogPage.props.auth.user.id}
+                            errors={details.errors}
+                            onChange={(next) => details.setData({ ...details.data, ...next })}
+                        />
+                    </div>
                     <div className="text-sm md:col-span-4">
                         Notes
                         <div className="mt-1">

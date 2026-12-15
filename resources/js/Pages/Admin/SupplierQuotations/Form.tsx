@@ -84,6 +84,7 @@ type TakeoffOption = {
     project_number?: string | null;
     openings?: { id: number; label: string; opening_type?: string | null; quantity?: string | null; fire_requirement?: string | null; ballistic_requirement?: string | null; scheduled_thickness?: string | null }[];
     used_supplier_ids?: number[];
+    nda?: boolean;
 };
 
 type Quotation = {
@@ -422,13 +423,15 @@ export default function Form({
     companyName?: string;
     companyWebsite?: string;
     companyAddress?: string;
-    projects?: { id: number; name: string; project_number: string | null; label: string; address?: string | null }[];
+    projects?: { id: number; name: string; project_number: string | null; label: string; address?: string | null; nda?: boolean }[];
     sender?: { name: string; title: string; phone: string; email: string; mailbox?: string; role?: string };
     addendumLinks?: { uuid: string; kind: string; page?: number | null; location: string; keyword?: string | null; matched?: string | null; excerpt: string; reading?: string | null }[];
 }) {
     const revisedByName = usePage<PageProps>().props.auth.user.name;
     const letterRef = useRef<{ subject: string; body: string; recipients: string[]; templateUuid: string | null; files: File[]; category: string } | null>(null);
     const sendChoice = useRef(false);
+    const ndaConfirmed = useRef(false);
+    const [ndaWarning, setNdaWarning] = useState(false);
     const [askSend, setAskSend] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [suppliers, setSuppliers] = useState(supplierOptions);
@@ -596,6 +599,7 @@ export default function Form({
                 email_category: letter?.category ?? '',
                 email_files: letter?.files ?? [],
                 send_request: sendChoice.current ? 1 : 0,
+                nda_confirmed: ndaConfirmed.current ? 1 : 0,
             };
         });
         const url = quotation
@@ -1622,9 +1626,36 @@ export default function Form({
                         </DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-2">
-                        <Button type="button" className="h-11 w-full" disabled={form.processing} onClick={() => postQuotation(true)}>Send the quotation</Button>
+                        <Button type="button" className="h-11 w-full" disabled={form.processing} onClick={() => {
+                            const linkedNda = takeoffs.some((takeoff) => String(takeoff.id) === form.data.takeoff_id && takeoff.nda)
+                                || availableProjects.some((project) => String(project.id) === projectId && project.nda);
+                            if (linkedNda && !ndaConfirmed.current) {
+                                setAskSend(false);
+                                setNdaWarning(true);
+                                return;
+                            }
+                            postQuotation(true);
+                        }}>Send the quotation</Button>
                         <Button type="button" variant="outline" className="h-11 w-full" disabled={form.processing} onClick={() => postQuotation(false)}>Save and return to the list</Button>
                         <Button type="button" variant="outline" className="h-11 w-full" onClick={() => setAskSend(false)}>Stay here</Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
+            <Dialog open={ndaWarning} onOpenChange={setNdaWarning}>
+                <DialogContent className="max-w-xl border-amber-600 bg-amber-50 sm:max-w-xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-red-950">This project is under NDA</DialogTitle>
+                        <DialogDescription className="text-base font-medium text-red-950">
+                            Confidential Project under NDA — Access & downloads are logged. Sending these files leaves the company. Confirm only if the recipient is allowed to receive them.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-2">
+                        <Button type="button" className="h-11 w-full bg-red-700 text-white hover:bg-red-800" disabled={form.processing} onClick={() => {
+                            ndaConfirmed.current = true;
+                            setNdaWarning(false);
+                            postQuotation(true);
+                        }}>Send the confidential files</Button>
+                        <Button type="button" variant="outline" className="h-11 w-full" onClick={() => setNdaWarning(false)}>Keep the files here</Button>
                     </div>
                 </DialogContent>
             </Dialog>

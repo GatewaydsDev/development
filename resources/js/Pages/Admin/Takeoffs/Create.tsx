@@ -19,8 +19,9 @@ import { PageProps } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { FileTextIcon, PlusIcon, StickyNoteIcon } from 'lucide-react';
 import { FormEvent, useState } from 'react';
+import NdaFields, { emptyNda, type NdaUserOption } from '@/Components/NdaFields';
 
-type ProjectOption = { id: number; name: string; project_number: string | null };
+type ProjectOption = { id: number; name: string; project_number: string | null; nda?: boolean };
 
 const selectClassName =
     'h-11 w-full rounded-md border border-border bg-background px-3 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm dark:[color-scheme:dark]';
@@ -50,7 +51,7 @@ function projectNameFromFile(file: File | null): string {
     return name.slice(0, 255);
 }
 
-export default function Create({ projects, projectId }: { projects: ProjectOption[]; projectId: number | null }) {
+export default function Create({ projects, projectId, ndaUsers = [] }: { projects: ProjectOption[]; projectId: number | null; ndaUsers?: NdaUserOption[] }) {
     const page = usePage<PageProps>();
     const canCreateProjects = Boolean(page.props.auth?.can?.createProjects);
     const takeoffExistsMessage = [page.props.flash?.success, page.props.flash?.error].find(
@@ -59,11 +60,15 @@ export default function Create({ projects, projectId }: { projects: ProjectOptio
     ) ?? null;
     const [projectOpen, setProjectOpen] = useState(false);
     const [creating, setCreating] = useState(false);
-    const form = useForm<{ project_id: string; title: string; notes: string; file: File | null }>({
+    const startingProject = projects.find((project) => project.id === projectId);
+    const form = useForm<{ project_id: string; title: string; notes: string; file: File | null; is_nda: boolean; nda_signed_at: string; nda_expires_at: string; nda_notes: string; nda_user_ids: number[] }>({
         project_id: projectId ? String(projectId) : '',
         title: '',
         notes: '',
         file: null,
+        ...emptyNda(),
+        is_nda: Boolean(startingProject?.nda),
+        nda_user_ids: startingProject?.nda && page.props.auth?.user?.id ? [page.props.auth.user.id] : [],
     });
     const selected = projects.find((project) => String(project.id) === form.data.project_id);
     const fileProjectName = projectNameFromFile(form.data.file);
@@ -88,6 +93,11 @@ export default function Create({ projects, projectId }: { projects: ProjectOptio
         body.append('project_id', form.data.project_id);
         body.append('title', form.data.title);
         body.append('notes', form.data.notes);
+        body.append('is_nda', form.data.is_nda ? '1' : '0');
+        body.append('nda_signed_at', form.data.nda_signed_at);
+        body.append('nda_expires_at', form.data.nda_expires_at);
+        body.append('nda_notes', form.data.nda_notes);
+        form.data.nda_user_ids.forEach((id) => body.append('nda_user_ids[]', String(id)));
 
         if (form.data.file) {
             body.append('file', form.data.file);
@@ -327,7 +337,17 @@ export default function Create({ projects, projectId }: { projects: ProjectOptio
                                                 id="project_id"
                                                 className={selectClassName}
                                                 value={form.data.project_id}
-                                                onChange={(event) => form.setData('project_id', event.target.value)}
+                                                onChange={(event) => {
+                                                    const project = projects.find((item) => String(item.id) === event.target.value);
+                                                    form.setData({
+                                                        ...form.data,
+                                                        project_id: event.target.value,
+                                                        is_nda: project?.nda ? true : form.data.is_nda,
+                                                        nda_user_ids: project?.nda && form.data.nda_user_ids.length === 0 && page.props.auth?.user?.id
+                                                            ? [page.props.auth.user.id]
+                                                            : form.data.nda_user_ids,
+                                                    });
+                                                }}
                                             >
                                                 <option value="">
                                                     {existingProject
@@ -353,6 +373,19 @@ export default function Create({ projects, projectId }: { projects: ProjectOptio
                                                 </p>
                                             ) : null}
                                             <InputError message={form.errors.project_id} />
+                                            <NdaFields
+                                                value={{
+                                                    is_nda: form.data.is_nda,
+                                                    nda_signed_at: form.data.nda_signed_at,
+                                                    nda_expires_at: form.data.nda_expires_at,
+                                                    nda_notes: form.data.nda_notes,
+                                                    nda_user_ids: form.data.nda_user_ids,
+                                                }}
+                                                users={ndaUsers}
+                                                currentUserId={page.props.auth?.user?.id ?? null}
+                                                errors={form.errors}
+                                                onChange={(next) => form.setData({ ...form.data, ...next })}
+                                            />
                                         </div>
                                         <div className="flex flex-col gap-2">
                                             <div className="flex h-10 items-center">

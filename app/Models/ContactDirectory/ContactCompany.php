@@ -2,6 +2,7 @@
 
 namespace App\Models\ContactDirectory;
 
+use App\Models\Concerns\HasNdaUsers;
 use App\Models\Concerns\HasUuidRouteKey;
 use App\Models\Project;
 use Illuminate\Database\Eloquent\Model;
@@ -12,7 +13,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class ContactCompany extends Model
 {
-    use HasUuidRouteKey, SoftDeletes;
+    use HasNdaUsers, HasUuidRouteKey, SoftDeletes;
 
     protected $table = 'contact_companies';
 
@@ -30,12 +31,19 @@ class ContactCompany extends Model
         'country',
         'notes',
         'is_active',
+        'is_nda',
+        'nda_signed_at',
+        'nda_expires_at',
+        'nda_notes',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'is_nda' => 'boolean',
+            'nda_signed_at' => 'date',
+            'nda_expires_at' => 'date',
         ];
     }
 

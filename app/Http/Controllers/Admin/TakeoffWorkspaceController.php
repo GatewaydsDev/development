@@ -24,6 +24,7 @@ use App\Models\TakeoffSupplierQuote;
 use App\Models\TakeoffSupplierQuoteItem;
 use App\Models\User;
 use App\Support\ProjectControlTakeoff;
+use App\Support\NdaAccess;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffGrouping;
 use App\Support\TakeoffMoney;
@@ -1035,7 +1036,7 @@ class TakeoffWorkspaceController extends Controller
     {
         $this->ownedDocument($takeoff, $document);
         $this->authorize('view', $document);
-        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $document);
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $document, NdaAccess::fileMetadata($takeoff));
         $filename = str_replace(['"', '\\', "\r", "\n"], '', $document->original_filename);
 
         return response()->file(Storage::disk(config('takeoffs.disk'))->path($document->storage_path), [
@@ -1649,7 +1650,7 @@ class TakeoffWorkspaceController extends Controller
         $this->ownedQuote($takeoff, $quote);
         $this->authorize('view', $quote);
         abort_unless($quote->storage_path, 404);
-        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $quote);
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $quote, NdaAccess::fileMetadata($takeoff));
         $filename = str_replace(['"', '\\', "\r", "\n"], '', (string) $quote->original_filename);
 
         return response()->file(Storage::disk(config('takeoffs.disk'))->path($quote->storage_path), [

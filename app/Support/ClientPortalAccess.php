@@ -55,21 +55,23 @@ class ClientPortalAccess
         );
 
         if (! $company) {
-            return Project::query()->where($granted);
+            return NdaAccess::constrainProjects(Project::query()->where($granted), $user);
         }
 
         $query = $company->linkedProjects();
 
         if ($company->pivot->is_master || $company->pivot->all_projects || $user->hasPermission('manage-client-team')) {
-            return $query;
+            return NdaAccess::constrainProjects($query, $user);
         }
 
-        return $query->where($granted);
+        return NdaAccess::constrainProjects($query->where($granted), $user);
     }
 
     public static function canViewProject(User $user, Project $project): bool
     {
-        return self::canOpen($user) && self::projects($user)->whereKey($project->id)->exists();
+        return NdaAccess::allows($user, $project)
+            && self::canOpen($user)
+            && self::projects($user)->whereKey($project->id)->exists();
     }
 
     /**

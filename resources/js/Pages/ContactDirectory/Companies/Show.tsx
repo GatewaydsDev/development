@@ -11,6 +11,7 @@ import RecordActionLink from '@/Components/ContactDirectory/RecordActionLink';
 import { formSectionColors } from '@/Components/ContactDirectory/FormSection';
 import { notesToHtml } from '@/lib/notesHtml';
 import { formatPhoneDisplay } from '@/lib/phoneFormatting';
+import { NdaBadge, NdaBanner } from '@/Components/NdaFields';
 
 type Contact = {
     id: number;
@@ -32,6 +33,7 @@ type Company = {
     addresses: AddressRecord[];
     notes: string | null;
     is_active: boolean;
+    is_nda?: boolean;
     phone_numbers: PhoneRecord[];
     email_addresses: EmailRecord[];
 };
@@ -48,10 +50,11 @@ export default function CompaniesShow({ company, contacts, projects = [], auth }
     return (
         <AuthenticatedLayout fullWidth stickyTitle={company.name} header={<div>
             <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground"><Link href={route('contact-directory.companies.index')} className="transition hover:text-foreground">Companies</Link><span>/</span><span className="text-foreground">Details</span></nav>
-            <h2 className="break-words text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{company.name}</h2>
+            <h2 className="flex flex-wrap items-center gap-2 break-words text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{company.name}{company.is_nda ? <NdaBadge /> : null}</h2>
         </div>}>
             <Head title={company.name} />
             <div className="space-y-6 px-4 py-6 lg:px-8">
+                {company.is_nda ? <NdaBanner /> : null}
                 <div className="flex flex-wrap gap-2">
                     {auth.can.manageContactsDirectory && <RecordActionLink href={route('contact-directory.companies.edit', company.uuid)} label="Edit company" action="edit" compact={false} />}
                     <Badge variant={company.is_active ? 'default' : 'outline'}>

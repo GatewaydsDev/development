@@ -13,12 +13,13 @@ use App\Models\TakeoffRevisionEntry;
 use App\Models\TakeoffSection;
 use App\Models\TakeoffSupplierQuote;
 use App\Models\User;
+use App\Support\NdaAccess;
 
 class TakeoffPresenter
 {
     public static function summary(Takeoff $takeoff, User $user): array
     {
-        $takeoff->loadMissing(['project:id,uuid,name,project_number', 'openings']);
+        $takeoff->loadMissing(['project:id,uuid,name,project_number,is_nda', 'openings']);
         $pricing = TakeoffAccess::canViewPricing($user) ? TakeoffPricing::summarize($takeoff) : null;
 
         return [
@@ -26,6 +27,7 @@ class TakeoffPresenter
             'uuid' => $takeoff->uuid,
             'title' => $takeoff->title,
             'status' => $takeoff->status,
+            'nda' => NdaAccess::covered($takeoff),
             'revision_number' => $takeoff->revision_number,
             'revision_label' => $takeoff->revision_label,
             'opening_count' => TakeoffAccess::canViewListOpenings($user) ? $takeoff->openings->count() : null,
@@ -49,7 +51,7 @@ class TakeoffPresenter
     {
         if (! $takeoff->relationLoaded('openings')) {
             $takeoff->load([
-                'project:id,uuid,name,project_number',
+                'project:id,uuid,name,project_number,is_nda',
                 'documents.uploader:id,name',
                 'openings.markers',
                 'markups',
@@ -114,6 +116,12 @@ class TakeoffPresenter
             'uuid' => $takeoff->uuid,
             'title' => $takeoff->title,
             'status' => $takeoff->status,
+            'nda' => NdaAccess::covered($takeoff),
+            'is_nda' => (bool) $takeoff->is_nda,
+            'nda_signed_at' => $takeoff->nda_signed_at?->toDateString(),
+            'nda_expires_at' => $takeoff->nda_expires_at?->toDateString(),
+            'nda_notes' => $takeoff->nda_notes,
+            'nda_user_ids' => $takeoff->ndaUsers()->pluck('users.id')->map(fn (mixed $id): int => (int) $id)->all(),
             'revision_number' => $takeoff->revision_number,
             'revision_label' => $takeoff->revision_label,
             'revisions' => $showRevisions ? $takeoff->revisionEntries->map(fn (TakeoffRevisionEntry $entry): array => [

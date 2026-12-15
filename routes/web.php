@@ -567,9 +567,11 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/expenses/create', [ExpenseController::class, 'create'])->middleware('can:manage-expenses')->name('expenses.create');
         Route::post('/expenses/scan', [ExpenseController::class, 'scan'])->middleware('can:manage-expenses')->name('expenses.scan');
         Route::post('/expenses', [ExpenseController::class, 'store'])->middleware('can:manage-expenses')->name('expenses.store');
+        Route::get('/expenses/export', [ExpenseController::class, 'export'])->middleware('can:manage-expenses')->name('expenses.export');
         Route::get('/expenses/{expense}/edit', [ExpenseController::class, 'edit'])->middleware('can:manage-expenses')->name('expenses.edit');
         Route::post('/expenses/{expense}', [ExpenseController::class, 'update'])->middleware('can:manage-expenses')->name('expenses.update');
         Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->middleware('can:manage-expenses')->name('expenses.destroy');
+        Route::post('/expenses/{expense}/paid', [ExpenseController::class, 'markPaid'])->middleware('can:manage-expenses')->name('expenses.paid');
         Route::get('/expenses/{expense}/receipt', [ExpenseController::class, 'receipt'])->middleware('can:manage-expenses')->name('expenses.receipt');
         Route::post('/ai/draft', [AiDraftController::class, 'store'])
             ->middleware('throttle:12,1,ai-draft')

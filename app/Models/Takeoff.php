@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasNdaUsers;
 use App\Models\Concerns\HasUuidRouteKey;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,7 +11,7 @@ use Illuminate\Support\Str;
 
 class Takeoff extends Model
 {
-    use HasUuidRouteKey;
+    use HasNdaUsers, HasUuidRouteKey;
 
     protected $fillable = [
         'uuid',
@@ -29,6 +30,10 @@ class Takeoff extends Model
         'install_margin_rate',
         'transaction_fee_applicable',
         'notes',
+        'is_nda',
+        'nda_signed_at',
+        'nda_expires_at',
+        'nda_notes',
         'spec_fields',
         'created_by',
         'updated_by',
@@ -44,6 +49,9 @@ class Takeoff extends Model
             'install_markup_rate' => 'decimal:6',
             'install_margin_rate' => 'decimal:6',
             'transaction_fee_applicable' => 'boolean',
+            'is_nda' => 'boolean',
+            'nda_signed_at' => 'date',
+            'nda_expires_at' => 'date',
             'approved_at' => 'datetime',
             'spec_fields' => 'array',
             'revision_number' => 'integer',

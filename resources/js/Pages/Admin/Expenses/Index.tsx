@@ -1,6 +1,6 @@
-import ActionHint from '@/Components/ActionHint';
-import { ManagementStats } from '@/Components/ManagementIndex';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
+import type { CreatableOption } from '@/Components/CreatableSelect';
+import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -11,7 +11,6 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
-import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import {
@@ -21,28 +20,59 @@ import {
     CardHeader,
     CardTitle,
 } from '@/Components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/Components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/Components/ui/dropdown-menu';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, router } from '@inertiajs/react';
-import { EditIcon, MailIcon, PlusIcon, RepeatIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { Head, router } from '@inertiajs/react';
+import { ChevronDownIcon, DownloadIcon, MoreHorizontalIcon, PlusIcon, RepeatIcon, SearchIcon } from 'lucide-react';
 import { FormEvent, Fragment, useState } from 'react';
 import { createPortal } from 'react-dom';
+import ExpenseForm, { type ExpenseRecord } from './Partials/ExpenseForm';
 import ShareExpensesDialog from './Partials/ShareExpensesDialog';
 
-type ExpenseRow = {
-    id: number;
-    spent_on: string;
-    person_name: string;
-    payee: string;
-    description: string;
+type ExpenseRow = ExpenseRecord & {
     category_label: string;
-    group_name: string;
     amount: string;
-    recurring_label?: string | null;
-    next_charge_on?: string | null;
     paid_amount: string;
     scheduled_amount: string;
+    balance: string;
+    expense_number: string | null;
+    expense_date: string | null;
+    vendor_name: string;
+    payment_method: string;
+    department_or_project: string;
+    approval_status: string;
+    payment_status: string;
+    is_recurring: boolean;
+    next_billing_date: string | null;
+    recurring_label?: string | null;
     receipt_name: string | null;
     receipt_preview_url: string | null;
+    receipt_url: string | null;
+};
+
+type EditorOptions = {
+    people: CreatableOption[];
+    categoryChoices: CreatableOption[];
+    groups: CreatableOption[];
+    payees: CreatableOption[];
+    paymentStatuses: Record<string, string>;
+    paymentMethods: Record<string, string>;
+    projects: { id: number; name: string; project_number?: string | null }[];
+    approvalStatuses: string[];
+    ledgerMethods: string[];
+    allocationChoices: string[];
 };
 
 type Props = {
@@ -50,13 +80,22 @@ type Props = {
         search: string;
         category: string;
         group: string;
+        status: string;
+        allocation: string;
+        from: string;
+        to: string;
     };
     categories: Record<string, string>;
     groups: { name: string; count: number; total: string }[];
-    total: string;
-    paid: string;
-    scheduled: string;
-    count: number;
+    allocations: string[];
+    summary: {
+        recorded: string;
+        count: number;
+        paid: string;
+        outstanding: string;
+        recurring_monthly: string;
+    };
+    editor: EditorOptions;
     expenses: Paginator & { data: ExpenseRow[] };
 };
 
@@ -66,18 +105,40 @@ const money = (value: string) =>
         currency: 'USD',
     }).format(Number(value || 0));
 
-const displayDate = (value: string) => {
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const displayDate = (value: string | null | undefined) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || '');
 
     if (!match) {
-        return value;
+        return value || '—';
     }
 
-    return `${match[2]}/${match[3]}/${match[1]}`;
+    return `${months[Number(match[2]) - 1]} ${match[3]}, ${match[1]}`;
 };
 
-const cell = 'border-b border-border px-2 py-2 align-middle whitespace-nowrap';
-const headCell = 'sticky top-0 z-20 border-b border-border bg-muted px-2 py-2 text-left text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground uppercase';
+const cell = 'border-b border-border px-3 py-3 align-top';
+const headCell = 'sticky top-0 z-20 border-b border-border bg-muted px-3 py-2 text-left text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground uppercase';
+
+const statusTone = (status: string) => {
+    if (status === 'Paid') {
+        return 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200';
+    }
+
+    if (status === 'Scheduled') {
+        return 'border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-100';
+    }
+
+    return 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100';
+};
+
+const statusLabel = (status: string) => {
+    if (status === 'Unpaid') {
+        return 'Due';
+    }
+
+    return status || 'Due';
+};
 
 type HoverPreview = {
     src: string;
@@ -86,14 +147,20 @@ type HoverPreview = {
     left: number;
 };
 
+const statusPills = [
+    { value: 'all', label: 'All' },
+    { value: 'unpaid', label: 'Unpaid / Due' },
+    { value: 'paid', label: 'Paid' },
+    { value: 'recurring', label: 'Recurring' },
+];
+
 export default function Index({
     filters,
     categories,
     groups,
-    total,
-    paid,
-    scheduled,
-    count,
+    allocations,
+    summary,
+    editor,
     expenses,
 }: Props) {
     const [search, setSearch] = useState(filters.search);
@@ -103,6 +170,24 @@ export default function Index({
     const [deleting, setDeleting] = useState(false);
     const [hover, setHover] = useState<HoverPreview | null>(null);
     const [shareGroup, setShareGroup] = useState<string | null>(null);
+    const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+    const [editorExpense, setEditorExpense] = useState<ExpenseRow | null>(null);
+    const [editorOpen, setEditorOpen] = useState(false);
+
+    const query = (overrides: Partial<Props['filters']> = {}) => ({
+        search,
+        category,
+        group,
+        status: filters.status,
+        allocation: filters.allocation,
+        from: filters.from,
+        to: filters.to,
+        ...overrides,
+    });
+
+    const visit = (overrides: Partial<Props['filters']> = {}) => {
+        router.get(route('admin.expenses.index'), query(overrides), { preserveState: true, replace: true });
+    };
 
     const showReceipt = (expense: ExpenseRow, row: HTMLTableRowElement) => {
         if (!expense.receipt_preview_url) {
@@ -131,15 +216,41 @@ export default function Index({
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        router.get(
-            route('admin.expenses.index'),
-            { search, category, group },
-            { preserveState: true, replace: true },
-        );
+        visit();
     };
+
+    const openEditor = (expense: ExpenseRow | null) => {
+        setEditorExpense(expense);
+        setEditorOpen(true);
+    };
+
+    const exportHref = (format: 'csv' | 'pdf') => route('admin.expenses.export', { ...filters, format });
     const showGroups = expenses.data.length > 0;
     const pendingDelete = expenses.data.find((expense) => expense.id === confirming) ?? null;
     let previousGroup = '\u0000';
+
+    const cards = [
+        {
+            title: 'Total Recorded',
+            value: money(summary.recorded),
+            note: `${summary.count} ${summary.count === 1 ? 'line item' : 'line items'}`,
+        },
+        {
+            title: 'Cleared / Paid',
+            value: money(summary.paid),
+            note: 'Settled transactions',
+        },
+        {
+            title: 'Outstanding / Payable',
+            value: money(summary.outstanding),
+            note: 'Due / Scheduled',
+        },
+        {
+            title: 'Recurring Monthly Commitments',
+            value: `${money(summary.recurring_monthly)}/mo`,
+            note: 'Active subscriptions',
+        },
+    ];
 
     return (
         <AuthenticatedLayout
@@ -155,61 +266,92 @@ export default function Index({
                             Expenses
                         </h2>
                     </div>
-                    <Button asChild variant="create">
-                        <Link href={route('admin.expenses.create')}>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" asChild>
+                            <a href={exportHref('csv')}>
+                                <DownloadIcon className="size-4" />
+                                Export CSV
+                            </a>
+                        </Button>
+                        <Button variant="outline" asChild>
+                            <a href={exportHref('pdf')}>
+                                <DownloadIcon className="size-4" />
+                                Export PDF
+                            </a>
+                        </Button>
+                        <Button type="button" variant="create" onClick={() => openEditor(null)}>
                             <PlusIcon className="size-4" />
                             Add expense
-                        </Link>
-                    </Button>
+                        </Button>
+                    </div>
                 </div>
             }
         >
             <Head title="Expenses" />
 
             <div className="py-6 sm:py-8">
-                <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <ManagementStats
-                        groups={[
-                            {
-                                title: 'Expenses',
-                                hint: `${count} ${count === 1 ? 'purchase' : 'purchases'} in this view`,
-                                items: [{ label: 'Total', value: money(total) }],
-                            },
-                            {
-                                title: 'Payments',
-                                hint: 'Already sent and still due',
-                                items: [
-                                    { label: 'Paid', value: money(paid) },
-                                    { label: 'To be paid', value: money(scheduled) },
-                                ],
-                            },
-                        ]}
-                    />
+                <div className="flex w-full min-w-0 max-w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        {cards.map((card) => (
+                            <article key={card.title} className="min-w-0 rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
+                                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{card.title}</h3>
+                                <p className="mt-2 text-lg font-semibold tabular-nums text-foreground">{card.value}</p>
+                                <p className="text-xs text-muted-foreground">{card.note}</p>
+                            </article>
+                        ))}
+                    </section>
 
-                    <Card className="shadow-sm">
-                        <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">
-                            <div>
-                                <CardTitle>Expense list</CardTitle>
-                                <CardDescription>Purchases are listed under a group, such as Course in Maryland.</CardDescription>
+                    <Card className="min-w-0 shadow-sm">
+                        <CardHeader className="gap-4">
+                            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                                <div>
+                                    <CardTitle>Expense ledger</CardTitle>
+                                    <CardDescription>Purchases stay grouped, with the vendor, allocation, and balance on each line.</CardDescription>
+                                </div>
+                                <form onSubmit={submit} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                                    <ListSearchInput
+                                        value={search}
+                                        onChange={setSearch}
+                                        onClear={() => visit({ search: '' })}
+                                        placeholder="Search expenses"
+                                    />
+                                    <Button type="submit" variant="outline" className={listSearchButtonClassName}>
+                                        <SearchIcon data-icon="inline-start" />
+                                        Search
+                                    </Button>
+                                </form>
                             </div>
-                            <form onSubmit={submit} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                                <ListSearchInput
-                                    value={search}
-                                    onChange={setSearch}
-                                    onClear={() =>
-                                        router.get(
-                                            route('admin.expenses.index'),
-                                            { category, group },
-                                            { preserveState: true, replace: true },
-                                        )
-                                    }
-                                    placeholder="Search expenses"
-                                />
+                            <div className="flex flex-wrap items-center gap-2">
+                                {statusPills.map((pill) => (
+                                    <Button
+                                        key={pill.value}
+                                        type="button"
+                                        size="sm"
+                                        variant={filters.status === pill.value ? 'default' : 'outline'}
+                                        onClick={() => visit({ status: pill.value })}
+                                    >
+                                        {pill.label}
+                                    </Button>
+                                ))}
+                                <select
+                                    value={filters.allocation}
+                                    onChange={(event) => visit({ allocation: event.target.value })}
+                                    aria-label="Cost center or project"
+                                    className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground"
+                                >
+                                    <option value="">All cost centers</option>
+                                    {allocations.map((allocation) => (
+                                        <option key={allocation} value={allocation}>{allocation}</option>
+                                    ))}
+                                </select>
                                 <select
                                     value={group}
-                                    onChange={(event) => setGroup(event.target.value)}
+                                    onChange={(event) => {
+                                        setGroup(event.target.value);
+                                        visit({ group: event.target.value });
+                                    }}
                                     aria-label="Filter by group"
-                                    className="h-11 min-w-[8.5rem] rounded-md border border-border bg-background px-4 text-sm text-foreground"
+                                    className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground"
                                 >
                                     <option value="">All groups</option>
                                     {groups.filter((item) => item.name !== '').map((item) => (
@@ -218,142 +360,200 @@ export default function Index({
                                 </select>
                                 <select
                                     value={category}
-                                    onChange={(event) => setCategory(event.target.value)}
+                                    onChange={(event) => {
+                                        setCategory(event.target.value);
+                                        visit({ category: event.target.value });
+                                    }}
                                     aria-label="Filter by category"
-                                    className="h-11 min-w-[8.5rem] rounded-md border border-border bg-background px-4 text-sm text-foreground"
+                                    className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground"
                                 >
                                     <option value="">All categories</option>
                                     {Object.entries(categories).map(([value, label]) => (
                                         <option key={value} value={value}>{label}</option>
                                     ))}
                                 </select>
-                                <Button type="submit" variant="outline" className={listSearchButtonClassName}>
-                                    <SearchIcon data-icon="inline-start" />
-                                    Search
-                                </Button>
-                            </form>
+                                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                                    From
+                                    <input
+                                        type="date"
+                                        value={filters.from}
+                                        onChange={(event) => visit({ from: event.target.value })}
+                                        className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                                    />
+                                </label>
+                                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                                    To
+                                    <input
+                                        type="date"
+                                        value={filters.to}
+                                        onChange={(event) => visit({ to: event.target.value })}
+                                        className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                                    />
+                                </label>
+                            </div>
                         </CardHeader>
-                        <CardContent>
-                            <div className="-mx-1 overflow-x-auto rounded-lg border border-border">
-                                <table className="w-full min-w-[48rem] table-fixed border-collapse text-xs text-foreground sm:text-sm">
+                        <CardContent className="min-w-0">
+                            <div className="min-w-0 max-w-full overflow-x-auto rounded-lg border border-border">
+                                <table className="w-full min-w-[72rem] border-collapse text-sm text-foreground">
                                     <thead>
                                         <tr>
-                                            <th className={`${headCell} sticky left-0 z-30 w-12 bg-muted`}>Receipt</th>
-                                            <th className={`${headCell} w-24`}>Date</th>
-                                            <th className={`${headCell} w-32`}>Person</th>
-                                            <th className={`${headCell} w-32`}>Paid to</th>
-                                            <th className={`${headCell} min-w-40`}>What it was for</th>
-                                            <th className={`${headCell} w-28`}>Category</th>
-                                            <th className={`${headCell} w-24 text-right`}>Total</th>
-                                            <th className={`${headCell} w-24 text-right`}>Paid</th>
-                                            <th className={`${headCell} w-28 text-right`}>To be paid</th>
-                                            <th className={`${headCell} w-32 text-right`}>Actions</th>
+                                            <th className={headCell}>Ref / Receipt</th>
+                                            <th className={headCell}>Date</th>
+                                            <th className={headCell}>Vendor & memo</th>
+                                            <th className={headCell}>Allocation</th>
+                                            <th className={headCell}>Category</th>
+                                            <th className={headCell}>Method</th>
+                                            <th className={headCell}>Status</th>
+                                            <th className={`${headCell} text-right`}>Amount</th>
+                                            <th className={`${headCell} text-right`}>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {expenses.data.length > 0 ? (
                                             expenses.data.map((expense) => {
-                                                const groupName = expense.group_name.trim();
+                                                const groupName = (expense.group_name || '').trim();
                                                 const heading = showGroups && groupName !== previousGroup;
-                                                const summary = groups.find((item) => item.name === groupName);
+                                                const summaryRow = groups.find((item) => item.name === groupName);
+                                                const isCollapsed = collapsed[groupName] === true;
                                                 previousGroup = groupName;
 
                                                 return (
-                                                <Fragment key={expense.id}>
-                                                {heading ? (
-                                                    <tr>
-                                                        <td colSpan={10} className="border-b border-emerald-200 bg-emerald-50 px-2 py-2 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
-                                                            <div className="flex items-center justify-between gap-3">
-                                                                <span className="font-semibold">{groupName || 'No group'}</span>
-                                                                <span className="flex shrink-0 items-center gap-3">
-                                                                    <span className="tabular-nums">{summary ? `${summary.count} · ${money(summary.total)}` : ''}</span>
-                                                                    <Button
-                                                                        type="button"
-                                                                        size="sm"
-                                                                        className="border-sky-800 bg-sky-700 text-white hover:bg-sky-800"
-                                                                        onClick={() => setShareGroup(groupName)}
-                                                                    >
-                                                                        <MailIcon data-icon="inline-start" />
-                                                                        Share
-                                                                    </Button>
-                                                                </span>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                ) : null}
-                                                <tr
-                                                    className="bg-background"
-                                                    onMouseEnter={(event) => showReceipt(expense, event.currentTarget)}
-                                                    onMouseLeave={() => setHover(null)}
-                                                >
-                                                    <td className={`${cell} sticky left-0 z-10 bg-background`}>
-                                                        {expense.receipt_preview_url ? (
-                                                            <img
-                                                                src={expense.receipt_preview_url}
-                                                                alt={expense.receipt_name || 'Receipt'}
-                                                                className="h-8 w-8 rounded border border-border bg-background object-cover"
-                                                            />
-                                                        ) : (
-                                                            <span className="text-muted-foreground">—</span>
-                                                        )}
-                                                    </td>
-                                                    <td className={`${cell} tabular-nums`}>{displayDate(expense.spent_on)}</td>
-                                                    <td className={`${cell} max-w-32 truncate`}>{expense.person_name || 'No person'}</td>
-                                                    <td className={`${cell} max-w-32 truncate text-muted-foreground`}>{expense.payee}</td>
-                                                    <td className={`${cell} max-w-56 font-medium`}>
-                                                        <span className="block truncate">{expense.description}</span>
-                                                        {expense.recurring_label ? (
-                                                            <Badge variant="outline" className="mt-1 gap-1 border-emerald-300 text-emerald-700 dark:text-emerald-300">
-                                                                <RepeatIcon className="size-3" />
-                                                                {expense.recurring_label}
-                                                                {expense.next_charge_on ? ` · next ${displayDate(expense.next_charge_on)}` : ' · ended'}
-                                                            </Badge>
+                                                    <Fragment key={expense.id}>
+                                                        {heading ? (
+                                                            <tr>
+                                                                <td colSpan={9} className="border-y border-border bg-muted/60 px-3 py-2">
+                                                                    <div className="flex items-center justify-between gap-3">
+                                                                        <button
+                                                                            type="button"
+                                                                            className="flex min-w-0 items-center gap-2 text-left font-semibold text-foreground"
+                                                                            onClick={() => setCollapsed((current) => ({
+                                                                                ...current,
+                                                                                [groupName]: !current[groupName],
+                                                                            }))}
+                                                                        >
+                                                                            <ChevronDownIcon className={`size-4 shrink-0 text-muted-foreground transition ${isCollapsed ? '-rotate-90' : ''}`} />
+                                                                            <span className="truncate">{groupName || 'No group'}</span>
+                                                                            <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                                                                                {summaryRow ? `${summaryRow.count} ${summaryRow.count === 1 ? 'item' : 'items'}` : ''}
+                                                                            </span>
+                                                                        </button>
+                                                                        <span className="flex shrink-0 items-center gap-3">
+                                                                            <span className="text-sm font-medium tabular-nums whitespace-nowrap">
+                                                                                {summaryRow ? money(summaryRow.total) : ''}
+                                                                            </span>
+                                                                            <DropdownMenu>
+                                                                                <DropdownMenuTrigger asChild>
+                                                                                    <Button type="button" variant="outline" size="icon-sm" aria-label={`Actions for ${groupName || 'this group'}`}>
+                                                                                        <MoreHorizontalIcon className="size-4" />
+                                                                                    </Button>
+                                                                                </DropdownMenuTrigger>
+                                                                                <DropdownMenuContent align="end">
+                                                                                    <DropdownMenuItem onSelect={() => setShareGroup(groupName)}>
+                                                                                        Share group
+                                                                                    </DropdownMenuItem>
+                                                                                </DropdownMenuContent>
+                                                                            </DropdownMenu>
+                                                                        </span>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
                                                         ) : null}
-                                                    </td>
-                                                    <td className={cell}>
-                                                        <Badge variant="outline" className="max-w-28 truncate">{expense.category_label}</Badge>
-                                                    </td>
-                                                    <td className={`${cell} text-right font-medium tabular-nums`}>{money(expense.amount)}</td>
-                                                    <td className={`${cell} text-right tabular-nums`}>{money(expense.paid_amount)}</td>
-                                                    <td className={`${cell} text-right tabular-nums`}>{money(expense.scheduled_amount)}</td>
-                                                    <td className={cell}>
-                                                        <div className="flex justify-end gap-1">
-                                                            <ActionHint hint="Edit this expense">
-                                                                <Button
-                                                                    variant="outline"
-                                                                    size="icon-sm"
-                                                                    className="border-amber-200 text-amber-600 hover:bg-amber-50 hover:text-amber-700 dark:border-amber-800/60 dark:text-amber-400 dark:hover:bg-amber-950/40"
-                                                                    asChild
-                                                                >
-                                                                    <Link
-                                                                        href={route('admin.expenses.edit', expense.id)}
-                                                                        aria-label="Edit this expense"
-                                                                    >
-                                                                        <EditIcon className="size-4" />
-                                                                    </Link>
-                                                                </Button>
-                                                            </ActionHint>
-                                                            <ActionHint hint="Delete this expense">
-                                                                <Button
-                                                                    type="button"
-                                                                    variant="outline"
-                                                                    size="icon-sm"
-                                                                    className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-800/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
-                                                                    aria-label="Delete this expense"
-                                                                    onClick={() => setConfirming(expense.id)}
-                                                                >
-                                                                    <Trash2Icon className="size-4" />
-                                                                </Button>
-                                                            </ActionHint>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                                </Fragment>
+                                                        {isCollapsed ? null : (
+                                                            <tr
+                                                                className="bg-background"
+                                                                onMouseEnter={(event) => showReceipt(expense, event.currentTarget)}
+                                                                onMouseLeave={() => setHover(null)}
+                                                            >
+                                                                <td className={cell}>
+                                                                    <div className="flex items-center gap-2">
+                                                                        {expense.receipt_url ? (
+                                                                            <a href={expense.receipt_url} target="_blank" rel="noreferrer" className="shrink-0">
+                                                                                {expense.receipt_preview_url ? (
+                                                                                    <img
+                                                                                        src={expense.receipt_preview_url}
+                                                                                        alt={expense.receipt_name || 'Receipt'}
+                                                                                        className="h-9 w-9 rounded border border-border bg-background object-cover"
+                                                                                    />
+                                                                                ) : (
+                                                                                    <span className="inline-flex h-9 items-center rounded border border-border px-2 text-[11px] font-semibold tracking-wide">PDF</span>
+                                                                                )}
+                                                                            </a>
+                                                                        ) : (
+                                                                            <span className="inline-flex h-9 items-center text-xs text-muted-foreground">—</span>
+                                                                        )}
+                                                                        <span className="font-medium tabular-nums whitespace-nowrap">{expense.expense_number || '—'}</span>
+                                                                    </div>
+                                                                </td>
+                                                                <td className={`${cell} whitespace-nowrap tabular-nums`}>{displayDate(expense.expense_date || expense.spent_on)}</td>
+                                                                <td className={`${cell} max-w-64`}>
+                                                                    <span className="block truncate font-semibold">{expense.vendor_name || expense.payee}</span>
+                                                                    <span className="block truncate text-xs text-muted-foreground">{expense.description}</span>
+                                                                </td>
+                                                                <td className={cell}>
+                                                                    {expense.department_or_project ? (
+                                                                        <Badge variant="outline" className="max-w-40 truncate">{expense.department_or_project}</Badge>
+                                                                    ) : (
+                                                                        <span className="text-muted-foreground">—</span>
+                                                                    )}
+                                                                </td>
+                                                                <td className={cell}>
+                                                                    <Badge variant="outline" className="max-w-32 truncate">{expense.category_label}</Badge>
+                                                                </td>
+                                                                <td className={`${cell} whitespace-nowrap`}>{expense.payment_method}</td>
+                                                                <td className={cell}>
+                                                                    <div className="flex flex-col items-start gap-1">
+                                                                        <Badge variant="outline" className={`whitespace-nowrap ${statusTone(expense.payment_status)}`}>
+                                                                            {statusLabel(expense.payment_status)}
+                                                                        </Badge>
+                                                                        {expense.is_recurring ? (
+                                                                            <Badge variant="outline" className="gap-1 whitespace-nowrap border-emerald-300 text-emerald-800 dark:border-emerald-800 dark:text-emerald-200">
+                                                                                <RepeatIcon className="size-3" />
+                                                                                Recurring
+                                                                                {expense.next_billing_date ? ` · next ${displayDate(expense.next_billing_date)}` : ''}
+                                                                            </Badge>
+                                                                        ) : null}
+                                                                    </div>
+                                                                </td>
+                                                                <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>
+                                                                    <div className="font-semibold">{money(expense.amount)}</div>
+                                                                    <div className="text-xs text-muted-foreground">Paid {money(expense.paid_amount)}</div>
+                                                                    <div className="text-xs text-muted-foreground">Due {money(expense.balance)}</div>
+                                                                </td>
+                                                                <td className={`${cell} text-right`}>
+                                                                    <DropdownMenu>
+                                                                        <DropdownMenuTrigger asChild>
+                                                                            <Button type="button" variant="outline" size="icon-sm" aria-label={`Actions for ${expense.expense_number || expense.description}`}>
+                                                                                <MoreHorizontalIcon className="size-4" />
+                                                                            </Button>
+                                                                        </DropdownMenuTrigger>
+                                                                        <DropdownMenuContent align="end">
+                                                                            {expense.receipt_url ? (
+                                                                                <DropdownMenuItem asChild>
+                                                                                    <a href={expense.receipt_url} target="_blank" rel="noreferrer">View receipt</a>
+                                                                                </DropdownMenuItem>
+                                                                            ) : null}
+                                                                            <DropdownMenuItem onSelect={() => openEditor(expense)}>
+                                                                                Edit
+                                                                            </DropdownMenuItem>
+                                                                            <DropdownMenuItem
+                                                                                onSelect={() => router.post(route('admin.expenses.paid', expense.id), {}, { preserveScroll: true })}
+                                                                            >
+                                                                                Mark paid
+                                                                            </DropdownMenuItem>
+                                                                            <DropdownMenuItem onSelect={() => setConfirming(expense.id)}>
+                                                                                Delete
+                                                                            </DropdownMenuItem>
+                                                                        </DropdownMenuContent>
+                                                                    </DropdownMenu>
+                                                                </td>
+                                                            </tr>
+                                                        )}
+                                                    </Fragment>
                                                 );
                                             })
                                         ) : (
                                             <tr>
-                                                <td className="px-4 py-10 text-center text-sm text-muted-foreground" colSpan={10}>
+                                                <td className="px-4 py-10 text-center text-sm text-muted-foreground" colSpan={9}>
                                                     No expenses found.
                                                 </td>
                                             </tr>
@@ -400,6 +600,37 @@ export default function Index({
                                 </AlertDialogContent>
                             </AlertDialog>
                             <ShareExpensesDialog group={shareGroup} onClose={() => setShareGroup(null)} />
+                            <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
+                                <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+                                    <DialogHeader>
+                                        <DialogTitle>{editorExpense ? 'Edit expense' : 'Add expense'}</DialogTitle>
+                                        <DialogDescription>
+                                            {editorExpense?.expense_number || 'Record the vendor, allocation, and receipt.'}
+                                        </DialogDescription>
+                                    </DialogHeader>
+                                    {editorOpen ? (
+                                        <ExpenseForm
+                                            key={editorExpense?.id ?? 'new'}
+                                            embedded
+                                            onCancel={() => setEditorOpen(false)}
+                                            action={editorExpense ? route('admin.expenses.update', editorExpense.id) : route('admin.expenses.store')}
+                                            title={editorExpense ? 'Expense information' : 'New expense'}
+                                            description="Vendor, allocation, amount, and receipt."
+                                            expense={editorExpense}
+                                            people={editor.people}
+                                            categoryChoices={editor.categoryChoices}
+                                            groups={editor.groups}
+                                            payees={editor.payees}
+                                            paymentStatuses={editor.paymentStatuses}
+                                            paymentMethods={editor.paymentMethods}
+                                            projects={editor.projects}
+                                            approvalStatuses={editor.approvalStatuses}
+                                            ledgerMethods={editor.ledgerMethods}
+                                            allocationChoices={editor.allocationChoices}
+                                        />
+                                    ) : null}
+                                </DialogContent>
+                            </Dialog>
                             {hover
                                 ? createPortal(
                                     <div

@@ -7,6 +7,7 @@ use App\Models\Takeoff;
 use App\Models\TakeoffDocument;
 use App\Services\Documents\Drawing\DrawingDetectionService;
 use App\Services\UserActivityLogger;
+use App\Support\NdaAccess;
 use App\Support\TakeoffAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,7 +52,7 @@ class DrawingDetectionController extends Controller
             ], 404);
         }
 
-        app(UserActivityLogger::class)->logFileAccess($user, $request, 'preview', $document);
+        app(UserActivityLogger::class)->logFileAccess($user, $request, 'preview', $document, NdaAccess::fileMetadata($takeoff));
 
         return response()->json($detections->detect($path, (int) $data['page'], $data['categories']));
     }

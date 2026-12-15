@@ -27,6 +27,33 @@ class Expense extends Model
         'yearly' => 'Yearly',
     ];
 
+    public const PAYMENT_METHODS = [
+        'Corporate Card',
+        'ACH',
+        'Check',
+        'Cash',
+        'Reimbursement',
+    ];
+
+    public const APPROVAL_STATUSES = [
+        'Draft',
+        'Submitted',
+        'Approved',
+        'Rejected',
+        'Reimbursed',
+    ];
+
+    public const PAYMENT_STATUSES = [
+        'Paid',
+        'Unpaid',
+        'Scheduled',
+    ];
+
+    public const ALLOCATIONS = [
+        'Overhead',
+        'Training',
+    ];
+
     protected $fillable = [
         'user_id',
         'person_name',
@@ -44,6 +71,18 @@ class Expense extends Model
         'notes',
         'receipt_path',
         'receipt_name',
+        'expense_number',
+        'expense_date',
+        'due_date',
+        'vendor_name',
+        'payment_method',
+        'project_id',
+        'department_or_project',
+        'approval_status',
+        'payment_status',
+        'is_recurring',
+        'billing_cycle',
+        'next_billing_date',
     ];
 
     protected function casts(): array
@@ -54,7 +93,79 @@ class Expense extends Model
             'tax_amount' => 'decimal:2',
             'recurring_starts_on' => 'date',
             'recurring_ends_on' => 'date',
+            'expense_date' => 'date',
+            'due_date' => 'date',
+            'is_recurring' => 'boolean',
+            'next_billing_date' => 'date',
         ];
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    public static function nextNumber(int $year): string
+    {
+        $prefix = 'EXP-'.$year.'-';
+        $latest = static::query()
+            ->where('expense_number', 'like', $prefix.'%')
+            ->lockForUpdate()
+            ->orderByDesc('expense_number')
+            ->value('expense_number');
+        $sequence = 1;
+
+        if (is_string($latest) && preg_match('/(\d+)$/', $latest, $matches) === 1) {
+            $sequence = ((int) $matches[1]) + 1;
+        }
+
+        return $prefix.str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
+    }
+
+    public function syncLedgerState(): void
+    {
+        $paid = (float) $this->payments()->where('status', 'paid')->sum('amount');
+        $scheduled = (float) $this->payments()->where('status', 'scheduled')->sum('amount');
+        $amount = (float) $this->amount;
+        $paymentStatus = $amount > 0 && $paid + 0.009 >= $amount
+            ? 'Paid'
+            : ($scheduled > 0 ? 'Scheduled' : 'Unpaid');
+        $approval = $this->approval_status ?: 'Submitted';
+
+        if ($paymentStatus === 'Paid' && $approval === 'Submitted') {
+            $approval = 'Approved';
+        }
+
+        $this->forceFill([
+            'expense_date' => $this->spent_on,
+            'vendor_name' => $this->payee,
+            'is_recurring' => filled($this->recurring_frequency),
+            'billing_cycle' => $this->recurring_frequency,
+            'next_billing_date' => $this->nextChargeOn()?->toDateString(),
+            'payment_status' => $paymentStatus,
+            'approval_status' => $approval,
+            'due_date' => $this->due_date ?: $this->payments()->orderBy('due_on')->value('due_on') ?: $this->spent_on,
+        ])->save();
+    }
+
+    public function monthlyCommitment(): float
+    {
+        if (! $this->is_recurring && ! $this->recurring_frequency) {
+            return 0;
+        }
+
+        if ($this->nextChargeOn() === null) {
+            return 0;
+        }
+
+        $amount = (float) $this->amount;
+
+        return match ($this->billing_cycle ?: $this->recurring_frequency) {
+            'weekly' => $amount * 52 / 12,
+            'quarterly' => $amount / 3,
+            'yearly' => $amount / 12,
+            default => $amount,
+        };
     }
 
     /** The next charge date on or after today, or null when not recurring or already ended. */

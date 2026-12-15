@@ -16,6 +16,14 @@ class PrivateFileAccess
             return false;
         }
 
+        if (! NdaAccess::allows($user, $takeoff)) {
+            return false;
+        }
+
+        if (NdaAccess::covered($takeoff) && ! ClientPortalAccess::canOpen($user)) {
+            return true;
+        }
+
         if (ClientPortalAccess::canOpen($user)) {
             $project = $takeoff->relationLoaded('project') ? $takeoff->project : $takeoff->project()->first();
 

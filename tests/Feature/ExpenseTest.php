@@ -91,6 +91,7 @@ test('an expense can keep paid and future monthly payments', function () {
             'description' => 'New course',
             'category' => 'course',
             'amount' => '300.00',
+            'receipt_warning_confirmed' => 1,
             'payments' => [
                 [
                     'due_on' => '2026-10-16',
@@ -321,6 +322,7 @@ test('saving an expense tells the other signed-in devices', function () {
             'category' => 'course',
             'group_name' => 'Course in Maryland',
             'amount' => '40.00',
+            'receipt_warning_confirmed' => 1,
         ])
         ->assertRedirect(route('admin.expenses.index'));
 
@@ -349,6 +351,7 @@ test('expenses are saved and listed under a group name', function () {
                 'category' => 'course',
                 'group_name' => 'Course in Maryland',
                 'amount' => $purchase['amount'],
+                'receipt_warning_confirmed' => 1,
             ])
             ->assertRedirect(route('admin.expenses.index'));
     }
@@ -390,6 +393,7 @@ test('a super administrator emails a group of expenses and the receipts they cho
             array $bcc = [],
             string $importance = 'normal',
             array $attachments = [],
+            ?string $fromName = null,
         ): void {
             $this->sent->messages[] = compact(
                 'mailbox',
@@ -550,6 +554,7 @@ test('a recurring subscription saves its schedule and computes the next charge d
             'amount' => '29.99',
             'recurring_frequency' => 'monthly',
             'recurring_starts_on' => '2026-01-31',
+            'receipt_warning_confirmed' => 1,
         ])
         ->assertRedirect(route('admin.expenses.index'));
 
@@ -603,7 +608,69 @@ test('an unreadable receipt returns no fields and tax and address are saved', fu
     $this->actingAs(expenseAdmin())->post(route('admin.expenses.store'), [
         'spent_on' => '2026-10-30', 'payee' => 'Co', 'person_name' => 'Alex', 'description' => 'Parts',
         'category' => 'software', 'amount' => '54.21', 'tax_amount' => '4.01', 'address' => '12 Main St',
+        'receipt_warning_confirmed' => 1,
     ])->assertRedirect();
 
     expect(Expense::firstOrFail())->tax_amount->toBe('4.01')->address->toBe('12 Main St');
+});
+
+test('a ledger expense gets a number and a receipt over 25 dollars must be confirmed', function () {
+    $admin = expenseAdmin();
+    $fields = [
+        'expense_date' => '2026-12-14',
+        'vendor_name' => 'Office Depot',
+        'person_name' => 'Alex Rivera',
+        'description' => 'Printer paper',
+        'category' => 'supplies',
+        'amount' => '40.00',
+        'department_or_project' => 'Overhead',
+        'payment_method' => 'Corporate Card',
+        'approval_status' => 'Submitted',
+    ];
+
+    $this->actingAs($admin)
+        ->post(route('admin.expenses.store'), $fields)
+        ->assertSessionHasErrors('receipt');
+
+    $this->actingAs($admin)
+        ->post(route('admin.expenses.store'), $fields + ['payee' => '{{vendor}}'])
+        ->assertSessionHasErrors('payee');
+
+    $this->actingAs($admin)
+        ->post(route('admin.expenses.store'), $fields + ['receipt_warning_confirmed' => 1])
+        ->assertRedirect(route('admin.expenses.index'));
+
+    $expense = Expense::firstOrFail();
+
+    expect($expense->expense_number)->toBe('EXP-2026-0001')
+        ->and($expense->vendor_name)->toBe('Office Depot')
+        ->and($expense->payee)->toBe('Office Depot')
+        ->and($expense->expense_date->toDateString())->toBe('2026-12-14')
+        ->and($expense->department_or_project)->toBe('Overhead')
+        ->and($expense->payment_status)->toBe('Unpaid');
+
+    $this->actingAs($admin)
+        ->get(route('admin.expenses.index', ['status' => 'unpaid']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('summary.count', 1)
+            ->where('summary.outstanding', '40.00')
+            ->where('expenses.data.0.expense_number', 'EXP-2026-0001')
+        );
+
+    $this->actingAs($admin)
+        ->get(route('admin.expenses.index', ['status' => 'paid']))
+        ->assertInertia(fn (Assert $page) => $page->where('summary.count', 0));
+
+    $this->actingAs($admin)
+        ->post(route('admin.expenses.paid', $expense))
+        ->assertRedirect(route('admin.expenses.index'));
+
+    expect($expense->fresh()->payment_status)->toBe('Paid');
+
+    $csv = $this->actingAs($admin)
+        ->get(route('admin.expenses.export', ['format' => 'csv']));
+
+    $csv->assertOk();
+    expect($csv->streamedContent())->toContain('EXP-2026-0001');
 });
