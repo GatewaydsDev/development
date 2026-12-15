@@ -64,38 +64,36 @@ class EmailComposeCommand
             }
         }
 
-        if ($partyPhrase !== null && ! $context instanceof LeadAssistantContext) {
-            $leadMatches = LeadAssistantContext::matching($user, $partyPhrase);
+        $leadMatches = LeadAssistantContext::forMessage($user, $message, $partyPhrase);
 
-            if (! $project instanceof Project && $projectPhrase !== null && $leadMatches->isEmpty()) {
-                return [
-                    'reply' => $this->projectChoices($partyPhrase, collect()),
-                    'open' => null,
-                ];
-            }
+        if (! $project instanceof Project && $projectPhrase !== null && $leadMatches->isEmpty() && ! $context instanceof LeadAssistantContext) {
+            return [
+                'reply' => $this->projectChoices($partyPhrase, collect()),
+                'open' => null,
+            ];
+        }
 
-            if (! $project instanceof Project && $leadMatches->count() > 1) {
-                return [
-                    'reply' => $this->leadChoices($partyPhrase, $leadMatches),
-                    'open' => null,
-                ];
-            }
+        if ($leadMatches->count() > 1 && ($partyPhrase !== null || $this->recipient($message) !== null)) {
+            return [
+                'reply' => $this->leadChoices($partyPhrase ?? $this->recipient($message) ?? 'that name', $leadMatches),
+                'open' => null,
+            ];
+        }
 
-            $lead = $leadMatches->count() === 1 ? $leadMatches->first() : null;
+        $lead = $leadMatches->count() === 1 ? $leadMatches->first() : null;
 
-            if ($lead instanceof Lead) {
-                $sameProject = ! $project instanceof Project
-                    || $lead->project_id === null
-                    || (int) $lead->project_id === (int) $project->id;
-                $fromLead = $sameProject ? LeadAssistantContext::forLead($user, $lead) : null;
+        if ($lead instanceof Lead) {
+            $sameProject = ! $project instanceof Project
+                || $lead->project_id === null
+                || (int) $lead->project_id === (int) $project->id;
+            $fromLead = $sameProject ? LeadAssistantContext::forLead($user, $lead) : null;
 
-                if ($fromLead instanceof LeadAssistantContext) {
-                    $context = $fromLead;
-                    $linked = $lead->project;
+            if ($fromLead instanceof LeadAssistantContext) {
+                $context = $fromLead;
+                $linked = $lead->project;
 
-                    if (! $project instanceof Project && $linked instanceof Project) {
-                        $project = $linked;
-                    }
+                if (! $project instanceof Project && $linked instanceof Project) {
+                    $project = $linked;
                 }
             }
         }
@@ -144,14 +142,40 @@ class EmailComposeCommand
             $runnerUp = $ranked->get(1);
 
             if (! is_array($winner) || (is_array($runnerUp) && $runnerUp['score'] === $winner['score'])) {
+                $reply = $this->choices($templates, $ranked);
+
+                if (! $context instanceof LeadAssistantContext && ! $project instanceof Project) {
+                    $reply = 'No matching lead or prior introduction email was found. '.$reply;
+                }
+
                 return [
-                    'reply' => $this->choices($templates, $ranked),
+                    'reply' => $reply,
                     'open' => null,
                 ];
             }
 
             /** @var EmailTemplate $template */
             $template = $winner['template'];
+        }
+
+        if (
+            $template instanceof EmailTemplate
+            && $context instanceof LeadAssistantContext
+            && $context->introductionAlreadySent()
+            && ! $this->asksForFollowUp($message)
+            && $this->isIntroduction($template)
+        ) {
+            $followUp = $templates->first(fn (EmailTemplate $candidate): bool => $this->isFollowUp($candidate));
+
+            if (! $followUp instanceof EmailTemplate) {
+                return [
+                    'reply' => $context->introductionNotice().' No follow-up template is available, so nothing was opened. Nothing was sent.',
+                    'open' => null,
+                ];
+            }
+
+            $template = $followUp;
+            $switched = true;
         }
 
         $role = preg_match('/\bestimator\b/i', $message) === 1 ? 'estimator' : null;
@@ -181,6 +205,11 @@ class EmailComposeCommand
 
         if ($switched && $context instanceof LeadAssistantContext) {
             $reply = $context->introductionNotice().' Opened the “'.$template->name.'” follow-up template instead. Review it before you send.';
+        } elseif ($context instanceof LeadAssistantContext && ! $context->introductionAlreadySent()) {
+            $reply = 'No introduction email has been sent for this lead yet. ';
+            $reply .= $project instanceof Project
+                ? 'Opened the “'.$template->name.'” template for '.$project->name.' and filled it from the lead '.$context->label().'. Review it before you send.'
+                : 'Opened the “'.$template->name.'” template for '.$context->label().' and filled it from that lead. Review it before you send.';
         } elseif ($project instanceof Project && $context instanceof LeadAssistantContext) {
             $reply = 'Opened the “'.$template->name.'” template for '.$project->name.' and filled it from the lead '.$context->label().'. Review it before you send.';
         } elseif ($project instanceof Project) {
@@ -203,6 +232,16 @@ class EmailComposeCommand
             $reply .= ' The estimator on that project has no email address, so the To field is still empty.';
         } elseif ($context instanceof LeadAssistantContext && $to === null) {
             $reply .= ' This lead has no contact email saved, so the To field is still empty.';
+        }
+
+        if (! $context instanceof LeadAssistantContext && ! $project instanceof Project) {
+            $reply = 'No matching lead or prior introduction email was found. '.$reply;
+
+            if ($to === null) {
+                $reply .= ' The To recipient is still empty.';
+            }
+
+            $reply .= ' The project name and quote schedule are still open.';
         }
 
         $reply .= ' Any field still marked open needs a value before you send.';
@@ -320,12 +359,13 @@ class EmailComposeCommand
 
     private function namedParty(string $message): ?string
     {
-        if (preg_match('/\b(?:for|about|regarding)\s+([^\n,]{2,80})/iu', $message, $match) !== 1) {
+        if (preg_match('/\b(?:for|about|regarding|to)\s+([^\n,]{2,80})/iu', $message, $match) !== 1) {
             return null;
         }
 
-        $name = preg_replace('/\b(?:to|using|with|template|email|e-mail)\b.*$/iu', '', $match[1]) ?? $match[1];
-        $name = trim($name, " \t.,;:");
+        $name = preg_replace('/\b(?:using|with|template|email|e-mail)\b.*$/iu', '', $match[1]) ?? $match[1];
+        $name = preg_replace('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', ' ', $name) ?? $name;
+        $name = trim(preg_replace('/\s+/', ' ', $name) ?? $name, " \t.,;:");
         $name = preg_replace('/^(?:the|a|an)\s+/iu', '', $name) ?? $name;
         $name = trim($name);
 
@@ -371,6 +411,15 @@ class EmailComposeCommand
     private function isFollowUp(EmailTemplate $template): bool
     {
         return str_contains(mb_strtolower($template->name.' '.$template->category), 'follow');
+    }
+
+    private function isIntroduction(EmailTemplate $template): bool
+    {
+        if ($this->isFollowUp($template)) {
+            return false;
+        }
+
+        return str_contains(mb_strtolower($template->name.' '.$template->category), 'introduction');
     }
 
     private function recipient(string $message): ?string

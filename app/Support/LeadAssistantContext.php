@@ -51,6 +51,32 @@ class LeadAssistantContext
         return $project instanceof Project ? self::forProject($user, $project) : null;
     }
 
+    public static function forComposeRecipient(User $user, ?string $page): ?self
+    {
+        $query = [];
+        $rawQuery = parse_url(trim((string) $page), PHP_URL_QUERY);
+
+        if (is_string($rawQuery)) {
+            parse_str($rawQuery, $query);
+        }
+
+        $email = self::address($query['to'] ?? null);
+
+        if ($email === null) {
+            return null;
+        }
+
+        $matches = self::matchingAddress($user, $email);
+
+        if ($matches->count() !== 1) {
+            return null;
+        }
+
+        $lead = $matches->first();
+
+        return $lead instanceof Lead ? self::forLead($user, $lead) : null;
+    }
+
     /**
      * Active leads whose company, job, or contact matches the phrase.
      * A single exact name wins over a broader list.
@@ -137,6 +163,10 @@ class LeadAssistantContext
             ->first();
         $when = is_array($sent) ? trim((string) ($sent['sent_at'] ?? '')) : '';
         $recipient = is_array($sent) ? trim((string) ($sent['recipient'] ?? '')) : '';
+        $subject = collect($this->data['sent_emails'] ?? [])
+            ->filter(fn (mixed $row): bool => is_array($row) && in_array($row['template_type'] ?? '', ['Introduction email', 'Introduction Team'], true))
+            ->map(fn (array $row): string => trim((string) ($row['subject'] ?? '')))
+            ->first(fn (string $value): bool => $value !== '') ?? '';
         $notice = 'An introduction email was already sent';
 
         if ($when !== '') {
@@ -145,6 +175,10 @@ class LeadAssistantContext
 
         if ($recipient !== '') {
             $notice .= ' to '.$recipient;
+        }
+
+        if ($subject !== '') {
+            $notice .= ', subject '.$subject;
         }
 
         return $notice.'.';
@@ -199,20 +233,176 @@ class LeadAssistantContext
     }
 
     /**
+     * Leads named in an email request, by company, contact, project, or address.
+     * A single exact name match is kept on its own.
+     *
+     * @return Collection<int, Lead>
+     */
+    public static function forMessage(User $user, string $message, ?string $phrase = null): Collection
+    {
+        if (! $user->hasPermission('view-leads')) {
+            return collect();
+        }
+
+        $byPhrase = $phrase !== null && $phrase !== '' ? self::matching($user, $phrase) : collect();
+        $found = $byPhrase->count() === 1 ? $byPhrase : $byPhrase->merge(self::mentioned($user, $message));
+
+        foreach (self::addressesIn($message) as $email) {
+            $found = $found->merge(self::matchingAddress($user, $email));
+        }
+
+        return $found->unique('id')->take(8)->values();
+    }
+
+    /**
+     * @return Collection<int, Lead>
+     */
+    public static function matchingAddress(User $user, string $email): Collection
+    {
+        $email = strtolower(trim($email));
+
+        if (! $user->hasPermission('view-leads') || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return collect();
+        }
+
+        $like = '%'.str_replace(['%', '_'], '', $email).'%';
+        $ids = Lead::query()
+            ->where(function ($query) use ($email, $like): void {
+                $query->where('email_from', 'like', $like)
+                    ->orWhere('email_to', 'like', $like)
+                    ->orWhereHas('contractorContact', fn ($contact) => $contact->whereRaw('lower(email) = ?', [$email]));
+            })
+            ->pluck('id');
+        $fromHistory = UserActivity::query()
+            ->where('event_type', UserActivity::TYPE_EMAIL_SENT)
+            ->where('subject_type', (new Lead)->getMorphClass())
+            ->where('description', 'like', $like)
+            ->limit(20)
+            ->pluck('subject_id');
+        $ids = $ids->merge($fromHistory)->unique()->filter()->values();
+
+        if ($ids->isEmpty()) {
+            return collect();
+        }
+
+        $leads = Lead::query()
+            ->whereIn('id', $ids->all())
+            ->with(['project:id,uuid,name,is_nda'])
+            ->get()
+            ->filter(function (Lead $lead) use ($user): bool {
+                $project = $lead->project;
+
+                return ! $project instanceof Project || ProjectAccess::canOpen($user, $project);
+            })
+            ->values();
+        $withIntroduction = $leads->filter(fn (Lead $lead): bool => $lead->introduction_sent_at !== null);
+
+        if ($withIntroduction->isNotEmpty()) {
+            return $withIntroduction->values();
+        }
+
+        $active = $leads->filter(fn (Lead $lead): bool => $lead->status !== 'lost')->values();
+
+        return $active->isNotEmpty() ? $active : $leads;
+    }
+
+    /**
      * @return array{type: string, uuid: string}|null
      */
     private static function recordFromPage(?string $page): ?array
     {
-        $path = parse_url(trim((string) $page), PHP_URL_PATH);
+        $page = trim((string) $page);
+        $path = parse_url($page, PHP_URL_PATH);
+        $query = [];
+        $rawQuery = parse_url($page, PHP_URL_QUERY);
 
-        if (! is_string($path) || preg_match('#/(leads|projects)/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:/|$)#i', $path, $match) !== 1) {
+        if (is_string($rawQuery)) {
+            parse_str($rawQuery, $query);
+        }
+
+        if (is_string($path) && preg_match('#/(leads|projects)/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:/|$)#i', $path, $match) === 1) {
+            return [
+                'type' => strtolower($match[1]) === 'leads' ? 'lead' : 'project',
+                'uuid' => strtolower($match[2]),
+            ];
+        }
+
+        if (! is_string($path) || preg_match('#/email/?$#i', $path) !== 1) {
             return null;
         }
 
-        return [
-            'type' => strtolower($match[1]) === 'leads' ? 'lead' : 'project',
-            'uuid' => strtolower($match[2]),
-        ];
+        foreach (['lead' => 'lead', 'project' => 'project'] as $key => $type) {
+            $uuid = $query[$key] ?? null;
+
+            if (is_string($uuid) && preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $uuid) === 1) {
+                return [
+                    'type' => $type,
+                    'uuid' => strtolower($uuid),
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return Collection<int, Lead>
+     */
+    private static function mentioned(User $user, string $message): Collection
+    {
+        $words = array_flip(self::distinctiveTokens(self::normalize($message)));
+        unset($words['introduction'], $words['intro'], $words['email'], $words['emails'], $words['draft'], $words['follow'], $words['template'], $words['mailbox'], $words['send'], $words['compose'], $words['project'], $words['lead']);
+
+        if ($words === []) {
+            return collect();
+        }
+
+        return Lead::query()
+            ->where('status', '!=', 'lost')
+            ->with([
+                'contractor:id,name',
+                'contractorContact:id,name',
+                'project:id,uuid,name,is_nda',
+            ])
+            ->orderByDesc('updated_at')
+            ->get(['id', 'uuid', 'job_name', 'status', 'contractor_id', 'contractor_contact_id', 'project_id', 'updated_at'])
+            ->filter(function (Lead $lead) use ($words, $user): bool {
+                $project = $lead->project;
+
+                if ($project instanceof Project && ! ProjectAccess::canOpen($user, $project)) {
+                    return false;
+                }
+
+                foreach (self::leadNames($lead) as $name) {
+                    foreach (self::distinctiveTokens($name) as $token) {
+                        if (isset($words[$token])) {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            })
+            ->values();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function addressesIn(string $message): array
+    {
+        preg_match_all('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $message, $matches);
+        $emails = [];
+
+        foreach ($matches[0] ?? [] as $match) {
+            $email = strtolower($match);
+
+            if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $emails[] = $email;
+            }
+        }
+
+        return array_values(array_unique($emails));
     }
 
     private static function fromLead(User $user, Lead $lead): ?self
@@ -245,8 +435,26 @@ class LeadAssistantContext
             ->values()
             ->all();
 
+        $summary = [
+            'id' => (string) $lead->uuid,
+            'title' => self::plain($lead->job_name, 200),
+            'sender' => self::plain($lead->sender?->name, 200),
+            'company' => self::plain($lead->contractor?->name, 200),
+            'contact_name' => self::plain($lead->contractorContact?->name, 200),
+            'contact_email' => $contactEmail ?? '',
+            'phone' => self::plain($lead->contractorContact?->phone_number ?: $lead->arrival_phone, 80),
+            'city' => self::plain($lead->city ?: $project?->site_city, 120),
+            'state' => self::plain($project?->site_state, 40),
+            'status' => Lead::STATUSES[$lead->status] ?? (string) $lead->status,
+            'project' => trim(implode(' ', array_filter([
+                self::plain($project?->project_number, 40),
+                self::plain($project?->name, 200),
+            ]))),
+        ];
+
         return new self([
-            'lead_title' => self::plain($lead->job_name, 200),
+            'matched_leads' => [$summary],
+            'lead_title' => $summary['title'],
             'sender' => self::plain($lead->sender?->name, 200),
             'company_name' => self::plain($lead->contractor?->name, 200),
             'role' => self::plain($lead->contractorContact?->title ?: self::roleLabel($lead->contractor?->role), 120),

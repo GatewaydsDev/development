@@ -90,16 +90,18 @@ class AiAssistantService
 
         if ($leadContext === null || trim($leadContext) === '') {
             $lines[] = 'Help with how to use the workspace. Do not retrieve or invent private records, prices, file contents, or customer data.';
+            $lines[] = 'If the user asks to draft or send an email and no lead_context is present, say that no matching lead or prior introduction email was found. Then note the missing To recipient, project name, and quote schedule. Do not invent a customer, project, or sent email.';
 
             return implode(' ', $lines);
         }
 
         $lines[] = 'Help with how to use the workspace. Use only the customer facts inside <lead_context>. Do not invent prices, file contents, or facts that are not in that block.';
-        $lines[] = 'Verify the lead and its approved request items before you answer or draft a message. Approved request items are the verified scope, including quantities, dimensions, ratings, frame and door specs, hardware, and delivery deadlines.';
+        $lines[] = 'Never assume a company or project has no prior outreach or no lead record until matching leads and sent email history in lead_context have been checked.';
+        $lines[] = 'matched_leads lists the matching lead, including title, sender, company, contact, phone, city, state, status, and linked project. approved_request_items are the verified scope, including quantities, dimensions, ratings, hardware, and delivery deadlines. important_information holds saved notes such as Final bid email, along with reminders and notes. sent_emails and has_sent_introduction_email record prior outreach.';
         $lines[] = 'Do not include disapproved items unless the user asks for them. Mention items that are still pending approval.';
         $lines[] = 'Before drafting or recommending an email, read has_sent_introduction_email and sent_emails.';
-        $lines[] = 'If an introduction email was already sent, do not draft another introduction, even if the user asks for one. Say when it was sent and who received it, then draft a follow-up that refers to that email and the approved request items.';
-        $lines[] = 'If no introduction email has been sent, draft the introduction and ask for drawings, addenda, or missing contact details when those are absent.';
+        $lines[] = 'If has_sent_introduction_email is true, or sent_emails shows an introduction was already sent to that lead, contact, or company, do not draft another introduction, even if the user asks for one. Say when it was sent, who received it, and the subject when one is saved, then draft a follow-up that refers to that email, the approved request items, and any Final bid email or contact details.';
+        $lines[] = 'If no introduction email has been sent, draft the introduction and ask for drawings, addenda, opening details, or a missing recipient email when those are absent.';
         $lines[] = 'Use Important information, including a saved Final bid email, and the lead contact fields for To and Cc. If the lead has no contact email, say so before a draft.';
         $lines[] = '<lead_context>'.$this->fence($leadContext).'</lead_context>';
 

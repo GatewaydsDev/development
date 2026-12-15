@@ -99,12 +99,37 @@ function forgetAssistant(): void {
 
 function assistantPage(): string | null {
     const path = window.location.pathname;
+    const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
-    if (/\/(?:leads|projects)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/|$)/i.test(path)) {
+    if (new RegExp(`/(?:leads|projects)/${uuid}(?:/|$)`, 'i').test(path)) {
         return path;
     }
 
-    return null;
+    if (!/\/email\/?$/i.test(path)) {
+        return null;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const kept = new URLSearchParams();
+    const lead = params.get('lead') ?? '';
+    const project = params.get('project') ?? '';
+    const recipient = params.get('to') ?? '';
+
+    if (new RegExp(`^${uuid}$`, 'i').test(lead)) {
+        kept.set('lead', lead);
+    }
+
+    if (new RegExp(`^${uuid}$`, 'i').test(project)) {
+        kept.set('project', project);
+    }
+
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+        kept.set('to', recipient);
+    }
+
+    const query = kept.toString();
+
+    return query === '' ? null : `${path}?${query}`;
 }
 
 function csrfToken(): string {

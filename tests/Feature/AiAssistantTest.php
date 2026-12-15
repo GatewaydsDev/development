@@ -237,7 +237,7 @@ test('an email command opens the matching mailbox template and does not ask the 
     $response = $this->actingAs($admin)
         ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email to ada@example.com'))
         ->assertOk()
-        ->assertJsonPath('reply', 'Opened the “Client introduction” template in the mailbox and filled it in. Review it before you send. The To field uses the address from your request. Any field still marked open needs a value before you send.');
+        ->assertJsonPath('reply', 'No matching lead or prior introduction email was found. Opened the “Client introduction” template in the mailbox and filled it in. Review it before you send. The To field uses the address from your request. The project name and quote schedule are still open. Any field still marked open needs a value before you send.');
 
     $href = (string) $response->json('open.href');
 
@@ -275,7 +275,7 @@ test('an email command asks which template to open when several match', function
         ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email'))
         ->assertOk()
         ->assertJsonPath('open', null)
-        ->assertJsonPath('reply', 'More than one template could match. Tell me which to open: Office introduction, Site introduction. Nothing was sent.');
+        ->assertJsonPath('reply', 'No matching lead or prior introduction email was found. More than one template could match. Tell me which to open: Office introduction, Site introduction. Nothing was sent.');
 
     Http::assertNothingSent();
 });
@@ -538,6 +538,89 @@ test('an email for a company fills from the matching active lead', function () {
     expect($choice->json('reply'))->toContain('Beci Construction Inc')
         ->and($choice->json('reply'))->toContain('Beci Glass')
         ->and($choice->json('reply'))->toContain('active lead');
+
+    Http::assertNothingSent();
+});
+
+test('an introduction addressed to a contact checks that lead and its sent mail before the template', function () {
+    Http::fake();
+    $admin = assistantAdmin();
+    $introduction = EmailTemplate::query()->create([
+        'name' => 'Email Introduction',
+        'category' => 'Introduction Team',
+        'subject' => 'Introduction',
+        'body' => '<p>Hello</p>',
+        'is_active' => true,
+        'owner_id' => $admin->id,
+        'visibility' => 'organization',
+    ]);
+    $followUp = EmailTemplate::query()->create([
+        'name' => 'Follow up email',
+        'category' => 'Follow up email',
+        'subject' => 'Following up on {{project_line}}',
+        'body' => '<p>{{approved_request_block}}Following up.</p>',
+        'is_active' => true,
+        'owner_id' => $admin->id,
+        'visibility' => 'organization',
+    ]);
+    $contractor = Contractor::query()->create(['name' => 'Melissa Builders', 'role' => 'contractor']);
+    $contact = ContractorContact::query()->create([
+        'contractor_id' => $contractor->id,
+        'name' => 'Melissa',
+        'email' => 'melissa2573@gmail.com',
+    ]);
+    $lead = Lead::query()->create([
+        'user_id' => $admin->id,
+        'contractor_id' => $contractor->id,
+        'contractor_contact_id' => $contact->id,
+        'introduction_template_id' => $introduction->id,
+        'source' => 'email',
+        'job_name' => 'Melissa Builders',
+        'status' => 'introduction_sent',
+        'received_on' => '2026-12-10',
+        'introduction_sent_at' => '2026-12-12 15:00:00',
+    ]);
+    $lead->requestItems()->create([
+        'term' => '6 acoustic frames',
+        'status' => LeadRequestItem::APPROVED,
+        'position' => 1,
+        'group_label' => 'Frames',
+        'excerpt' => '6 acoustic frames',
+    ]);
+
+    $response = $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email to melissa2573@gmail.com'))
+        ->assertOk();
+    $href = (string) $response->json('open.href');
+
+    expect($href)->toContain('template='.$followUp->uuid)
+        ->and($href)->toContain('lead='.$lead->uuid)
+        ->and($href)->not->toContain('template='.$introduction->uuid)
+        ->and($response->json('reply'))->toContain('already sent')
+        ->and($response->json('reply'))->toContain('melissa2573@gmail.com')
+        ->and($response->json('reply'))->toContain('Follow up email');
+
+    $onCompose = $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), [
+            'messages' => [['role' => 'user', 'content' => 'Draft an introduction email']],
+            'context' => ['page' => route('mailbox.index', ['compose' => 1, 'lead' => $lead->uuid], false)],
+        ])
+        ->assertOk();
+
+    expect((string) $onCompose->json('open.href'))->toContain('template='.$followUp->uuid)
+        ->and((string) $onCompose->json('open.href'))->not->toContain('template='.$introduction->uuid)
+        ->and($onCompose->json('reply'))->toContain('already sent');
+
+    $onRecipient = $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), [
+            'messages' => [['role' => 'user', 'content' => 'Draft an introduction email']],
+            'context' => ['page' => route('mailbox.index', ['compose' => 1, 'to' => 'melissa2573@gmail.com'], false)],
+        ])
+        ->assertOk();
+
+    expect((string) $onRecipient->json('open.href'))->toContain('template='.$followUp->uuid)
+        ->and((string) $onRecipient->json('open.href'))->not->toContain('template='.$introduction->uuid)
+        ->and($onRecipient->json('reply'))->toContain('already sent');
 
     Http::assertNothingSent();
 });

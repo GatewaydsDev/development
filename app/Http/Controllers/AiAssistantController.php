@@ -74,7 +74,8 @@ class AiAssistantController extends Controller
             }
         }
 
-        $leadContext = LeadAssistantContext::forPage($user, $validated['context']['page'] ?? null);
+        $page = $validated['context']['page'] ?? null;
+        $leadContext = LeadAssistantContext::forPage($user, $page) ?? LeadAssistantContext::forComposeRecipient($user, $page);
         $compose = app(EmailComposeCommand::class)->match($user, $latest['content'], $leadContext);
 
         if ($compose !== null) {
