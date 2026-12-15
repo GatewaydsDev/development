@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\AiDraftException;
 use App\Models\User;
 use App\Services\AiAssistantService;
+use App\Services\EmailComposeCommand;
 use App\Services\QuickSearchGuide;
 use App\Services\UserActivityLogger;
 use App\Support\AiSecretScanner;
@@ -68,6 +69,17 @@ class AiAssistantController extends Controller
                     'message' => 'Remove passwords, keys, or government identifiers before sending.',
                 ], 422);
             }
+        }
+
+        $compose = app(EmailComposeCommand::class)->match($user, $latest['content']);
+
+        if ($compose !== null) {
+            $this->audit($audit, $user, $request, false, null, $characters, count($turns), null, null, 'compose');
+
+            return response()->json([
+                'reply' => $compose['reply'],
+                'open' => $compose['open'],
+            ]);
         }
 
         try {

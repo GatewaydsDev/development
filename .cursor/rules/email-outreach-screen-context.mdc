@@ -7,7 +7,7 @@ alwaysApply: true
 
 When the user asks to draft, create, review, reply to, or send an email (client introductions, bid follow-ups, quote requests, or template-based outreach):
 
-1. Inspect the visible Gateway screen first: the open email thread, compose form, selected template, or bid/project record. Use the recipient, subject, contact names, and project details shown there.
+1. Inspect the visible Gateway screen first: the open email thread, compose form, selected template, or bid/project record. Use the recipient, subject, contact names, and project details shown there. When the user asks the assistant to prepare an email, open the mailbox, search the saved templates, and fill the matching template into the compose form. Do not leave a newly written letter as the only result.
 2. Draft and send are separate. Show the draft for review. Send only after the user explicitly confirms.
 3. Leave raw passwords, API keys, private tokens, and unapproved PII or CUI out of the draft. Before sending, flag suspicious external links, unexpected wire or payment changes, and sender or recipient domains that do not match.
 4. If the screen is missing or incomplete, name the missing details and ask the user to confirm them. Do not invent a recipient, subject, or project.

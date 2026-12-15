@@ -1,6 +1,10 @@
 <?php
 
+use App\Models\ContactDirectory\EmailTemplate;
+use App\Models\Project;
 use App\Models\User;
+use App\Services\ContactDirectory\EmailTemplateRenderer;
+use App\Support\ProjectEmailContext;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
 use Illuminate\Support\Facades\Http;
@@ -208,4 +212,133 @@ test('a visitor cannot use the assistant', function () {
 test('a guest cannot use the assistant', function () {
     $this->postJson(route('ai-assistant.chat'), assistantPayload('Where are expenses?'))
         ->assertUnauthorized();
+});
+
+test('an email command opens the matching mailbox template and does not ask the model', function () {
+    Http::fake();
+    $admin = assistantAdmin();
+    $template = EmailTemplate::query()->create([
+        'name' => 'Client introduction',
+        'category' => 'introduction',
+        'subject' => 'Introduction from the team',
+        'body' => '<p>Private hinge note that must stay in the template.</p>',
+        'is_active' => true,
+        'owner_id' => $admin->id,
+        'visibility' => 'organization',
+    ]);
+
+    $response = $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email to ada@example.com'))
+        ->assertOk()
+        ->assertJsonPath('reply', 'Opened the “Client introduction” template in the mailbox and filled it in. Review it before you send. The To field uses the address from your request. Any field still marked open needs a value before you send.');
+
+    $href = (string) $response->json('open.href');
+
+    expect($href)->toStartWith('/email')
+        ->and($href)->toContain('compose=1')
+        ->and($href)->toContain('template='.$template->uuid)
+        ->and($href)->toContain('to=ada%40example.com')
+        ->and($href)->not->toContain('Private hinge');
+
+    Http::assertNothingSent();
+
+    $stored = json_encode(UserActivity::query()->where('user_id', $admin->id)->latest('id')->first()?->getAttributes());
+
+    expect($stored)->not->toContain('Private hinge')
+        ->and($stored)->not->toContain('ada@example.com');
+});
+
+test('an email command asks which template to open when several match', function () {
+    Http::fake();
+    $admin = assistantAdmin();
+
+    foreach (['Site introduction', 'Office introduction'] as $name) {
+        EmailTemplate::query()->create([
+            'name' => $name,
+            'category' => 'introduction',
+            'subject' => $name,
+            'body' => '<p>Hello</p>',
+            'is_active' => true,
+            'owner_id' => $admin->id,
+            'visibility' => 'organization',
+        ]);
+    }
+
+    $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email'))
+        ->assertOk()
+        ->assertJsonPath('open', null)
+        ->assertJsonPath('reply', 'More than one template could match. Tell me which to open: Office introduction, Site introduction. Nothing was sent.');
+
+    Http::assertNothingSent();
+});
+
+test('an email command does not open the mailbox without mailbox access', function () {
+    Http::fake();
+    $employee = User::factory()->create([
+        'level_id' => UserLevel::firstOrCreate(['name' => UserLevel::EMPLOYEE])->id,
+        'role' => 'employee',
+        'permission_overrides' => ['view-mailbox' => false],
+    ]);
+
+    $this->actingAs($employee)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email'))
+        ->assertOk()
+        ->assertJsonPath('open', null)
+        ->assertJsonPath('reply', 'The mailbox is not available for this account, so a template was not opened.');
+
+    Http::assertNothingSent();
+});
+
+test('an email for a named project fills the template and asks when several projects match', function () {
+    Http::fake();
+    $admin = assistantAdmin();
+    $harbor = Project::query()->create([
+        'name' => 'Harbor lab',
+        'site_city' => 'Newark',
+        'site_state' => 'NJ',
+    ]);
+    Project::query()->create(['name' => 'Harbor annex']);
+    $template = EmailTemplate::query()->create([
+        'name' => 'Client introduction',
+        'category' => 'introduction',
+        'subject' => 'Pricing for {{project_line}}',
+        'body' => '<p>{{greeting}} {{referral_sentence}}We supply {{project_line}}. {{scope_type}} by {{pricing_return_date}}. {{sender_name}} {{sender_phone}} {{sender_email}}</p><p>{{custom_note}}</p>',
+        'is_active' => true,
+        'owner_id' => $admin->id,
+        'visibility' => 'organization',
+    ]);
+
+    $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email for project Harbor'))
+        ->assertOk()
+        ->assertJsonPath('open', null);
+
+    $response = $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Draft an introduction email for project Harbor lab'))
+        ->assertOk();
+
+    $href = (string) $response->json('open.href');
+
+    expect($href)->toContain('template='.$template->uuid)
+        ->and($href)->toContain('project='.$harbor->uuid)
+        ->and($response->json('reply'))->toContain('Harbor lab');
+
+    $filled = app(EmailTemplateRenderer::class)->availableFor(
+        $admin,
+        app(ProjectEmailContext::class)->values($admin, $harbor->fresh()),
+        $template->uuid,
+    )[0];
+
+    expect($filled['subject'])->toContain('Harbor lab')
+        ->and($filled['subject'])->not->toContain('{{')
+        ->and($filled['body'])->toContain('Hi there,')
+        ->and($filled['body'])->toContain('Harbor lab')
+        ->and($filled['body'])->toContain('We supply')
+        ->and($filled['body'])->not->toContain('{{project_line}}')
+        ->and($filled['body'])->not->toContain('{{greeting}}')
+        ->and($filled['body'])->not->toContain('{{referral_sentence}}')
+        ->and($filled['unresolved'])->toContain('custom_note');
+
+    Http::assertNothingSent();
 });

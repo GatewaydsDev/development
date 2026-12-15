@@ -572,6 +572,7 @@ export default function Index({
             bcc: '',
             subject: composeTemplate?.subject ?? '',
             body: composeTemplate?.body ?? '',
+            ...(composeTemplate ? { templateUuid: composeTemplate.uuid } : {}),
         };
     });
     const [draftKey, setDraftKey] = useState(0);
@@ -651,6 +652,7 @@ export default function Index({
             bcc: '',
             subject: template?.subject ?? '',
             body: template?.body ?? '',
+            ...(template ? { templateUuid: template.uuid } : {}),
         });
         setDraftKey((key) => key + 1);
     }, [composeRequested, emailTemplates]);

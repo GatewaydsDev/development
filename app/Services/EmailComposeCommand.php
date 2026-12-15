@@ -1,0 +1,239 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ContactDirectory\EmailTemplate;
+use App\Models\Project;
+use App\Models\User;
+use App\Support\ProjectAccess;
+use App\Support\ProjectEmailContext;
+use Illuminate\Support\Collection;
+
+class EmailComposeCommand
+{
+    /**
+     * Open a saved mailbox template when the user asks for an email.
+     * Returns null when the message is not an email command.
+     *
+     * @return array{reply: string, open: array{href: string}|null}|null
+     */
+    public function match(User $user, string $message): ?array
+    {
+        if (! $this->isEmailCommand($message)) {
+            return null;
+        }
+
+        if (! $user->hasPermission('view-mailbox')) {
+            return [
+                'reply' => 'The mailbox is not available for this account, so a template was not opened.',
+                'open' => null,
+            ];
+        }
+
+        $projectPhrase = $this->namedProject($message);
+        $project = null;
+
+        if ($projectPhrase !== null) {
+            if (! ProjectAccess::canView($user)) {
+                return [
+                    'reply' => 'That project could not be opened from this account. Nothing was sent.',
+                    'open' => null,
+                ];
+            }
+
+            $matches = app(ProjectEmailContext::class)->matches($user, $projectPhrase);
+
+            if ($matches->count() !== 1) {
+                return [
+                    'reply' => $this->projectChoices($projectPhrase, $matches),
+                    'open' => null,
+                ];
+            }
+
+            $project = $matches->first();
+        }
+
+        $templates = EmailTemplate::query()
+            ->availableTo($user)
+            ->where(function ($query) use ($user): void {
+                $query->whereIn('visibility', ['organization', 'contact_email'])
+                    ->orWhere('owner_id', $user->id);
+            })
+            ->orderBy('name')
+            ->get(['uuid', 'name', 'category', 'subject']);
+
+        $words = $this->searchWords($message);
+        $ranked = $templates
+            ->map(fn (EmailTemplate $template): array => [
+                'template' => $template,
+                'score' => $this->score($template, $message, $words),
+            ])
+            ->filter(fn (array $row): bool => $row['score'] > 0)
+            ->sortBy([
+                fn (array $row): int => -$row['score'],
+                fn (array $row): string => $row['template']->name,
+            ])
+            ->values();
+
+        $winner = $ranked->first();
+        $runnerUp = $ranked->get(1);
+
+        if (! is_array($winner) || (is_array($runnerUp) && $runnerUp['score'] === $winner['score'])) {
+            return [
+                'reply' => $this->choices($templates, $ranked),
+                'open' => null,
+            ];
+        }
+
+        /** @var EmailTemplate $template */
+        $template = $winner['template'];
+        $role = preg_match('/\bestimator\b/i', $message) === 1 ? 'estimator' : null;
+        $to = $this->recipient($message);
+
+        if ($to === null && $project instanceof Project && $role !== null) {
+            $to = app(ProjectEmailContext::class)->recipientEmail($project, $role);
+        }
+
+        $href = route('mailbox.index', array_filter([
+            'compose' => 1,
+            'template' => $template->uuid,
+            'to' => $to,
+            'project' => $project?->uuid,
+        ]), false);
+
+        $reply = $project instanceof Project
+            ? 'Opened the “'.$template->name.'” template for '.$project->name.' and filled it from that project. Review it before you send.'
+            : 'Opened the “'.$template->name.'” template in the mailbox and filled it in. Review it before you send.';
+
+        if ($to !== null && $this->recipient($message) !== null) {
+            $reply .= ' The To field uses the address from your request.';
+        } elseif ($to !== null && $role === 'estimator') {
+            $reply .= ' The To field uses the estimator on that project.';
+        } elseif ($role === 'estimator') {
+            $reply .= ' The estimator on that project has no email address, so the To field is still empty.';
+        }
+
+        $reply .= ' Any field still marked open needs a value before you send.';
+
+        return [
+            'reply' => $reply,
+            'open' => ['href' => $href],
+        ];
+    }
+
+    private function isEmailCommand(string $message): bool
+    {
+        $text = mb_strtolower($message);
+        $mentionsMail = preg_match('/\b(e-?mails?|mailbox|inbox|outreach)\b/u', $text) === 1;
+        $mentionsTemplate = preg_match('/\btemplates?\b/u', $text) === 1;
+        $action = preg_match('/\b(draft|write|compose|prepare|create|open|reply|fill|use|send)\b/u', $text) === 1;
+        $kind = preg_match('/\b(introduction|intro|follow-?up|quote request|request for quote|rfq|bid follow-?up)\b/u', $text) === 1;
+
+        if ($kind && ($mentionsMail || $action || $mentionsTemplate)) {
+            return true;
+        }
+
+        return $mentionsMail && ($action || $mentionsTemplate);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function searchWords(string $message): array
+    {
+        $stop = [
+            'a', 'an', 'the', 'to', 'for', 'me', 'my', 'our', 'and', 'or', 'of', 'with', 'please',
+            'email', 'emails', 'e-mail', 'mailbox', 'inbox', 'outreach', 'template', 'templates',
+            'draft', 'write', 'compose', 'prepare', 'create', 'open', 'reply', 'fill', 'use', 'send',
+            'out', 'information', 'using', 'from', 'this', 'that', 'saved', 'project', 'job',
+        ];
+        $words = preg_split('/[^a-z0-9]+/i', mb_strtolower($message)) ?: [];
+
+        return array_values(array_unique(array_filter(
+            $words,
+            fn (string $word): bool => strlen($word) >= 3 && ! in_array($word, $stop, true),
+        )));
+    }
+
+    /**
+     * @param  list<string>  $words
+     */
+    private function score(EmailTemplate $template, string $message, array $words): int
+    {
+        $name = mb_strtolower($template->name);
+        $score = str_contains(mb_strtolower($message), $name) ? 12 : 0;
+
+        foreach ([
+            $name => 3,
+            mb_strtolower((string) $template->category) => 2,
+            mb_strtolower($template->subject) => 1,
+        ] as $haystack => $weight) {
+            foreach ($words as $word) {
+                if (str_contains($haystack, $word)) {
+                    $score += $weight * (strlen($word) >= 6 ? 2 : 1);
+                }
+            }
+        }
+
+        return $score;
+    }
+
+    /**
+     * @param  Collection<int, EmailTemplate>  $templates
+     * @param  Collection<int, array{template: EmailTemplate, score: int}>  $ranked
+     */
+    private function choices(Collection $templates, Collection $ranked): string
+    {
+        $names = ($ranked->isNotEmpty() ? $ranked->pluck('template') : $templates)
+            ->take(8)
+            ->map(fn (EmailTemplate $template): string => $template->name)
+            ->all();
+
+        if ($names === []) {
+            return 'No saved email templates are available. Create one, then ask again. Nothing was sent.';
+        }
+
+        return 'More than one template could match. Tell me which to open: '.implode(', ', $names).'. Nothing was sent.';
+    }
+
+    private function namedProject(string $message): ?string
+    {
+        if (preg_match('/\b(?:project|job)\s+([^\n,]{2,80})/iu', $message, $match) !== 1) {
+            return null;
+        }
+
+        $name = preg_replace('/\b(?:to|using|with|template|email|e-mail)\b.*$/iu', '', $match[1]) ?? $match[1];
+        $name = trim($name, " \t.,;:");
+
+        return $name !== '' ? $name : null;
+    }
+
+    /**
+     * @param  Collection<int, Project>  $projects
+     */
+    private function projectChoices(string $phrase, Collection $projects): string
+    {
+        $phrase = mb_substr(trim($phrase), 0, 80);
+
+        if ($projects->isEmpty()) {
+            return 'No project matched “'.$phrase.'”. Say the project name or number, then ask again. Nothing was sent.';
+        }
+
+        $names = $projects
+            ->map(fn (Project $project): string => $project->name.' ('.$project->project_number.')')
+            ->implode(', ');
+
+        return 'More than one project matches “'.$phrase.'”. Tell me which to use: '.$names.'. Nothing was sent.';
+    }
+
+    private function recipient(string $message): ?string
+    {
+        if (preg_match('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $message, $match) !== 1) {
+            return null;
+        }
+
+        $email = strtolower($match[0]);
+
+        return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null;
+    }
+}

@@ -4,8 +4,11 @@ import {
     applyLayout,
     buildLayout,
     emptyStationery,
+    hasTemplateLayout,
+    layoutForTemplate,
     placeReplySignature,
     signatureHtml,
+    templateDocument,
     withoutStationery,
     type MailLayoutId,
     type MailStationeryData,
@@ -71,6 +74,7 @@ export type SavedRecipient = {
 export type ComposeDraft = {
     id?: string;
     saved?: boolean;
+    templateUuid?: string;
     to: string;
     cc: string;
     bcc: string;
@@ -698,13 +702,22 @@ export default function ComposeMail({
 }: ComposeMailProps) {
     const { t } = useTranslation('mail');
     const fileRef = useRef<HTMLInputElement>(null);
-    const initialBody = draft?.saved
-        ? (draft.body ?? '')
-        : draft
-          ? placeReplySignature(draft.body ?? '', signatureHtml(stationery, 'reply'))
-          : buildLayout('letter', stationery);
+    const openedTemplate = emailTemplates.find((template) => template.uuid === draft?.templateUuid);
+    const openedLayout = openedTemplate ? layoutForTemplate(openedTemplate) : null;
+    const openedDocument = openedTemplate && hasTemplateLayout(openedTemplate.body) ? openedTemplate.body : null;
+    const initialBody = openedDocument
+        ? openedDocument
+        : openedTemplate && openedLayout
+          ? buildLayout(openedLayout, stationery, openedTemplate.body)
+          : draft?.saved
+            ? (draft.body ?? '')
+            : draft
+              ? placeReplySignature(draft.body ?? '', signatureHtml(stationery, 'reply'))
+              : buildLayout('letter', stationery);
+    const layoutLock = useRef(openedDocument);
+    const [templatePreview, setTemplatePreview] = useState<string | null>(openedDocument);
     const [showCc, setShowCc] = useState(Boolean(draft?.cc));
-    const [selectedLayout, setSelectedLayout] = useState<MailLayoutId | null>(draft ? null : 'letter');
+    const [selectedLayout, setSelectedLayout] = useState<MailLayoutId | null>(openedLayout ?? (draft ? null : 'letter'));
     const [composeStationery, setComposeStationery] = useState(stationery);
     const [includeHeader, setIncludeHeader] = useState(stationery.header.trim() !== '');
     const [selectedSignatureId, setSelectedSignatureId] = useState<string | null>(
@@ -752,7 +765,7 @@ export default function ComposeMail({
             LinkExtension.configure({ openOnClick: false }),
             Placeholder.configure({ placeholder: t('writeMessage') }),
         ],
-        content: initialBody,
+        content: openedDocument ? '<p></p>' : initialBody,
         immediatelyRender: false,
         editorProps: {
             attributes: {
@@ -784,6 +797,10 @@ export default function ComposeMail({
             },
         },
         onUpdate: ({ editor: current }) => {
+            if (layoutLock.current) {
+                return;
+            }
+
             form.setData('body', current.getHTML());
         },
     });
@@ -902,11 +919,13 @@ export default function ComposeMail({
     const submit = (event: FormEvent) => {
         event.preventDefault();
 
-        if (!editor || shrinkingImages) {
+        const body = templatePreview ?? editor?.getHTML() ?? '';
+
+        if ((!editor && !templatePreview) || shrinkingImages) {
             return;
         }
 
-        if ([...composedMessageText(editor.getHTML())].length < 8) {
+        if ([...composedMessageText(body)].length < 8) {
             form.setError('body', t('messageRequired'));
 
             return;
@@ -914,7 +933,7 @@ export default function ComposeMail({
 
         form.transform((data) => ({
             ...data,
-            body: editor.getHTML(),
+            body,
             save_recipients: data.save_recipients ? 1 : 0,
             attachments: attachedFiles.length > 0 ? attachedFiles : undefined,
         }));
@@ -926,13 +945,15 @@ export default function ComposeMail({
     };
 
     const saveDraft = () => {
-        if (!editor || form.processing || shrinkingImages) {
+        const body = templatePreview ?? editor?.getHTML() ?? '';
+
+        if ((!editor && !templatePreview) || form.processing || shrinkingImages) {
             return;
         }
 
         form.transform((data) => ({
             ...data,
-            body: editor.getHTML(),
+            body,
             draft_id: data.draft_id || undefined,
             attachments: attachedFiles.length > 0 ? attachedFiles : undefined,
         }));
@@ -1043,6 +1064,8 @@ export default function ComposeMail({
     };
 
     const chooseLayout = (layout: MailLayoutId) => {
+        layoutLock.current = null;
+        setTemplatePreview(null);
         const current = editor?.getHTML() ?? '';
         const activeStationery = selectedStationery();
         const html = selectedLayout === null
@@ -1056,13 +1079,25 @@ export default function ComposeMail({
     };
 
     const chooseTemplate = (template: MailTemplateOption) => {
+        const layout = layoutForTemplate(template);
+        setSelectedLayout(layout);
+
+        if (hasTemplateLayout(template.body)) {
+            layoutLock.current = template.body;
+            setTemplatePreview(template.body);
+            form.setData((data) => ({ ...data, subject: template.subject, body: template.body }));
+
+            return;
+        }
+
+        layoutLock.current = null;
+        setTemplatePreview(null);
         const activeStationery = selectedStationery();
-        const html = buildLayout('letter', activeStationery, template.body);
+        const html = buildLayout(layout, activeStationery, template.body);
         editor?.commands.setContent(html);
         const normalized = editor?.getHTML() ?? html;
-        layoutSnapshot.current = buildLayout('letter', activeStationery);
+        layoutSnapshot.current = buildLayout(layout, activeStationery);
         form.setData((data) => ({ ...data, subject: template.subject, body: normalized }));
-        setSelectedLayout('letter');
     };
 
     const layouts: Array<{ id: MailLayoutId; title: string; detail: string }> = [
@@ -1774,7 +1809,21 @@ export default function ComposeMail({
                 </div>
             ) : null}
 
-            {draft || selectedLayout ? <EditorContent editor={editor} /> : null}
+            {(openedTemplate?.unresolved.length ?? 0) > 0 ? (
+                <p role="status" className="border-b border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                    Still open: {openedTemplate?.unresolved.join(', ')}. Fill these in before you send.
+                </p>
+            ) : null}
+            {templatePreview ? (
+                <iframe
+                    title={openedTemplate?.name ?? 'Email template'}
+                    sandbox="allow-same-origin"
+                    srcDoc={templateDocument(templatePreview)}
+                    className="min-h-96 w-full border-0 bg-white"
+                />
+            ) : draft || selectedLayout ? (
+                <EditorContent editor={editor} />
+            ) : null}
             <InputError message={form.errors.body} className="px-3" />
 
             <details className="border-t border-border px-3 py-3">

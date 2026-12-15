@@ -154,7 +154,11 @@ export default function AiAssistant() {
                     })),
                 }),
             });
-            const payload = (await response.json().catch(() => null)) as { reply?: string; message?: string } | null;
+            const payload = (await response.json().catch(() => null)) as {
+                reply?: string;
+                message?: string;
+                open?: { href?: string } | null;
+            } | null;
 
             if (response.status === 422) {
                 setMessages((current) => current.filter((message) => message.content !== content));
@@ -175,6 +179,13 @@ export default function AiAssistant() {
                 ...current,
                 { id: nextId.current, role: 'assistant', content: payload.reply ?? '' },
             ]);
+
+            const href = payload.open?.href ?? '';
+
+            if (href.startsWith('/') && !href.startsWith('//')) {
+                setOpen(false);
+                router.visit(href);
+            }
         } catch {
             setError('The assistant could not be reached.');
         } finally {
@@ -253,7 +264,7 @@ export default function AiAssistant() {
             <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-3 sm:px-4" aria-live="polite">
                 {messages.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        Ask how to use the workspace. Answers stay in this browser until you clear the chat or sign out.
+                        Ask how to use the workspace, or ask it to draft an email from a saved template. The mailbox opens for review, and nothing is sent until you send it.
                     </p>
                 ) : null}
                 {messages.map((message) => (

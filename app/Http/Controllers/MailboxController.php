@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\MicrosoftGraphException;
 use App\Models\Lead;
 use App\Models\MailSavedRecipient;
+use App\Models\Project;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
@@ -14,6 +15,8 @@ use App\Services\MicrosoftGraphMailService;
 use App\Services\MicrosoftGraphPageCursor;
 use App\Support\EmailPlainText;
 use App\Support\MailAuthentication;
+use App\Support\ProjectAccess;
+use App\Support\ProjectEmailContext;
 use App\Support\MailboxComposition;
 use App\Support\MailStationery;
 use Illuminate\Http\JsonResponse;
@@ -713,12 +716,34 @@ class MailboxController extends Controller
             'lead_job_name' => $job,
             'lead_city' => $city,
             'lead_email' => (string) ($lead->contractorContact?->email ?? ''),
+            'contact_first_name' => trim(explode(' ', $contact)[0] ?? ''),
+            'contact_email' => (string) ($lead->contractorContact?->email ?? ''),
             'recipient_name' => $contact,
             'job_name' => $job,
             'project_name' => (string) ($project?->name ?? $job),
             'project_number' => (string) ($project?->project_number ?? ''),
             'project_address' => $address !== '' ? $address : $city,
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function projectContext(User $user): array
+    {
+        $uuid = request()->query('project');
+
+        if (! is_string($uuid) || $uuid === '' || ! ProjectAccess::canView($user)) {
+            return [];
+        }
+
+        $project = Project::query()->where('uuid', $uuid)->first();
+
+        if (! $project instanceof Project || ! ProjectAccess::canOpen($user, $project)) {
+            return [];
+        }
+
+        return app(ProjectEmailContext::class)->values($user, $project);
     }
 
     /**
@@ -759,7 +784,7 @@ class MailboxController extends Controller
             'emailTemplates' => $user
                 ? app(EmailTemplateRenderer::class)->availableFor(
                     $user,
-                    $this->leadContext($user),
+                    array_merge($this->projectContext($user), $this->leadContext($user)),
                     is_string(request()->query('template')) ? request()->query('template') : null,
                 )
                 : [],

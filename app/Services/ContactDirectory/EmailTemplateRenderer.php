@@ -191,21 +191,75 @@ class EmailTemplateRenderer
             }
         }
 
+        $letter = IntroductionEmailLayout::tokens([
+            'recipient_first_name' => $values['contact_first_name'] ?? null,
+            'recipient_email' => $values['contact_email'] ?? $values['lead_email'] ?? null,
+            'referrer_name' => $values['referrer_name'] ?? $values['referral_source'] ?? null,
+            'project_name' => $values['project_name'] ?? $values['job_name'] ?? null,
+            'project_number' => $values['project_number'] ?? null,
+            'location' => $values['project_address'] ?? $values['project_location'] ?? $values['lead_city'] ?? null,
+            'scope_type' => $values['scope_type'] ?? null,
+            'pricing_return_date' => $values['pricing_return_date'] ?? $values['response_due_date'] ?? null,
+            'sender_name' => $values['current_user_name'] ?? null,
+            'sender_phone' => $values['user_phone'] ?? null,
+            'sender_email' => $values['user_email'] ?? null,
+            'company_name' => $values['company_name'] ?? null,
+        ]);
+
         return $templates
-            ->map(function (EmailTemplate $template) use ($values): array {
+            ->map(function (EmailTemplate $template) use ($values, $letter): array {
                 $rendered = $this->render($template, $values);
-                $body = IntroductionEmailLayout::withoutIntroductionSentPlaceholder($this->toHtml($rendered['body']));
+                $subject = $this->swapTokens($rendered['subject'], $letter, false);
+                $body = IntroductionEmailLayout::finish(
+                    $this->swapTokens($this->toHtml($rendered['body']), $letter, true),
+                    $letter['referrer_name'],
+                );
+                $subject = IntroductionEmailLayout::finish($subject, $letter['referrer_name']);
+                $unresolved = array_values(array_unique([
+                    ...$rendered['unresolved'],
+                    ...$this->leftoverPlaceholders($subject."\n".$body),
+                    ...$this->rawTokens($subject."\n".$body),
+                ]));
 
                 return [
                     'uuid' => $template->uuid,
                     'name' => $template->name,
                     'category' => $template->category,
-                    'subject' => $rendered['subject'],
+                    'subject' => $subject,
                     'body' => $body,
-                    'unresolved' => $rendered['unresolved'],
+                    'unresolved' => $unresolved,
                 ];
             })
             ->all();
+    }
+
+    /**
+     * @param  array<string, string>  $tokens
+     */
+    private function swapTokens(string $text, array $tokens, bool $escape): string
+    {
+        return preg_replace_callback('/\{\{\s*([a-z0-9_]+)\s*\}\}/i', function (array $match) use ($tokens, $escape): string {
+            $key = strtolower($match[1]);
+
+            if (! array_key_exists($key, $tokens)) {
+                return $match[0];
+            }
+
+            return $escape ? e($tokens[$key]) : $tokens[$key];
+        }, $text) ?? $text;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function rawTokens(string $text): array
+    {
+        preg_match_all('/\{\{\s*([a-z0-9_]+)\s*\}\}/i', $text, $matches);
+
+        return array_values(array_unique(array_map(
+            fn (string $token): string => strtolower($token),
+            $matches[1] ?? [],
+        )));
     }
 
     /**
