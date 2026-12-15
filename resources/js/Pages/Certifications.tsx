@@ -83,7 +83,7 @@ export default function Certifications() {
 
             <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 sm:pb-16 lg:px-8 lg:pb-24">
                 <div className="overflow-hidden rounded-3xl border border-emerald-400/20 bg-emerald-400 text-zinc-950">
-                    <div className="grid gap-6 p-5 sm:gap-8 sm:p-8 md:grid-cols-[1fr_auto] md:items-center lg:p-10">
+                    <div className="grid gap-6 p-5 sm:gap-8 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start lg:p-10">
                         <div>
                             <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-zinc-950/10">
                                 <DoorOpenIcon className="size-5" />

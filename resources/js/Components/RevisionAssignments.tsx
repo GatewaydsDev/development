@@ -306,7 +306,7 @@ export function RevisionAssignmentsMenu({ className }: { className?: string }) {
                 <button
                     type="button"
                     className={cn(
-                        'relative inline-flex size-9 items-center justify-center rounded-md border bg-background transition hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background',
+                        'relative inline-flex size-11 items-center justify-center rounded-md border bg-background transition hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background lg:size-9',
                         hasPending
                             ? 'border-destructive/50 text-destructive shadow-sm shadow-destructive/20'
                             : 'border-border text-muted-foreground',

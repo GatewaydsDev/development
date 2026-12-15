@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Bid;
 use App\Models\ContactDirectory\ContactDirectoryContact;
+use App\Models\Expense;
 use App\Models\Product;
 use App\Models\Project;
 use App\Models\Quotation;
@@ -28,6 +29,7 @@ class QuickSearch
         'supplier_quotations' => 'Supplier quotes',
         'products' => 'Products',
         'bids' => 'Bids',
+        'expenses' => 'Expenses',
     ];
 
     /**
@@ -40,6 +42,10 @@ class QuickSearch
         if (Gate::forUser($user)->allows('view-contacts-directory')) {
             $types[] = 'suppliers';
             $types[] = 'contacts';
+        }
+
+        if ($user->hasPermission('manage-expenses')) {
+            $types[] = 'expenses';
         }
 
         if (ProjectAccess::canView($user)) {
@@ -70,6 +76,37 @@ class QuickSearch
     }
 
     /**
+     * @return list<array{id: string, label: string, results: list<array{title: string, detail: string, href: string}>}>
+     */
+    public static function searchAll(User $user, string $query): array
+    {
+        $term = trim($query);
+
+        if (mb_strlen($term) < 2) {
+            return [];
+        }
+
+        $like = '%'.addcslashes($term, '%_\\').'%';
+        $groups = [];
+
+        foreach (self::allowed($user) as $type) {
+            $results = self::rows($user, $type, $like, 5);
+
+            if ($results === []) {
+                continue;
+            }
+
+            $groups[] = [
+                'id' => $type,
+                'label' => self::TYPES[$type],
+                'results' => $results,
+            ];
+        }
+
+        return $groups;
+    }
+
+    /**
      * @return list<array{title: string, detail: string, href: string}>
      */
     public static function search(User $user, string $type, string $query): array
@@ -84,19 +121,30 @@ class QuickSearch
 
         $like = '%'.addcslashes($term, '%_\\').'%';
 
-        if (self::viewReady()) {
+        $protected = in_array($type, ['projects', 'takeoffs', 'quotations', 'supplier_quotations', 'bids'], true);
+
+        if ($type !== 'expenses' && self::viewReady() && ($user->isSuperAdmin() || ! $protected)) {
             return self::fromView($type, $like);
         }
 
+        return self::rows($user, $type, $like, 12);
+    }
+
+    /**
+     * @return list<array{title: string, detail: string, href: string}>
+     */
+    private static function rows(User $user, string $type, string $like, int $limit): array
+    {
         return match ($type) {
-            'suppliers' => self::contacts($like, true),
-            'contacts' => self::contacts($like, false),
-            'projects' => self::projects($like),
-            'takeoffs' => self::takeoffs($like),
-            'quotations' => self::quotations($like),
-            'supplier_quotations' => self::supplierQuotations($like),
-            'products' => self::products($like),
-            'bids' => self::bids($like),
+            'suppliers' => self::contacts($like, true, false, $limit),
+            'contacts' => self::contacts($like, false, true, $limit),
+            'projects' => self::projects($user, $like, $limit),
+            'takeoffs' => self::takeoffs($user, $like, $limit),
+            'quotations' => self::quotations($user, $like, $limit),
+            'supplier_quotations' => self::supplierQuotations($user, $like, $limit),
+            'products' => self::products($like, $limit),
+            'bids' => self::bids($user, $like, $limit),
+            'expenses' => self::expenses($like, $limit),
             default => [],
         };
     }
@@ -149,11 +197,12 @@ class QuickSearch
     /**
      * @return list<array{title: string, detail: string, href: string}>
      */
-    private static function contacts(string $like, bool $suppliersOnly): array
+    private static function contacts(string $like, bool $suppliersOnly, bool $excludeSuppliers = false, int $limit = 12): array
     {
         return ContactDirectoryContact::query()
             ->with(['company:id,name', 'primaryPhone', 'primaryEmail'])
             ->when($suppliersOnly, fn ($query) => $query->where('contact_type', 'supplier'))
+            ->when($excludeSuppliers, fn ($query) => $query->where('contact_type', '!=', 'supplier'))
             ->where(function ($query) use ($like): void {
                 $query->where('supplier_name', 'like', $like)
                     ->orWhere('first_name', 'like', $like)
@@ -166,7 +215,7 @@ class QuickSearch
                     ->orWhereHas('offerings', fn ($offering) => $offering->where('name', 'like', $like));
             })
             ->orderByDesc('updated_at')
-            ->limit(12)
+            ->limit($limit)
             ->get()
             ->map(function (ContactDirectoryContact $contact): array {
                 $person = $contact->fullName();
@@ -185,12 +234,15 @@ class QuickSearch
     /**
      * @return list<array{title: string, detail: string, href: string}>
      */
-    private static function projects(string $like): array
+    private static function projects(User $user, string $like, int $limit = 12): array
     {
-        return Project::query()
-            ->where(fn ($query) => $query->where('name', 'like', $like)->orWhere('project_number', 'like', $like))
+        $query = Project::query()
+            ->where(fn ($query) => $query->where('name', 'like', $like)->orWhere('project_number', 'like', $like));
+        ProjectAccess::limitToAccessible($query, $user);
+
+        return $query
             ->orderByDesc('updated_at')
-            ->limit(12)
+            ->limit($limit)
             ->get()
             ->map(fn (Project $project): array => self::row(
                 $project->name,
@@ -203,16 +255,22 @@ class QuickSearch
     /**
      * @return list<array{title: string, detail: string, href: string}>
      */
-    private static function takeoffs(string $like): array
+    private static function takeoffs(User $user, string $like, int $limit = 12): array
     {
-        return Takeoff::query()
+        $query = Takeoff::query()
             ->with('project:id,name,project_number')
             ->where(function ($query) use ($like): void {
                 $query->where('title', 'like', $like)
                     ->orWhereHas('project', fn ($project) => $project->where('name', 'like', $like)->orWhere('project_number', 'like', $like));
-            })
+            });
+        NdaAccess::constrainTakeoffs($query, $user);
+        $query->whereHas('project', function ($project) use ($user): void {
+            ProjectAccess::limitToAccessible($project, $user);
+        });
+
+        return $query
             ->orderByDesc('updated_at')
-            ->limit(12)
+            ->limit($limit)
             ->get()
             ->map(fn (Takeoff $takeoff): array => self::row(
                 $takeoff->title,
@@ -229,17 +287,22 @@ class QuickSearch
     /**
      * @return list<array{title: string, detail: string, href: string}>
      */
-    private static function quotations(string $like): array
+    private static function quotations(User $user, string $like, int $limit = 12): array
     {
-        return Quotation::query()
+        $query = Quotation::query()
             ->with('project:id,name,project_number')
             ->where(function ($query) use ($like): void {
                 $query->where('quotation_number', 'like', $like)
                     ->orWhere('title', 'like', $like)
                     ->orWhereHas('project', fn ($project) => $project->where('name', 'like', $like)->orWhere('project_number', 'like', $like));
             })
+            ->whereHas('project', function ($project) use ($user): void {
+                ProjectAccess::limitToAccessible($project, $user);
+            });
+
+        return $query
             ->orderByDesc('updated_at')
-            ->limit(12)
+            ->limit($limit)
             ->get()
             ->map(fn (Quotation $quotation): array => self::row(
                 $quotation->quotation_number ?: ($quotation->title ?: 'Quote'),
@@ -252,17 +315,25 @@ class QuickSearch
     /**
      * @return list<array{title: string, detail: string, href: string}>
      */
-    private static function supplierQuotations(string $like): array
+    private static function supplierQuotations(User $user, string $like, int $limit = 12): array
     {
-        return SupplierQuotation::query()
+        $query = SupplierQuotation::query()
             ->with('takeoff:id,title')
             ->where(function ($query) use ($like): void {
                 $query->where('supplier_name', 'like', $like)
                     ->orWhere('quote_number', 'like', $like)
                     ->orWhereHas('takeoff', fn ($takeoff) => $takeoff->where('title', 'like', $like));
             })
+            ->where(function ($query) use ($user): void {
+                $query->whereDoesntHave('takeoff')
+                    ->orWhereHas('takeoff', function ($takeoff) use ($user): void {
+                        NdaAccess::constrainTakeoffs($takeoff, $user);
+                    });
+            });
+
+        return $query
             ->orderByDesc('updated_at')
-            ->limit(12)
+            ->limit($limit)
             ->get()
             ->map(fn (SupplierQuotation $quote): array => self::row(
                 $quote->quote_number ?: ($quote->supplier_name ?: 'Supplier quote'),
@@ -275,7 +346,7 @@ class QuickSearch
     /**
      * @return list<array{title: string, detail: string, href: string}>
      */
-    private static function products(string $like): array
+    private static function products(string $like, int $limit = 12): array
     {
         return Product::query()
             ->with(['manufacturer:id,name', 'productKind:id,name'])
@@ -286,7 +357,7 @@ class QuickSearch
                     ->orWhereHas('manufacturer', fn ($manufacturer) => $manufacturer->where('name', 'like', $like));
             })
             ->orderByDesc('updated_at')
-            ->limit(12)
+            ->limit($limit)
             ->get()
             ->map(fn (Product $product): array => self::row(
                 $product->name,
@@ -299,19 +370,57 @@ class QuickSearch
     /**
      * @return list<array{title: string, detail: string, href: string}>
      */
-    private static function bids(string $like): array
+    private static function bids(User $user, string $like, int $limit = 12): array
     {
         return Bid::query()
             ->with('project:id,name,project_number')
-            ->whereHas('project', fn ($project) => $project->where('name', 'like', $like)->orWhere('project_number', 'like', $like))
+            ->whereHas('project', function ($project) use ($like, $user): void {
+                $project->where(fn ($query) => $query->where('name', 'like', $like)->orWhere('project_number', 'like', $like));
+                ProjectAccess::limitToAccessible($project, $user);
+            })
             ->orderByDesc('updated_at')
-            ->limit(12)
+            ->limit($limit)
             ->get()
             ->map(fn (Bid $bid): array => self::row(
                 $bid->project?->name ?: 'Bid',
                 self::join([$bid->project?->project_number, 'Bid']),
                 route('admin.bids.show', $bid),
             ))
+            ->all();
+    }
+
+    /**
+     * @return list<array{title: string, detail: string, href: string}>
+     */
+    private static function expenses(string $like, int $limit = 12): array
+    {
+        return Expense::query()
+            ->where(function ($query) use ($like): void {
+                $query->where('expense_number', 'like', $like)
+                    ->orWhere('vendor_name', 'like', $like)
+                    ->orWhere('payee', 'like', $like)
+                    ->orWhere('description', 'like', $like)
+                    ->orWhere('department_or_project', 'like', $like)
+                    ->orWhere('person_name', 'like', $like);
+            })
+            ->orderByDesc('spent_on')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get()
+            ->map(function (Expense $expense): array {
+                $amount = number_format((float) $expense->amount, 2);
+
+                return self::row(
+                    $expense->expense_number ?: ($expense->vendor_name ?: $expense->payee),
+                    self::join([
+                        $expense->vendor_name ?: $expense->payee,
+                        $expense->description,
+                        '$'.$amount,
+                        $expense->payment_status,
+                    ]),
+                    route('admin.expenses.edit', $expense),
+                );
+            })
             ->all();
     }
 

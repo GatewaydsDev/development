@@ -565,7 +565,7 @@ export default function InternalChat() {
             {open ? (
                 <section
                     aria-label="Super administrator chat"
-                    className={`fixed z-40 flex h-[min(70dvh,36rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl md:end-16 md:top-1/2 md:w-[24rem] md:-translate-y-1/2 ${besideFormActions ? 'start-3 end-[max(6.25rem,calc(env(safe-area-inset-right)+5.5rem))] bottom-[max(7.25rem,calc(env(safe-area-inset-bottom)+6.25rem))] md:start-auto md:bottom-auto' : 'inset-x-3 bottom-24 md:inset-x-auto md:bottom-auto'}`}
+                    className={`fixed z-[45] flex max-h-[min(70dvh,calc(100dvh-7rem))] w-auto flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl md:end-16 md:top-1/2 md:h-[min(70dvh,36rem)] md:max-h-none md:w-[24rem] md:-translate-y-1/2 ${besideFormActions ? 'start-3 end-[max(6.25rem,calc(env(safe-area-inset-right)+5.5rem))] bottom-[max(7.25rem,calc(env(safe-area-inset-bottom)+6.25rem))] md:start-auto md:bottom-auto' : 'inset-x-3 bottom-[max(5.75rem,calc(env(safe-area-inset-bottom)+4.75rem))] md:inset-x-auto md:bottom-auto'}`}
                 >
                     <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
                         <div className="flex min-w-0 items-start gap-2">
@@ -848,7 +848,7 @@ export default function InternalChat() {
                         aria-label={unread > 0 ? `Open internal chat, ${unread} new messages` : 'Open internal chat'}
                         aria-pressed={open}
                         title="Internal chat"
-                        className={`relative inline-flex size-10 items-center justify-center rounded-md border transition focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background ${
+                        className={`relative inline-flex size-11 items-center justify-center rounded-md border transition focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background ${
                             open
                                 ? 'border-emerald-700 bg-emerald-700 text-white'
                                 : 'border-border bg-background text-foreground hover:bg-muted'

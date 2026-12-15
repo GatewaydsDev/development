@@ -354,7 +354,7 @@ export default function Index({
                     </div>
 
                     <Card className="shadow-sm">
-                        <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">
+                        <CardHeader className="gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start">
                             <div>
                                 <CardTitle>Employee directory</CardTitle>
                                 <CardDescription>
@@ -364,7 +364,7 @@ export default function Index({
                             </div>
                             <form
                                 onSubmit={submit}
-                                className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
+                                className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
                             >
                                 <ListSearchInput
                                     value={search}

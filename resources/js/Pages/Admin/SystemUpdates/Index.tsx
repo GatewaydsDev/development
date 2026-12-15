@@ -186,7 +186,7 @@ function AddUpdateForm({
                     onChange={(e) => form.setData('details', e.target.value)}
                 />
             </div>
-            <div className="flex gap-2 md:col-span-2">
+            <div className="flex flex-wrap gap-2 md:col-span-2">
                 <Button type="submit" disabled={form.processing}>
                     Add update
                 </Button>
@@ -346,7 +346,7 @@ export default function Index({
                         </div>
                     </div>
 
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <div className="flex min-w-0 max-w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                         <ListSearchInput
                             value={search}
                             onChange={setSearch}
@@ -370,7 +370,7 @@ export default function Index({
                                 key={item ?? 'all'}
                                 type="button"
                                 onClick={() => setCategory(item)}
-                                className={`rounded-full border px-3 py-1 text-sm transition ${
+                                className={`min-h-11 rounded-full border px-3 py-2 text-sm transition ${
                                     category === item
                                         ? 'border-emerald-600 bg-emerald-600 text-white'
                                         : 'border-border bg-background hover:bg-muted'
@@ -393,7 +393,7 @@ export default function Index({
                             <span className="text-sm font-medium">
                                 {selected.length} selected
                             </span>
-                            <div className="flex gap-2">
+                            <div className="flex flex-wrap gap-2">
                                 <Button
                                     type="button"
                                     size="sm"

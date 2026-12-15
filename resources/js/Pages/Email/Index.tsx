@@ -1413,7 +1413,7 @@ export default function Index({
                     <Link
                         href={folderHref('inbox')}
                         className={cn(
-                            'relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-md px-1 text-[11px] font-medium touch-manipulation',
+                            'relative flex min-h-16 max-w-full flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[10px] font-medium leading-tight touch-manipulation min-[400px]:text-[11px]',
                             folder === 'inbox' ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground',
                         )}
                     >
@@ -1428,7 +1428,7 @@ export default function Index({
                     <Link
                         href={folderHref('drafts')}
                         className={cn(
-                            'flex min-h-16 flex-col items-center justify-center gap-1 rounded-md px-1 text-[11px] font-medium touch-manipulation',
+                            'flex min-h-16 max-w-full flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[10px] leading-tight min-[400px]:text-[11px] font-medium touch-manipulation',
                             folder === 'drafts' ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground',
                         )}
                     >
@@ -1438,7 +1438,7 @@ export default function Index({
                     <Link
                         href={folderHref('sent')}
                         className={cn(
-                            'flex min-h-16 flex-col items-center justify-center gap-1 rounded-md px-1 text-[11px] font-medium touch-manipulation',
+                            'flex min-h-16 max-w-full flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[10px] leading-tight min-[400px]:text-[11px] font-medium touch-manipulation',
                             folder === 'sent' ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground',
                         )}
                     >
@@ -1447,7 +1447,7 @@ export default function Index({
                     </Link>
                     <button
                         type="button"
-                        className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-md bg-emerald-700 px-1 text-[11px] font-semibold text-white touch-manipulation"
+                        className="flex min-h-16 max-w-full flex-col items-center justify-center gap-1 rounded-md bg-emerald-700 px-0.5 text-center text-[10px] font-semibold leading-tight text-white touch-manipulation min-[400px]:text-[11px]"
                         onClick={() => openCompose()}
                     >
                         <SquarePenIcon className="size-5" />
@@ -1456,7 +1456,7 @@ export default function Index({
                     <Link
                         href={folderHref('archive')}
                         className={cn(
-                            'flex min-h-16 flex-col items-center justify-center gap-1 rounded-md px-1 text-[11px] font-medium touch-manipulation',
+                            'flex min-h-16 max-w-full flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[10px] leading-tight min-[400px]:text-[11px] font-medium touch-manipulation',
                             folder === 'archive' ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground',
                         )}
                     >
@@ -1465,7 +1465,7 @@ export default function Index({
                     </Link>
                     <button
                         type="button"
-                        className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-md px-1 text-[11px] font-medium text-muted-foreground touch-manipulation"
+                        className="flex min-h-16 max-w-full flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[10px] leading-tight min-[400px]:text-[11px] font-medium text-muted-foreground touch-manipulation"
                         onClick={refresh}
                         disabled={refreshing}
                     >

@@ -2599,6 +2599,59 @@ html[data-page-skeleton] main .page-skeleton-media * {
   }
 }
 
+@media (max-width: 1023px) {
+  main .overflow-x-auto,
+  main .scroll-edge,
+  [data-slot="table-container"] {
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+    box-shadow: inset -16px 0 14px -14px color-mix(in oklch, var(--foreground) 42%, transparent);
+  }
+
+  [data-dense-ui] .overflow-x-auto,
+  [data-dense-ui] .overflow-auto {
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 820px) {
+  [data-app-nav] button,
+  [data-app-nav] a,
+  [data-page-header] [data-slot="button"],
+  [data-slot="card-header"] [data-slot="button"] {
+    min-height: 2.75rem;
+  }
+
+  [data-page-header] [data-slot="button"],
+  [data-slot="card-header"] [data-slot="button"] {
+    min-width: 2.75rem;
+  }
+
+  [data-page-header] .flex:not(.flex-col) {
+    flex-wrap: wrap;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="range"]):not([type="color"]),
+  main select,
+  main textarea {
+    min-height: 2.75rem;
+  }
+
+  main input[type="checkbox"],
+  main input[type="radio"] {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  [data-dense-ui] input,
+  [data-dense-ui] select,
+  [data-dense-ui] textarea,
+  [data-dense-ui] button {
+    min-height: 0;
+    min-width: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .login-motion__arm,
   .login-motion__pin {

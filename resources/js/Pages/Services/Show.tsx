@@ -362,7 +362,7 @@ export default function ServiceShow({
 
             <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-24">
                 <Card className="overflow-hidden border-emerald-400/20 bg-emerald-950 text-white">
-                    <CardContent className="grid gap-6 bg-[radial-gradient(circle_at_top_left,_rgba(52,211,153,0.35),_transparent_36%),linear-gradient(135deg,_rgba(6,78,59,0.92),_rgba(6,95,70,0.72)_48%,_rgba(2,6,23,0.98))] p-6 sm:p-8 md:grid-cols-[1fr_auto] md:items-center lg:p-10">
+                    <CardContent className="grid gap-6 bg-[radial-gradient(circle_at_top_left,_rgba(52,211,153,0.35),_transparent_36%),linear-gradient(135deg,_rgba(6,78,59,0.92),_rgba(6,95,70,0.72)_48%,_rgba(2,6,23,0.98))] p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start lg:p-10">
                         <div>
                             <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-white/10">
                                 <DoorOpenIcon className="size-5" />

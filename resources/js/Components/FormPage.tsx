@@ -17,7 +17,7 @@ export function FormPageHeader({
         <div>
             <nav
                 aria-label="Breadcrumb"
-                className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
+                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-muted-foreground"
             >
                 <span>{section}</span>
                 <span>/</span>
@@ -30,7 +30,7 @@ export function FormPageHeader({
                 <span>/</span>
                 <span className="text-foreground">{current}</span>
             </nav>
-            <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+            <h2 className="break-words text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
                 {title}
             </h2>
         </div>

@@ -275,17 +275,17 @@ export default function Index({
                     />
 
                     <Card className="border-sky-200 bg-sky-50/70 shadow-sm max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900 dark:bg-sky-950/30">
-                        <CardHeader className="gap-4 p-3 sm:p-6 md:grid-cols-[1fr_auto] md:items-center">
+                        <CardHeader className="gap-4 p-3 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start">
                             <div>
                                 <CardTitle>Project directory</CardTitle>
                                 <CardDescription>
                                     Search, review, and update project records.
                                 </CardDescription>
                             </div>
-                            <div className="flex w-full flex-col gap-2 sm:w-auto">
+                            <div className="flex w-full min-w-0 max-w-full flex-col gap-2">
                                 <form
                                     onSubmit={submit}
-                                    className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap"
+                                    className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
                                 >
                                     <ListSearchInput
                                         value={search}
@@ -308,7 +308,7 @@ export default function Index({
                                             setProjectManager(event.target.value)
                                         }
                                         aria-label="Project manager"
-                                        className="h-11 w-full min-w-[12rem] rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto"
+                                        className="h-11 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto sm:max-w-xs"
                                     >
                                         <option value="">All project managers</option>
                                         {(options.projectManagers ?? []).map((manager) => (
@@ -322,7 +322,7 @@ export default function Index({
                                         onChange={(event) =>
                                             setStatus(event.target.value)
                                         }
-                                        className="h-11 w-full min-w-[8.5rem] rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto"
+                                        className="h-11 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto sm:max-w-[11rem]"
                                     >
                                         <option value="">All statuses</option>
                                         {options.statuses.map((item) => (

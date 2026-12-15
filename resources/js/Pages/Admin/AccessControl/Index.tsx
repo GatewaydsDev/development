@@ -151,7 +151,7 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
                             User levels
                         </h2>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                         <Button variant="outline" asChild>
                             <Link href={route("admin.access-control.edit")}>
                                 <ShieldCheckIcon data-icon="inline-start" />
@@ -176,7 +176,7 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div className="max-h-[calc(100vh-12rem)] overflow-auto rounded-lg border border-border bg-card shadow-sm">
+                    <div className="scroll-edge max-h-[calc(100vh-12rem)] overflow-auto rounded-lg border border-border bg-card shadow-sm">
                         <div className="min-w-[56rem]">
                             <div className={`sticky top-0 z-30 grid items-center gap-4 border-b border-border bg-muted py-3 pr-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground ${levelTableColumns}`}>
                                 <div className={levelColumnHead}>Level</div>

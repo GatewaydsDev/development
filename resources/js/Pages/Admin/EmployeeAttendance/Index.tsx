@@ -524,7 +524,7 @@ export default function Index({ filters, weeks }: IndexProps) {
                                         : 'No attendance weeks yet. Add a week to schedule Monday through Saturday and record the days worked.'}
                                 </p>
                             ) : (
-                                <div className="max-h-[calc(100dvh-12rem)] overflow-auto">
+                                <div className="scroll-edge max-h-[calc(100dvh-12rem)] overflow-auto">
                                     <div
                                         className={`grid min-w-[90rem] text-sm ${attendanceColumns}`}
                                     >

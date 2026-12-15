@@ -130,7 +130,7 @@ export default function Index({
                                 </select>
                             </div>
 
-                            <form className="flex flex-col gap-2 sm:flex-row sm:items-center" onSubmit={submitSearch}>
+                            <form className="flex min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center" onSubmit={submitSearch}>
                                 <ListSearchInput
                                     value={searchForm.data.search}
                                     onChange={(value) => searchForm.setData('search', value)}

@@ -874,7 +874,7 @@ export default function Index({ filters, options, products }: IndexProps) {
                                                     'Not added yet'}
                                             </div>
                                             {isDoorProduct(product) ? (
-                                                <div className="min-w-[32rem]">
+                                                <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
                                                     <DoorCatalogTable
                                                         product={product}
                                                     />

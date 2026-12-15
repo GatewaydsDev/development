@@ -168,7 +168,7 @@ export default function Index({ filters, meetings, projects, installationTypes }
                                     value={projectId}
                                     aria-label="Project"
                                     onChange={(event) => setProjectId(event.target.value)}
-                                    className="h-11 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-3 text-sm text-foreground sm:w-auto sm:min-w-[20rem] sm:flex-1"
+                                    className="h-11 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-3 text-sm text-foreground sm:w-auto sm:max-w-xs sm:flex-1"
                                 >
                                     <option value="">All projects</option>
                                     {projects.map((project) => (
@@ -179,7 +179,7 @@ export default function Index({ filters, meetings, projects, installationTypes }
                                     value={installation}
                                     aria-label="Installation type"
                                     onChange={(event) => setInstallation(event.target.value)}
-                                    className="h-11 w-full min-w-0 max-w-full shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground sm:w-auto sm:min-w-[18rem]"
+                                    className="h-11 w-full min-w-0 max-w-full shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground sm:w-auto sm:max-w-xs"
                                 >
                                     <option value="">All installation types</option>
                                     {installationTypes.map((type) => (
@@ -193,7 +193,7 @@ export default function Index({ filters, meetings, projects, installationTypes }
                             </form>
                         </CardHeader>
                         <CardContent>
-                            <div className="w-full max-h-[calc(100dvh-12rem)] overflow-auto rounded-lg border border-border">
+                            <div className="scroll-edge w-full max-h-[calc(100dvh-12rem)] overflow-auto rounded-lg border border-border">
                                 <div className="grid w-full min-w-[72rem] grid-cols-[minmax(7.5rem,0.7fr)_minmax(11rem,1.2fr)_minmax(22rem,2.2fr)_minmax(11rem,1.3fr)_minmax(8.5rem,0.9fr)_minmax(5rem,0.45fr)_7.5rem] text-sm">
                                     <div className="sticky left-0 top-0 z-30 border-b border-r border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
                                         Date

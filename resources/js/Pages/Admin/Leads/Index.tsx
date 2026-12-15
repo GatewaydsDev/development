@@ -228,7 +228,7 @@ export default function Index({ filters, statuses, leads }: Props) {
                         title="Leads"
                         description="Search, review, and update leads as they arrive."
                         toolbar={(
-                            <form onSubmit={submitSearch} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                            <form onSubmit={submitSearch} className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
                                 <ListSearchInput value={search} onChange={setSearch} placeholder="Search sender, company, contact, or job" className="min-w-0 flex-1" />
                                 <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                                     <SearchIcon className="size-4" />

@@ -201,7 +201,7 @@ export default function PaginationNav({
     const summary = (
         <p
             className={cn(
-                'shrink-0 text-sm leading-6 text-muted-foreground',
+                'min-w-0 text-sm leading-6 text-muted-foreground',
                 prominent &&
                     'w-full text-lg font-medium leading-8 text-foreground',
             )}
@@ -214,8 +214,8 @@ export default function PaginationNav({
     return (
         <div
             className={cn(
-                'mt-5 flex flex-col gap-3 border-t border-border pt-5',
-                !prominent && 'sm:flex-row sm:items-center sm:justify-between',
+                'mt-5 flex min-w-0 max-w-full flex-col gap-3 border-t border-border pt-5',
+                !prominent && 'sm:flex-row sm:flex-wrap sm:items-center sm:justify-between',
             )}
         >
             {prominent ? summary : null}

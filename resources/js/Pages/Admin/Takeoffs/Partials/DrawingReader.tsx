@@ -335,7 +335,7 @@ export default function DrawingReader({ open, takeoffUuid, documents, openings, 
     const shownBox = draftBox ?? manualBox;
 
     return createPortal(
-        <div ref={shellRef} className="fixed inset-0 z-[200] flex h-screen w-screen flex-col bg-[#101418] text-white">
+        <div ref={shellRef} data-dense-ui="" className="fixed inset-0 z-[200] flex h-screen w-screen flex-col bg-[#101418] text-white">
             <div className="flex shrink-0 items-center gap-2 border-b border-white/10 px-3 py-2">
                 <Maximize2Icon className="size-4 text-emerald-300" />
                 <p className="min-w-0 truncate text-sm font-semibold">{drawing?.original_filename ?? 'Drawing'}</p>

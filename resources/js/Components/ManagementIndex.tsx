@@ -33,16 +33,16 @@ export function ManagementHeader({
     action?: ReactNode;
 }) {
     return (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-                <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+                <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-muted-foreground">
                     <span>{section}</span>
                     <span>/</span>
                     <span className="text-foreground">{title}</span>
                 </nav>
-                <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{title}</h2>
+                <h2 className="break-words text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{title}</h2>
             </div>
-            {action}
+            {action ? <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">{action}</div> : null}
         </div>
     );
 }
@@ -99,20 +99,22 @@ export function ManagementCard({
     description,
     toolbar,
     children,
+    stackToolbar = false,
 }: {
     title: string;
     description: string;
     toolbar?: ReactNode;
     children: ReactNode;
+    stackToolbar?: boolean;
 }) {
     return (
         <Card className="shadow-sm">
-            <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">
-                <div>
+            <CardHeader className={stackToolbar ? 'grid-cols-1 gap-4' : 'gap-4 lg:grid-cols-[minmax(16rem,0.8fr)_minmax(0,1.2fr)] lg:items-start'}>
+                <div className="min-w-0 max-w-3xl">
                     <CardTitle>{title}</CardTitle>
-                    <CardDescription>{description}</CardDescription>
+                    <CardDescription className="text-pretty leading-6">{description}</CardDescription>
                 </div>
-                {toolbar}
+                {toolbar ? <div className="min-w-0 w-full">{toolbar}</div> : null}
             </CardHeader>
             <CardContent>{children}</CardContent>
         </Card>

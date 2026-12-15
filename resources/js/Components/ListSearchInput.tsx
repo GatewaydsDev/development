@@ -32,7 +32,7 @@ export default function ListSearchInput({
     };
 
     return (
-        <div className={cn('relative w-full sm:w-64', className)}>
+        <div className={cn('relative w-full min-w-0 max-w-full sm:w-64', className)}>
             <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
                 id={id}
@@ -49,7 +49,7 @@ export default function ListSearchInput({
                     type="button"
                     onClick={clear}
                     aria-label="Clear search"
-                    className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                     <XIcon className="size-4" />
                 </button>

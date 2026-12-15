@@ -120,21 +120,6 @@ export default function DashboardSnapDrawer({
         };
     }, []);
 
-    useEffect(() => {
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-                event.preventDefault();
-                setOpen((prev) => !prev);
-            }
-        };
-
-        window.addEventListener('keydown', handleKeyDown);
-
-        return () => {
-            window.removeEventListener('keydown', handleKeyDown);
-        };
-    }, []);
-
     return (
         <>
             <Drawer direction="left" open={open} onOpenChange={setOpen}>
@@ -145,7 +130,7 @@ export default function DashboardSnapDrawer({
                             className={cn(
                                 'fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-40 group flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-700 px-3 py-2 text-white shadow-xl shadow-emerald-950/30 transition-all duration-300 hover:scale-105 hover:bg-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-background dark:bg-emerald-800 sm:px-4 sm:py-2.5',
                             )}
-                            aria-label="Open fast menu (⌘K)"
+                            aria-label="Open fast menu"
                         >
                             <ZapIcon className="size-4" />
                             <span className="text-sm font-semibold tracking-wide">Fast</span>

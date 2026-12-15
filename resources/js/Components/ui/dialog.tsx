@@ -60,7 +60,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-border bg-background p-4 text-foreground shadow-lg duration-200 sm:p-6 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed left-1/2 top-1/2 z-50 grid max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto overscroll-contain rounded-xl border border-border bg-background p-4 pr-14 text-foreground shadow-lg duration-200 sm:p-6 sm:pr-16 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}
@@ -72,7 +72,7 @@ function DialogContent({
             className="absolute top-3 right-3"
             asChild
           >
-            <Button type="button" variant="outline" size="icon" aria-label="Close">
+            <Button type="button" variant="outline" size="icon" className="size-11 sm:size-8" aria-label="Close">
               <XIcon data-icon="inline-start" />
             </Button>
           </DialogPrimitive.Close>

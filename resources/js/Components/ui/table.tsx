@@ -13,7 +13,7 @@ function Table({
     <div
       data-slot="table-container"
       className={cn(
-        "relative w-full max-w-full overflow-x-auto overscroll-x-contain",
+        "relative w-full max-w-full overflow-x-auto overscroll-x-contain shadow-[inset_-14px_0_12px_-14px_color-mix(in_oklch,var(--foreground)_40%,transparent)] lg:shadow-none",
         containerClassName,
       )}
     >

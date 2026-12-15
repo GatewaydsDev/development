@@ -72,7 +72,7 @@ export default function Index({ filters, contracts }: Props) {
                         title="Contracts"
                         description="Search, review, and update project contracts."
                         toolbar={(
-                            <form onSubmit={submitSearch} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                            <form onSubmit={submitSearch} className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
                                 <ListSearchInput value={search} onChange={setSearch} placeholder="Search title, project, or company" className="min-w-0 flex-1" />
                                 <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                                     <SearchIcon className="size-4" />

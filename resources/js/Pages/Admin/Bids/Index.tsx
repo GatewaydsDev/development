@@ -153,7 +153,7 @@ export default function Index({
                     />
 
                     <Card className="border-sky-200 shadow-sm max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900">
-                        <CardHeader className="gap-4 p-3 sm:p-6 md:grid-cols-[1fr_auto] md:items-center">
+                        <CardHeader className="gap-4 p-3 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start">
                             <div>
                                 <CardTitle>Bid directory</CardTitle>
                                 <CardDescription>
@@ -163,7 +163,7 @@ export default function Index({
                             <div className="flex w-full flex-col gap-2 sm:w-auto">
                                 <form
                                     onSubmit={submit}
-                                    className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
+                                    className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
                                 >
                                     <ListSearchInput
                                         value={search}

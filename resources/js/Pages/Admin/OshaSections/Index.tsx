@@ -182,7 +182,7 @@ export default function Index({ filters, categories, installationTypes, canManag
                             </form>
                         </CardHeader>
                         <CardContent>
-                            <div className="max-h-[calc(100dvh-12rem)] overflow-auto rounded-lg border border-border">
+                            <div className="scroll-edge max-h-[calc(100dvh-12rem)] overflow-auto rounded-lg border border-border">
                                 <div className="grid min-w-[64rem] grid-cols-[minmax(18rem,1.6fr)_9rem_14rem_8rem_9rem] text-sm">
                                     <div className="sticky left-0 top-0 z-30 border-b border-r border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
                                         Topic

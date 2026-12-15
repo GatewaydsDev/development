@@ -410,7 +410,7 @@ export default function Show({ company, ndaUsers = [] }: ShowProps) {
 
                                 <div className="rounded-xl border border-border bg-background p-4 sm:p-5">
                                     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-                                        <div className="group/logo flex size-64 shrink-0 items-center justify-center self-start overflow-hidden rounded-2xl border border-border bg-muted/40 transition duration-700 ease-out hover:border-emerald-500/30 hover:shadow-lg hover:shadow-emerald-950/10 sm:size-72 lg:size-80">
+                                        <div className="group/logo flex aspect-square w-full max-w-64 shrink-0 items-center justify-center self-start overflow-hidden rounded-2xl border border-border bg-muted/40 transition duration-700 ease-out hover:border-emerald-500/30 hover:shadow-lg hover:shadow-emerald-950/10 sm:size-72 lg:size-80">
                                             {logoPreviewUrl && failedLogoUrl !== logoPreviewUrl ? (
                                                 <img
                                                     key={logoPreviewUrl}

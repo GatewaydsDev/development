@@ -707,7 +707,7 @@ function JobActions({ jobUuid, projectUrl }: { jobUuid: string; projectUrl: stri
     const jobHref = route('admin.project-control.edit', jobUuid);
 
     return (
-        <div className="mt-2 flex flex-nowrap gap-2 md:mt-0 md:justify-end md:gap-1">
+        <div className="mt-2 flex flex-wrap gap-2 md:mt-0 md:justify-end md:gap-1">
             <ActionHint hint="View job">
                 <Button
                     asChild

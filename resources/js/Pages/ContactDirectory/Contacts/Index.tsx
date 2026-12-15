@@ -265,6 +265,7 @@ function ContactMethodsTable({ contact }: { contact: ContactDirectoryContact }) 
     }
 
     return (
+        <div className="max-w-full overflow-x-auto overscroll-x-contain">
         <table className="w-full min-w-[24rem] text-sm">
             <thead className="text-left text-xs text-muted-foreground">
                 <tr>
@@ -302,6 +303,7 @@ function ContactMethodsTable({ contact }: { contact: ContactDirectoryContact }) 
                 ))}
             </tbody>
         </table>
+        </div>
     );
 }
 

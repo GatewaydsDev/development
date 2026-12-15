@@ -137,7 +137,7 @@ function SidebarNavLink({
             onClick={onNavigate}
             title={collapsed && !(item.mailPreview && unreadMail > 0) ? item.title : undefined}
             className={cn(
-                'group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
+                'group flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors lg:min-h-0',
                 isActive
                     ? 'dash-accent shadow-sm'
                     : 'text-muted-foreground hover:bg-white/70 hover:text-foreground dark:hover:bg-white/10',

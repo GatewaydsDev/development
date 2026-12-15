@@ -99,7 +99,7 @@ export default function Index({ filters, readings, scanner }: Props) {
                         title={scanner.listTitle}
                         description={scanner.listDescription}
                         toolbar={(
-                            <form onSubmit={submitSearch} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                            <form onSubmit={submitSearch} className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
                                 <ListSearchInput value={search} onChange={setSearch} placeholder="Search title or source" className="min-w-0 flex-1" />
                                 <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                                     <SearchIcon className="size-4" />
@@ -144,7 +144,7 @@ export default function Index({ filters, readings, scanner }: Props) {
                                     </article>
                                 ))}
                             </div>
-                            <div className="hidden max-h-[calc(100dvh-14rem)] overflow-auto lg:block">
+                            <div className="scroll-edge hidden max-h-[calc(100dvh-14rem)] overflow-auto lg:block">
                                 <table className="w-full min-w-[68rem] border-separate border-spacing-0 text-sm">
                                     <thead>
                                         <tr className="text-left text-muted-foreground">

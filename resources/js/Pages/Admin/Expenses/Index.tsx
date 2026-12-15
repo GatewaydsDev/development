@@ -308,7 +308,7 @@ export default function Index({
                                     <CardTitle>Expense ledger</CardTitle>
                                     <CardDescription>Purchases stay grouped, with the vendor, allocation, and balance on each line.</CardDescription>
                                 </div>
-                                <form onSubmit={submit} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                                <form onSubmit={submit} className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
                                     <ListSearchInput
                                         value={search}
                                         onChange={setSearch}

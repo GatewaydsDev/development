@@ -495,7 +495,7 @@ export default function Authenticated({
 
             <div
                 className={cn(
-                    'flex min-h-screen flex-col transition-[padding] duration-500 ease-in-out motion-reduce:transition-none',
+                    'flex min-h-screen min-w-0 max-w-full flex-col overflow-x-clip transition-[padding] duration-500 ease-in-out motion-reduce:transition-none',
                     sidebarCollapsed ? 'lg:pl-16' : 'lg:pl-64 xl:pl-72 2xl:pl-80',
                 )}
             >
@@ -519,12 +519,12 @@ export default function Authenticated({
                     className="sticky top-0 z-50 isolate border-b border-border bg-background"
                 >
                 <div className="w-full px-4 sm:px-6 lg:px-8">
-                    <div className="flex min-w-0 items-center justify-between gap-3 overflow-visible py-2 sm:py-2.5 md:py-3 lg:gap-8">
+                    <div className="flex min-w-0 items-center justify-between gap-2 overflow-visible py-2 sm:py-2.5 md:py-3 lg:gap-8">
                         <div className="flex min-w-0 items-center gap-2">
                             {/* Mobile: brand (sidebar is off-canvas here) */}
                             <Link
                                 href={appHome}
-                                className="text-base font-bold tracking-tight text-foreground lg:hidden"
+                                className="min-w-0 truncate text-base font-bold tracking-tight text-foreground lg:hidden"
                             >
                                 Gateway
                             </Link>
@@ -563,7 +563,7 @@ export default function Authenticated({
                                 size="sm"
                                 onClick={() => openSnapDrawer()}
                                 aria-label="Open fast menu"
-                                title="Fast menu (⌘K)"
+                                title="Fast menu"
                             >
                                 <ZapIcon data-icon="inline-start" />
                                 <span className="hidden xl:inline">Fast</span>
@@ -699,18 +699,8 @@ export default function Authenticated({
                             </div>
                         </div>
 
-                        <div className="-me-2 flex items-center gap-2 lg:hidden">
+                        <div className="flex shrink-0 items-center gap-1 lg:hidden">
                             <QuickSearchButton compact />
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="icon"
-                                onClick={() => openSnapDrawer()}
-                                aria-label="Open fast menu"
-                                title="Fast menu"
-                            >
-                                <ZapIcon data-icon="inline-start" />
-                            </Button>
                             <div id="mobile-chat-nav-slot" className="contents" />
                             {auth.companyMaster ? null : <UnreadMailButton />}
                             <RevisionAssignmentsMenu />
@@ -719,7 +709,7 @@ export default function Authenticated({
                                 aria-label="Open menu"
                                 aria-expanded={showingNavigationDropdown}
                                 onClick={() => setShowingNavigationDropdown(true)}
-                                className="inline-flex items-center justify-center rounded-md p-2 text-muted-foreground transition duration-150 ease-in-out hover:bg-muted hover:text-foreground focus:bg-muted focus:text-foreground focus:outline-none"
+                                className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground transition duration-150 ease-in-out hover:bg-muted hover:text-foreground focus:bg-muted focus:text-foreground focus:outline-none"
                             >
                                 <svg
                                     className="h-6 w-6"
@@ -768,7 +758,7 @@ export default function Authenticated({
                             <DialogPrimitive.Title className="sr-only">
                                 Main menu
                             </DialogPrimitive.Title>
-                            <div className="flex shrink-0 items-center gap-3 rounded-xl border border-border bg-card p-3">
+                            <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3">
                                 <UserAvatar
                                     name={user.name}
                                     avatarUrl={user.avatar_url}
@@ -788,9 +778,23 @@ export default function Authenticated({
                                     </Link>
                                 </div>
                                 <ThemeModeToggle />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    className="size-11 shrink-0"
+                                    onClick={() => {
+                                        setShowingNavigationDropdown(false);
+                                        openSnapDrawer();
+                                    }}
+                                    aria-label="Open fast menu"
+                                    title="Fast menu"
+                                >
+                                    <ZapIcon />
+                                </Button>
                                 <DialogPrimitive.Close
                                     aria-label="Close menu"
-                                    className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                                 >
                                     <XIcon className="size-5" />
                                 </DialogPrimitive.Close>
@@ -818,7 +822,7 @@ export default function Authenticated({
                             ref={headerRef}
                             className="border-b border-border bg-card shadow-sm"
                         >
-                            <div className={cn('mx-auto w-full px-4 py-4 sm:px-6 sm:py-6 lg:px-8')}>
+                            <div data-page-header className={cn('mx-auto w-full min-w-0 max-w-full px-4 py-4 sm:px-6 sm:py-6 lg:px-8')}>
                                 {header}
                             </div>
                         </header>
@@ -881,8 +885,8 @@ export default function Authenticated({
 
                     {pinnedAction ? (
                         <div
-                            className="fixed z-[45]"
-                            style={{ top: navHeight + 12, right: 24 }}
+                            className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[45] lg:bottom-auto lg:right-6 lg:top-[var(--page-nav-height)]"
+                            style={{ ['--page-nav-height' as string]: `${navHeight + 12}px` }}
                         >
                             {pinnedAction}
                         </div>

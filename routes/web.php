@@ -443,6 +443,9 @@ Route::middleware(['auth', 'prevent-back-history'])
     ->name('admin.')
     ->group(function () {
         Route::get('/search', QuickSearchController::class)->name('quick-search');
+        Route::get('/search/guide', [QuickSearchController::class, 'guide'])
+            ->middleware('throttle:20,1,quick-search-guide')
+            ->name('quick-search.guide');
         Route::get('/record-corrections', [RecordCorrectionController::class, 'index'])
             ->middleware('can:correct-records')
             ->name('record-corrections.index');

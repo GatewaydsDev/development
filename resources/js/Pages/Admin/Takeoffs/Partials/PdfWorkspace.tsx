@@ -1753,6 +1753,7 @@ export default function PdfWorkspace({
     const stage = (
         <div
             ref={stageRef}
+            data-dense-ui=""
             className={focus
                 ? 'fixed z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[#1b2128]'
                 : 'relative z-0 flex w-full min-w-0 flex-col overflow-hidden'}
