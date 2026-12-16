@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Exceptions\AiDraftException;
 use App\Models\User;
 use App\Services\AiAssistantService;
+use App\Services\AssistantReadyChecks;
+use App\Services\AssistantSearchHistory;
 use App\Services\EmailComposeCommand;
 use App\Services\QuickSearchGuide;
 use App\Services\UserActivityLogger;
@@ -16,7 +18,18 @@ use Illuminate\Support\Facades\RateLimiter;
 
 class AiAssistantController extends Controller
 {
-    public function store(Request $request, AiAssistantService $assistant, AiSecretScanner $scanner, UserActivityLogger $audit): JsonResponse
+    public function index(Request $request, AssistantSearchHistory $history): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user instanceof User || ! $user->hasPermission('view-dashboard')) {
+            abort(403);
+        }
+
+        return response()->json(['searches' => $history->recent($user)]);
+    }
+
+    public function store(Request $request, AiAssistantService $assistant, AiSecretScanner $scanner, UserActivityLogger $audit, AssistantSearchHistory $history): JsonResponse
     {
         $user = $request->user();
 
@@ -74,6 +87,7 @@ class AiAssistantController extends Controller
             }
         }
 
+        $searches = $history->remember($user, $latest['content']);
         $page = $validated['context']['page'] ?? null;
         $leadContext = LeadAssistantContext::forPage($user, $page) ?? LeadAssistantContext::forComposeRecipient($user, $page);
         $compose = app(EmailComposeCommand::class)->match($user, $latest['content'], $leadContext);
@@ -84,6 +98,18 @@ class AiAssistantController extends Controller
             return response()->json([
                 'reply' => $compose['reply'],
                 'open' => $compose['open'],
+                'searches' => $searches,
+            ]);
+        }
+
+        $ready = app(AssistantReadyChecks::class)->match($user, $latest['content']);
+
+        if ($ready !== null) {
+            $this->audit($audit, $user, $request, false, null, $characters, count($turns), null, null, 'ready');
+
+            return response()->json([
+                ...$ready,
+                'searches' => $searches,
             ]);
         }
 
@@ -95,12 +121,15 @@ class AiAssistantController extends Controller
             if ($offline !== null) {
                 $this->audit($audit, $user, $request, false, null, $characters, count($turns), null, null, 'offline');
 
-                return response()->json(['reply' => $offline]);
+                return response()->json(['reply' => $offline, 'searches' => $searches]);
             }
 
             $this->audit($audit, $user, $request, false, null, $characters, count($turns), null, null, 'error');
 
-            return response()->json(['message' => $exception->getMessage()], $exception->status);
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'searches' => $searches,
+            ], $exception->status);
         }
 
         $this->audit(
@@ -115,7 +144,7 @@ class AiAssistantController extends Controller
             $result['completion_tokens'],
         );
 
-        return response()->json(['reply' => $result['reply']]);
+        return response()->json(['reply' => $result['reply'], 'searches' => $searches]);
     }
 
     private function offlineReply(User $user, string $question, AiDraftException $exception): ?string

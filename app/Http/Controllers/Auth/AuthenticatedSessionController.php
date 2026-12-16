@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Exceptions\TwoFactorDeliveryException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Services\TwoFactorAuthentication;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -29,9 +31,26 @@ class AuthenticatedSessionController extends Controller
     /**
      * Handle an incoming authentication request.
      */
-    public function store(LoginRequest $request): HttpResponse
+    public function store(LoginRequest $request, TwoFactorAuthentication $twoFactor): HttpResponse
     {
         $request->authenticate();
+
+        $pending = $request->pendingTwoFactorUser();
+
+        if ($pending !== null) {
+            try {
+                $challenge = $twoFactor->begin($pending, $request->ip());
+            } catch (TwoFactorDeliveryException $exception) {
+                return back()->withErrors(['email' => $exception->getMessage()]);
+            }
+
+            $request->session()->put('two_factor_login', [
+                'challenge' => $challenge->uuid,
+                'remember' => $request->boolean('remember'),
+            ]);
+
+            return redirect()->route('two-factor.login');
+        }
 
         $request->session()->regenerate();
 

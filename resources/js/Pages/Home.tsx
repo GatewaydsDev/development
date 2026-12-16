@@ -1,3 +1,4 @@
+import HeroPresentation from '@/Components/Home/HeroPresentation';
 import CertificationCard from '@/Components/CertificationCard';
 import { Button } from '@/Components/ui/button';
 import ServiceVisual from '@/Components/ServiceVisual';
@@ -6,7 +7,6 @@ import { certifications } from '@/data/certifications';
 import { serviceVisuals, type ServiceVisualKey } from '@/data/serviceVisuals';
 import { openContactForm } from '@/lib/contact';
 import { Link } from '@inertiajs/react';
-import { type ImgHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
 
 const categories: Array<{
@@ -64,48 +64,7 @@ export default function Home() {
     return (
         <PublicLayout>
 
-            <section className="bg-[#111827] text-white">
-                <div className="mx-auto grid min-h-[28rem] max-w-7xl lg:min-h-[calc(100svh-5.5rem)] lg:max-h-[42rem] lg:grid-cols-2 lg:items-stretch">
-                    <div className="flex items-center px-4 py-16 sm:px-6 lg:px-8">
-                    <div className="max-w-3xl">
-                        <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl lg:text-6xl">
-                            {t('publicSite.hero.title')}
-                        </h1>
-                        <p className="mt-5 max-w-2xl text-lg leading-8 text-white/90">
-                            {t('publicSite.hero.support')}
-                        </p>
-                        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                            <Button
-                                type="button"
-                                size="lg"
-                                className="h-12 bg-[#3FCF8E] text-[#111827] hover:bg-[#35b87d]"
-                                onClick={() => openContactForm()}
-                            >
-                                {t('publicSite.hero.quote')}
-                            </Button>
-                            <Button
-                                asChild
-                                size="lg"
-                                variant="outline"
-                                className="h-12 border-white/40 bg-white/10 text-white hover:bg-white/20 hover:text-white"
-                            >
-                                <a href="#doors">{t('publicSite.hero.explore')}</a>
-                            </Button>
-                        </div>
-                    </div>
-                    </div>
-                    <div className="bg-[#F3F4F6]">
-                        <img
-                            src="/images/products/hero.svg"
-                            alt={t('publicSite.hero.imageAlt')}
-                            width={640}
-                            height={400}
-                            className="h-64 w-full object-contain sm:h-80 lg:h-full lg:min-h-[28rem]"
-                            {...({ fetchpriority: 'high' } as ImgHTMLAttributes<HTMLImageElement>)}
-                        />
-                    </div>
-                </div>
-            </section>
+            <HeroPresentation />
 
             <section className="border-b border-border bg-muted" aria-label={t('publicSite.strip.area')}>
                 <div className="mx-auto grid max-w-7xl gap-4 px-4 py-8 sm:grid-cols-2 sm:px-6 lg:grid-cols-4 lg:px-8">

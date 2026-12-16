@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\PortableView;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,11 @@ return new class extends Migration
             $table->decimal('hours', 5, 2)->nullable()->after('amount');
         });
 
-        DB::statement($this->createViewSql());
+        $sql = $this->createViewSql();
+
+        if ($sql !== null) {
+            DB::statement($sql);
+        }
     }
 
     public function down(): void
@@ -27,11 +32,9 @@ return new class extends Migration
         });
     }
 
-    private function createViewSql(): string
+    private function createViewSql(): ?string
     {
-        return DB::getDriverName() === 'sqlite'
-            ? $this->sqliteView()
-            : $this->mysqlView();
+        return PortableView::sql($this->mysqlView(), $this->sqliteView());
     }
 
     private function mysqlView(): string

@@ -8,13 +8,22 @@ use App\Support\LoginLockout;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use App\Services\TwoFactorAuthentication;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
+    private ?User $pendingTwoFactorUser = null;
+
+    public function pendingTwoFactorUser(): ?User
+    {
+        return $this->pendingTwoFactorUser;
+    }
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -66,7 +75,10 @@ class LoginRequest extends FormRequest
             ]);
         }
 
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        $passwordMatches = $user instanceof User
+            && Hash::check($this->string('password')->toString(), $user->password);
+
+        if (! $passwordMatches) {
             RateLimiter::hit($this->throttleKey());
             $this->recordFailedLogin($user instanceof User ? $user : null);
 
@@ -99,12 +111,26 @@ class LoginRequest extends FormRequest
             ]);
         }
 
+        if (! $user instanceof User) {
+            throw ValidationException::withMessages([
+                'email' => trans('auth.failed'),
+            ]);
+        }
+
         RateLimiter::clear($this->throttleKey());
 
         if ($user instanceof User) {
             $lockout->reset($user);
             $lockout->forgetAfterSignIn($user);
         }
+
+        if ($user instanceof User && app(TwoFactorAuthentication::class)->requires($user)) {
+            $this->pendingTwoFactorUser = $user;
+
+            return;
+        }
+
+        Auth::login($user, $this->boolean('remember'));
     }
 
     private function recordFailedLogin(?User $user): void

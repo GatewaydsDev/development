@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Services\Sms;
+
+use App\Exceptions\TwoFactorDeliveryException;
+use App\Support\PhoneNumber;
+use Illuminate\Support\Facades\Log;
+
+class LogSmsSender implements SmsSender
+{
+    public function send(string $to, string $message): void
+    {
+        if (app()->environment('local')) {
+            Log::info('Local SMS was kept in the log because Twilio is not configured.', [
+                'to' => PhoneNumber::mask($to),
+                'local_message' => $message,
+            ]);
+
+            return;
+        }
+
+        if (app()->environment('testing')) {
+            return;
+        }
+
+        Log::warning('SMS was not sent because Twilio is not configured.', [
+            'to' => PhoneNumber::mask($to),
+        ]);
+
+        throw new TwoFactorDeliveryException('Text messages are not set up yet. Use email, or ask an administrator to finish the SMS sender.');
+    }
+}

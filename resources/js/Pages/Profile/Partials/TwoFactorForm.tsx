@@ -1,0 +1,204 @@
+import InputError from '@/Components/InputError';
+import InputLabel from '@/Components/InputLabel';
+import PrimaryButton from '@/Components/PrimaryButton';
+import TextInput from '@/Components/TextInput';
+import { Transition } from '@headlessui/react';
+import { useForm } from '@inertiajs/react';
+import { ShieldCheckIcon } from 'lucide-react';
+import { FormEventHandler, useEffect, useState } from 'react';
+
+type TwoFactorSettings = {
+    enabled: boolean;
+    channel: 'sms' | 'email' | null;
+    phoneMasked: string | null;
+    emailMasked: string | null;
+    emailAvailable: boolean;
+    phoneVerified: boolean;
+};
+
+export default function TwoFactorForm({
+    twoFactor,
+    status,
+    className = '',
+}: {
+    twoFactor: TwoFactorSettings;
+    status?: string;
+    className?: string;
+}) {
+    const phone = useForm({ phone: '' });
+    const code = useForm({ code: '' });
+    const settings = useForm({
+        enabled: twoFactor.enabled,
+        channel: (twoFactor.channel ?? (twoFactor.phoneVerified ? 'sms' : 'email')) as 'sms' | 'email',
+    });
+    const [wait, setWait] = useState(0);
+
+    useEffect(() => {
+        if (wait <= 0) {
+            return;
+        }
+
+        const timer = window.setTimeout(() => setWait((current) => current - 1), 1000);
+
+        return () => window.clearTimeout(timer);
+    }, [wait]);
+
+    const sendPhone: FormEventHandler = (event) => {
+        event.preventDefault();
+        phone.post(route('profile.two-factor.phone'), {
+            preserveScroll: true,
+            onSuccess: () => setWait(60),
+        });
+    };
+
+    const confirmPhone: FormEventHandler = (event) => {
+        event.preventDefault();
+        code.post(route('profile.two-factor.phone.confirm'), {
+            preserveScroll: true,
+            onSuccess: () => code.reset('code'),
+        });
+    };
+
+    const save = (enabled: boolean) => {
+        settings.transform((data) => ({
+            channel: data.channel,
+            enabled,
+        }));
+        settings.put(route('profile.two-factor.update'), { preserveScroll: true });
+    };
+
+    const saveOn: FormEventHandler = (event) => {
+        event.preventDefault();
+        save(true);
+    };
+
+    return (
+        <section className={className}>
+            <header className="flex items-start gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-teal-600/10 text-teal-700 dark:text-teal-300">
+                    <ShieldCheckIcon className="size-5" />
+                </span>
+                <div>
+                    <h2 className="text-lg font-medium text-foreground">Sign-in codes</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        After the password is correct, Gateway sends a 6-digit code by text or email. You choose which one at sign-in when both are verified.
+                    </p>
+                </div>
+            </header>
+
+            {status && (
+                <div className="mt-4 rounded-lg border border-teal-200 bg-white/70 px-3 py-2 text-sm text-teal-800 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-200">
+                    {status}
+                </div>
+            )}
+
+            <form onSubmit={sendPhone} className="mt-6 space-y-3">
+                <div>
+                    <InputLabel htmlFor="two-factor-phone" value="Mobile number" />
+                    <TextInput
+                        id="two-factor-phone"
+                        value={phone.data.phone}
+                        onChange={(event) => phone.setData('phone', event.target.value)}
+                        className="mt-1 block w-full"
+                        placeholder="(570) 555-0199"
+                        autoComplete="tel"
+                    />
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        {twoFactor.phoneVerified
+                            ? `Verified number ending ${twoFactor.phoneMasked}.`
+                            : 'A text code confirms this number before it can be used to sign in.'}
+                    </p>
+                    <InputError message={phone.errors.phone} className="mt-2" />
+                </div>
+                <PrimaryButton disabled={phone.processing || wait > 0}>
+                    {wait > 0 ? `Send again in ${wait}s` : twoFactor.phoneVerified ? 'Send a new code' : 'Send verification code'}
+                </PrimaryButton>
+            </form>
+
+            <form onSubmit={confirmPhone} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="grow">
+                    <InputLabel htmlFor="two-factor-phone-code" value="Verification code" />
+                    <TextInput
+                        id="two-factor-phone-code"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={code.data.code}
+                        onChange={(event) => code.setData('code', event.target.value.replace(/\D/g, '').slice(0, 6))}
+                        className="mt-1 block w-full tracking-[0.3em]"
+                        placeholder="000000"
+                    />
+                    <InputError message={code.errors.code} className="mt-2" />
+                </div>
+                <PrimaryButton disabled={code.processing || code.data.code.length !== 6}>Confirm number</PrimaryButton>
+            </form>
+
+            <form onSubmit={saveOn} className="mt-8 space-y-4 border-t border-teal-200/80 pt-6 dark:border-teal-900">
+                <fieldset className="space-y-2">
+                    <legend className="text-sm font-medium text-foreground">Preferred code</legend>
+                    <label className={`flex items-start gap-3 rounded-xl border px-3 py-3 ${settings.data.channel === 'sms' ? 'border-teal-600 bg-white/80 dark:bg-teal-950/40' : 'border-transparent bg-white/40 dark:bg-black/10'} ${twoFactor.phoneVerified ? '' : 'opacity-60'}`}>
+                        <input
+                            type="radio"
+                            name="channel"
+                            value="sms"
+                            checked={settings.data.channel === 'sms'}
+                            disabled={!twoFactor.phoneVerified}
+                            onChange={() => settings.setData('channel', 'sms')}
+                            className="mt-1"
+                        />
+                        <span>
+                            <span className="block text-sm font-medium text-foreground">Text message</span>
+                            <span className="block text-xs text-muted-foreground">
+                                {twoFactor.phoneVerified ? twoFactor.phoneMasked : 'Verify a mobile number first.'}
+                            </span>
+                        </span>
+                    </label>
+                    <label className={`flex items-start gap-3 rounded-xl border px-3 py-3 ${settings.data.channel === 'email' ? 'border-teal-600 bg-white/80 dark:bg-teal-950/40' : 'border-transparent bg-white/40 dark:bg-black/10'} ${twoFactor.emailAvailable ? '' : 'opacity-60'}`}>
+                        <input
+                            type="radio"
+                            name="channel"
+                            value="email"
+                            checked={settings.data.channel === 'email'}
+                            disabled={!twoFactor.emailAvailable}
+                            onChange={() => settings.setData('channel', 'email')}
+                            className="mt-1"
+                        />
+                        <span>
+                            <span className="block text-sm font-medium text-foreground">Email</span>
+                            <span className="block text-xs text-muted-foreground">
+                                {twoFactor.emailAvailable ? twoFactor.emailMasked : 'Verify the account email first.'}
+                            </span>
+                        </span>
+                    </label>
+                    <InputError message={settings.errors.channel} className="mt-2" />
+                </fieldset>
+
+                <div className="flex flex-wrap items-center gap-3">
+                    <PrimaryButton disabled={settings.processing}>Turn on</PrimaryButton>
+                    {twoFactor.enabled && (
+                        <button
+                            type="button"
+                            className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                            onClick={() => save(false)}
+                        >
+                            Turn off
+                        </button>
+                    )}
+                    <Transition
+                        show={settings.recentlySuccessful}
+                        enter="transition ease-in-out"
+                        enterFrom="opacity-0"
+                        leave="transition ease-in-out"
+                        leaveTo="opacity-0"
+                    >
+                        <p className="text-sm text-muted-foreground">Saved.</p>
+                    </Transition>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                    {twoFactor.enabled
+                        ? `Sign-in codes are on. The usual choice is ${twoFactor.channel === 'sms' ? 'text' : 'email'}, and the other method can still be picked on the sign-in screen when it is verified.`
+                        : 'Sign-in codes are off. The password alone opens the account.'}
+                </p>
+            </form>
+        </section>
+    );
+}

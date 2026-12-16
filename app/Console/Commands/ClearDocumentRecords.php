@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Support\DatabaseEngine;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -57,13 +58,13 @@ class ClearDocumentRecords extends Command
 
         $driver = DB::getDriverName();
 
-        if (! in_array($driver, ['mysql', 'mariadb'], true)) {
-            $this->error('This cleanup runs on MySQL so the id counters can be restarted.');
+        if (! in_array($driver, ['mysql', 'mariadb', 'pgsql'], true)) {
+            $this->error('This cleanup runs on MySQL or PostgreSQL so the id counters can be restarted.');
 
             return self::FAILURE;
         }
 
-        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        $this->constraints(false);
 
         try {
             if (Schema::hasTable('employee_check_ins') && Schema::hasColumn('employee_check_ins', 'project_id')) {
@@ -78,17 +79,38 @@ class ClearDocumentRecords extends Command
                 }
 
                 $count = DB::table($table)->count();
-                DB::statement('TRUNCATE TABLE `'.$table.'`');
-                DB::statement('ALTER TABLE `'.$table.'` AUTO_INCREMENT = 0');
+                DB::table($table)->delete();
+
+                if ($driver === 'pgsql') {
+                    $sequence = DB::selectOne("SELECT pg_get_serial_sequence(?, 'id') AS sequence", [$table]);
+
+                    if (is_string($sequence->sequence ?? null) && $sequence->sequence !== '') {
+                        DB::statement('SELECT setval(?, 1, false)', [$sequence->sequence]);
+                    }
+                } else {
+                    DB::statement('ALTER TABLE `'.DatabaseEngine::identifier($table).'` AUTO_INCREMENT = 1');
+                }
+
                 $this->line("Cleared {$table} ({$count} rows).");
             }
         } finally {
-            DB::statement('SET FOREIGN_KEY_CHECKS=1');
+            $this->constraints(true);
         }
 
         $this->newLine();
-        $this->info('Cleanup finished. The next saved record in each table starts at 1. MySQL does not keep an auto-increment counter at 0.');
+        $this->info('Cleanup finished. The next saved record in each table starts at 1.');
 
         return self::SUCCESS;
+    }
+
+    private function constraints(bool $enabled): void
+    {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('SET session_replication_role = '.($enabled ? 'origin' : 'replica'));
+
+            return;
+        }
+
+        DB::statement('SET FOREIGN_KEY_CHECKS='.($enabled ? '1' : '0'));
     }
 }

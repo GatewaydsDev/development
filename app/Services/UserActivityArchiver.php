@@ -52,6 +52,10 @@ class UserActivityArchiver
                             DB::statement('SET @gateway_activity_archive = 1');
                         }
 
+                        if (DB::getDriverName() === 'pgsql') {
+                            DB::statement("SELECT set_config('gateway.activity_archive', '1', true)");
+                        }
+
                         try {
                             UserActivity::query()->whereIn('id', $activities->pluck('id'))->delete();
                         } finally {

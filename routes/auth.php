@@ -9,6 +9,7 @@ use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\RegistrationReviewController;
+use App\Http\Controllers\Auth\TwoFactorLoginController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use App\Http\Controllers\WebAuthn\WebAuthnLoginController;
 use Illuminate\Support\Facades\Route;
@@ -26,6 +27,15 @@ Route::middleware(['guest', 'prevent-back-history'])->group(function () {
 
     Route::post('login', [AuthenticatedSessionController::class, 'store'])
         ->middleware('throttle:5,1');
+
+    Route::get('two-factor', [TwoFactorLoginController::class, 'create'])
+        ->name('two-factor.login');
+    Route::post('two-factor', [TwoFactorLoginController::class, 'store'])
+        ->middleware('throttle:10,1')
+        ->name('two-factor.store');
+    Route::post('two-factor/send', [TwoFactorLoginController::class, 'send'])
+        ->middleware('throttle:6,1')
+        ->name('two-factor.send');
 
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');

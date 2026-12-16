@@ -587,23 +587,25 @@ class UserViews
     {
         $today = now()->startOfDay();
         $week = now()->subDays(7)->startOfDay();
-        $impersonated = DB::getDriverName() === 'mysql'
-            ? "SUM(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.impersonator_name')) <> '')"
-            : "SUM(json_extract(metadata, '$.impersonator_name') <> '')";
+        $impersonated = match (DB::getDriverName()) {
+            'pgsql' => "SUM(CASE WHEN COALESCE(metadata->>'impersonator_name', '') <> '' THEN 1 ELSE 0 END)",
+            'mysql', 'mariadb' => "SUM(CASE WHEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.impersonator_name')), '') <> '' THEN 1 ELSE 0 END)",
+            default => "SUM(CASE WHEN COALESCE(json_extract(metadata, '$.impersonator_name'), '') <> '' THEN 1 ELSE 0 END)",
+        };
 
         $row = (clone $query)->reorder()->selectRaw(
             "COUNT(*) as total,
-            SUM(event_type = ?) as logins,
-            SUM(event_type = ?) as page_views,
-            SUM(event_type = ?) as created,
-            SUM(event_type = ?) as updated,
-            SUM(event_type = ?) as deleted,
+            SUM(CASE WHEN event_type = ? THEN 1 ELSE 0 END) as logins,
+            SUM(CASE WHEN event_type = ? THEN 1 ELSE 0 END) as page_views,
+            SUM(CASE WHEN event_type = ? THEN 1 ELSE 0 END) as created,
+            SUM(CASE WHEN event_type = ? THEN 1 ELSE 0 END) as updated,
+            SUM(CASE WHEN event_type = ? THEN 1 ELSE 0 END) as deleted,
             COUNT(DISTINCT user_id) as people,
-            SUM(user_id IS NULL) as removed_user_events,
+            SUM(CASE WHEN user_id IS NULL THEN 1 ELSE 0 END) as removed_user_events,
             {$impersonated} as impersonated,
-            SUM(occurred_at >= ?) as today,
-            SUM(occurred_at >= ? AND occurred_at < ?) as recent,
-            SUM(occurred_at < ? OR occurred_at IS NULL) as earlier",
+            SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) as today,
+            SUM(CASE WHEN occurred_at >= ? AND occurred_at < ? THEN 1 ELSE 0 END) as recent,
+            SUM(CASE WHEN occurred_at < ? OR occurred_at IS NULL THEN 1 ELSE 0 END) as earlier",
             [
                 UserActivity::TYPE_LOGIN,
                 UserActivity::TYPE_PAGE_VIEW,
@@ -1095,7 +1097,7 @@ class UserViews
             return $query;
         }
 
-        return $query->whereRaw('LOWER(COALESCE(email, "")) != ?', [User::PRIVATE_ACCOUNT_EMAIL]);
+        return $query->whereRaw("LOWER(COALESCE(email, '')) != ?", [User::PRIVATE_ACCOUNT_EMAIL]);
     }
 
     private static function searchPeople(\Illuminate\Database\Query\Builder $query, string $search): void

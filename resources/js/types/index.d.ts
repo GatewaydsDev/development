@@ -150,6 +150,7 @@ export type PageProps<
         viewClientPortal?: boolean;
             viewDashboard?: boolean;
             viewSystemUpdates?: boolean;
+            manageDatabase?: boolean;
             viewEmployees: boolean;
             createEmployees: boolean;
             updateEmployees: boolean;
@@ -184,6 +185,7 @@ export type PageProps<
     session: {
         idleTimeoutMinutes: number;
     };
+    contactGuard?: string | null;
     realtime?: RealtimeConfig | null;
     impersonation?: {
         name: string;

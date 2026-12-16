@@ -5,8 +5,9 @@ import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import { openContactFormEventName } from '@/lib/contact';
 import { cn } from '@/lib/utils';
+import { type PageProps } from '@/types';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import {
     CheckCircle2Icon,
     CheckCircleIcon,
@@ -32,6 +33,7 @@ type ContactFormData = {
     message: string;
     source_url: string;
     website: string;
+    human_check: boolean;
 };
 
 type ToastState = {
@@ -62,6 +64,7 @@ export default function ContactSlideOver({
     showTrigger = true,
 }: ContactSlideOverProps) {
     const { t } = useTranslation('common');
+    const { contactGuard } = usePage<PageProps>().props;
     const [isOpen, setIsOpen] = useState(false);
     const [wasSubmitted, setWasSubmitted] = useState(false);
     const [processing, setProcessing] = useState(false);
@@ -101,6 +104,9 @@ export default function ContactSlideOver({
                     .max(5000, t('contact.validation.messageMax')),
                 source_url: z.string(),
                 website: z.string().max(0),
+                human_check: z.boolean().refine((value) => value, {
+                    message: t('contact.validation.human'),
+                }),
             }),
         [t],
     );
@@ -112,6 +118,7 @@ export default function ContactSlideOver({
         setError,
         setFocus,
         clearErrors,
+        watch,
         formState: { errors },
     } = useForm<ContactFormData>({
         resolver: zodResolver(contactSchema),
@@ -127,6 +134,7 @@ export default function ContactSlideOver({
             message: '',
             source_url: '',
             website: '',
+            human_check: false,
         },
         mode: 'onChange',
     });
@@ -151,8 +159,10 @@ export default function ContactSlideOver({
             message: '',
             source_url: window.location.href,
             website: '',
+            human_check: false,
         });
         setIsOpen(true);
+        document.documentElement.setAttribute('data-contact-open', 'true');
 
         window.setTimeout(() => setFocus('name'), 150);
     }, [clearErrors, reset, setFocus]);
@@ -167,6 +177,7 @@ export default function ContactSlideOver({
     const closeForm = () => {
         setIsOpen(false);
         clearErrors();
+        document.documentElement.removeAttribute('data-contact-open');
     };
 
     useEffect(() => {
@@ -180,7 +191,10 @@ export default function ContactSlideOver({
     }, [toast]);
 
     const submit = (values: ContactFormData) => {
-        router.post(route('contact.store'), values, {
+        router.post(route('contact.store'), {
+            ...values,
+            contact_guard: contactGuard ?? '',
+        }, {
             preserveScroll: true,
             onBefore: () => {
                 setProcessing(true);
@@ -250,6 +264,7 @@ export default function ContactSlideOver({
             />
 
             <aside
+                data-lenis-prevent
                 className={cn(
                     'fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l border-border bg-background text-foreground shadow-2xl transition duration-500 ease-out dark:bg-card',
                     isOpen ? 'translate-x-0' : 'translate-x-full',
@@ -281,7 +296,7 @@ export default function ContactSlideOver({
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-6">
+                <div data-lenis-prevent className="flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-6">
                     {wasSubmitted ? (
                         <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-5">
                             <div className="flex size-12 items-center justify-center rounded-full bg-emerald-500/15">
@@ -508,6 +523,19 @@ export default function ContactSlideOver({
                                 />
                             </div>
 
+                            <label className="flex items-start gap-3 rounded-lg border border-border bg-muted/50 px-3 py-3 text-sm text-foreground">
+                                <input
+                                    type="checkbox"
+                                    className="mt-0.5 size-4 rounded border-border text-emerald-600 focus:ring-ring"
+                                    {...register('human_check')}
+                                />
+                                <span>{t('contact.human')}</span>
+                            </label>
+                            <InputError
+                                message={errors.human_check?.message}
+                                className="text-destructive"
+                            />
+
                             <input
                                 type="text"
                                 className="hidden"
@@ -524,7 +552,7 @@ export default function ContactSlideOver({
                             <Button
                                 type="submit"
                                 size="lg"
-                                disabled={processing}
+                                disabled={processing || !watch('human_check')}
                                 className="w-full"
                             >
                                 {processing ? (

@@ -27,7 +27,11 @@ use App\Observers\EmployeeObserver;
 use App\Observers\ProjectObserver;
 use App\Observers\QuotationObserver;
 use App\Observers\SkillObserver;
+use App\Database\PostgresConnection;
 use App\Listeners\LogOutgoingMail;
+use App\Services\Sms\LogSmsSender;
+use App\Services\Sms\SmsSender;
+use App\Services\Sms\TwilioSmsSender;
 use App\Services\UserActivityLogger;
 use App\Support\DocumentAppearance;
 use App\Support\LoginAudit;
@@ -35,6 +39,7 @@ use App\Support\LoginDevice;
 use App\Support\ProductionHttps;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffOptionCache;
+use Illuminate\Database\Connection;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Mail\Events\MessageSent;
@@ -56,7 +61,24 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        Connection::resolverFor('pgsql', function ($connection, $database, $prefix, $config) {
+            return new PostgresConnection($connection, $database, $prefix, $config);
+        });
+
+        $this->app->bind(SmsSender::class, function ($app): SmsSender {
+            $sid = config('services.twilio.sid');
+            $token = config('services.twilio.token');
+            $from = config('services.twilio.from');
+            $configured = is_string($sid) && $sid !== ''
+                && is_string($token) && $token !== ''
+                && is_string($from) && $from !== '';
+
+            if ($app->environment('testing') || ! $configured) {
+                return new LogSmsSender;
+            }
+
+            return new TwilioSmsSender;
+        });
     }
 
     /**

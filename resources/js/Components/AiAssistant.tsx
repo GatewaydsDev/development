@@ -13,6 +13,7 @@ type ChatMessage = {
 
 const MESSAGE_LIMIT = 4000;
 const ASSISTANT_STORAGE_KEY = 'gateway-ai-assistant';
+const STARTER_PROMPTS = ['Check for leads', 'Check for Projects', 'Draft an introduction email', 'How do I add a user?'];
 
 type StoredAssistant = {
     open: boolean;
@@ -150,6 +151,7 @@ export default function AiAssistant() {
     const [sending, setSending] = useState(false);
     const [assisting, setAssisting] = useState(restored.assisting);
     const [error, setError] = useState('');
+    const [searches, setSearches] = useState<string[]>([]);
     const [mobileNavSlot, setMobileNavSlot] = useState<HTMLElement | null>(null);
     const nextId = useRef(restored.nextId);
     const scroller = useRef<HTMLDivElement>(null);
@@ -159,6 +161,32 @@ export default function AiAssistant() {
     useEffect(() => {
         setMobileNavSlot(document.getElementById('mobile-ai-nav-slot'));
     }, []);
+
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+
+        const controller = new AbortController();
+
+        void fetch(route('ai-assistant.searches'), {
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            signal: controller.signal,
+        })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((body: { searches?: unknown } | null) => {
+                if (Array.isArray(body?.searches)) {
+                    setSearches(body.searches.filter((phrase): phrase is string => typeof phrase === 'string' && phrase.trim() !== ''));
+                }
+            })
+            .catch(() => undefined);
+
+        return () => controller.abort();
+    }, [open]);
 
     useEffect(() => {
         const handedOff = assistantHandedOff && phoneAssistant();
@@ -267,8 +295,8 @@ export default function AiAssistant() {
         element.style.height = `${Math.min(element.scrollHeight, cap)}px`;
     }
 
-    async function send() {
-        const content = draft.trim();
+    async function send(preset?: string) {
+        const content = (preset ?? draft).trim();
 
         if (content === '' || sending) {
             return;
@@ -318,8 +346,13 @@ export default function AiAssistant() {
             const payload = (await response.json().catch(() => null)) as {
                 reply?: string;
                 message?: string;
+                searches?: unknown;
                 open?: { href?: string } | null;
             } | null;
+
+            if (Array.isArray(payload?.searches)) {
+                setSearches(payload.searches.filter((phrase): phrase is string => typeof phrase === 'string' && phrase.trim() !== ''));
+            }
 
             if (response.status === 422) {
                 setMessages((current) => current.filter((message) => message.content !== content));
@@ -390,15 +423,6 @@ export default function AiAssistant() {
         assistantHandedOff = false;
         setAssisting(false);
         setOpen((value) => !value);
-    }
-
-    function usePrompt(text: string) {
-        setDraft(text);
-        setError('');
-        window.setTimeout(() => {
-            field.current?.focus();
-            resizeField();
-        }, 0);
     }
 
     const assistance = assisting && !open;
@@ -504,20 +528,39 @@ export default function AiAssistant() {
                     <div className="flex flex-1 flex-col items-center justify-center px-3 text-center">
                         <p className="text-xl font-medium tracking-tight">How can I help?</p>
                         <p className="mt-2 max-w-[18rem] text-sm leading-5 text-muted-foreground">
-                            Ask about the workspace, or start an email from a saved template. Nothing is sent until you send it.
+                            Ask about the workspace, check the leads and projects that repeat, or start an email from a saved template. Nothing is sent until you send it.
                         </p>
                         <div className="mt-5 flex w-full flex-col gap-2">
-                            {['How do I add a user?', 'Draft an introduction email'].map((prompt) => (
+                            {STARTER_PROMPTS.map((prompt) => (
                                 <button
                                     key={prompt}
                                     type="button"
-                                    className="rounded-full border border-border px-3 py-2 text-left text-sm text-foreground hover:bg-muted"
-                                    onClick={() => usePrompt(prompt)}
+                                    className="rounded-full border border-border px-3 py-2 text-left text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                                    disabled={sending}
+                                    onClick={() => void send(prompt)}
                                 >
                                     {prompt}
                                 </button>
                             ))}
                         </div>
+                        {searches.some((phrase) => !STARTER_PROMPTS.some((prompt) => prompt.toLowerCase() === phrase.toLowerCase())) ? (
+                            <div className="mt-4 flex w-full flex-col gap-2">
+                                <p className="text-xs font-medium text-muted-foreground">Recent searches</p>
+                                {searches
+                                    .filter((phrase) => !STARTER_PROMPTS.some((prompt) => prompt.toLowerCase() === phrase.toLowerCase()))
+                                    .map((phrase) => (
+                                        <button
+                                            key={phrase}
+                                            type="button"
+                                            className="rounded-full border border-border px-3 py-2 text-left text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                                            disabled={sending}
+                                            onClick={() => void send(phrase)}
+                                        >
+                                            {phrase}
+                                        </button>
+                                    ))}
+                            </div>
+                        ) : null}
                     </div>
                 ) : null}
                 {messages.map((message) => (
@@ -551,6 +594,21 @@ export default function AiAssistant() {
             </div>
 
             <form onSubmit={onSubmit} className="shrink-0 px-3 pb-3 pt-1">
+                {searches.length > 0 && messages.length > 0 ? (
+                    <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
+                        {searches.map((phrase) => (
+                            <button
+                                key={phrase}
+                                type="button"
+                                className="shrink-0 rounded-full border border-border px-3 py-1 text-left text-xs text-foreground hover:bg-muted disabled:opacity-50"
+                                disabled={sending}
+                                onClick={() => void send(phrase)}
+                            >
+                                {phrase}
+                            </button>
+                        ))}
+                    </div>
+                ) : null}
                 {error ? <p className="mb-2 px-2 text-xs text-destructive">{error}</p> : null}
                 <div className="relative">
                     <textarea

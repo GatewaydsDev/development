@@ -8,8 +8,10 @@ use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\LogUserPageAccess;
 use App\Http\Middleware\PreventBackHistory;
+use App\Http\Middleware\RecoverMissingDatabase;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\TrackPresence;
+use App\Support\ApplicationDatabase;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -45,6 +47,9 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->trustProxies(at: '*');
+        $middleware->encryptCookies(except: [
+            ApplicationDatabase::RECOVERY_COOKIE,
+        ]);
         $middleware->validateCsrfTokens(except: [
             'authorize-net/webhook',
         ]);
@@ -55,6 +60,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(prepend: [
             ForceHttps::class,
+            RecoverMissingDatabase::class,
         ]);
 
         $middleware->web(append: [
@@ -77,9 +83,39 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'prevent-back-history' => PreventBackHistory::class,
+            'database-manager' => \App\Http\Middleware\AuthorizeDatabaseManager::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        $exceptions->render(function (Throwable $exception, Request $request) {
+            if (! ApplicationDatabase::causedByMissingDatabase($exception)) {
+                return null;
+            }
+
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json(['message' => 'The application database is not available.'], 503);
+            }
+
+            if ($request->is('administration/database', 'administration/database/*')) {
+                $message = 'The application database is not available yet. Create it from this screen, then try the connection again.';
+
+                if ($request->header('X-Database-Stream') === '1' || $request->expectsJson()) {
+                    return response()->json([
+                        'message' => $message,
+                        'errors' => ['database' => [$message]],
+                    ], 422);
+                }
+
+                return back()->withErrors(['database' => $message]);
+            }
+
+            if (! ApplicationDatabase::localRequest($request)) {
+                return response('The application database is not available.', 503);
+            }
+
+            return redirect()->route('admin.database.edit');
+        });
+
         $exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
             if ($response->getStatusCode() === 419) {
                 return back()->with(

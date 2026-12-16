@@ -2667,6 +2667,17 @@ html[data-page-skeleton] main .page-skeleton-media * {
   }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .hero-poster-drift {
+    animation: hero-poster-drift 16s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes hero-poster-drift {
+  from { transform: scale(1); }
+  to { transform: scale(1.05) translate3d(-1.5%, 0, 0); }
+}
+
 .ai-assistant-panel {
   left: 50%;
   width: min(24rem, calc(100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
@@ -2821,5 +2832,49 @@ html[data-page-skeleton] main .page-skeleton-media * {
 
   .ai-assistant-live {
     animation: none;
+  }
+}
+
+@property --shimmer-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 20deg;
+}
+
+@keyframes tw-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: 0 0;
+  }
+}
+
+.shimmer {
+  --_spread: var(--shimmer-spread, calc(3ch + 40px));
+  --_base: currentColor;
+  background-image: linear-gradient(
+    calc(90deg + var(--shimmer-angle, 20deg)),
+    var(--_base) calc(50% - var(--_spread)),
+    color-mix(in oklch, var(--_base) 85%, white) calc(50% - var(--_spread) * 0.5),
+    color-mix(in oklch, white 70%, var(--_base)) 50%,
+    color-mix(in oklch, var(--_base) 85%, white) calc(50% + var(--_spread) * 0.5),
+    var(--_base) calc(50% + var(--_spread))
+  );
+  background-repeat: no-repeat;
+  background-size: calc(200% + var(--_spread) * 2) 100%;
+  background-position: 0 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: tw-shimmer 2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
   }
 }

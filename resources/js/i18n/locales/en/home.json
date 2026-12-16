@@ -12,7 +12,13 @@
       "support": "Door and window solutions for commercial, industrial, and specialty projects. Proudly serving the tri-state area.",
       "quote": "Request a Quote",
       "explore": "Explore Doors & Windows",
-      "imageAlt": "Illustration of a commercial door with a narrow vision panel"
+      "imageAlt": "Illustration of a commercial door with a narrow vision panel",
+      "welcome": "Welcome to Gateway Door Systems",
+      "hotspots": {
+        "vision": "Vision panel",
+        "lock": "High-security lock",
+        "frame": "Heavy-duty frame"
+      }
     },
     "strip": {
       "specialty": "Specialty door and window solutions",

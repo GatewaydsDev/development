@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -166,7 +167,7 @@ class UserActivityLogger
         array $metadata = [],
         ?string $pageName = null,
     ): ?UserActivity {
-        if (! Schema::hasTable('user_activities')) {
+        if (DB::getDefaultConnection() === 'gateway_setup' || ! Schema::hasTable('user_activities')) {
             return null;
         }
 

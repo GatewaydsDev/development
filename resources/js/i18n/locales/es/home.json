@@ -12,7 +12,13 @@
       "support": "Soluciones de puertas y ventanas para proyectos comerciales, industriales y de especialidad. Orgullosamente al servicio del área tri-estatal.",
       "quote": "Solicitar cotización",
       "explore": "Ver puertas y ventanas",
-      "imageAlt": "Ilustración de una puerta comercial con un panel de visión estrecho"
+      "imageAlt": "Ilustración de una puerta comercial con un panel de visión estrecho",
+      "welcome": "Bienvenidos a Gateway Door Systems",
+      "hotspots": {
+        "vision": "Panel de visión",
+        "lock": "Cerradura de alta seguridad",
+        "frame": "Marco de alta resistencia"
+      }
     },
     "strip": {
       "specialty": "Soluciones de puertas y ventanas especiales",

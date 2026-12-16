@@ -36,6 +36,7 @@ import {
     UserRoundCogIcon,
     ClipboardListIcon,
     CreditCardIcon,
+    DatabaseIcon,
     ClockIcon,
     FileSpreadsheetIcon,
     RulerIcon,
@@ -276,6 +277,7 @@ export default function DashboardSidebar({
     const canManageUserLevels = Boolean(can.manageUserLevels);
     const canViewUserActivity = Boolean(can.viewUserActivity);
     const canManageExpenses = Boolean(can.manageExpenses);
+    const canManageDatabase = Boolean(can.manageDatabase);
     const canManageProjectControl = Boolean(can.manageProjectControl);
     const canOpenDailyTasks = Boolean(can.openDailyTasks);
     const canViewOshaSections = Boolean(can.viewOshaSections);
@@ -788,6 +790,16 @@ export default function DashboardSidebar({
             label: 'Administration',
             icon: SettingsIcon,
             items: [
+                ...(canManageDatabase
+                    ? [
+                          {
+                              title: 'Database',
+                              href: route('admin.database.edit'),
+                              icon: DatabaseIcon,
+                              active: isRouteActive('admin.database.*'),
+                          },
+                      ]
+                    : []),
                 ...(canManageExpenses
                     ? [
                           {

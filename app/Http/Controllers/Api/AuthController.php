@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\TwoFactorDeliveryException;
 use App\Http\Controllers\Controller;
+use App\Models\TwoFactorChallenge;
+use App\Services\TwoFactorAuthentication;
 use App\Services\UserActivityLogger;
+use App\Support\PhoneNumber;
 use App\Models\User;
 use App\Models\UserLoginLog;
 use App\Models\UserPresenceDevice;
@@ -80,10 +84,131 @@ class AuthController extends Controller
         }
 
         RateLimiter::clear($this->loginThrottleKey($email, $request->ip()));
-        event(new Login('sanctum', $user, false));
         app(LoginLockout::class)->forgetAfterSignIn($user);
 
+        $twoFactor = app(TwoFactorAuthentication::class);
+
+        if ($twoFactor->requires($user)) {
+            try {
+                $challenge = $twoFactor->begin($user, $request->ip());
+            } catch (TwoFactorDeliveryException $exception) {
+                throw ValidationException::withMessages([
+                    'email' => $exception->getMessage(),
+                ]);
+            }
+
+            return response()->json([
+                'two_factor' => true,
+                ...$twoFactor->describe($challenge),
+                'challenge' => $challenge->uuid,
+                'expires_in' => TwoFactorAuthentication::TTL_MINUTES * 60,
+            ]);
+        }
+
+        event(new Login('sanctum', $user, false));
+
         return response()->json($this->tokenResponse($user, $validated['device_name'] ?? null));
+    }
+
+    public function twoFactor(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'challenge' => ['required', 'uuid'],
+            'code' => ['required', 'string', 'max:12'],
+            'device_name' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $challenge = $twoFactor->findOpen($validated['challenge']);
+
+        if (! $challenge instanceof TwoFactorChallenge || ! $challenge->user instanceof User) {
+            throw ValidationException::withMessages([
+                'code' => 'This sign-in code expired. Sign in again to get a new one.',
+            ]);
+        }
+
+        $twoFactor->verify($challenge, $validated['code']);
+        $user = $challenge->user;
+        event(new Login('sanctum', $user, false));
+
+        return response()->json($this->tokenResponse($user, $validated['device_name'] ?? null));
+    }
+
+    public function twoFactorSend(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'challenge' => ['required', 'uuid'],
+            'channel' => ['required', 'in:sms,email'],
+        ]);
+
+        $challenge = $twoFactor->findOpen($validated['challenge']);
+
+        if (! $challenge instanceof TwoFactorChallenge) {
+            throw ValidationException::withMessages([
+                'challenge' => 'This sign-in code expired. Sign in again to get a new one.',
+            ]);
+        }
+
+        try {
+            $twoFactor->send($challenge, $validated['channel']);
+        } catch (TwoFactorDeliveryException $exception) {
+            throw ValidationException::withMessages([
+                'channel' => $exception->getMessage(),
+            ]);
+        }
+
+        return response()->json([
+            'two_factor' => true,
+            ...$twoFactor->describe($challenge->fresh()),
+            'challenge' => $challenge->uuid,
+        ]);
+    }
+
+    public function sendTwoFactorPhone(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'phone' => ['required', 'string', 'max:32'],
+        ]);
+
+        try {
+            $twoFactor->requestPhoneCode($request->user(), $validated['phone']);
+        } catch (TwoFactorDeliveryException $exception) {
+            throw ValidationException::withMessages([
+                'phone' => $exception->getMessage(),
+            ]);
+        }
+
+        return response()->json([
+            'message' => 'A verification code was sent to '.PhoneNumber::mask(PhoneNumber::e164($validated['phone'])).'.',
+        ]);
+    }
+
+    public function confirmTwoFactorPhone(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:12'],
+        ]);
+
+        $twoFactor->confirmPhone($request->user(), $validated['code']);
+
+        return response()->json([
+            'message' => 'The mobile number is verified.',
+            'user' => $this->userPayload($request->user()->fresh()),
+        ]);
+    }
+
+    public function updateTwoFactor(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'channel' => ['nullable', 'in:sms,email'],
+        ]);
+
+        $twoFactor->save($request->user(), $request->boolean('enabled'), $validated['channel'] ?? null);
+
+        return response()->json([
+            'message' => $request->boolean('enabled') ? 'Sign-in codes are on.' : 'Sign-in codes are off.',
+            'user' => $this->userPayload($request->user()->fresh()),
+        ]);
     }
 
     public function user(Request $request): JsonResponse
@@ -296,6 +421,13 @@ class AuthController extends Controller
                 'count' => $user->webAuthnCredentials()->count(),
             ],
             'email_verified_at' => $user->email_verified_at,
+            'two_factor' => app(TwoFactorAuthentication::class)->ready() ? [
+                'enabled' => (bool) $user->two_factor_enabled,
+                'channel' => $user->two_factor_channel,
+                'phone_verified' => $user->phone_verified_at !== null,
+                'phone_masked' => $user->phone_verified_at ? PhoneNumber::mask($user->two_factor_phone) : null,
+                'email_masked' => $user->email_verified_at ? PhoneNumber::maskEmail($user->email) : null,
+            ] : null,
         ];
     }
 

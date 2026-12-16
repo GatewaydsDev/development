@@ -1,5 +1,6 @@
+import { router } from '@inertiajs/react';
 import { CheckIcon, CopyIcon } from 'lucide-react';
-import { Fragment, type ReactNode, useState } from 'react';
+import { Fragment, type MouseEvent, type ReactNode, useState } from 'react';
 
 const KEYWORDS = new Set([
     'and',
@@ -45,6 +46,37 @@ function safeHref(value: string): string | null {
     return null;
 }
 
+function appPath(href: string): string | null {
+    if (href.startsWith('/') && !href.startsWith('//')) {
+        return href;
+    }
+
+    if (typeof window === 'undefined') {
+        return null;
+    }
+
+    try {
+        const url = new URL(href, window.location.origin);
+
+        if (url.origin !== window.location.origin) {
+            return null;
+        }
+
+        return `${url.pathname}${url.search}${url.hash}`;
+    } catch {
+        return null;
+    }
+}
+
+function openHere(event: MouseEvent<HTMLAnchorElement>, path: string) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+        return;
+    }
+
+    event.preventDefault();
+    router.visit(path);
+}
+
 function inline(text: string, key: string): ReactNode[] {
     const nodes: ReactNode[] = [];
     const pattern = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\))/g;
@@ -72,14 +104,15 @@ function inline(text: string, key: string): ReactNode[] {
         } else {
             const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
             const href = link ? safeHref(link[2]) : null;
-            const internal = href?.startsWith('/') ?? false;
+            const path = href ? appPath(href) : null;
             nodes.push(
                 href ? (
                     <a
                         key={tokenKey}
-                        href={href}
-                        {...(internal ? {} : { target: '_blank', rel: 'noreferrer' })}
+                        href={path ?? href}
+                        {...(path ? {} : { target: '_blank', rel: 'noreferrer' })}
                         className="underline underline-offset-2"
+                        onClick={path ? (event) => openHere(event, path) : undefined}
                     >
                         {link?.[1]}
                     </a>

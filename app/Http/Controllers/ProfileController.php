@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Models\Profession;
 use App\Models\User;
+use App\Services\TwoFactorAuthentication;
+use App\Support\PhoneNumber;
 use App\Support\UserViews;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
@@ -26,6 +28,7 @@ class ProfileController extends Controller
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => session('status'),
             'titles' => $this->titles(),
+            'twoFactor' => $this->twoFactor($request->user(), app(TwoFactorAuthentication::class)),
             'passkeys' => $request->user()->webAuthnCredentials()->get()->map(fn ($credential) => [
                 'id' => $credential->id,
                 'alias' => $credential->alias ?? 'Passkey',
@@ -58,6 +61,11 @@ class ProfileController extends Controller
 
         if ($user->isDirty('email')) {
             $user->email_verified_at = null;
+
+            if (app(TwoFactorAuthentication::class)->ready() && $user->two_factor_channel === 'email') {
+                $user->two_factor_channel = $user->phone_verified_at ? 'sms' : null;
+                $user->two_factor_enabled = $user->phone_verified_at !== null && (bool) $user->two_factor_enabled;
+            }
         }
 
         $user->save();
@@ -132,5 +140,33 @@ class ProfileController extends Controller
         if (! $exists) {
             Profession::create(['name' => $title]);
         }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function twoFactor(User $user, TwoFactorAuthentication $twoFactor): array
+    {
+        if (! $twoFactor->ready()) {
+            return [
+                'enabled' => false,
+                'channel' => null,
+                'phoneMasked' => null,
+                'emailMasked' => null,
+                'emailAvailable' => false,
+                'phoneVerified' => false,
+            ];
+        }
+
+        $channels = $twoFactor->channels($user);
+
+        return [
+            'enabled' => (bool) $user->two_factor_enabled,
+            'channel' => $user->two_factor_channel,
+            'phoneMasked' => $user->phone_verified_at ? PhoneNumber::mask($user->two_factor_phone) : null,
+            'emailMasked' => $user->email_verified_at ? PhoneNumber::maskEmail($user->email) : null,
+            'emailAvailable' => collect($channels)->contains('id', 'email'),
+            'phoneVerified' => $user->phone_verified_at !== null,
+        ];
     }
 }

@@ -2,6 +2,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { PageProps } from '@/types';
 import { Head } from '@inertiajs/react';
 import PasskeysForm, { Passkey } from './Partials/PasskeysForm';
+import TwoFactorForm from './Partials/TwoFactorForm';
 import DeleteUserForm from './Partials/DeleteUserForm';
 import UpdatePasswordForm from './Partials/UpdatePasswordForm';
 import UpdateProfileInformationForm from './Partials/UpdateProfileInformationForm';
@@ -11,11 +12,20 @@ export default function Edit({
     status,
     passkeys,
     titles = [],
+    twoFactor,
 }: PageProps<{
     mustVerifyEmail: boolean;
     status?: string;
     passkeys: Passkey[];
     titles?: { id: number; name: string }[];
+    twoFactor: {
+        enabled: boolean;
+        channel: 'sms' | 'email' | null;
+        phoneMasked: string | null;
+        emailMasked: string | null;
+        emailAvailable: boolean;
+        phoneVerified: boolean;
+    };
 }>) {
     return (
         <AuthenticatedLayout
@@ -40,6 +50,10 @@ export default function Edit({
 
                     <div className="rounded-lg border border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30 p-4 text-card-foreground shadow-sm sm:p-8">
                         <UpdatePasswordForm className="max-w-xl" />
+                    </div>
+
+                    <div className="rounded-lg border border-teal-200 bg-teal-50/70 dark:border-teal-900 dark:bg-teal-950/30 p-4 text-card-foreground shadow-sm sm:p-8">
+                        <TwoFactorForm twoFactor={twoFactor} status={status} className="max-w-xl" />
                     </div>
 
                     <div className="rounded-lg border border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30 p-4 text-card-foreground shadow-sm sm:p-8">

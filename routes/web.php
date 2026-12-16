@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\BidController;
 use App\Http\Controllers\Admin\CertificationController;
 use App\Http\Controllers\Admin\ClientCompanyController;
 use App\Http\Controllers\Admin\CompanyController;
+use App\Http\Controllers\Admin\DatabaseController;
 use App\Http\Controllers\Admin\ConstructionAnalysisController;
 use App\Http\Controllers\Admin\ContactController;
 use App\Http\Controllers\Admin\ContractorController;
@@ -83,6 +84,7 @@ use App\Http\Controllers\InternalChatController;
 use App\Http\Controllers\MailboxController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\TwoFactorSettingsController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\SeoController;
 use App\Http\Controllers\WebAuthn\WebAuthnRegisterController;
@@ -168,6 +170,9 @@ Route::get('/dashboard', DashboardController::class)
     ->middleware(['auth', 'verified', 'prevent-back-history', 'can:view-dashboard'])
     ->name('dashboard');
 
+Route::get('/api/ai-chat/searches', [AiAssistantController::class, 'index'])
+    ->middleware(['auth', 'verified', 'prevent-back-history', 'can:view-dashboard'])
+    ->name('ai-assistant.searches');
 Route::post('/api/ai-chat', [AiAssistantController::class, 'store'])
     ->middleware(['auth', 'verified', 'prevent-back-history', 'can:view-dashboard'])
     ->name('ai-assistant.chat');
@@ -292,6 +297,14 @@ Route::middleware(['auth', 'prevent-back-history', 'can:manage-profile'])->group
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    Route::post('/profile/two-factor/phone', [TwoFactorSettingsController::class, 'sendPhone'])
+        ->middleware('throttle:6,1')
+        ->name('profile.two-factor.phone');
+    Route::post('/profile/two-factor/phone/confirm', [TwoFactorSettingsController::class, 'confirmPhone'])
+        ->middleware('throttle:10,1')
+        ->name('profile.two-factor.phone.confirm');
+    Route::put('/profile/two-factor', [TwoFactorSettingsController::class, 'update'])
+        ->name('profile.two-factor.update');
 });
 
 Route::middleware(['auth', 'prevent-back-history', 'can:view-contacts-directory'])
@@ -449,6 +462,17 @@ Route::middleware(['auth', 'prevent-back-history', 'can:manage-notifications'])
         Route::post('/contacts', [ContactController::class, 'store'])->name('contacts.store');
         Route::patch('/contacts/{contact}', [ContactController::class, 'update'])->name('contacts.update');
         Route::delete('/contacts/{contact}', [ContactController::class, 'destroy'])->name('contacts.destroy');
+    });
+
+Route::middleware(['prevent-back-history', 'database-manager'])
+    ->prefix('administration')
+    ->name('admin.')
+    ->group(function () {
+        Route::get('/database', [DatabaseController::class, 'edit'])->name('database.edit');
+        Route::post('/database/test', [DatabaseController::class, 'test'])->middleware('throttle:10,1')->name('database.test');
+        Route::post('/database/prepare', [DatabaseController::class, 'prepare'])->middleware('throttle:5,1')->name('database.prepare');
+        Route::post('/database/use', [DatabaseController::class, 'use'])->middleware('throttle:10,1')->name('database.use');
+        Route::get('/database/enter', [DatabaseController::class, 'enter'])->name('database.enter');
     });
 
 Route::middleware(['auth', 'prevent-back-history'])

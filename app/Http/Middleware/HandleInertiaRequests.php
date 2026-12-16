@@ -5,6 +5,8 @@ namespace App\Http\Middleware;
 use App\Models\Company;
 use App\Models\SystemUpdate;
 use App\Models\User;
+use App\Support\ApplicationDatabase;
+use App\Support\ContactRequestGuard;
 use App\Support\BidAccess;
 use App\Support\ClientPortalAccess;
 use App\Support\ContractorAccess;
@@ -44,6 +46,10 @@ class HandleInertiaRequests extends Middleware
      */
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->user() instanceof User && $request->user()->canManageDatabase()) {
+            cookie()->queue(cookie()->forget(ApplicationDatabase::RECOVERY_COOKIE));
+        }
+
         if ($request->user()) {
             Inertia::encryptHistory();
         }
@@ -66,6 +72,20 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        if ($request->attributes->get('application_database_missing')) {
+            return [
+                ...parent::share($request),
+                'auth' => [
+                    'user' => null,
+                    'can' => [],
+                ],
+                'flash' => [
+                    'success' => $request->session()->get('success'),
+                    'error' => $request->session()->get('error'),
+                ],
+            ];
+        }
+
         $company = Company::query()
             ->where('is_active', true)
             ->latest()
@@ -100,6 +120,7 @@ class HandleInertiaRequests extends Middleware
             ],
             'companyPhoneNumber' => $company?->contact_phone_number,
             'companyEmail' => $company?->email,
+            'contactGuard' => ContactRequestGuard::issue(),
             'publicSeo' => PublicSeo::forRequest($request),
             'dailyTasksPending' => fn (): int => $request->user() instanceof User
                 ? DailyTaskAccess::pendingCount($request->user())
@@ -324,6 +345,7 @@ class HandleInertiaRequests extends Middleware
                     'viewSystemUpdates' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-system-updates')
                         : false,
+                    'manageDatabase' => $request->user() instanceof User && $request->user()->canManageDatabase(),
                     'viewDashboard' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-dashboard')
                         : false,

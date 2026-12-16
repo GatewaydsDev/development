@@ -115,8 +115,10 @@
       "state": "Selecciona el estado del servicio (NJ, NY o PA).",
       "country": "Selecciona un país.",
       "message": "Cuéntanos sobre el proyecto.",
-      "messageMax": "Los detalles del proyecto deben tener 5,000 caracteres o menos."
-    }
+      "messageMax": "Los detalles del proyecto deben tener 5,000 caracteres o menos.",
+      "human": "Confirma que una persona envía esta solicitud."
+    },
+    "human": "Soy una persona enviando esta solicitud, no un programa automático."
   },
   "publicActions": {
     "toggle": "Abrir acciones rápidas",

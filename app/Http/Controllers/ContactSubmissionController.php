@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreContactSubmissionRequest;
 use App\Mail\ContactSubmissionReceived;
 use App\Models\Company;
 use App\Models\ContactSubmission;
@@ -10,7 +11,6 @@ use App\Notifications\NewContactSubmissionNotification;
 use App\Services\MicrosoftGraphMailService;
 use App\Services\TwilioSmsService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -18,30 +18,24 @@ use Throwable;
 class ContactSubmissionController extends Controller
 {
     public function store(
-        Request $request,
+        StoreContactSubmissionRequest $request,
         TwilioSmsService $sms,
         MicrosoftGraphMailService $mail,
     ): RedirectResponse {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255'],
-            'phone_number' => ['nullable', 'string', 'max:50'],
-            'organization' => ['nullable', 'string', 'max:255'],
-            'address' => ['nullable', 'string', 'max:255'],
-            'state' => ['nullable', 'string', 'in:NJ,NY,PA'],
-            'country' => ['nullable', 'string', 'in:US'],
-            'project_type' => ['nullable', 'string', 'max:255'],
-            'message' => ['required', 'string', 'max:5000'],
-            'source_url' => ['nullable', 'url', 'max:2048'],
-            'website' => ['nullable', 'prohibited'],
-        ]);
+        if ($request->filled('website')) {
+            return back()->with([
+                'contact.success' => true,
+                'contact.status' => 'Your message has been sent to Gateway Door Systems.',
+            ]);
+        }
 
-        unset($validated['website']);
+        $validated = $request->safe()->except(['website', 'contact_guard', 'human_check']);
+        $validated['source_url'] = $validated['source_url'] !== '' ? $validated['source_url'] : null;
 
         $submission = ContactSubmission::create([
             ...$validated,
             'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
+            'user_agent' => str($request->userAgent())->limit(500, '')->toString(),
         ]);
 
         $recipient = $this->notificationRecipient();

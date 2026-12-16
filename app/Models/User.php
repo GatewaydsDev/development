@@ -105,6 +105,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         'microsoft_tenant_id',
         'microsoft_client_id',
         'microsoft_client_secret',
+        'two_factor_phone',
         'microsoft_client_secret_id',
         'mail_signature',
         'mail_header_path',
@@ -123,6 +124,9 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         return [
             'date_of_birth' => 'date',
             'email_verified_at' => 'datetime',
+            'phone_verified_at' => 'datetime',
+            'two_factor_enabled' => 'boolean',
+            'two_factor_phone' => SafeEncrypted::class,
             'last_login_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'last_logout_at' => 'datetime',
@@ -362,6 +366,12 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         return false;
     }
 
+    public function canManageDatabase(): bool
+    {
+        return $this->isPrivateAccountOwner()
+            || ($this->isMaster() && $this->hasUserLevel(UserLevel::SUPER_ADMIN_ALIASES));
+    }
+
     public function managesMicrosoft365(): bool
     {
         return $this->isSuperAdmin();
@@ -445,7 +455,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return $query;
         }
 
-        return $query->whereRaw('LOWER(COALESCE(email, "")) != ?', [self::PRIVATE_ACCOUNT_EMAIL]);
+        return $query->whereRaw("LOWER(COALESCE(email, '')) != ?", [self::PRIVATE_ACCOUNT_EMAIL]);
     }
 
     public function isSuperAdmin(): bool

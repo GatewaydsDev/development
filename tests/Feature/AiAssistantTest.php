@@ -8,6 +8,7 @@ use App\Models\LeadDetail;
 use App\Models\LeadRequestItem;
 use App\Models\LeadSender;
 use App\Models\Project;
+use App\Models\ProjectStatus;
 use App\Models\User;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Support\ProjectEmailContext;
@@ -621,6 +622,118 @@ test('an introduction addressed to a contact checks that lead and its sent mail 
     expect((string) $onRecipient->json('open.href'))->toContain('template='.$followUp->uuid)
         ->and((string) $onRecipient->json('open.href'))->not->toContain('template='.$introduction->uuid)
         ->and($onRecipient->json('reply'))->toContain('already sent');
+
+    Http::assertNothingSent();
+});
+
+test('assistant searches are saved and can be called again', function () {
+    Http::fake();
+    $admin = assistantAdmin();
+    $other = assistantAdmin();
+
+    $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Check for leads'))
+        ->assertOk()
+        ->assertJsonPath('searches.0', 'Check for leads');
+
+    $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('  check   for   leads  '))
+        ->assertOk()
+        ->assertJsonPath('searches.0', 'check for leads')
+        ->assertJsonCount(1, 'searches');
+
+    $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Check for Projects'))
+        ->assertOk()
+        ->assertJsonPath('searches.0', 'Check for Projects')
+        ->assertJsonPath('searches.1', 'check for leads');
+
+    $this->actingAs($admin)
+        ->getJson(route('ai-assistant.searches'))
+        ->assertOk()
+        ->assertJsonPath('searches.0', 'Check for Projects');
+
+    $this->actingAs($other)
+        ->getJson(route('ai-assistant.searches'))
+        ->assertOk()
+        ->assertJsonPath('searches', []);
+
+    expect(\App\Models\AssistantSearch::query()->where('user_id', $admin->id)->count())->toBe(2);
+});
+
+test('check for leads and projects lists the repeating work without calling the model', function () {
+    Http::fake();
+    $admin = assistantAdmin();
+    $waiting = Lead::query()->create([
+        'user_id' => $admin->id,
+        'job_name' => 'Waiting doors',
+        'status' => 'new',
+        'source' => 'phone',
+        'received_on' => '2026-12-16',
+    ]);
+    $following = Lead::query()->create([
+        'user_id' => $admin->id,
+        'job_name' => 'Introduced windows',
+        'status' => 'introduction_sent',
+        'source' => 'email',
+        'received_on' => '2026-12-16',
+        'introduction_sent_at' => '2026-12-15 09:00:00',
+    ]);
+    Lead::query()->create([
+        'user_id' => $admin->id,
+        'job_name' => 'Lost bid',
+        'status' => 'lost',
+        'source' => 'phone',
+        'received_on' => '2026-12-16',
+    ]);
+    $open = Project::query()->create(['name' => 'Open lobby']);
+    $done = ProjectStatus::query()->firstOrCreate(['slug' => 'completed'], ['name' => 'Completed']);
+    Project::query()->create(['name' => 'Finished lobby', 'project_status_id' => $done->id]);
+
+    $leads = $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Check for leads'))
+        ->assertOk();
+
+    expect($leads->json('reply'))
+        ->toContain('Waiting doors')
+        ->toContain('introduction not sent')
+        ->toContain('Introduced windows')
+        ->toContain('follow-up not sent')
+        ->toContain(route('admin.leads.show', $waiting))
+        ->toContain(route('admin.leads.show', $following))
+        ->not->toContain('Lost bid');
+
+    $projects = $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Check for Projects'))
+        ->assertOk();
+
+    expect($projects->json('reply'))
+        ->toContain('Open lobby')
+        ->toContain(route('admin.projects.show', $open))
+        ->not->toContain('Finished lobby');
+
+    Http::assertNothingSent();
+});
+
+test('the ready checks stay closed when the account cannot open them', function () {
+    Http::fake();
+    $user = User::factory()->create([
+        'permission_overrides' => [
+            'view-dashboard' => true,
+            'view-leads' => false,
+            'view-projects' => false,
+        ],
+    ]);
+
+    $this->actingAs($user)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Check for leads'))
+        ->assertOk()
+        ->assertJsonPath('reply', 'Leads are not available for this account.');
+
+    $this->actingAs($user)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('Check for Projects'))
+        ->assertOk()
+        ->assertJsonPath('reply', 'Projects are not available for this account.');
 
     Http::assertNothingSent();
 });
