@@ -444,15 +444,6 @@ export default function Login({
                             )}
 
                             <div className="mt-8 flex flex-col gap-4 text-sm text-muted-foreground">
-                                <p>
-                                    Don&apos;t have an account?{' '}
-                                    <Link
-                                        href={route('register')}
-                                        className="font-medium text-foreground underline-offset-4 hover:underline"
-                                    >
-                                        Sign up
-                                    </Link>
-                                </p>
                                 <p className="text-xs leading-5">
                                     By continuing, you agree to use Gateway Door
                                     Systems according to your

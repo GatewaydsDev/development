@@ -30,7 +30,6 @@ import {
     FactoryIcon,
     GraduationCapIcon,
     HospitalIcon,
-    KeyRoundIcon,
     LayoutDashboardIcon,
     LogInIcon,
     LandmarkIcon,
@@ -81,8 +80,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
         }>
     >().props;
     const isHome = route().current('home');
-    const isAuthPage =
-        route().current('login') || route().current('register');
+    const isAuthPage = route().current('login');
     const quotePhoneNumber = companyPhoneNumber?.replace(/\D/g, '') ?? '';
     const [showingNavigationDropdown, setShowingNavigationDropdown] =
         useState(false);
@@ -660,15 +658,6 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                                 <LogInIcon className="size-4 shrink-0 text-emerald-300 transition group-hover:animate-bell-shake" />
                                                 <span>
                                                     {t('auth.customerPortal')}
-                                                </span>
-                                            </Link>
-                                            <Link
-                                                href={route('register')}
-                                                className="group inline-flex items-center gap-2 transition hover:text-white"
-                                            >
-                                                <KeyRoundIcon className="size-4 shrink-0 text-emerald-300 transition group-hover:animate-bell-shake" />
-                                                <span>
-                                                    {t('auth.createAccount')}
                                                 </span>
                                             </Link>
                                         </>
