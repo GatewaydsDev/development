@@ -5,7 +5,7 @@ import { Progress } from '@/Components/ui/progress';
 import { Spinner } from '@/Components/ui/spinner';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, useForm } from '@inertiajs/react';
-import { CheckIcon, CircleAlertIcon, CircleIcon, DatabaseIcon, ShieldCheckIcon } from 'lucide-react';
+import { CheckIcon, CircleAlertIcon, CircleIcon, DatabaseIcon, EyeIcon, EyeOffIcon, ShieldCheckIcon } from 'lucide-react';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 
 type Driver = 'mysql' | 'pgsql';
@@ -141,6 +141,7 @@ export default function Edit({ current, extensions, passwords, report, status, r
         clean: false,
     });
     const [stage, setStage] = useState<Stage>(stageFromStatus(status));
+    const [showPassword, setShowPassword] = useState(false);
     const [log, setLog] = useState<LogEntry[]>(plannedSteps);
     const [total, setTotal] = useState(0);
     const [running, setRunning] = useState(false);
@@ -373,16 +374,18 @@ export default function Edit({ current, extensions, passwords, report, status, r
                         </div>
 
                         <form className="mt-6 grid gap-4 sm:grid-cols-2" onSubmit={submit(route('admin.database.test'))}>
-                            <label className="block text-sm font-medium text-foreground">
+                            <label className="block text-sm font-medium text-foreground sm:col-span-2">
                                 Host
                                 <input className={fieldClass} value={form.data.host} disabled={busy} onChange={(event) => { resetStage(); form.setData('host', event.target.value); }} />
                                 <InputError message={form.errors.host} className="mt-1" />
                             </label>
-                            <label className="block text-sm font-medium text-foreground">
-                                Port
-                                <input className={fieldClass} value={form.data.port} disabled={busy} onChange={(event) => { resetStage(); form.setData('port', event.target.value); }} />
+                            <div className="sm:col-span-2">
+                                <label className="block max-w-[140px] text-sm font-medium text-foreground">
+                                    Port
+                                    <input className={fieldClass} value={form.data.port} disabled={busy} onChange={(event) => { resetStage(); form.setData('port', event.target.value); }} />
+                                </label>
                                 <InputError message={form.errors.port} className="mt-1" />
-                            </label>
+                            </div>
                             <label className="block text-sm font-medium text-foreground">
                                 Database
                                 <input className={fieldClass} value={form.data.database} disabled={busy} onChange={(event) => { resetStage(); form.setData('database', event.target.value); }} />
@@ -394,15 +397,25 @@ export default function Edit({ current, extensions, passwords, report, status, r
                             </label>
                             <label className="block text-sm font-medium text-foreground sm:col-span-2">
                                 Password
-                                <input
-                                    type="password"
-                                    className={fieldClass}
-                                    value={form.data.password}
-                                    placeholder={passwords[form.data.driver] ? 'Saved password will be used' : 'Password'}
-                                    disabled={busy}
-                                    onChange={(event) => { resetStage(); form.setData('password', event.target.value); }}
-                                    autoComplete="new-password"
-                                />
+                                <span className="relative mt-1 block">
+                                    <input
+                                        type={showPassword ? 'text' : 'password'}
+                                        className={`${fieldClass} mt-0 pe-10`}
+                                        value={form.data.password}
+                                        placeholder={passwords[form.data.driver] ? 'Saved password will be used' : 'Password'}
+                                        disabled={busy}
+                                        onChange={(event) => { resetStage(); form.setData('password', event.target.value); }}
+                                        autoComplete="new-password"
+                                    />
+                                    <button
+                                        type="button"
+                                        className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
+                                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                        onClick={() => setShowPassword((current) => !current)}
+                                    >
+                                        {showPassword ? <EyeOffIcon className="size-4" aria-hidden="true" /> : <EyeIcon className="size-4" aria-hidden="true" />}
+                                    </button>
+                                </span>
                             </label>
 
                             <div className="flex flex-col gap-3 sm:col-span-2">

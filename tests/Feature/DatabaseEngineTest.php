@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\Database\EnvDatabaseFile;
+use App\Services\Database\GatewayDatabase;
 use App\Services\Database\TableTransfer;
 use App\Support\DatabaseEngine;
 use App\Support\PortableView;
@@ -22,6 +23,56 @@ test('mysql and pgsql database statements stay driver specific', function () {
         ->and(PortableView::sqlFor('pgsql', 'MYSQL VIEW', 'SQLITE VIEW'))->toBeNull()
         ->and(PortableView::sqlFor('mysql', 'MYSQL VIEW', 'SQLITE VIEW'))->toBe('MYSQL VIEW')
         ->and(PortableView::sqlFor('sqlite', 'MYSQL VIEW', 'SQLITE VIEW'))->toBe('SQLITE VIEW');
+});
+
+test('postgres connection checks try the named database before defaultdb and postgres', function () {
+    expect(DatabaseEngine::probeDatabases('pgsql', 'dbgateway'))->toBe(['dbgateway', 'defaultdb', 'postgres'])
+        ->and(DatabaseEngine::probeDatabases('pgsql', 'defaultdb'))->toBe(['defaultdb', 'postgres'])
+        ->and(DatabaseEngine::probeDatabases('pgsql', ''))->toBe(['defaultdb', 'postgres'])
+        ->and(DatabaseEngine::probeDatabases('mysql', 'gateway'))->toBe(['mysql']);
+
+    $attempts = [];
+    $databases = new class($attempts) extends GatewayDatabase
+    {
+        /**
+         * @param  list<string>  $attempts
+         */
+        public function __construct(private array &$attempts) {}
+
+        public function connect(string $driver, string $host, string $port, string $database, string $username, string $password): PDO
+        {
+            $this->attempts[] = $database;
+
+            if ($database !== 'postgres') {
+                throw new PDOException('SQLSTATE[08006] [7] FATAL: database "'.$database.'" does not exist');
+            }
+
+            return new PDO('sqlite::memory:');
+        }
+    };
+
+    expect($databases->connectServer('pgsql', 'db.example.com', '25060', 'doadmin', 'secret', 'dbgateway'))->toBeInstanceOf(PDO::class)
+        ->and($attempts)->toBe(['dbgateway', 'defaultdb', 'postgres']);
+
+    $stopped = [];
+    $rejected = new class($stopped) extends GatewayDatabase
+    {
+        /**
+         * @param  list<string>  $stopped
+         */
+        public function __construct(private array &$stopped) {}
+
+        public function connect(string $driver, string $host, string $port, string $database, string $username, string $password): PDO
+        {
+            $this->stopped[] = $database;
+
+            throw new PDOException('SQLSTATE[08006] [7] FATAL: password authentication failed for user "doadmin"');
+        }
+    };
+
+    expect(fn () => $rejected->connectServer('pgsql', 'db.example.com', '25060', 'doadmin', 'secret', 'dbgateway'))
+        ->toThrow(PDOException::class, 'password authentication failed')
+        ->and($stopped)->toBe(['dbgateway']);
 });
 
 test('the env file can switch engines without dropping the other settings', function () {
@@ -82,11 +133,11 @@ test('saved rows copy into an empty database and a second run does not overwrite
     $second = $transfer->copy($source, 'sqlite', $destination, 'sqlite', false);
 
     expect(collect($second)->firstWhere('table', 'notes')['action'])->toBe('kept')
-        ->and($destination->query("SELECT body FROM notes WHERE id = 1")->fetchColumn())->toBe('first');
+        ->and($destination->query('SELECT body FROM notes WHERE id = 1')->fetchColumn())->toBe('first');
 
     $transfer->copy($source, 'sqlite', $destination, 'sqlite', true);
 
-    expect($destination->query("SELECT body FROM notes WHERE id = 1")->fetchColumn())->toBe('changed')
+    expect($destination->query('SELECT body FROM notes WHERE id = 1')->fetchColumn())->toBe('changed')
         ->and((int) $destination->query('SELECT COUNT(*) FROM notes')->fetchColumn())->toBe(2);
 });
 

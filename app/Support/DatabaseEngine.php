@@ -49,6 +49,33 @@ class DatabaseEngine
         return self::normalize($driver) === self::PGSQL ? 'postgres' : 'mysql';
     }
 
+    /**
+     * Catalogs to try while checking that a server accepts the account.
+     * Managed PostgreSQL often has defaultdb and not the postgres database.
+     *
+     * @return list<string>
+     */
+    public static function probeDatabases(string $driver, string $target): array
+    {
+        if (self::normalize($driver) !== self::PGSQL) {
+            return [self::maintenanceDatabase($driver)];
+        }
+
+        $names = [];
+
+        foreach ([$target, 'defaultdb', 'postgres'] as $name) {
+            $name = trim($name);
+
+            if ($name === '' || in_array($name, $names, true)) {
+                continue;
+            }
+
+            $names[] = $name;
+        }
+
+        return $names;
+    }
+
     public static function defaultUsername(string $driver): string
     {
         return self::normalize($driver) === self::PGSQL ? 'postgres' : 'root';

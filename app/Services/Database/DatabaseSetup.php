@@ -59,13 +59,13 @@ class DatabaseSetup
             throw new InvalidArgumentException('Install the '.DatabaseEngine::extension($settings['driver']).' PHP extension before using '.$settings['driver'].'.');
         }
 
-        $server = $this->databases->connect(
+        $server = $this->databases->connectServer(
             $settings['driver'],
             $settings['host'],
             $settings['port'],
-            DatabaseEngine::maintenanceDatabase($settings['driver']),
             $settings['username'],
             $settings['password'],
+            $settings['database'],
         );
         $server->query('SELECT 1');
 
@@ -363,7 +363,7 @@ class DatabaseSetup
         $source = $settings['driver'] === DatabaseEngine::PGSQL ? $this->mysqlSource() : null;
 
         if ($source instanceof PDO) {
-            $views = (int) $source->query("SELECT COUNT(*) FROM information_schema.views WHERE table_schema = DATABASE()")->fetchColumn();
+            $views = (int) $source->query('SELECT COUNT(*) FROM information_schema.views WHERE table_schema = DATABASE()')->fetchColumn();
             $total += $views + 3;
         }
 
