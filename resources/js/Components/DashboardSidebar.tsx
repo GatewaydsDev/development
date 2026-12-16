@@ -63,6 +63,7 @@ import {
     GaugeIcon,
     ReceiptIcon,
     PanelLeftOpenIcon,
+    GraduationCapIcon,
     ShieldCheckIcon,
     SunIcon,
     UserCogIcon,
@@ -561,6 +562,12 @@ export default function DashboardSidebar({
                               href: route('admin.security-manuals.index'),
                               icon: ShieldCheckIcon,
                               active: isRouteActive('admin.security-manuals.*'),
+                          },
+                          {
+                              title: 'Security quiz',
+                              href: route('admin.security-quiz.index'),
+                              icon: GraduationCapIcon,
+                              active: isRouteActive('admin.security-quiz.*'),
                           },
                       ]
                     : []),

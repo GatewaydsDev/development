@@ -186,6 +186,38 @@ export type PageProps<
         idleTimeoutMinutes: number;
     };
     contactGuard?: string | null;
+    securityQuiz?: {
+        required: boolean;
+        offerRefresher?: boolean;
+        allowReplay?: boolean;
+        attemptId?: number;
+        questions?: Array<{
+            id: number;
+            code: string;
+            topic: string;
+            prompt: string;
+            answered: boolean;
+            choices: Array<{
+                id: number;
+                code: string;
+                label: string;
+            }>;
+        }>;
+        mastery?: {
+            status: string;
+            qualified: boolean;
+            completedQuizzes: number;
+            requiredQuizzes: number;
+            accuracy: number;
+            target: number;
+            topicsCovered: number;
+            topicsRequired: number;
+            topics?: Array<{
+                code: string;
+                covered: boolean;
+            }>;
+        };
+    } | null;
     realtime?: RealtimeConfig | null;
     impersonation?: {
         name: string;

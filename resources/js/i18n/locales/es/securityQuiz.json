@@ -1,0 +1,206 @@
+{
+    "eyebrow": "Práctica diaria de seguridad",
+    "title": "Una revisión corta antes de continuar",
+    "progress": "Pregunta {{current}} de {{total}}",
+    "choicesLabel": "Elige la respuesta más segura",
+    "next": "Siguiente pregunta",
+    "results": "Ver el resultado de hoy",
+    "continue": "Continuar",
+    "runAgain": "Hacerlo de nuevo",
+    "safe": "Esta opción protege el trabajo.",
+    "risky": "Esta opción aumenta el riesgo.",
+    "why": "Por qué importa",
+    "today": "Hoy: {{correct}} de {{total}}",
+    "training": "Todavía estás en capacitación.",
+    "qualified": "Demostraste el nivel de conocimiento requerido.",
+    "mastery": "{{accuracy}}% en {{completed}} prácticas diarias. La meta es {{target}}% en {{required}} prácticas, con todos los temas incluidos.",
+    "goalTitle": "Tu meta",
+    "goalBody": "Completa {{required}} prácticas diarias con {{target}}% o más, y practica cada tema.",
+    "goalMet": "Ya alcanzaste esta meta.",
+    "goalQuizzes": "Prácticas diarias",
+    "goalQuizzesCount": "{{completed}} de {{required}}",
+    "goalQuizzesLeft": "Faltan {{count}}",
+    "goalQuizzesDone": "Prácticas suficientes",
+    "goalAccuracy": "Precisión",
+    "goalAccuracyCount": "{{accuracy}}% ahora, se necesita {{target}}%",
+    "goalAccuracyEmpty": "Las respuestas de hoy empiezan este puntaje",
+    "goalAccuracyDone": "En la meta",
+    "goalTopics": "Temas",
+    "saving": "Guardando tu respuesta…",
+    "retry": "Intentar de nuevo",
+    "error": "No se pudo guardar esta respuesta. Revisa la conexión e inténtalo de nuevo.",
+    "releasedTitle": "La práctica queda para otro día",
+    "released": "No se pudo guardar, así que puedes seguir trabajando. Volverá en tu próximo día de trabajo.",
+    "offerTitle": "Práctica de seguridad",
+    "offerBody": "Puedes repetirla cuando quieras ver otro resultado.",
+    "offerAction": "Hacerlo de nuevo",
+    "offerDismiss": "Hoy no",
+    "topics": {
+        "email": "Correo",
+        "quote": "Cotizaciones",
+        "drawing": "Planos",
+        "access": "Acceso a la cuenta"
+    },
+    "questions": {
+        "email-lookalike": {
+            "prompt": "Llega un mensaje sobre una factura revisada desde billing@gateway-ds.co. El dominio de la empresa es gateway-ds.com. ¿Qué debes hacer?",
+            "explanation": "Un cambio de una letra en el dominio es un truco común. No respondas ni abras el enlace. Reporta el mensaje y confirma cualquier cambio de pago con una persona que ya conoces.",
+            "choices": {
+                "reply": "Responder con la última factura para que la comparen.",
+                "link": "Abrir el enlace y reenviar el hilo a contabilidad.",
+                "report": "No responder ni abrir el enlace. Reportar el mensaje y confirmar cualquier cambio de pago con un contacto conocido.",
+                "personal": "Reenviarlo a tu correo personal para revisarlo después."
+            }
+        },
+        "email-wire": {
+            "prompt": "Un proveedor que conoces escribe desde su dirección habitual y dice que su cuenta bancaria cambió hoy. Pide que envíes el depósito a la cuenta nueva antes del mediodía.",
+            "explanation": "Un buzón real puede estar comprometido. Los cambios bancarios se confirman llamando al número que ya está en el archivo. No cambies datos de pago desde el correo ni pegues el hilo en una herramienta no aprobada.",
+            "choices": {
+                "pay": "Actualizar la cuenta y enviar el depósito para no retrasar el pedido.",
+                "reply": "Responder en el mismo hilo y pedir que confirmen la cuenta ahí.",
+                "call": "Detenerte. Llamar al proveedor al teléfono que ya está en el archivo y no cambiar los datos de pago desde el correo.",
+                "ai": "Pegar el correo en un chat de IA público y preguntar si parece real."
+            }
+        },
+        "email-attachment": {
+            "prompt": "Recibes un archivo zip inesperado llamado \"Updated quote — open immediately\" desde una dirección que no reconoces.",
+            "explanation": "Los archivos comprimidos inesperados son una forma común de enviar malware. Déjalo sin abrir, repórtalo y pregunta a un contacto conocido si de verdad envió algo.",
+            "choices": {
+                "open": "Abrirlo, porque la computadora tiene antivirus.",
+                "report": "Dejarlo sin abrir y reportarlo. Preguntar por un contacto conocido si de verdad enviaron un archivo.",
+                "coworker": "Reenviarlo a un compañero para que lo abra primero.",
+                "website": "Subirlo a un sitio gratuito de análisis."
+            }
+        },
+        "email-ai": {
+            "prompt": "Quieres ayuda para redactar una respuesta. El hilo incluye la dirección de una instalación, el nombre de un plano y el precio que ofreciste.",
+            "explanation": "Los precios, los datos de la instalación y los nombres de los planos son información de trabajo. Redacta la respuesta tú, o usa una herramienta aprobada por la empresa, y deja esos datos fuera de herramientas de IA no aprobadas.",
+            "choices": {
+                "paste": "Pegar todo el hilo en una cuenta personal de IA para que la respuesta suene mejor.",
+                "partial": "Copiar solo el precio y la dirección de la instalación en la herramienta de IA.",
+                "approved": "Redactarla tú, o usar una herramienta aprobada, y dejar fuera de las herramientas de IA no aprobadas los datos del cliente, los precios y los nombres de los planos.",
+                "personal": "Enviar el hilo a tu correo personal y usar la herramienta de IA allí."
+            }
+        },
+        "quote-forward": {
+            "prompt": "Un compañero te pide reenviar la cotización de ayer, con el margen y la lista de contactos del cliente, a su correo personal para revisarla en casa.",
+            "explanation": "Los precios, los márgenes y las listas de contactos se quedan en el sistema de la empresa. Revísenla juntos en una cuenta de la empresa.",
+            "choices": {
+                "send": "Enviarla. Ya trabaja aquí.",
+                "margin": "Enviar solo el margen y quedarte con la lista de contactos.",
+                "company": "Dejar la cotización en el sistema de la empresa y revisarla juntos en una cuenta de la empresa.",
+                "link": "Poner la cotización en un enlace público y enviarle el enlace por mensaje."
+            }
+        },
+        "quote-public-link": {
+            "prompt": "Un estimador externo pide ver una oferta y sugiere un enlace público que cualquiera puede abrir.",
+            "explanation": "Un enlace que abre para cualquiera puede filtrar una oferta. Compártela solo con la persona indicada, por el sistema de la empresa, después de confirmar quién es.",
+            "choices": {
+                "send": "Crear el enlace público y enviarlo para no retrasar la oferta.",
+                "expire": "Crear el enlace público, pero hacer que venza mañana.",
+                "named": "Rechazar el enlace público. Compartir la oferta solo con el destinatario aprobado por el sistema de la empresa.",
+                "chat": "Publicar el PDF en un chat del proyecto que incluye a toda la empresa y al cliente."
+            }
+        },
+        "quote-urgent-revision": {
+            "prompt": "Alguien con quien no has trabajado escribe: \"Por favor envía hoy la cotización revisada\" y pide que bajes el precio en la respuesta. La dirección se parece a la de un cliente real, pero no es la misma.",
+            "explanation": "Las solicitudes urgentes de una cotización revisada son un anzuelo común. No envíes precios hasta confirmar la solicitud con el contacto del cliente que ya está guardado en el trabajo.",
+            "choices": {
+                "send": "Enviar el precio revisado para no perder el trabajo.",
+                "history": "Responder con todo el historial de la cotización para que vean el último número.",
+                "verify": "No enviar precios. Verificar la solicitud con el contacto del cliente que ya está guardado en el trabajo.",
+                "everyone": "Reenviar la solicitud a todos los estimadores para que alguien responda rápido."
+            }
+        },
+        "quote-contacts": {
+            "prompt": "Un proveedor te pide por correo la lista de contactos de clientes y proveedores para \"asegurarse de que la cotización llegue a las personas correctas\".",
+            "explanation": "Una lista de contactos es valiosa para un atacante. Comparte un contacto solo cuando esa persona debe recibir esa cotización.",
+            "choices": {
+                "sheet": "Enviar la lista en una hoja de cálculo.",
+                "names": "Enviar solo los nombres, sin correos.",
+                "refuse": "Negarte. Compartir un contacto solo cuando esa persona debe recibir esa cotización.",
+                "drive": "Subir la lista a un disco compartido y enviarles el enlace."
+            }
+        },
+        "drawing-public": {
+            "prompt": "Un subcontratista necesita un plano de planta hoy. La opción más rápida en pantalla es un enlace público que no pide iniciar sesión.",
+            "explanation": "Los planos y los esquemas de seguridad muestran cómo está armado un edificio. Guarda el plano en el almacenamiento privado aprobado y compártelo solo con las personas que deben ver ese proyecto.",
+            "choices": {
+                "send": "Usar el enlace público y enviarlo.",
+                "later": "Usar el enlace público y borrarlo la próxima semana.",
+                "private": "Dejar el plano en el almacenamiento privado aprobado y compartirlo solo con las personas autorizadas en ese proyecto.",
+                "photos": "Tomar fotos del plano y enviarlas por mensaje."
+            }
+        },
+        "drawing-permissions": {
+            "prompt": "Antes de compartir un plano bajo NDA con un instalador nuevo, ¿qué debes revisar?",
+            "explanation": "Un plano bajo NDA va solo a personas autorizadas en ese proyecto. Revisa el permiso y limita el envío a ellas.",
+            "choices": {
+                "phone": "Que el archivo abra en tu teléfono.",
+                "allowed": "Que el instalador, o su empresa, pueda ver este proyecto y que el envío se limite a ellos.",
+                "filename": "Que el nombre del archivo no incluya la palabra confidencial.",
+                "cc": "Que copies a todo el equipo del proyecto para que todos tengan una copia."
+            }
+        },
+        "drawing-upload": {
+            "prompt": "Un plano se lee mal. Una herramienta en línea ofrece limpiarlo si lo subes.",
+            "explanation": "Subir un plano le da a ese servicio una copia del edificio. Usa una herramienta que la empresa haya aprobado para ese tipo de archivo, o pide ayuda a un compañero dentro del sistema de la empresa.",
+            "choices": {
+                "upload": "Subirlo. El sitio dice que borra los archivos.",
+                "schedule": "Subir solo una foto del programa de puertas de seguridad.",
+                "approved": "No subir planos, especificaciones de seguridad ni archivos bajo NDA salvo que la empresa haya aprobado esa herramienta para esos archivos.",
+                "support": "Enviar el plano al correo de soporte de la herramienta para que lo limpien."
+            }
+        },
+        "drawing-storage": {
+            "prompt": "Descargaste una especificación de seguridad de una instalación para terminar una cotización. ¿Dónde debe quedar el archivo al terminar el día?",
+            "explanation": "Las especificaciones y los planos vuelven al almacenamiento privado aprobado. Quita las copias que queden en computadoras compartidas y en tu carpeta de descargas.",
+            "choices": {
+                "desktop": "En el escritorio de una computadora compartida de la obra.",
+                "personal": "En una nube personal para abrirlo desde casa.",
+                "project": "En el almacenamiento privado aprobado del proyecto, y luego quitar las copias de la computadora compartida y de tus descargas.",
+                "truck": "Impreso, y dejado en la camioneta para el equipo por la mañana."
+            }
+        },
+        "access-mfa": {
+            "prompt": "Tu teléfono te pide aprobar un inicio de sesión que tú no empezaste.",
+            "explanation": "Una aprobación inesperada puede significar que alguien tiene tu contraseña. Niégala, cambia la contraseña si todavía puedes entrar y avisa a la empresa de inmediato.",
+            "choices": {
+                "approve": "Aprobarla para que desaparezca el aviso.",
+                "later": "Aprobarla y cambiar la contraseña después.",
+                "deny": "Negar el aviso. Cambiar la contraseña si todavía puedes entrar y avisar a la empresa de inmediato.",
+                "ignore": "Ignorarlo. Esos avisos se quitan solos."
+            }
+        },
+        "access-password": {
+            "prompt": "Un compañero está bloqueado en la obra y te pide tu contraseña, o un enlace de tu sesión abierta, para descargar un plano.",
+            "explanation": "Una contraseña o una sesión abierta es la llave de tu cuenta. Ayúdalo a usar su propia cuenta, o pide a quien administra las cuentas que le dé acceso.",
+            "choices": {
+                "password": "Enviar la contraseña solo esta vez.",
+                "session": "Enviar un enlace de la sesión y decirle que no cambie nada.",
+                "own": "No compartir la contraseña ni la sesión. Ayudarlo a usar su propia cuenta, o pedir a quien administra las cuentas que le dé acceso.",
+                "shared": "Iniciar sesión en la computadora compartida y dejarla abierta para el equipo."
+            }
+        },
+        "access-lock": {
+            "prompt": "Te alejas de una laptop en la oficina, un tráiler compartido o una pantalla en la obra.",
+            "explanation": "Una pantalla con la sesión abierta es una puerta a correos, cotizaciones y planos. Bloquéala cada vez que te alejas, aunque sea por poco tiempo.",
+            "choices": {
+                "open": "Dejarla abierta si vuelves en unos minutos.",
+                "turn": "Girar la pantalla para que no mire hacia la puerta.",
+                "lock": "Bloquear la pantalla antes de alejarte, aunque sea por poco tiempo.",
+                "watch": "Pedirle a la persona más cercana que la cuide y dejar la sesión abierta."
+            }
+        },
+        "access-report": {
+            "prompt": "Ves un aviso de inicio de sesión desde una ciudad donde no estás, o una regla nueva de reenvío de correo que tú no creaste.",
+            "explanation": "Un inicio extraño o una regla nueva de reenvío es la forma en que una intrusión silenciosa continúa. Repórtalo de inmediato y deja la regla hasta que la vea quien administra las cuentas.",
+            "choices": {
+                "wait": "Esperar a ver si vuelve a pasar.",
+                "delete": "Borrar el aviso para mantener ordenado el buzón.",
+                "report": "Reportarlo de inmediato y dejar la regla sospechosa hasta que la vea quien administra las cuentas.",
+                "personal": "Reenviar el aviso a una cuenta personal como respaldo."
+            }
+        }
+    }
+}

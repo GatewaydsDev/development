@@ -5,10 +5,11 @@ namespace App\Http\Middleware;
 use App\Models\Company;
 use App\Models\SystemUpdate;
 use App\Models\User;
+use App\Services\SecurityQuizService;
 use App\Support\ApplicationDatabase;
-use App\Support\ContactRequestGuard;
 use App\Support\BidAccess;
 use App\Support\ClientPortalAccess;
+use App\Support\ContactRequestGuard;
 use App\Support\ContractorAccess;
 use App\Support\DailyTaskAccess;
 use App\Support\EmployeeAccess;
@@ -16,12 +17,12 @@ use App\Support\JobProgressAccess;
 use App\Support\OshaSectionAccess;
 use App\Support\ProductAccess;
 use App\Support\ProjectAccess;
+use App\Support\PublicSeo;
 use App\Support\QualityControlAssignments;
 use App\Support\QuotationAccess;
 use App\Support\QuotationRevisionAssignments;
+use App\Support\SecurityManualAccess;
 use App\Support\ServiceAccess;
-use App\Support\SystemUpdateAccess;
-use App\Support\PublicSeo;
 use App\Support\TakeoffAccess;
 use Closure;
 use Illuminate\Http\Request;
@@ -121,6 +122,9 @@ class HandleInertiaRequests extends Middleware
             'companyPhoneNumber' => $company?->contact_phone_number,
             'companyEmail' => $company?->email,
             'contactGuard' => ContactRequestGuard::issue(),
+            'securityQuiz' => fn (): ?array => $request->user() instanceof User
+                ? app(SecurityQuizService::class)->payload($request->user(), $request)
+                : null,
             'publicSeo' => PublicSeo::forRequest($request),
             'dailyTasksPending' => fn (): int => $request->user() instanceof User
                 ? DailyTaskAccess::pendingCount($request->user())
@@ -350,10 +354,10 @@ class HandleInertiaRequests extends Middleware
                         ? Gate::forUser($request->user())->allows('view-dashboard')
                         : false,
                     'viewSecurityManual' => $request->user() instanceof User
-                        ? \App\Support\SecurityManualAccess::canView($request->user())
+                        ? SecurityManualAccess::canView($request->user())
                         : false,
                     'manageSecurityManual' => $request->user() instanceof User
-                        ? \App\Support\SecurityManualAccess::canManage($request->user())
+                        ? SecurityManualAccess::canManage($request->user())
                         : false,
                     'manageClientTeam' => $request->user()
                         ? ClientPortalAccess::canManageTeam($request->user())

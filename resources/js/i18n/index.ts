@@ -7,12 +7,14 @@ import certificationsEn from './locales/en/certifications.json';
 import commonEn from './locales/en/common.json';
 import homeEn from './locales/en/home.json';
 import mailEn from './locales/en/mail.json';
+import securityQuizEn from './locales/en/securityQuiz.json';
 import servicesEn from './locales/en/services.json';
 import aboutEs from './locales/es/about.json';
 import certificationsEs from './locales/es/certifications.json';
 import commonEs from './locales/es/common.json';
 import homeEs from './locales/es/home.json';
 import mailEs from './locales/es/mail.json';
+import securityQuizEs from './locales/es/securityQuiz.json';
 import servicesEs from './locales/es/services.json';
 
 export const languages = [
@@ -28,7 +30,7 @@ i18n.use(LanguageDetector)
         fallbackLng: 'en',
         supportedLngs: languages.map((language) => language.code),
         defaultNS: 'common',
-        ns: ['common', 'home', 'about', 'services', 'certifications', 'mail'],
+        ns: ['common', 'home', 'about', 'services', 'certifications', 'mail', 'securityQuiz'],
         resources: {
             en: {
                 common: commonEn,
@@ -37,6 +39,7 @@ i18n.use(LanguageDetector)
                 services: servicesEn,
                 certifications: certificationsEn,
                 mail: mailEn,
+                securityQuiz: securityQuizEn,
             },
             es: {
                 common: commonEs,
@@ -45,6 +48,7 @@ i18n.use(LanguageDetector)
                 services: servicesEs,
                 certifications: certificationsEs,
                 mail: mailEs,
+                securityQuiz: securityQuizEs,
             },
         },
         detection: {

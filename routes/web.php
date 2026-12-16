@@ -1,22 +1,23 @@
 <?php
 
 use App\Http\Controllers\Admin\AccessControlController;
-use App\Http\Controllers\Admin\AddendumReadingController;
 use App\Http\Controllers\Admin\AccountController;
+use App\Http\Controllers\Admin\AddendumReadingController;
 use App\Http\Controllers\Admin\AiDraftController;
-use App\Http\Controllers\AiAssistantController;
 use App\Http\Controllers\Admin\AnalysisDashboardController;
 use App\Http\Controllers\Admin\BidCatalogController;
 use App\Http\Controllers\Admin\BidController;
 use App\Http\Controllers\Admin\CertificationController;
 use App\Http\Controllers\Admin\ClientCompanyController;
 use App\Http\Controllers\Admin\CompanyController;
-use App\Http\Controllers\Admin\DatabaseController;
 use App\Http\Controllers\Admin\ConstructionAnalysisController;
 use App\Http\Controllers\Admin\ContactController;
 use App\Http\Controllers\Admin\ContractorController;
+use App\Http\Controllers\Admin\ContractSigningController;
+use App\Http\Controllers\Admin\DailyOshaMeetingController;
 use App\Http\Controllers\Admin\DailyTaskController;
 use App\Http\Controllers\Admin\DailyTaskTitleController;
+use App\Http\Controllers\Admin\DatabaseController;
 use App\Http\Controllers\Admin\DocumentSettingController;
 use App\Http\Controllers\Admin\DrawingCrossReferenceController;
 use App\Http\Controllers\Admin\DrawingDetectionController;
@@ -27,28 +28,27 @@ use App\Http\Controllers\Admin\EmployeeWorkScheduleController;
 use App\Http\Controllers\Admin\ExpenseController;
 use App\Http\Controllers\Admin\ImpersonationController;
 use App\Http\Controllers\Admin\JobProgressController;
-use App\Http\Controllers\Admin\LeadController;
 use App\Http\Controllers\Admin\JobTitleController;
 use App\Http\Controllers\Admin\LanguageController;
+use App\Http\Controllers\Admin\LeadController;
 use App\Http\Controllers\Admin\ManufacturerRfqController;
 use App\Http\Controllers\Admin\MyScheduleController;
-use App\Http\Controllers\Admin\DailyOshaMeetingController;
 use App\Http\Controllers\Admin\OshaSectionController;
-use App\Http\Controllers\Admin\ProposalEmailController;
-use App\Http\Controllers\Admin\SecurityManualController;
 use App\Http\Controllers\Admin\PresenceController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\ProfessionController;
 use App\Http\Controllers\Admin\ProjectClientAccessController;
-use App\Http\Controllers\Admin\ProjectControlController;
-use App\Http\Controllers\Admin\ContractSigningController;
 use App\Http\Controllers\Admin\ProjectContractController;
+use App\Http\Controllers\Admin\ProjectControlController;
 use App\Http\Controllers\Admin\ProjectController;
+use App\Http\Controllers\Admin\ProposalEmailController;
 use App\Http\Controllers\Admin\QuickSearchController;
 use App\Http\Controllers\Admin\QuotationController;
 use App\Http\Controllers\Admin\QuotationRevisionAssignmentController;
 use App\Http\Controllers\Admin\RecordCorrectionController;
 use App\Http\Controllers\Admin\SamGovOpportunityController;
+use App\Http\Controllers\Admin\SecurityManualController;
+use App\Http\Controllers\Admin\SecurityQuizReportController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\SignatureController;
 use App\Http\Controllers\Admin\SkillController;
@@ -59,8 +59,9 @@ use App\Http\Controllers\Admin\TakeoffQuoteRequestController;
 use App\Http\Controllers\Admin\TakeoffWorkspaceController;
 use App\Http\Controllers\Admin\UserActivityController;
 use App\Http\Controllers\Admin\UserController;
-use App\Http\Controllers\Admin\UserLevelController;
 use App\Http\Controllers\Admin\UserDefaultsController;
+use App\Http\Controllers\Admin\UserLevelController;
+use App\Http\Controllers\AiAssistantController;
 use App\Http\Controllers\ClientPaymentController;
 use App\Http\Controllers\ClientPortalController;
 use App\Http\Controllers\ClientTeamController;
@@ -84,11 +85,13 @@ use App\Http\Controllers\InternalChatController;
 use App\Http\Controllers\MailboxController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\TwoFactorSettingsController;
 use App\Http\Controllers\PushSubscriptionController;
+use App\Http\Controllers\SecurityQuizController;
 use App\Http\Controllers\SeoController;
+use App\Http\Controllers\TwoFactorSettingsController;
 use App\Http\Controllers\WebAuthn\WebAuthnRegisterController;
 use App\Models\Company;
+use App\Models\User;
 use App\Services\TwilioSmsService;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -209,85 +212,94 @@ Route::middleware(['auth', 'verified', 'prevent-back-history', 'can:manage-profi
 Route::middleware(['auth', 'prevent-back-history'])->group(function () {
     Route::get('/permissions/revision', function () {
         $user = request()->user();
-        abort_unless($user instanceof \App\Models\User, 401);
+        abort_unless($user instanceof User, 401);
 
         return response()->json(['revision' => $user->permissionsRevision()]);
     })->name('permissions.revision');
     Route::delete('/impersonation', [ImpersonationController::class, 'destroy'])
         ->name('impersonation.destroy');
     Route::middleware('can:view-mailbox')->group(function () {
-    Route::get('/email', [MailboxController::class, 'index'])->name('mailbox.index');
-    Route::get('/email/unread', [MailboxController::class, 'unread'])
-        ->middleware('throttle:60,1,mailbox-unread')
-        ->name('mailbox.unread');
-    Route::get('/email/attachment/{message}/{attachment}', [MailboxController::class, 'attachment'])
-        ->middleware('throttle:60,1,mailbox-attachment')
-        ->where(['message' => '[A-Za-z0-9\-_]+', 'attachment' => '[A-Za-z0-9\-_]+'])
-        ->name('mailbox.attachment');
-    Route::post('/email', [MailboxController::class, 'send'])
-        ->middleware('throttle:20,1,mailbox-send')
-        ->name('mailbox.send');
-    Route::post('/email/drafts', [MailboxController::class, 'storeDraft'])
-        ->middleware('throttle:30,1,mailbox-draft')
-        ->name('mailbox.drafts.store');
-    Route::patch('/email/state', [MailboxController::class, 'updateState'])
-        ->middleware('throttle:60,1,mailbox-state')
-        ->name('mailbox.state');
-    Route::post('/email/state/all', [MailboxController::class, 'updateAllStates'])
-        ->middleware('throttle:6,1,mailbox-state-all')
-        ->name('mailbox.state.all');
-    Route::post('/email/archive', [MailboxController::class, 'archive'])
-        ->middleware('throttle:30,1,mailbox-archive')
-        ->name('mailbox.archive');
-    Route::put('/email/signature', [MailboxController::class, 'updateSignature'])
-        ->name('mailbox.signature');
-    Route::post('/email/header', [MailboxController::class, 'storeHeader'])
-        ->name('mailbox.header');
-    Route::delete('/email/header', [MailboxController::class, 'destroyHeader'])
-        ->name('mailbox.header.destroy');
-    Route::put('/email/header-size', [MailboxController::class, 'updateHeaderSize'])
-        ->name('mailbox.header.size');
-    Route::put('/email/footer', [MailboxController::class, 'updateFooter'])
-        ->name('mailbox.footer');
-    Route::put('/email/stationery', [MailboxController::class, 'updateStationery'])
-        ->name('mailbox.stationery');
-    Route::post('/email/recipients', [MailboxController::class, 'storeRecipient'])
-        ->name('mailbox.recipients.store');
-    Route::delete('/email/recipients/{recipient}', [MailboxController::class, 'destroyRecipient'])
-        ->name('mailbox.recipients.destroy');
+        Route::get('/email', [MailboxController::class, 'index'])->name('mailbox.index');
+        Route::get('/email/unread', [MailboxController::class, 'unread'])
+            ->middleware('throttle:60,1,mailbox-unread')
+            ->name('mailbox.unread');
+        Route::get('/email/attachment/{message}/{attachment}', [MailboxController::class, 'attachment'])
+            ->middleware('throttle:60,1,mailbox-attachment')
+            ->where(['message' => '[A-Za-z0-9\-_]+', 'attachment' => '[A-Za-z0-9\-_]+'])
+            ->name('mailbox.attachment');
+        Route::post('/email', [MailboxController::class, 'send'])
+            ->middleware('throttle:20,1,mailbox-send')
+            ->name('mailbox.send');
+        Route::post('/email/drafts', [MailboxController::class, 'storeDraft'])
+            ->middleware('throttle:30,1,mailbox-draft')
+            ->name('mailbox.drafts.store');
+        Route::patch('/email/state', [MailboxController::class, 'updateState'])
+            ->middleware('throttle:60,1,mailbox-state')
+            ->name('mailbox.state');
+        Route::post('/email/state/all', [MailboxController::class, 'updateAllStates'])
+            ->middleware('throttle:6,1,mailbox-state-all')
+            ->name('mailbox.state.all');
+        Route::post('/email/archive', [MailboxController::class, 'archive'])
+            ->middleware('throttle:30,1,mailbox-archive')
+            ->name('mailbox.archive');
+        Route::put('/email/signature', [MailboxController::class, 'updateSignature'])
+            ->name('mailbox.signature');
+        Route::post('/email/header', [MailboxController::class, 'storeHeader'])
+            ->name('mailbox.header');
+        Route::delete('/email/header', [MailboxController::class, 'destroyHeader'])
+            ->name('mailbox.header.destroy');
+        Route::put('/email/header-size', [MailboxController::class, 'updateHeaderSize'])
+            ->name('mailbox.header.size');
+        Route::put('/email/footer', [MailboxController::class, 'updateFooter'])
+            ->name('mailbox.footer');
+        Route::put('/email/stationery', [MailboxController::class, 'updateStationery'])
+            ->name('mailbox.stationery');
+        Route::post('/email/recipients', [MailboxController::class, 'storeRecipient'])
+            ->name('mailbox.recipients.store');
+        Route::delete('/email/recipients/{recipient}', [MailboxController::class, 'destroyRecipient'])
+            ->name('mailbox.recipients.destroy');
     });
     Route::middleware('can:use-internal-chat')->group(function () {
-    Route::get('/internal-chat', [InternalChatController::class, 'index'])
-        ->middleware('throttle:60,1,internal-chat-read')
-        ->name('internal-chat.index');
-    Route::get('/internal-chat/unread', [InternalChatController::class, 'unread'])
-        ->middleware('throttle:60,1,internal-chat-unread')
-        ->name('internal-chat.unread');
-    Route::post('/internal-chat', [InternalChatController::class, 'store'])
-        ->middleware('throttle:30,1,internal-chat-send')
-        ->name('internal-chat.store');
-    Route::post('/internal-chat/groups', [InternalChatController::class, 'storeGroup'])
-        ->middleware('throttle:30,1,internal-chat-groups')
-        ->name('internal-chat.groups.store');
-    Route::post('/internal-chat/groups/{group}/members', [InternalChatController::class, 'addGroupMembers'])
-        ->middleware('throttle:30,1,internal-chat-groups')
-        ->name('internal-chat.groups.members');
-    Route::delete('/internal-chat/groups/{group}/members', [InternalChatController::class, 'leaveGroup'])
-        ->middleware('throttle:30,1,internal-chat-groups')
-        ->name('internal-chat.groups.leave');
-    Route::post('/internal-chat/typing', [InternalChatController::class, 'typing'])
-        ->middleware('throttle:60,1,internal-chat-typing')
-        ->name('internal-chat.typing');
-    Route::post('/internal-chat/messages/{message}/react', [InternalChatController::class, 'react'])
-        ->middleware('throttle:60,1,internal-chat-react')
-        ->name('internal-chat.react');
-    Route::post('/internal-chat/read', [InternalChatController::class, 'markRead'])
-        ->middleware('throttle:60,1,internal-chat-read-state')
-        ->name('internal-chat.read');
-    Route::get('/internal-chat/files/{attachment}', [InternalChatController::class, 'file'])
-        ->middleware('throttle:60,1,internal-chat-file')
-        ->name('internal-chat.file');
+        Route::get('/internal-chat', [InternalChatController::class, 'index'])
+            ->middleware('throttle:60,1,internal-chat-read')
+            ->name('internal-chat.index');
+        Route::get('/internal-chat/unread', [InternalChatController::class, 'unread'])
+            ->middleware('throttle:60,1,internal-chat-unread')
+            ->name('internal-chat.unread');
+        Route::post('/internal-chat', [InternalChatController::class, 'store'])
+            ->middleware('throttle:30,1,internal-chat-send')
+            ->name('internal-chat.store');
+        Route::post('/internal-chat/groups', [InternalChatController::class, 'storeGroup'])
+            ->middleware('throttle:30,1,internal-chat-groups')
+            ->name('internal-chat.groups.store');
+        Route::post('/internal-chat/groups/{group}/members', [InternalChatController::class, 'addGroupMembers'])
+            ->middleware('throttle:30,1,internal-chat-groups')
+            ->name('internal-chat.groups.members');
+        Route::delete('/internal-chat/groups/{group}/members', [InternalChatController::class, 'leaveGroup'])
+            ->middleware('throttle:30,1,internal-chat-groups')
+            ->name('internal-chat.groups.leave');
+        Route::post('/internal-chat/typing', [InternalChatController::class, 'typing'])
+            ->middleware('throttle:60,1,internal-chat-typing')
+            ->name('internal-chat.typing');
+        Route::post('/internal-chat/messages/{message}/react', [InternalChatController::class, 'react'])
+            ->middleware('throttle:60,1,internal-chat-react')
+            ->name('internal-chat.react');
+        Route::post('/internal-chat/read', [InternalChatController::class, 'markRead'])
+            ->middleware('throttle:60,1,internal-chat-read-state')
+            ->name('internal-chat.read');
+        Route::get('/internal-chat/files/{attachment}', [InternalChatController::class, 'file'])
+            ->middleware('throttle:60,1,internal-chat-file')
+            ->name('internal-chat.file');
     });
+});
+
+Route::middleware(['auth', 'prevent-back-history'])->group(function () {
+    Route::post('/security-quiz/answers', [SecurityQuizController::class, 'answer'])
+        ->middleware('throttle:30,1')
+        ->name('security-quiz.answers');
+    Route::post('/security-quiz/refresher', [SecurityQuizController::class, 'refresher'])
+        ->middleware('throttle:20,1')
+        ->name('security-quiz.refresher');
 });
 
 Route::middleware(['auth', 'prevent-back-history', 'can:manage-profile'])->group(function () {
@@ -552,6 +564,8 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::post('/security-manuals/{securityManual}/acknowledge', [SecurityManualController::class, 'acknowledge'])->middleware('can:view-security-manual')->name('security-manuals.acknowledge');
         Route::post('/security-reports', [SecurityManualController::class, 'storeReport'])->middleware('can:view-security-manual')->name('security-manuals.reports.store');
         Route::patch('/security-reports/{securityIncidentReport}', [SecurityManualController::class, 'updateReport'])->middleware('can:manage-security-manual')->name('security-incidents.update');
+        Route::get('/security-quiz', [SecurityQuizReportController::class, 'index'])->middleware('can:view-security-manual')->name('security-quiz.index');
+        Route::post('/security-quiz/{user}/reset', [SecurityQuizReportController::class, 'reset'])->middleware('can:manage-security-manual')->name('security-quiz.reset');
         Route::post('/proposal-emails', [ProposalEmailController::class, 'store'])->name('proposal-emails.store');
         Route::get('/osha-sections', [OshaSectionController::class, 'index'])->middleware('can:view-osha-sections')->name('osha-sections.index');
         Route::get('/osha-sections/create', [OshaSectionController::class, 'create'])->middleware('can:manage-osha-sections')->name('osha-sections.create');

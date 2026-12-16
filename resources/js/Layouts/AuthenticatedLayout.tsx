@@ -8,6 +8,7 @@ import FollowUpReminders from '@/Components/FollowUpReminders';
 import ContactFollowUpReminders from '@/Components/ContactFollowUpReminders';
 import TabUnreadBadge from '@/Components/TabUnreadBadge';
 import AiAssistant from '@/Components/AiAssistant';
+import DailySecurityQuiz from '@/Components/DailySecurityQuiz';
 import InternalChat from '@/Components/InternalChat';
 import DashboardSnapDrawer from '@/Components/DashboardSnapDrawer';
 import QuickSearch, { QuickSearchButton } from '@/Components/QuickSearch';
@@ -898,6 +899,7 @@ export default function Authenticated({
                 </div>
             </div>
 
+            <DailySecurityQuiz />
             <DashboardSnapDrawer />
             <QuickSearch />
             <InternalChat />
