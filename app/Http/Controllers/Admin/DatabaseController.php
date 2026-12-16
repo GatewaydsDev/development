@@ -36,9 +36,10 @@ class DatabaseController extends Controller
     public function test(Request $request, DatabaseSetup $setup, GatewayDatabase $databases): RedirectResponse
     {
         $this->authorizeAdmin($request);
+        $input = $this->keep($request, $setup);
 
         try {
-            $message = $setup->test($setup->settings($this->input($request)));
+            $message = $setup->test($setup->settings($input));
         } catch (Throwable $exception) {
             return $this->fail($databases, $exception, (string) $request->input('password'));
         }
@@ -55,7 +56,7 @@ class DatabaseController extends Controller
             return $refusal;
         }
 
-        $settings = $setup->settings($this->input($request));
+        $settings = $setup->settings($this->keep($request, $setup));
         $replace = $this->confirmedReplace($request) || $this->confirmedOverwrite($request);
         $overwrite = $this->confirmedOverwrite($request);
         $this->record($request, $setup, $settings, 'prepared the application database');
@@ -83,7 +84,7 @@ class DatabaseController extends Controller
             return $refusal;
         }
 
-        $settings = $setup->settings($this->input($request));
+        $settings = $setup->settings($this->keep($request, $setup));
         $user = $request->user();
         $replace = $this->confirmedReplace($request) || $this->confirmedOverwrite($request);
         $overwrite = $this->confirmedOverwrite($request);
@@ -110,7 +111,7 @@ class DatabaseController extends Controller
 
         try {
             $lines = $setup->preview(
-                $setup->settings($this->input($request)),
+                $setup->settings($this->keep($request, $setup)),
                 $request->boolean('copy'),
                 $request->boolean('replace'),
                 $request->boolean('clean'),
@@ -169,6 +170,17 @@ class DatabaseController extends Controller
     /**
      * @return array{driver: string, host: string, port: string, database: string, username: string, password: string}
      */
+    private function keep(Request $request, DatabaseSetup $setup): array
+    {
+        $input = $this->input($request);
+        $setup->keep($input);
+
+        return $input;
+    }
+
+    /**
+     * @return array{driver: string, host: string, port: string, database: string, username: string, password: string}
+     */
     private function input(Request $request): array
     {
         $validated = $request->validate([
@@ -190,6 +202,11 @@ class DatabaseController extends Controller
         ];
     }
 
+    private function changesExistingRows(Request $request): bool
+    {
+        return $request->boolean('clean') || $request->boolean('replace') || $request->boolean('overwrite_protected');
+    }
+
     private function confirmedReplace(Request $request): bool
     {
         return strtoupper(trim((string) $request->input('confirmation'))) === 'REPLACE';
@@ -202,7 +219,7 @@ class DatabaseController extends Controller
 
     private function refusal(Request $request): RedirectResponse|JsonResponse|null
     {
-        if (! $request->boolean('backup_confirmed')) {
+        if ($this->changesExistingRows($request) && ! $request->boolean('backup_confirmed')) {
             return $this->fieldError($request, 'backup_confirmed', 'Confirm that a backup of this database exists before changing it.');
         }
 

@@ -20,7 +20,7 @@ function stageFromStatus(status?: string): Stage {
         return 'create';
     }
 
-    if (status.includes('ready')) {
+    if (status.includes('already exists') || status.includes('ready')) {
         return 'use';
     }
 
@@ -40,6 +40,7 @@ type Props = {
     connections: Record<Driver, { host: string; port: string; database: string; username: string }>;
     report: string[];
     status?: string;
+    selected?: string;
     recovery?: boolean;
     databaseMissing?: boolean;
 };
@@ -51,6 +52,42 @@ const defaults: Record<Driver, { port: string; username: string; label: string; 
 
 const fieldClass =
     'mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring';
+
+const draftKey = 'gateway-database-form';
+
+type FormDraft = {
+    driver: Driver;
+    host: string;
+    port: string;
+    database: string;
+    username: string;
+    password: string;
+};
+
+function readDraft(): FormDraft | null {
+    if (typeof window === 'undefined') {
+        return null;
+    }
+
+    try {
+        const parsed = JSON.parse(window.sessionStorage.getItem(draftKey) || '') as Partial<FormDraft>;
+
+        if (parsed.driver !== 'mysql' && parsed.driver !== 'pgsql') {
+            return null;
+        }
+
+        return {
+            driver: parsed.driver,
+            host: String(parsed.host || ''),
+            port: String(parsed.port || ''),
+            database: String(parsed.database || ''),
+            username: String(parsed.username || ''),
+            password: String(parsed.password || ''),
+        };
+    } catch {
+        return null;
+    }
+}
 
 type LogStatus = 'pending' | 'running' | 'done' | 'error';
 
@@ -127,15 +164,18 @@ function StepIcon({ status }: { status: LogStatus }) {
     return <CheckIcon />;
 }
 
-export default function Edit({ current, extensions, passwords, connections, report, status, recovery = false, databaseMissing = false }: Props) {
-    const starting = current.driver === 'pgsql' ? 'pgsql' : 'mysql';
+export default function Edit({ current, extensions, passwords, connections, report, status, selected, recovery = false, databaseMissing = false }: Props) {
+    const browserDraft = readDraft();
+    const starting: Driver = browserDraft?.driver
+        ?? (selected === 'pgsql' || selected === 'mysql' ? selected : (current.driver === 'pgsql' ? 'pgsql' : 'mysql'));
+    const saved = connections[starting];
     const form = useForm({
-        driver: starting as Driver,
-        host: current.driver === 'mysql' || current.driver === 'pgsql' ? current.host : '127.0.0.1',
-        port: current.driver === 'mysql' || current.driver === 'pgsql' ? current.port : defaults[starting].port,
-        database: current.driver === 'mysql' || current.driver === 'pgsql' ? current.database : 'gateway',
-        username: current.driver === 'mysql' || current.driver === 'pgsql' ? current.username : defaults[starting].username,
-        password: '',
+        driver: starting,
+        host: browserDraft?.host || saved?.host || (current.driver === starting ? current.host : '127.0.0.1'),
+        port: browserDraft?.port || saved?.port || (current.driver === starting ? current.port : defaults[starting].port),
+        database: browserDraft?.database || saved?.database || (current.driver === starting ? current.database : 'gateway'),
+        username: browserDraft?.username || saved?.username || (current.driver === starting ? current.username : defaults[starting].username),
+        password: browserDraft?.password || '',
         copy: false,
         replace: false,
         confirmation: '',
@@ -157,6 +197,17 @@ export default function Edit({ current, extensions, passwords, connections, repo
     useEffect(() => {
         logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
     }, [log]);
+
+    useEffect(() => {
+        window.sessionStorage.setItem(draftKey, JSON.stringify({
+            driver: form.data.driver,
+            host: form.data.host,
+            port: form.data.port,
+            database: form.data.database,
+            username: form.data.username,
+            password: form.data.password,
+        }));
+    }, [form.data.driver, form.data.host, form.data.port, form.data.database, form.data.username, form.data.password]);
 
     const resetStage = () => setStage('connect');
 
@@ -304,6 +355,7 @@ export default function Edit({ current, extensions, passwords, connections, repo
                 if (failed) {
                     form.setError('database', 'A step failed. The log shows where it stopped.');
                 } else if (switched) {
+                    window.sessionStorage.removeItem(draftKey);
                     window.location.assign(route('admin.database.enter'));
                 } else if (url === route('admin.database.prepare')) {
                     setStage('use');
@@ -321,14 +373,18 @@ export default function Edit({ current, extensions, passwords, connections, repo
     const canCreate = extensionReady && stage !== 'connect';
     const canUse = extensionReady && stage === 'use';
     const confirmWord = form.data.confirmation.trim().toUpperCase();
+    const destructive = form.data.clean || form.data.replace || form.data.overwrite_protected;
     const replaceConfirmed = form.data.overwrite_protected ? confirmWord === 'OVERWRITE' : confirmWord === 'REPLACE';
-    const replaceReady = (!form.data.clean && !form.data.replace && !form.data.overwrite_protected) || replaceConfirmed;
-    const changeReady = replaceReady && form.data.backup_confirmed;
+    const changeReady = !destructive || (replaceConfirmed && form.data.backup_confirmed);
+    const connectionError = form.errors.database;
+    const connectionSuccess = !connectionError && Boolean(status?.startsWith('Connection successful'));
+    const schemaLabel = stage === 'create' ? 'Create database and apply migrations' : 'Apply migrations';
+    const useLabel = form.data.driver === 'pgsql' ? 'Use this PostgreSQL database' : 'Use this MySQL database';
     const stepLabel = stage === 'connect'
-        ? 'Step 1. Test the connection.'
+        ? 'Test the connection. A green message means the server answered.'
         : stage === 'create'
-            ? 'Step 2. Create the database and apply the schema.'
-            : 'Step 3. Use this database.';
+            ? 'The database is not on the server yet. Create it and apply migrations.'
+            : 'The database already exists. Apply migrations, then use this database.';
 
     const content = (
         <>
@@ -357,12 +413,21 @@ export default function Edit({ current, extensions, passwords, connections, repo
                             </div>
                         )}
 
-                        {status && (
-                            <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                        {connectionSuccess && (
+                            <div role="status" className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
                                 {status}
                             </div>
                         )}
-                        <InputError message={form.errors.database} className="mt-4" />
+                        {connectionError && (
+                            <div role="alert" className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+                                {connectionError}
+                            </div>
+                        )}
+                        {status && !connectionSuccess && !connectionError && (
+                            <div role="status" className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                                {status}
+                            </div>
+                        )}
 
                         <div className="mt-5 grid gap-3 sm:grid-cols-2">
                             {(Object.keys(defaults) as Driver[]).map((driver) => {
@@ -456,7 +521,7 @@ export default function Edit({ current, extensions, passwords, connections, repo
                                             run(route('admin.database.prepare'));
                                         }}
                                     >
-                                        Create database and apply schema
+                                        {schemaLabel}
                                     </Button>
                                     <Button
                                         type="button"
@@ -464,9 +529,19 @@ export default function Edit({ current, extensions, passwords, connections, repo
                                         disabled={busy || !canUse || !changeReady}
                                         onClick={() => run(route('admin.database.use'))}
                                     >
-                                        Use this database
+                                        {useLabel}
                                     </Button>
                                 </div>
+                                {stage === 'connect' && (
+                                    <p className="text-xs leading-5 text-muted-foreground">
+                                        Apply migrations stays off until the connection test succeeds.
+                                    </p>
+                                )}
+                                {destructive && !changeReady && (
+                                    <p className="text-xs leading-5 text-muted-foreground">
+                                        Check that a backup exists and type {form.data.overwrite_protected ? 'OVERWRITE' : 'REPLACE'} before applying migrations or using this database.
+                                    </p>
+                                )}
                                 <label className="flex items-start gap-2 text-sm text-foreground">
                                     <input
                                         type="checkbox"
@@ -494,7 +569,7 @@ export default function Edit({ current, extensions, passwords, connections, repo
                                         <div>
                                             <h2 className="text-sm font-semibold text-foreground">Replace</h2>
                                             <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                                                Check Replace and type REPLACE to confirm. Clean start keeps accounts, access, company settings, activity, and government opportunities, and empties every other table.
+                                                Check Replace and type REPLACE to confirm. A backup is required before a clean start, replace, or overwrite. Clean start keeps accounts, access, company settings, activity, and government opportunities, and empties every other table.
                                                 Copy saved rows brings the rows from the database the app is using now. Protected tables that already have rows stay unless you type OVERWRITE.
                                             </p>
                                         </div>

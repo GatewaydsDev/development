@@ -182,6 +182,57 @@ test('the local recovery cookie can finish creating the database after it exists
             ->where('databaseMissing', false));
 });
 
+test('applying migrations does not require a backup confirmation', function () {
+    $this->mock(DatabaseSetup::class, function ($mock): void {
+        $mock->shouldReceive('keep')->andReturn([
+            'driver' => 'pgsql',
+            'host' => '127.0.0.1',
+            'port' => '5432',
+            'database' => 'gateway',
+            'username' => 'postgres',
+            'password' => '',
+        ]);
+        $mock->shouldReceive('settings')->andReturn([
+            'driver' => 'pgsql',
+            'host' => '127.0.0.1',
+            'port' => '5432',
+            'database' => 'gateway',
+            'username' => 'postgres',
+            'password' => '',
+        ]);
+        $mock->shouldReceive('audit');
+        $mock->shouldReceive('prepare')->once()->andReturn(['Schema migrations are applied.']);
+    });
+
+    $this->actingAs(databaseAdministrator())
+        ->from(route('admin.database.edit'))
+        ->post(route('admin.database.prepare'), [
+            'driver' => 'pgsql',
+            'host' => '127.0.0.1',
+            'port' => '5432',
+            'database' => 'gateway',
+            'username' => 'postgres',
+            'password' => '',
+        ])
+        ->assertRedirect(route('admin.database.edit'))
+        ->assertSessionHas('success', 'The database is ready.')
+        ->assertSessionDoesntHaveErrors();
+});
+
+test('a clean start still requires a backup confirmation', function () {
+    $this->actingAs(databaseAdministrator())
+        ->post(route('admin.database.prepare'), [
+            'driver' => 'pgsql',
+            'host' => '127.0.0.1',
+            'port' => '5432',
+            'database' => 'gateway',
+            'username' => 'postgres',
+            'password' => '',
+            'clean' => true,
+        ])
+        ->assertSessionHasErrors('backup_confirmed');
+});
+
 test('a clean start requires the confirmation word', function () {
     $this->actingAs(databaseAdministrator())
         ->post(route('admin.database.prepare'), [
@@ -214,6 +265,42 @@ test('replacing saved rows from the screen requires the confirmation word', func
             'confirmation' => 'no',
         ])
         ->assertSessionHasErrors('confirmation');
+});
+
+test('a connection attempt keeps the typed postgresql fields after a refresh', function () {
+    $password = 'hidden-screen-password';
+
+    $this->actingAs(databaseAdministrator())
+        ->post(route('admin.database.test'), [
+            'driver' => 'pgsql',
+            'host' => '127.0.0.1',
+            'port' => '1',
+            'database' => 'dbgateway',
+            'username' => 'doadmin',
+            'password' => $password,
+        ]);
+
+    $this->post(route('admin.database.test'), [
+        'driver' => 'pgsql',
+        'host' => '127.0.0.1',
+        'port' => '1',
+        'database' => 'dbgateway',
+        'username' => 'doadmin',
+        'password' => '',
+    ]);
+
+    expect(session('database_form.password'))->toBe($password);
+
+    $this->get(route('admin.database.edit'))
+        ->assertOk()
+        ->assertDontSee($password)
+        ->assertInertia(fn ($page) => $page
+            ->where('selected', 'pgsql')
+            ->where('connections.pgsql.host', '127.0.0.1')
+            ->where('connections.pgsql.port', '1')
+            ->where('connections.pgsql.database', 'dbgateway')
+            ->where('connections.pgsql.username', 'doadmin')
+            ->where('passwords.pgsql', true));
 });
 
 test('a failed connection from the screen does not reveal the password', function () {

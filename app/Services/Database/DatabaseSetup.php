@@ -51,9 +51,10 @@ class DatabaseSetup
                 'pgsql' => $this->rememberedPassword(DatabaseEngine::PGSQL, $saved) !== '',
             ],
             'connections' => [
-                'mysql' => $this->writer->visibleConnection($saved, DatabaseEngine::MYSQL, $driver === DatabaseEngine::MYSQL, $connection),
-                'pgsql' => $this->writer->visibleConnection($saved, DatabaseEngine::PGSQL, $driver === DatabaseEngine::PGSQL, $connection),
+                'mysql' => $this->visibleDraft(DatabaseEngine::MYSQL, $saved, $driver, $connection),
+                'pgsql' => $this->visibleDraft(DatabaseEngine::PGSQL, $saved, $driver, $connection),
             ],
+            'selected' => $this->draftDriver($driver),
         ];
     }
 
@@ -77,12 +78,12 @@ class DatabaseSetup
         $server->query('SELECT 1');
 
         if (! $this->databases->exists($server, $settings['driver'], $settings['database'])) {
-            return 'Connected to the server. The '.$settings['database'].' database is not created yet.';
+            return 'Connection successful. The '.$settings['database'].' database is not created yet. Create it and apply migrations.';
         }
 
         $this->open($settings)->query('SELECT 1');
 
-        return 'Connected. The '.$settings['database'].' database is ready.';
+        return 'Connection successful. The '.$settings['database'].' database already exists. Apply migrations, then use this database.';
     }
 
     /**
@@ -194,7 +195,7 @@ class DatabaseSetup
         $password = trim($input['password']);
 
         if ($password === '') {
-            $password = $this->rememberedPassword($driver, $saved);
+            $password = $this->draftPassword($driver) ?: $this->rememberedPassword($driver, $saved);
         }
 
         return [
@@ -205,6 +206,70 @@ class DatabaseSetup
             'username' => trim($input['username']) !== '' ? trim($input['username']) : DatabaseEngine::defaultUsername($driver),
             'password' => $password,
         ];
+    }
+
+    /**
+     * @param  array{driver: string, host: string, port: string, database: string, username: string, password: string}  $input
+     */
+    public function keep(array $input): void
+    {
+        $driver = DatabaseEngine::normalize($input['driver']);
+        $existing = session('database_form');
+        $existing = is_array($existing) ? $existing : [];
+        $password = $input['password'];
+
+        if ($password === '' && ($existing['driver'] ?? '') === $driver) {
+            $password = (string) ($existing['password'] ?? '');
+        }
+
+        session(['database_form' => [
+            'driver' => $driver,
+            'host' => $input['host'],
+            'port' => $input['port'],
+            'database' => $input['database'],
+            'username' => $input['username'],
+            'password' => $password,
+        ]]);
+    }
+
+    /**
+     * @param  array<string, string>  $saved
+     * @param  array<string, mixed>  $connection
+     * @return array{host: string, port: string, database: string, username: string}
+     */
+    private function visibleDraft(string $driver, array $saved, string $active, array $connection): array
+    {
+        $draft = session('database_form');
+
+        if (is_array($draft) && ($draft['driver'] ?? '') === $driver) {
+            return [
+                'host' => (string) ($draft['host'] ?? ''),
+                'port' => (string) ($draft['port'] ?? ''),
+                'database' => (string) ($draft['database'] ?? ''),
+                'username' => (string) ($draft['username'] ?? ''),
+            ];
+        }
+
+        return $this->writer->visibleConnection($saved, $driver, $active === $driver, $connection);
+    }
+
+    private function draftDriver(string $fallback): string
+    {
+        $draft = session('database_form');
+        $driver = is_array($draft) ? (string) ($draft['driver'] ?? '') : '';
+
+        return in_array($driver, DatabaseEngine::drivers(), true) ? $driver : $fallback;
+    }
+
+    private function draftPassword(string $driver): string
+    {
+        $draft = session('database_form');
+
+        if (! is_array($draft) || ($draft['driver'] ?? '') !== $driver) {
+            return '';
+        }
+
+        return (string) ($draft['password'] ?? '');
     }
 
     /**
