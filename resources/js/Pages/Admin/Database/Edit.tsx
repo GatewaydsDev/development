@@ -37,6 +37,7 @@ type Props = {
     };
     extensions: { mysql: boolean; pgsql: boolean };
     passwords: { mysql: boolean; pgsql: boolean };
+    connections: Record<Driver, { host: string; port: string; database: string; username: string }>;
     report: string[];
     status?: string;
     recovery?: boolean;
@@ -126,7 +127,7 @@ function StepIcon({ status }: { status: LogStatus }) {
     return <CheckIcon />;
 }
 
-export default function Edit({ current, extensions, passwords, report, status, recovery = false, databaseMissing = false }: Props) {
+export default function Edit({ current, extensions, passwords, connections, report, status, recovery = false, databaseMissing = false }: Props) {
     const starting = current.driver === 'pgsql' ? 'pgsql' : 'mysql';
     const form = useForm({
         driver: starting as Driver,
@@ -139,6 +140,8 @@ export default function Edit({ current, extensions, passwords, report, status, r
         replace: false,
         confirmation: '',
         clean: false,
+        backup_confirmed: false,
+        overwrite_protected: false,
     });
     const [stage, setStage] = useState<Stage>(stageFromStatus(status));
     const [showPassword, setShowPassword] = useState(false);
@@ -159,12 +162,17 @@ export default function Edit({ current, extensions, passwords, report, status, r
 
     const choose = (driver: Driver) => {
         const previous = defaults[form.data.driver];
+        const saved = connections[driver];
+        const hasSaved = saved.host !== '' || saved.database !== '';
         resetStage();
         form.setData({
             ...form.data,
             driver,
-            port: form.data.port === previous.port ? defaults[driver].port : form.data.port,
-            username: form.data.username === previous.username ? defaults[driver].username : form.data.username,
+            host: hasSaved ? saved.host : form.data.host,
+            port: hasSaved ? saved.port : (form.data.port === previous.port ? defaults[driver].port : form.data.port),
+            database: hasSaved ? saved.database : form.data.database,
+            username: hasSaved ? saved.username : (form.data.username === previous.username ? defaults[driver].username : form.data.username),
+            password: '',
         });
     };
 
@@ -194,7 +202,7 @@ export default function Edit({ current, extensions, passwords, report, status, r
     const run = (url: string) => {
         setRunning(true);
         setLog(form.data.clean
-            ? [...plannedSteps, { id: 'clean', status: 'pending', message: 'Keep accounts and user levels' }]
+            ? [...plannedSteps, { id: 'clean', status: 'pending', message: 'Keep protected records' }]
             : plannedSteps);
         setTotal(0);
         form.clearErrors();
@@ -219,10 +227,15 @@ export default function Edit({ current, extensions, passwords, report, status, r
                 if (response.status === 422) {
                     const body = await response.json();
                     const confirmation = body.errors?.confirmation?.[0];
+                    const backup = body.errors?.backup_confirmed?.[0];
                     const database = body.errors?.database?.[0] ?? body.message;
 
                     if (confirmation) {
                         form.setError('confirmation', confirmation);
+                    }
+
+                    if (backup) {
+                        form.setError('backup_confirmed', backup);
                     }
 
                     if (database && !confirmation) {
@@ -307,8 +320,10 @@ export default function Edit({ current, extensions, passwords, report, status, r
     const extensionReady = extensions[form.data.driver];
     const canCreate = extensionReady && stage !== 'connect';
     const canUse = extensionReady && stage === 'use';
-    const replaceConfirmed = form.data.confirmation.trim().toUpperCase() === 'REPLACE';
-    const replaceReady = (!form.data.clean && !form.data.replace) || replaceConfirmed;
+    const confirmWord = form.data.confirmation.trim().toUpperCase();
+    const replaceConfirmed = form.data.overwrite_protected ? confirmWord === 'OVERWRITE' : confirmWord === 'REPLACE';
+    const replaceReady = (!form.data.clean && !form.data.replace && !form.data.overwrite_protected) || replaceConfirmed;
+    const changeReady = replaceReady && form.data.backup_confirmed;
     const stepLabel = stage === 'connect'
         ? 'Step 1. Test the connection.'
         : stage === 'create'
@@ -427,7 +442,15 @@ export default function Edit({ current, extensions, passwords, report, status, r
                                     <Button
                                         type="button"
                                         variant="outline"
-                                        disabled={busy || !canCreate || !replaceReady}
+                                        disabled={busy || !extensionReady}
+                                        onClick={() => form.post(route('admin.database.preview'), { preserveScroll: true })}
+                                    >
+                                        Preview changes
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        disabled={busy || !canCreate || !changeReady}
                                         onClick={() => {
                                             scrollToProgress();
                                             run(route('admin.database.prepare'));
@@ -438,7 +461,7 @@ export default function Edit({ current, extensions, passwords, report, status, r
                                     <Button
                                         type="button"
                                         variant="outline"
-                                        disabled={busy || !canUse || (form.data.copy && form.data.replace && !replaceConfirmed)}
+                                        disabled={busy || !canUse || !changeReady}
                                         onClick={() => run(route('admin.database.use'))}
                                     >
                                         Use this database
@@ -460,7 +483,7 @@ export default function Edit({ current, extensions, passwords, report, status, r
                                     <span>
                                         Clean start
                                         <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                                            Apply the schema, keep accounts and user levels, and empty every other table.
+                                            Apply the schema, keep accounts, access, company settings, activity, and government opportunities, and empty every other table.
                                         </span>
                                     </span>
                                 </label>
@@ -471,8 +494,8 @@ export default function Edit({ current, extensions, passwords, report, status, r
                                         <div>
                                             <h2 className="text-sm font-semibold text-foreground">Replace</h2>
                                             <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                                                Check Replace and type REPLACE to confirm. Clean start keeps accounts and user levels and empties every other table.
-                                                Copy saved rows brings the rows from the database the app is using now.
+                                                Check Replace and type REPLACE to confirm. Clean start keeps accounts, access, company settings, activity, and government opportunities, and empties every other table.
+                                                Copy saved rows brings the rows from the database the app is using now. Protected tables that already have rows stay unless you type OVERWRITE.
                                             </p>
                                         </div>
                                     </div>
@@ -489,9 +512,41 @@ export default function Edit({ current, extensions, passwords, report, status, r
                                         />
                                         Replace
                                     </label>
-                                    {(form.data.clean || form.data.replace) && (
+                                    <label className="mt-4 flex items-start gap-2 text-sm text-foreground">
+                                        <input
+                                            type="checkbox"
+                                            className="mt-1"
+                                            checked={form.data.backup_confirmed}
+                                            disabled={busy}
+                                            onChange={(event) => form.setData('backup_confirmed', event.target.checked)}
+                                        />
+                                        <span>
+                                            A backup of this database exists
+                                            <InputError message={form.errors.backup_confirmed} className="mt-1" />
+                                        </span>
+                                    </label>
+                                    <label className="mt-4 flex items-start gap-2 text-sm text-foreground">
+                                        <input
+                                            type="checkbox"
+                                            className="mt-1"
+                                            checked={form.data.overwrite_protected}
+                                            disabled={busy || form.data.clean}
+                                            onChange={(event) => form.setData({
+                                                ...form.data,
+                                                overwrite_protected: event.target.checked,
+                                                confirmation: '',
+                                            })}
+                                        />
+                                        <span>
+                                            Overwrite protected tables
+                                            <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                                                Type OVERWRITE. This replaces accounts, access, company settings, activity, and government opportunities on the target.
+                                            </span>
+                                        </span>
+                                    </label>
+                                    {(form.data.clean || form.data.replace || form.data.overwrite_protected) && (
                                         <label className="mt-3 block text-sm font-medium text-foreground">
-                                            Type REPLACE to confirm
+                                            {form.data.overwrite_protected ? 'Type OVERWRITE to confirm' : 'Type REPLACE to confirm'}
                                             <input
                                                 className={fieldClass}
                                                 disabled={busy}

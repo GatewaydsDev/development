@@ -3,7 +3,10 @@
 namespace App\Services\Database;
 
 use App\Models\User;
+use App\Models\UserActivity;
+use App\Services\UserActivityLogger;
 use App\Support\DatabaseEngine;
+use App\Support\ProtectedTables;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -47,6 +50,10 @@ class DatabaseSetup
                 'mysql' => $this->rememberedPassword(DatabaseEngine::MYSQL, $saved) !== '',
                 'pgsql' => $this->rememberedPassword(DatabaseEngine::PGSQL, $saved) !== '',
             ],
+            'connections' => [
+                'mysql' => $this->writer->visibleConnection($saved, DatabaseEngine::MYSQL, $driver === DatabaseEngine::MYSQL, $connection),
+                'pgsql' => $this->writer->visibleConnection($saved, DatabaseEngine::PGSQL, $driver === DatabaseEngine::PGSQL, $connection),
+            ],
         ];
     }
 
@@ -85,7 +92,7 @@ class DatabaseSetup
     /**
      * @param  (callable(string, string, string): void)|null  $progress
      */
-    public function prepare(array $settings, bool $copy, bool $replace, ?callable $progress = null, bool $clean = false): array
+    public function prepare(array $settings, bool $copy, bool $replace, ?callable $progress = null, bool $clean = false, bool $overwriteProtected = false): array
     {
         set_time_limit(0);
         $this->report($progress, 'connect', 'running', 'Checking the '.$settings['driver'].' server');
@@ -119,7 +126,7 @@ class DatabaseSetup
         if ($clean) {
             $lines = [...$lines, ...$this->cleanStart($settings, $progress)];
         } elseif ($copy) {
-            $lines = [...$lines, ...$this->copy($settings, $replace, $progress)];
+            $lines = [...$lines, ...$this->copy($settings, $replace, $progress, $overwriteProtected)];
         }
 
         return $lines;
@@ -130,13 +137,13 @@ class DatabaseSetup
      * @param  (callable(string, string, string): void)|null  $progress
      * @return list<string>
      */
-    public function use(array $settings, ?User $user, bool $copy = false, bool $replace = false, ?callable $progress = null): array
+    public function use(array $settings, ?User $user, bool $copy = false, bool $replace = false, ?callable $progress = null, bool $overwriteProtected = false): array
     {
         set_time_limit(0);
         $lines = [];
 
         if (! $this->sameDatabase($settings)) {
-            $lines = $this->prepare($settings, $copy, $replace, $progress);
+            $lines = $this->prepare($settings, $copy, $replace, $progress, false, $overwriteProtected);
 
             if ($copy && ! $replace && str_contains(implode(' ', $lines), 'left in place')) {
                 throw new RuntimeException('Type REPLACE to copy your account into this database, then click Use this database.');
@@ -166,6 +173,11 @@ class DatabaseSetup
 
         $path = base_path('.env');
         $this->writer->save($path, $this->envFile->read($path), $settings['driver'], $settings);
+
+        if (is_file(base_path('bootstrap/cache/config.php'))) {
+            Artisan::call('config:clear');
+        }
+
         $this->report($progress, 'switch', 'done', 'This database is now the one the application uses.');
 
         return $lines;
@@ -278,7 +290,7 @@ class DatabaseSetup
      * @param  (callable(string, string, string): void)|null  $progress
      * @return list<string>
      */
-    private function copy(array $settings, bool $replace, ?callable $progress = null): array
+    private function copy(array $settings, bool $replace, ?callable $progress = null, bool $overwriteProtected = false): array
     {
         if ($this->sameDatabase($settings)) {
             throw new RuntimeException('The source and the target are the same database, so no rows were copied.');
@@ -300,6 +312,8 @@ class DatabaseSetup
                     $status === 'running' ? 'Copying '.$table : 'Copied '.$table.' ('.$rows.' rows)',
                 );
             },
+            null,
+            $overwriteProtected,
         );
         $lines = [];
         $kept = 0;
@@ -417,7 +431,68 @@ class DatabaseSetup
      */
     public static function preservedTables(): array
     {
-        return ['migrations', 'user_levels', 'users'];
+        return ProtectedTables::names();
+    }
+
+    /**
+     * @param  array{driver: string, host: string, port: string, database: string, username: string, password: string}  $settings
+     * @return list<string>
+     */
+    public function preview(array $settings, bool $copy, bool $replace, bool $clean, bool $overwriteProtected): array
+    {
+        $lines = ['Dry run. No tables were changed.'];
+        $lines[] = 'Protected: '.implode(', ', ProtectedTables::names()).'.';
+
+        try {
+            $present = $this->transfer->tables($this->open($settings), $settings['driver']);
+        } catch (Throwable $exception) {
+            $lines[] = 'The target database could not be opened yet. '.$exception->getMessage();
+
+            return $lines;
+        }
+
+        $kept = array_values(array_intersect(ProtectedTables::names(), $present));
+        $lines[] = 'Already on this server: '.($kept === [] ? 'none of the protected tables' : implode(', ', $kept)).'.';
+
+        if ($clean) {
+            $clear = array_values(array_diff($present, ProtectedTables::names()));
+            $lines[] = 'Clean start would empty '.count($clear).' tables and leave the protected tables in place.';
+        }
+
+        if ($copy) {
+            $lines[] = $overwriteProtected && $replace
+                ? 'Copy would overwrite protected tables that already have rows.'
+                : 'Copy would fill empty protected tables and leave protected tables that already have rows.';
+        }
+
+        $lines[] = 'Schema changes would run on '.$settings['database'].'.';
+
+        return $lines;
+    }
+
+    /**
+     * @param  array{driver: string, host: string, port: string, database: string, username: string, password: string}  $settings
+     */
+    public function audit(User $user, array $settings, string $action, bool $clean, bool $copy, bool $replace, bool $overwriteProtected): void
+    {
+        app(UserActivityLogger::class)->log(
+            $user,
+            UserActivity::TYPE_RECORD_UPDATED,
+            $action,
+            $action.' for '.$settings['database'].' on '.$settings['host'].'.',
+            metadata: [
+                'driver' => $settings['driver'],
+                'host' => $settings['host'],
+                'port' => $settings['port'],
+                'database' => $settings['database'],
+                'clean' => $clean,
+                'copy' => $copy,
+                'replace' => $replace,
+                'overwrite_protected' => $overwriteProtected,
+                'backup_confirmed' => true,
+            ],
+            pageName: 'Database',
+        );
     }
 
     private function quoteUsers(string $driver): string
@@ -432,7 +507,7 @@ class DatabaseSetup
      */
     private function cleanStart(array $settings, ?callable $progress): array
     {
-        $this->report($progress, 'clean', 'running', 'Keeping accounts and user levels');
+        $this->report($progress, 'clean', 'running', 'Keeping protected records');
         $connection = $this->open($settings);
         $driver = $settings['driver'];
 
@@ -453,7 +528,7 @@ class DatabaseSetup
         }
 
         $cleared = $this->clearBusinessTables($connection, $driver);
-        $message = 'Cleared '.$cleared.' tables. Accounts and user levels were kept.';
+        $message = 'Cleared '.$cleared.' tables. Accounts, access, company settings, activity, and government opportunities were kept.';
         $this->report($progress, 'clean', 'done', $message);
 
         return [$message];
@@ -464,7 +539,7 @@ class DatabaseSetup
         $keep = self::preservedTables();
         $tables = array_values(array_filter(
             $this->transfer->tables($connection, $driver),
-            fn (string $table): bool => ! in_array($table, $keep, true),
+            fn (string $table): bool => ! in_array($table, $keep, true) && ! ProtectedTables::contains($table),
         ));
 
         if ($tables === []) {
@@ -498,16 +573,28 @@ class DatabaseSetup
         ));
 
         if ($driver === DatabaseEngine::PGSQL) {
-            if ($truncate !== []) {
-                $list = implode(', ', array_map(
-                    fn (string $table): string => DatabaseEngine::quote($driver, $table),
-                    $truncate,
-                ));
-                $connection->exec('TRUNCATE TABLE '.$list.' RESTART IDENTITY');
-            }
+            $connection->beginTransaction();
 
-            foreach ($delete as $table) {
-                $connection->exec('DELETE FROM '.DatabaseEngine::quote($driver, $table));
+            try {
+                if ($truncate !== []) {
+                    $list = implode(', ', array_map(
+                        fn (string $table): string => DatabaseEngine::quote($driver, $table),
+                        $truncate,
+                    ));
+                    $connection->exec('TRUNCATE TABLE '.$list.' RESTART IDENTITY');
+                }
+
+                foreach ($delete as $table) {
+                    $connection->exec('DELETE FROM '.DatabaseEngine::quote($driver, $table));
+                }
+
+                $connection->commit();
+            } catch (Throwable $exception) {
+                if ($connection->inTransaction()) {
+                    $connection->rollBack();
+                }
+
+                throw $exception;
             }
 
             return count($tables);
@@ -531,8 +618,13 @@ class DatabaseSetup
      */
     private function keptForeignKeys(PDO $connection, string $driver): array
     {
+        $protected = implode(', ', array_map(
+            fn (string $table): string => "'".DatabaseEngine::identifier($table)."'",
+            self::preservedTables(),
+        ));
+
         if ($driver === DatabaseEngine::PGSQL) {
-            $sql = <<<'SQL'
+            $sql = <<<SQL
                 SELECT tc.table_name, kcu.column_name, ccu.table_name AS referenced, cols.is_nullable
                 FROM information_schema.table_constraints tc
                 JOIN information_schema.key_column_usage kcu
@@ -543,10 +635,10 @@ class DatabaseSetup
                     ON cols.table_schema = tc.table_schema AND cols.table_name = tc.table_name AND cols.column_name = kcu.column_name
                 WHERE tc.constraint_type = 'FOREIGN KEY'
                     AND tc.table_schema = 'public'
-                    AND tc.table_name IN ('users', 'user_levels')
+                    AND tc.table_name IN ({$protected})
             SQL;
         } else {
-            $sql = <<<'SQL'
+            $sql = <<<SQL
                 SELECT kcu.TABLE_NAME AS table_name, kcu.COLUMN_NAME AS column_name,
                     kcu.REFERENCED_TABLE_NAME AS referenced, c.IS_NULLABLE AS is_nullable
                 FROM information_schema.KEY_COLUMN_USAGE kcu
@@ -554,7 +646,7 @@ class DatabaseSetup
                     ON c.TABLE_SCHEMA = kcu.TABLE_SCHEMA AND c.TABLE_NAME = kcu.TABLE_NAME AND c.COLUMN_NAME = kcu.COLUMN_NAME
                 WHERE kcu.TABLE_SCHEMA = DATABASE()
                     AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
-                    AND kcu.TABLE_NAME IN ('users', 'user_levels')
+                    AND kcu.TABLE_NAME IN ({$protected})
             SQL;
         }
 

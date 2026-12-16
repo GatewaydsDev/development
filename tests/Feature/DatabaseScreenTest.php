@@ -2,7 +2,10 @@
 
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Services\Database\DatabaseSetup;
+use App\Services\UserActivityLogger;
 use App\Support\ApplicationDatabase;
+use App\Support\ProtectedTables;
 use Illuminate\Support\Facades\DB;
 
 function databaseAdministrator(): User
@@ -22,7 +25,7 @@ test('schema setup does not write activity for an account that is not in the new
     DB::setDefaultConnection('gateway_setup');
 
     try {
-        $activity = app(\App\Services\UserActivityLogger::class)->log(
+        $activity = app(UserActivityLogger::class)->log(
             $user,
             'permission_changed',
             'changed access for user level',
@@ -35,7 +38,11 @@ test('schema setup does not write activity for an account that is not in the new
 });
 
 test('a clean start keeps the account tables', function () {
-    expect(\App\Services\Database\DatabaseSetup::preservedTables())->toBe(['migrations', 'user_levels', 'users']);
+    expect(DatabaseSetup::preservedTables())->toBe(ProtectedTables::names())
+        ->and(ProtectedTables::contains('users'))->toBeTrue()
+        ->and(ProtectedTables::contains('app_settings'))->toBeTrue()
+        ->and(ProtectedTables::contains('sam_gov_opportunities'))->toBeTrue()
+        ->and(ProtectedTables::contains('projects'))->toBeFalse();
 });
 
 test('a missing database message is recognized without treating a missing table as a missing database', function () {
@@ -186,6 +193,7 @@ test('a clean start requires the confirmation word', function () {
             'password' => 'hidden-screen-password',
             'clean' => true,
             'replace' => true,
+            'backup_confirmed' => true,
             'confirmation' => 'no',
         ])
         ->assertSessionHasErrors('confirmation');
@@ -202,6 +210,7 @@ test('replacing saved rows from the screen requires the confirmation word', func
             'password' => 'hidden-screen-password',
             'copy' => true,
             'replace' => true,
+            'backup_confirmed' => true,
             'confirmation' => 'no',
         ])
         ->assertSessionHasErrors('confirmation');

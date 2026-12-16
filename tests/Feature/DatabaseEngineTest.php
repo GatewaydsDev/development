@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\Database\DatabaseConfigWriter;
 use App\Services\Database\EnvDatabaseFile;
 use App\Services\Database\GatewayDatabase;
 use App\Services\Database\TableTransfer;
@@ -75,6 +76,55 @@ test('postgres connection checks try the named database before defaultdb and pos
         ->and($stopped)->toBe(['dbgateway']);
 });
 
+test('setting a database keeps both engines and a blank password', function () {
+    $path = storage_path('framework/testing-database-save.env');
+    file_put_contents($path, "APP_NAME=Gateway\nDB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=gateway\nDB_USERNAME=root\nDB_PASSWORD=mysql-secret\nDB_URL=mysql://root:mysql-secret@127.0.0.1:3306/gateway\n");
+
+    $writer = new DatabaseConfigWriter(new EnvDatabaseFile);
+    $writer->save($path, (new EnvDatabaseFile)->read($path), 'pgsql', [
+        'host' => 'db.example.com',
+        'port' => '25060',
+        'database' => 'dbgateway',
+        'username' => 'doadmin',
+        'password' => 'pg secret',
+    ]);
+
+    $saved = (new EnvDatabaseFile)->read($path);
+
+    expect($saved['APP_NAME'])->toBe('Gateway')
+        ->and($saved['DB_CONNECTION'])->toBe('pgsql')
+        ->and($saved['DB_HOST'])->toBe('db.example.com')
+        ->and($saved['DB_PORT'])->toBe('25060')
+        ->and($saved['DB_DATABASE'])->toBe('dbgateway')
+        ->and($saved['DB_USERNAME'])->toBe('doadmin')
+        ->and($saved['DB_PASSWORD'])->toBe('pg secret')
+        ->and($saved['DB_SSLMODE'])->toBe('require')
+        ->and($saved['DB_URL'])->toBe('')
+        ->and($saved['MYSQL_HOST'])->toBe('127.0.0.1')
+        ->and($saved['MYSQL_PORT'])->toBe('3306')
+        ->and($saved['MYSQL_DATABASE'])->toBe('gateway')
+        ->and($saved['MYSQL_USERNAME'])->toBe('root')
+        ->and($saved['MYSQL_PASSWORD'])->toBe('mysql-secret')
+        ->and($saved['PGSQL_HOST'])->toBe('db.example.com')
+        ->and($saved['PGSQL_PASSWORD'])->toBe('pg secret');
+
+    $writer->save($path, $saved, 'pgsql', [
+        'host' => 'db.example.com',
+        'port' => '25060',
+        'database' => 'dbgateway',
+        'username' => 'doadmin',
+        'password' => '',
+    ]);
+
+    $again = (new EnvDatabaseFile)->read($path);
+
+    expect($again['DB_PASSWORD'])->toBe('pg secret')
+        ->and($again['PGSQL_PASSWORD'])->toBe('pg secret')
+        ->and($again['MYSQL_PASSWORD'])->toBe('mysql-secret');
+
+    @unlink($path);
+});
+
 test('the env file can switch engines without dropping the other settings', function () {
     $path = storage_path('framework/testing-database.env');
     file_put_contents($path, "APP_NAME=Gateway\nDB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=gateway\nDB_USERNAME=root\nDB_PASSWORD=local\n");
@@ -105,6 +155,28 @@ test('the env file can switch engines without dropping the other settings', func
         ->and(substr_count(file_get_contents($path), 'DB_CONNECTION='))->toBe(1);
 
     @unlink($path);
+});
+
+test('a replaced copy keeps protected tables that already have rows', function () {
+    $source = new PDO('sqlite::memory:');
+    $destination = new PDO('sqlite::memory:');
+
+    foreach ([$source, $destination] as $connection) {
+        $connection->exec('CREATE TABLE users (id integer primary key, name text)');
+        $connection->exec('CREATE TABLE notes (id integer primary key, body text)');
+    }
+
+    $source->exec("INSERT INTO users (name) VALUES ('incoming')");
+    $source->exec("INSERT INTO notes (body) VALUES ('incoming')");
+    $destination->exec("INSERT INTO users (name) VALUES ('kept')");
+    $destination->exec("INSERT INTO notes (body) VALUES ('old')");
+
+    $report = (new TableTransfer)->copy($source, 'sqlite', $destination, 'sqlite', true);
+
+    expect(collect($report)->firstWhere('table', 'users')['action'])->toBe('kept')
+        ->and($destination->query('SELECT name FROM users')->fetchColumn())->toBe('kept')
+        ->and(collect($report)->firstWhere('table', 'notes')['action'])->toBe('copied')
+        ->and($destination->query('SELECT body FROM notes')->fetchColumn())->toBe('incoming');
 });
 
 test('saved rows copy into an empty database and a second run does not overwrite them', function () {

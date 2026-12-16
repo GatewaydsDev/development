@@ -3,8 +3,10 @@
 namespace App\Services\Database;
 
 use App\Support\DatabaseEngine;
+use App\Support\ProtectedTables;
 use PDO;
 use RuntimeException;
+use Throwable;
 
 class TableTransfer
 {
@@ -14,7 +16,7 @@ class TableTransfer
     /**
      * @param  (callable(string, string, int): void)|null  $progress
      */
-    public function copy(PDO $source, string $sourceDriver, PDO $destination, string $destinationDriver, bool $replace, ?callable $progress = null, ?array $only = null): array
+    public function copy(PDO $source, string $sourceDriver, PDO $destination, string $destinationDriver, bool $replace, ?callable $progress = null, ?array $only = null, bool $overwriteProtected = false): array
     {
         $sourceDriver = $this->engine($sourceDriver);
         $destinationDriver = $this->engine($destinationDriver);
@@ -72,11 +74,33 @@ class TableTransfer
 
                 $progress && $progress($table, 'running', 0);
 
-                if ($replace) {
-                    $this->deleteAll($destination, $destinationDriver, $table);
+                $protected = ProtectedTables::contains($table);
+                $existing = $this->count($destination, $destinationDriver, $table);
+
+                if ($protected && $existing > 0 && ! $overwriteProtected) {
+                    $report[] = ['table' => $table, 'action' => 'kept', 'rows' => $existing];
+                    $progress && $progress($table, 'done', $existing);
+
+                    continue;
                 }
 
-                $rows = $this->insertFrom($source, $sourceDriver, $destination, $destinationDriver, $table);
+                $destination->beginTransaction();
+
+                try {
+                    if ($replace && ! ($protected && ! $overwriteProtected)) {
+                        $this->deleteAll($destination, $destinationDriver, $table);
+                    }
+
+                    $rows = $this->insertFrom($source, $sourceDriver, $destination, $destinationDriver, $table);
+                    $destination->commit();
+                } catch (Throwable $exception) {
+                    if ($destination->inTransaction()) {
+                        $destination->rollBack();
+                    }
+
+                    throw $exception;
+                }
+
                 $report[] = ['table' => $table, 'action' => 'copied', 'rows' => $rows];
                 $progress && $progress($table, 'done', $rows);
             }
@@ -221,8 +245,11 @@ class TableTransfer
         $sourceColumns = implode(', ', array_map(fn (string $column): string => $this->quote($sourceDriver, $column), $columns));
         $rows = $source->query('SELECT '.$sourceColumns.' FROM '.$this->quote($sourceDriver, $table));
         $copied = 0;
+        $ownsTransaction = ! $destination->inTransaction();
 
-        $destination->beginTransaction();
+        if ($ownsTransaction) {
+            $destination->beginTransaction();
+        }
 
         try {
             while ($row = $rows->fetch(PDO::FETCH_ASSOC)) {
@@ -258,9 +285,11 @@ class TableTransfer
                 $copied++;
             }
 
-            $destination->commit();
-        } catch (\Throwable $exception) {
-            if ($destination->inTransaction()) {
+            if ($ownsTransaction) {
+                $destination->commit();
+            }
+        } catch (Throwable $exception) {
+            if ($ownsTransaction && $destination->inTransaction()) {
                 $destination->rollBack();
             }
 

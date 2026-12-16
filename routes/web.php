@@ -482,6 +482,7 @@ Route::middleware(['prevent-back-history', 'database-manager'])
     ->group(function () {
         Route::get('/database', [DatabaseController::class, 'edit'])->name('database.edit');
         Route::post('/database/test', [DatabaseController::class, 'test'])->middleware('throttle:10,1')->name('database.test');
+        Route::post('/database/preview', [DatabaseController::class, 'preview'])->middleware('throttle:10,1')->name('database.preview');
         Route::post('/database/prepare', [DatabaseController::class, 'prepare'])->middleware('throttle:5,1')->name('database.prepare');
         Route::post('/database/use', [DatabaseController::class, 'use'])->middleware('throttle:10,1')->name('database.use');
         Route::get('/database/enter', [DatabaseController::class, 'enter'])->name('database.enter');

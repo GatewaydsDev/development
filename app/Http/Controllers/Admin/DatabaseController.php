@@ -7,9 +7,10 @@ use App\Models\User;
 use App\Services\Database\DatabaseSetup;
 use App\Services\Database\GatewayDatabase;
 use App\Support\ApplicationDatabase;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -50,20 +51,23 @@ class DatabaseController extends Controller
         $this->authorizeAdmin($request);
         $clean = $request->boolean('clean');
 
-        if (($clean || $request->boolean('replace')) && ! $this->confirmedReplace($request)) {
-            return $this->confirmationError($request);
+        if ($refusal = $this->refusal($request)) {
+            return $refusal;
         }
 
         $settings = $setup->settings($this->input($request));
+        $replace = $this->confirmedReplace($request) || $this->confirmedOverwrite($request);
+        $overwrite = $this->confirmedOverwrite($request);
+        $this->record($request, $setup, $settings, 'prepared the application database');
 
         if ($this->streams($request)) {
-            return $this->stream($databases, (string) $request->input('password'), function (callable $report) use ($setup, $request, $settings, $clean): void {
-                $setup->prepare($settings, $request->boolean('copy'), $this->confirmedReplace($request), $report, $clean);
+            return $this->stream($databases, (string) $request->input('password'), function (callable $report) use ($setup, $request, $settings, $clean, $replace, $overwrite): void {
+                $setup->prepare($settings, $request->boolean('copy'), $replace, $report, $clean, $overwrite);
             });
         }
 
         try {
-            $lines = $setup->prepare($settings, $request->boolean('copy'), $this->confirmedReplace($request), null, $clean);
+            $lines = $setup->prepare($settings, $request->boolean('copy'), $replace, null, $clean, $overwrite);
         } catch (Throwable $exception) {
             return $this->fail($databases, $exception, (string) $request->input('password'));
         }
@@ -75,26 +79,48 @@ class DatabaseController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        if ($request->boolean('copy') && $request->boolean('replace') && ! $this->confirmedReplace($request)) {
-            return $this->confirmationError($request);
+        if ($refusal = $this->refusal($request)) {
+            return $refusal;
         }
 
         $settings = $setup->settings($this->input($request));
         $user = $request->user();
+        $replace = $this->confirmedReplace($request) || $this->confirmedOverwrite($request);
+        $overwrite = $this->confirmedOverwrite($request);
+        $this->record($request, $setup, $settings, 'switched the application database');
 
         if ($this->streams($request)) {
-            return $this->stream($databases, (string) $request->input('password'), function (callable $report) use ($setup, $request, $settings, $user): void {
-                $setup->use($settings, $user, $request->boolean('copy'), $this->confirmedReplace($request), $report);
+            return $this->stream($databases, (string) $request->input('password'), function (callable $report) use ($setup, $request, $settings, $user, $replace, $overwrite): void {
+                $setup->use($settings, $user, $request->boolean('copy'), $replace, $report, $overwrite);
             });
         }
 
         try {
-            $lines = $setup->use($settings, $user, $request->boolean('copy'), $this->confirmedReplace($request));
+            $lines = $setup->use($settings, $user, $request->boolean('copy'), $replace, null, $overwrite);
         } catch (Throwable $exception) {
             return $this->fail($databases, $exception, (string) $request->input('password'));
         }
 
         return redirect()->route('admin.database.enter');
+    }
+
+    public function preview(Request $request, DatabaseSetup $setup, GatewayDatabase $databases): RedirectResponse
+    {
+        $this->authorizeAdmin($request);
+
+        try {
+            $lines = $setup->preview(
+                $setup->settings($this->input($request)),
+                $request->boolean('copy'),
+                $request->boolean('replace'),
+                $request->boolean('clean'),
+                $request->boolean('overwrite_protected'),
+            );
+        } catch (Throwable $exception) {
+            return $this->fail($databases, $exception, (string) $request->input('password'));
+        }
+
+        return back()->with('database_report', $lines);
     }
 
     public function enter(Request $request): RedirectResponse
@@ -169,12 +195,69 @@ class DatabaseController extends Controller
         return strtoupper(trim((string) $request->input('confirmation'))) === 'REPLACE';
     }
 
+    private function confirmedOverwrite(Request $request): bool
+    {
+        return strtoupper(trim((string) $request->input('confirmation'))) === 'OVERWRITE';
+    }
+
+    private function refusal(Request $request): RedirectResponse|JsonResponse|null
+    {
+        if (! $request->boolean('backup_confirmed')) {
+            return $this->fieldError($request, 'backup_confirmed', 'Confirm that a backup of this database exists before changing it.');
+        }
+
+        if ($request->boolean('clean') && $request->boolean('overwrite_protected')) {
+            return $this->fieldError($request, 'confirmation', 'A clean start keeps protected tables. Uncheck clean start before using OVERWRITE.');
+        }
+
+        if ($request->boolean('overwrite_protected') && ! $this->confirmedOverwrite($request)) {
+            return $this->fieldError($request, 'confirmation', 'Type OVERWRITE to replace protected tables.');
+        }
+
+        if (($request->boolean('clean') || $request->boolean('replace')) && ! $request->boolean('overwrite_protected') && ! $this->confirmedReplace($request)) {
+            return $this->confirmationError($request);
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array{driver: string, host: string, port: string, database: string, username: string, password: string}  $settings
+     */
+    private function record(Request $request, DatabaseSetup $setup, array $settings, string $action): void
+    {
+        $user = $request->user();
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        $setup->audit(
+            $user,
+            $settings,
+            $action,
+            $request->boolean('clean'),
+            $request->boolean('copy'),
+            $request->boolean('replace'),
+            $request->boolean('overwrite_protected'),
+        );
+    }
+
+    private function fieldError(Request $request, string $field, string $message): RedirectResponse|JsonResponse
+    {
+        if ($this->streams($request) || $request->expectsJson()) {
+            return response()->json(['errors' => [$field => [$message]]], 422);
+        }
+
+        return back()->withErrors([$field => $message]);
+    }
+
     private function streams(Request $request): bool
     {
         return $request->header('X-Database-Stream') === '1';
     }
 
-    private function confirmationError(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
+    private function confirmationError(Request $request): RedirectResponse|JsonResponse
     {
         $message = $request->boolean('clean')
             ? 'Type REPLACE to confirm the clean start.'

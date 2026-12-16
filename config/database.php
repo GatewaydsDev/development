@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\DatabaseEngine;
 use App\Support\MysqlTls;
 use Illuminate\Support\Str;
 
@@ -91,7 +92,7 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => env('DB_SEARCH_PATH', 'public'),
-            'sslmode' => \App\Support\DatabaseEngine::sslMode((string) env('DB_HOST', '127.0.0.1')),
+            'sslmode' => env('DB_SSLMODE', DatabaseEngine::sslMode((string) env('DB_HOST', '127.0.0.1'))),
         ],
 
         'sqlsrv' => [
