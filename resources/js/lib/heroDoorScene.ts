@@ -1,4 +1,29 @@
-import * as THREE from 'three';
+import {
+    ACESFilmicToneMapping,
+    AmbientLight,
+    BoxGeometry,
+    CanvasTexture,
+    CylinderGeometry,
+    DirectionalLight,
+    Fog,
+    Group,
+    MathUtils,
+    Mesh,
+    MeshBasicMaterial,
+    MeshStandardMaterial,
+    PCFSoftShadowMap,
+    PerspectiveCamera,
+    PlaneGeometry,
+    PointLight,
+    Scene,
+    SRGBColorSpace,
+    Vector3,
+    WebGLRenderer,
+    type BufferGeometry,
+    type Material,
+    type Object3D,
+    type Texture,
+} from 'three/src/Three.js';
 
 /**
  * Swap the still image in HeroPresentation (`HERO_POSTER`).
@@ -26,16 +51,16 @@ type HeroDoorSceneOptions = {
 };
 
 export class HeroDoorScene {
-    private readonly renderer: THREE.WebGLRenderer;
-    private readonly scene = new THREE.Scene();
-    private readonly camera: THREE.PerspectiveCamera;
-    private readonly hinge = new THREE.Group();
-    private readonly lockRotor: THREE.Object3D;
-    private readonly pins: Record<HeroPin['id'], THREE.Object3D>;
-    private readonly rim: THREE.DirectionalLight;
-    private readonly welcome: THREE.MeshBasicMaterial;
-    private readonly scratch = new THREE.Vector3();
-    private readonly disposables: Array<THREE.BufferGeometry | THREE.Material | THREE.Texture> = [];
+    private readonly renderer: WebGLRenderer;
+    private readonly scene = new Scene();
+    private readonly camera: PerspectiveCamera;
+    private readonly hinge = new Group();
+    private readonly lockRotor: Object3D;
+    private readonly pins: Record<HeroPin['id'], Object3D>;
+    private readonly rim: DirectionalLight;
+    private readonly welcome: MeshBasicMaterial;
+    private readonly scratch = new Vector3();
+    private readonly disposables: Array<BufferGeometry | Material | Texture> = [];
     private progress = 0;
     private pointerX = 0;
     private pointerY = 0;
@@ -44,29 +69,29 @@ export class HeroDoorScene {
 
     constructor(private readonly options: HeroDoorSceneOptions) {
         const { canvas, mobile } = options;
-        this.renderer = new THREE.WebGLRenderer({
+        this.renderer = new WebGLRenderer({
             canvas,
             antialias: !mobile,
             alpha: false,
             powerPreference: mobile ? 'low-power' : 'high-performance',
         });
-        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.outputColorSpace = SRGBColorSpace;
+        this.renderer.toneMapping = ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.05;
         this.renderer.setClearColor(0x0f172a, 1);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.75));
 
-        this.camera = new THREE.PerspectiveCamera(mobile ? 46 : 34, 1, 0.1, 40);
-        this.scene.fog = new THREE.Fog(0x0f172a, 6, 16);
-        this.scene.add(new THREE.AmbientLight(0xdbe4f0, 0.38));
+        this.camera = new PerspectiveCamera(mobile ? 46 : 34, 1, 0.1, 40);
+        this.scene.fog = new Fog(0x0f172a, 6, 16);
+        this.scene.add(new AmbientLight(0xdbe4f0, 0.38));
 
-        const key = new THREE.DirectionalLight(0xffffff, 2.4);
+        const key = new DirectionalLight(0xffffff, 2.4);
         key.position.set(3.2, 4.4, 4.2);
         this.scene.add(key);
 
         if (!mobile) {
             this.renderer.shadowMap.enabled = true;
-            this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            this.renderer.shadowMap.type = PCFSoftShadowMap;
             key.castShadow = true;
             key.shadow.mapSize.set(1024, 1024);
             const shadow = key.shadow.camera;
@@ -78,11 +103,11 @@ export class HeroDoorScene {
             shadow.bottom = -4;
         }
 
-        const interior = new THREE.PointLight(0xfff4e5, 18, 14);
+        const interior = new PointLight(0xfff4e5, 18, 14);
         interior.position.set(0, 2.15, -3.4);
         this.scene.add(interior);
 
-        this.rim = new THREE.DirectionalLight(0x10b981, 1.5);
+        this.rim = new DirectionalLight(0x10b981, 1.5);
         this.rim.position.set(-3.4, 2.2, 2.4);
         this.scene.add(this.rim);
 
@@ -90,20 +115,20 @@ export class HeroDoorScene {
         this.addCorridor();
         this.addFrame();
 
-        const door = this.mesh(new THREE.BoxGeometry(1.12, 2.28, 0.07), this.metal(0x334155, 0.86, 0.34));
+        const door = this.mesh(new BoxGeometry(1.12, 2.28, 0.07), this.metal(0x334155, 0.86, 0.34));
         door.position.set(0.56, 1.2, 0);
         door.castShadow = true;
         this.hinge.add(door);
 
-        const vision = this.mesh(new THREE.BoxGeometry(0.12, 0.78, 0.02), this.glass());
+        const vision = this.mesh(new BoxGeometry(0.12, 0.78, 0.02), this.glass());
         vision.position.set(-0.28, 0.32, 0.045);
         door.add(vision);
 
-        const lock = new THREE.Group();
+        const lock = new Group();
         lock.position.set(0.46, 0.02, 0.05);
-        const housing = this.mesh(new THREE.BoxGeometry(0.1, 0.16, 0.04), this.metal(0x10b981, 0.55, 0.28));
+        const housing = this.mesh(new BoxGeometry(0.1, 0.16, 0.04), this.metal(0x10b981, 0.55, 0.28));
         lock.add(housing);
-        this.lockRotor = this.mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 20), this.metal(0x0f172a, 0.4, 0.45));
+        this.lockRotor = this.mesh(new CylinderGeometry(0.028, 0.028, 0.03, 20), this.metal(0x0f172a, 0.4, 0.45));
         this.lockRotor.rotation.x = Math.PI / 2;
         this.lockRotor.position.z = 0.03;
         lock.add(this.lockRotor);
@@ -117,12 +142,12 @@ export class HeroDoorScene {
     }
 
     setProgress(value: number) {
-        this.progress = THREE.MathUtils.clamp(value, 0, 1);
+        this.progress = MathUtils.clamp(value, 0, 1);
     }
 
     setPointer(x: number, y: number) {
-        this.pointerX = THREE.MathUtils.clamp(x, -1, 1);
-        this.pointerY = THREE.MathUtils.clamp(y, -1, 1);
+        this.pointerX = MathUtils.clamp(x, -1, 1);
+        this.pointerY = MathUtils.clamp(y, -1, 1);
     }
 
     resize() {
@@ -149,14 +174,14 @@ export class HeroDoorScene {
         this.rim.position.x = -3.4 + push * 2.2;
 
         const mobile = this.options.mobile;
-        const z = THREE.MathUtils.lerp(
-            THREE.MathUtils.lerp(mobile ? 6.4 : 4.9, mobile ? 4.1 : 2.7, push),
+        const z = MathUtils.lerp(
+            MathUtils.lerp(mobile ? 6.4 : 4.9, mobile ? 4.1 : 2.7, push),
             mobile ? -1.2 : -2.15,
             through,
         );
         const y = (mobile ? 0.95 : 1.42) + idle * 0.4 + this.pointerY * 0.08;
-        const lookZ = THREE.MathUtils.lerp(mobile ? 1.45 : 1.2, -7.15, reveal);
-        const lookY = THREE.MathUtils.lerp(mobile ? 1.62 : 1.28, 1.32, reveal);
+        const lookZ = MathUtils.lerp(mobile ? 1.45 : 1.2, -7.15, reveal);
+        const lookY = MathUtils.lerp(mobile ? 1.62 : 1.28, 1.32, reveal);
         this.camera.position.set(this.pointerX * 0.18, y, z);
         this.camera.lookAt(this.pointerX * 0.08, lookY, lookZ);
 
@@ -189,41 +214,41 @@ export class HeroDoorScene {
 
     private addFrame() {
         const metal = this.metal(0x0f172a, 0.78, 0.4);
-        const left = this.mesh(new THREE.BoxGeometry(0.12, 2.55, 0.16), metal);
+        const left = this.mesh(new BoxGeometry(0.12, 2.55, 0.16), metal);
         left.position.set(-1.18, 1.2, 0);
-        const right = this.mesh(new THREE.BoxGeometry(0.14, 2.55, 0.18), metal);
+        const right = this.mesh(new BoxGeometry(0.14, 2.55, 0.18), metal);
         right.position.set(1.22, 1.2, 0);
-        const head = this.mesh(new THREE.BoxGeometry(2.54, 0.14, 0.18), metal);
+        const head = this.mesh(new BoxGeometry(2.54, 0.14, 0.18), metal);
         head.name = 'frame-head';
         head.position.set(0.02, 2.48, 0);
-        const sill = this.mesh(new THREE.BoxGeometry(2.54, 0.08, 0.22), this.metal(0x020617, 0.5, 0.6));
+        const sill = this.mesh(new BoxGeometry(2.54, 0.08, 0.22), this.metal(0x020617, 0.5, 0.6));
         sill.position.set(0.02, 0.02, 0.02);
         this.scene.add(left, right, head, sill);
     }
 
     private addCorridor() {
-        const floor = this.mesh(new THREE.PlaneGeometry(4.2, 12), this.metal(0x1e293b, 0.2, 0.7));
+        const floor = this.mesh(new PlaneGeometry(4.2, 12), this.metal(0x1e293b, 0.2, 0.7));
         floor.rotation.x = -Math.PI / 2;
         floor.position.set(0, 0, -4.2);
         floor.receiveShadow = true;
         this.scene.add(floor);
 
         for (const side of [-1, 1]) {
-            const wall = this.mesh(new THREE.PlaneGeometry(12, 2.8), this.metal(0x111827, 0.15, 0.8));
+            const wall = this.mesh(new PlaneGeometry(12, 2.8), this.metal(0x111827, 0.15, 0.8));
             wall.position.set(side * 1.7, 1.4, -4);
             wall.rotation.y = side * -Math.PI / 2;
             wall.receiveShadow = true;
             this.scene.add(wall);
         }
 
-        const end = this.mesh(new THREE.PlaneGeometry(3.4, 2.8), this.metal(0x0b1220, 0.25, 0.62));
+        const end = this.mesh(new PlaneGeometry(3.4, 2.8), this.metal(0x0b1220, 0.25, 0.62));
         end.position.set(0, 1.4, -7.35);
         this.scene.add(end);
 
         [1.6, 3.4, 5.4].forEach((distance, index) => {
             const panel = this.mesh(
-                new THREE.PlaneGeometry(1.3, 0.08),
-                new THREE.MeshStandardMaterial({
+                new PlaneGeometry(1.3, 0.08),
+                new MeshStandardMaterial({
                     color: 0x10b981,
                     emissive: 0x10b981,
                     emissiveIntensity: 0.8 - index * 0.2,
@@ -239,7 +264,7 @@ export class HeroDoorScene {
     private addWelcome(label: string) {
         const texture = welcomeTexture(label);
         this.disposables.push(texture);
-        const material = new THREE.MeshBasicMaterial({
+        const material = new MeshBasicMaterial({
             map: texture,
             transparent: true,
             opacity: 0,
@@ -247,7 +272,7 @@ export class HeroDoorScene {
         });
         this.disposables.push(material);
         const wide = this.options.mobile ? 2.2 : 3.05;
-        const sign = this.mesh(new THREE.PlaneGeometry(wide, wide * 0.25), material);
+        const sign = this.mesh(new PlaneGeometry(wide, wide * 0.25), material);
         sign.position.set(0, 1.32, -7.28);
         this.scene.add(sign);
 
@@ -255,14 +280,14 @@ export class HeroDoorScene {
     }
 
     private metal(color: number, metalness: number, roughness: number) {
-        const material = new THREE.MeshStandardMaterial({ color, metalness, roughness });
+        const material = new MeshStandardMaterial({ color, metalness, roughness });
         this.disposables.push(material);
 
         return material;
     }
 
     private glass() {
-        const material = new THREE.MeshStandardMaterial({
+        const material = new MeshStandardMaterial({
             color: 0xe2e8f0,
             metalness: 0.05,
             roughness: 0.06,
@@ -276,10 +301,10 @@ export class HeroDoorScene {
         return material;
     }
 
-    private mesh(geometry: THREE.BufferGeometry, material: THREE.Material) {
+    private mesh(geometry: BufferGeometry, material: Material) {
         this.disposables.push(geometry);
 
-        return new THREE.Mesh(geometry, material);
+        return new Mesh(geometry, material);
     }
 }
 
@@ -288,8 +313,8 @@ function welcomeTexture(label: string) {
     canvas.width = 1536;
     canvas.height = 384;
     const context = canvas.getContext('2d');
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
 
     if (!context) {
         return texture;
@@ -313,7 +338,7 @@ function welcomeTexture(label: string) {
 }
 
 function span(value: number, start: number, end: number) {
-    return THREE.MathUtils.clamp((value - start) / (end - start), 0, 1);
+    return MathUtils.clamp((value - start) / (end - start), 0, 1);
 }
 
 function smooth(value: number) {

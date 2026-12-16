@@ -27,6 +27,15 @@ export default defineConfig({
                         return;
                     }
 
+                    if (id.includes('node_modules/three/') || id.includes('node_modules\\three\\')) {
+                        const withRenderer = id.includes('/renderers/')
+                            || id.includes('\\renderers\\')
+                            || id.includes('PMREMGenerator')
+                            || id.includes('ShaderMaterial');
+
+                        return withRenderer ? 'vendor-three-render' : 'vendor-three';
+                    }
+
                     if (id.includes('@inertiajs')) {
                         return 'vendor-inertia';
                     }
