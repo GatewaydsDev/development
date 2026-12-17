@@ -3,7 +3,7 @@ import InputLabel from '@/Components/InputLabel';
 import PrimaryButton from '@/Components/PrimaryButton';
 import TextInput from '@/Components/TextInput';
 import { Transition } from '@headlessui/react';
-import { useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import { ShieldCheckIcon } from 'lucide-react';
 import { FormEventHandler, useEffect, useState } from 'react';
 
@@ -26,7 +26,7 @@ export default function TwoFactorForm({
     status?: string;
     className?: string;
 }) {
-    const phone = useForm({ phone: '' });
+    const phone = useForm({ phone: '', sms_consent: false });
     const code = useForm({ code: '' });
     const settings = useForm({
         enabled: twoFactor.enabled,
@@ -48,7 +48,10 @@ export default function TwoFactorForm({
         event.preventDefault();
         phone.post(route('profile.two-factor.phone'), {
             preserveScroll: true,
-            onSuccess: () => setWait(60),
+            onSuccess: () => {
+                setWait(60);
+                phone.setData('sms_consent', false);
+            },
         });
     };
 
@@ -112,9 +115,47 @@ export default function TwoFactorForm({
                     </p>
                     <InputError message={phone.errors.phone} className="mt-2" />
                 </div>
-                <PrimaryButton disabled={phone.processing || wait > 0}>
+                <label className="flex items-start gap-3 rounded-xl border border-border bg-background px-3 py-3">
+                    <input
+                        id="sms-consent"
+                        type="checkbox"
+                        checked={phone.data.sms_consent}
+                        onChange={(event) => phone.setData('sms_consent', event.target.checked)}
+                        className="mt-1 size-4 rounded border-border"
+                    />
+                    <span className="text-sm leading-6 text-foreground">
+                        I agree to receive one-time two-factor authentication (2FA) login verification codes by text from Gateway Door Systems LLC. This choice is only for those sign-in codes.
+                    </span>
+                </label>
+                <InputError message={phone.errors.sms_consent} />
+                <div className="rounded-xl border border-border bg-background px-3 py-3 text-xs leading-5 text-muted-foreground">
+                    <p>Gateway Door Systems LLC sends one-time two-factor authentication (2FA) login verification codes.</p>
+                    <p className="mt-1">Message frequency varies based on login activity.</p>
+                    <p className="mt-1">Message and data rates may apply.</p>
+                    <p className="mt-1">Reply STOP to opt out or HELP for help.</p>
+                    <p className="mt-2">
+                        <Link href="/privacy-policy" className="font-medium text-foreground underline-offset-4 hover:underline">Privacy Policy</Link>
+                        {' · '}
+                        <Link href="/terms-and-conditions" className="font-medium text-foreground underline-offset-4 hover:underline">Terms & Conditions</Link>
+                    </p>
+                    <p className="mt-2 text-foreground">
+                        Message preview: Gateway Door Systems LLC sign-in code: 123456. It expires in 10 minutes. Reply STOP to opt out, HELP for help.
+                    </p>
+                </div>
+                <PrimaryButton disabled={phone.processing || wait > 0 || !phone.data.sms_consent}>
                     {wait > 0 ? `Send again in ${wait}s` : twoFactor.phoneVerified ? 'Send a new code' : 'Send verification code'}
                 </PrimaryButton>
+                <Transition
+                    show={phone.recentlySuccessful}
+                    enter="transition ease-in-out"
+                    enterFrom="opacity-0"
+                    leave="transition ease-in-out"
+                    leaveTo="opacity-0"
+                >
+                    <p className="rounded-lg border border-teal-200 bg-white/70 px-3 py-2 text-sm text-teal-800 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-200">
+                        Gateway Door Systems LLC sent a one-time sign-in code. Reply STOP to opt out or HELP for help. Message and data rates may apply.
+                    </p>
+                </Transition>
             </form>
 
             <form onSubmit={confirmPhone} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -167,7 +208,7 @@ export default function TwoFactorForm({
                         <span>
                             <span className="block text-sm font-medium text-foreground">Email</span>
                             <span className="block text-xs text-muted-foreground">
-                                {twoFactor.emailAvailable ? twoFactor.emailMasked : 'Verify the account email first.'}
+                                {twoFactor.emailAvailable ? twoFactor.emailMasked : 'This account needs an email address first.'}
                             </span>
                         </span>
                     </label>

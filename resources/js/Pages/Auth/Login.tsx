@@ -298,6 +298,7 @@ export default function Login({
 
                             <form
                                 onSubmit={submit}
+                                autoComplete="off"
                                 className="mt-8 flex flex-col gap-5"
                             >
                                 <div className="flex flex-col gap-2">
@@ -349,15 +350,14 @@ export default function Login({
                                     <div className="relative">
                                         <TextInput
                                             id="password"
-                                            type={
-                                                showPassword
-                                                    ? 'text'
-                                                    : 'password'
-                                            }
-                                            name="password"
+                                            type="text"
+                                            name="signin-secret"
                                             value={data.password}
-                                            className="block h-10 w-full border-border bg-background px-3 pe-10 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
-                                            autoComplete="current-password"
+                                            className={`block h-10 w-full border-border bg-background px-3 pe-10 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring ${showPassword ? '' : '[-webkit-text-security:disc]'}`}
+                                            autoComplete="off"
+                                            data-1p-ignore="true"
+                                            data-lpignore="true"
+                                            data-bwignore="true"
                                             onChange={(e) =>
                                                 setData(
                                                     'password',

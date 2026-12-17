@@ -15,6 +15,9 @@ class TwoFactorSettingsController extends Controller
     {
         $validated = $request->validate([
             'phone' => ['required', 'string', 'max:32'],
+            'sms_consent' => ['accepted'],
+        ], [
+            'sms_consent.accepted' => 'Check the box to agree to one-time sign-in codes by text before a code is sent.',
         ]);
 
         try {
@@ -25,7 +28,7 @@ class TwoFactorSettingsController extends Controller
             ]);
         }
 
-        return back()->with('status', 'A verification code was sent to '.PhoneNumber::mask(PhoneNumber::e164($validated['phone'])).'.');
+        return back()->with('status', 'Gateway Door Systems LLC sent a one-time sign-in code to '.PhoneNumber::mask(PhoneNumber::e164($validated['phone'])).'. Reply STOP to opt out or HELP for help. Message and data rates may apply.');
     }
 
     public function confirmPhone(Request $request, TwoFactorAuthentication $twoFactor): RedirectResponse

@@ -61,11 +61,6 @@ class ProfileController extends Controller
 
         if ($user->isDirty('email')) {
             $user->email_verified_at = null;
-
-            if (app(TwoFactorAuthentication::class)->ready() && $user->two_factor_channel === 'email') {
-                $user->two_factor_channel = $user->phone_verified_at ? 'sms' : null;
-                $user->two_factor_enabled = $user->phone_verified_at !== null && (bool) $user->two_factor_enabled;
-            }
         }
 
         $user->save();
@@ -165,7 +160,7 @@ class ProfileController extends Controller
             'enabled' => (bool) $user->two_factor_enabled,
             'channel' => $user->two_factor_channel,
             'phoneMasked' => $user->phone_verified_at ? PhoneNumber::mask($user->two_factor_phone) : null,
-            'emailMasked' => $user->email_verified_at ? PhoneNumber::maskEmail($user->email) : null,
+            'emailMasked' => filter_var($user->email, FILTER_VALIDATE_EMAIL) ? PhoneNumber::maskEmail($user->email) : null,
             'emailAvailable' => collect($channels)->contains('id', 'email'),
             'phoneVerified' => $user->phone_verified_at !== null,
             'required' => $twoFactor->enrollmentRequired($user),

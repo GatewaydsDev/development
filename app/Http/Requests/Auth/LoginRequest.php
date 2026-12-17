@@ -3,12 +3,12 @@
 namespace App\Http\Requests\Auth;
 
 use App\Models\User;
+use App\Services\TwoFactorAuthentication;
 use App\Services\UserActivityLogger;
 use App\Support\LoginLockout;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use App\Services\TwoFactorAuthentication;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -124,7 +124,15 @@ class LoginRequest extends FormRequest
             $lockout->forgetAfterSignIn($user);
         }
 
-        if ($user instanceof User && app(TwoFactorAuthentication::class)->requires($user)) {
+        $twoFactor = app(TwoFactorAuthentication::class);
+
+        if (! $twoFactor->skipped($user) && $user->two_factor_enabled && $twoFactor->ready() && ! $twoFactor->requires($user)) {
+            throw ValidationException::withMessages([
+                'email' => 'Sign-in codes are on for this account, but no email or verified mobile number can receive them.',
+            ]);
+        }
+
+        if ($twoFactor->requires($user)) {
             $this->pendingTwoFactorUser = $user;
 
             return;

@@ -153,15 +153,75 @@ const generatePassword = () => {
     return `${body.join('')}Aa1!`;
 };
 
-const passwordStrength = (value: string) => {
-    return [
-        value.length >= 12,
-        /[a-z]/.test(value),
-        /[A-Z]/.test(value),
-        /\d/.test(value),
-        /[^A-Za-z0-9]/.test(value),
-    ].filter(Boolean).length;
-};
+const passwordRules = (password: string, confirmation: string) => [
+    { label: '12 characters', ok: password.length >= 12 },
+    { label: 'Uppercase letter', ok: /[A-Z]/.test(password) },
+    { label: 'Lowercase letter', ok: /[a-z]/.test(password) },
+    { label: 'A number', ok: /\d/.test(password) },
+    { label: 'A symbol', ok: /[^A-Za-z0-9]/.test(password) },
+    {
+        label: 'Passwords match',
+        ok: password.length > 0 && password === confirmation,
+    },
+];
+
+function PasswordRulesCard({
+    password,
+    confirmation,
+}: {
+    password: string;
+    confirmation: string;
+}) {
+    const rules = passwordRules(password, confirmation);
+    const done = rules.filter((rule) => rule.ok).length;
+    const ready = done === rules.length;
+
+    return (
+        <div
+            role="status"
+            aria-live="polite"
+            className={`rounded-xl border px-3 py-2.5 shadow-sm ${
+                ready
+                    ? 'border-emerald-600/40 bg-emerald-600/10'
+                    : 'border-border bg-card'
+            }`}
+        >
+            <div className="flex items-center justify-between gap-3">
+                <p className="text-xs font-semibold text-foreground">
+                    Password rules
+                </p>
+                <p className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                    {done} of {rules.length}
+                </p>
+            </div>
+            <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-3">
+                {rules.map((rule) => (
+                    <li
+                        key={rule.label}
+                        className={`flex items-center gap-1.5 text-xs ${
+                            rule.ok
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-muted-foreground'
+                        }`}
+                    >
+                        <span
+                            className={`flex size-4 shrink-0 items-center justify-center rounded-full border ${
+                                rule.ok
+                                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                                    : 'border-border bg-background'
+                            }`}
+                        >
+                            {rule.ok ? (
+                                <Check className="size-2.5" strokeWidth={3} />
+                            ) : null}
+                        </span>
+                        {rule.label}
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
 
 const formatDateOfBirth = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 8);
@@ -356,7 +416,24 @@ export default function UserForm({
         });
 
     const [passwordCopied, setPasswordCopied] = useState(false);
-    const strength = passwordStrength(data.password);
+    const [passwordFieldActive, setPasswordFieldActive] = useState(false);
+    const passwordFocusTimer = useRef<number | null>(null);
+    const showPasswordRules =
+        passwordFieldActive ||
+        data.password !== '' ||
+        data.password_confirmation !== '';
+    const focusPasswordRules = () => {
+        if (passwordFocusTimer.current !== null) {
+            window.clearTimeout(passwordFocusTimer.current);
+        }
+
+        setPasswordFieldActive(true);
+    };
+    const blurPasswordRules = () => {
+        passwordFocusTimer.current = window.setTimeout(() => {
+            setPasswordFieldActive(false);
+        }, 120);
+    };
 
     const setBothPasswords = (value: string) => {
         setData((current) => ({
@@ -662,7 +739,7 @@ export default function UserForm({
                 <CardDescription>{description}</CardDescription>
             </CardHeader>
             <CardContent>
-                <form ref={formRef} onSubmit={submit}
+                <form ref={formRef} autoComplete="off" onSubmit={submit}
                       className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6">
                     <FormActionFab
                         cancelHref={route('admin.users.index')}
@@ -1213,31 +1290,22 @@ export default function UserForm({
                                 </Link>
                             ) : null}
                         </div>
-                        {data.password !== '' ? (
-                            <div className="flex items-center gap-3">
-                                <div className="flex h-1.5 w-40 gap-1">
-                                    {[1, 2, 3, 4, 5].map((step) => (
-                                        <span
-                                            key={step}
-                                            className={`h-full flex-1 rounded-full ${
-                                                step <= strength
-                                                    ? strength >= 5
-                                                        ? 'bg-emerald-600'
-                                                        : 'bg-amber-500'
-                                                    : 'bg-muted'
-                                            }`}
-                                        />
-                                    ))}
-                                </div>
-                                <span className="text-xs text-muted-foreground">
-                                    {strength >= 5
-                                        ? 'Strong'
-                                        : strength >= 3
-                                          ? 'Fair'
-                                          : 'Weak'}
-                                </span>
+                        <div
+                            className={`grid transition-[grid-template-rows,opacity] duration-200 ${
+                                showPasswordRules
+                                    ? 'grid-rows-[1fr] opacity-100'
+                                    : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                            }`}
+                        >
+                            <div className="overflow-hidden">
+                                {showPasswordRules ? (
+                                    <PasswordRulesCard
+                                        password={data.password}
+                                        confirmation={data.password_confirmation}
+                                    />
+                                ) : null}
                             </div>
-                        ) : null}
+                        </div>
                         <div className="grid gap-5 md:grid-cols-2 max-md:overflow-x-auto max-md:overscroll-x-contain">
                             <div className="flex flex-col gap-2">
                                 <InputLabel
@@ -1252,17 +1320,21 @@ export default function UserForm({
                                 <div className="relative">
                                     <TextInput
                                         id="password"
-                                        type={
-                                            showPassword ? 'text' : 'password'
-                                        }
+                                        type="text"
+                                        name="account-secret"
                                         value={data.password}
-                                        className="h-11 w-full border-border bg-background pe-11 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
-                                        autoComplete="new-password"
+                                        className={`h-11 w-full border-border bg-background pe-11 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring ${showPassword ? '' : '[-webkit-text-security:disc]'}`}
+                                        autoComplete="off"
+                                        data-1p-ignore="true"
+                                        data-lpignore="true"
+                                        data-bwignore="true"
                                         placeholder={
                                             passwordOptional
                                                 ? 'Leave blank to keep current password'
                                                 : ''
                                         }
+                                        onFocus={focusPasswordRules}
+                                        onBlur={blurPasswordRules}
                                         onChange={(event) =>
                                             setData(
                                                 'password',
@@ -1301,14 +1373,16 @@ export default function UserForm({
                                 <div className="relative">
                                     <TextInput
                                         id="password_confirmation"
-                                        type={
-                                            showPasswordConfirmation
-                                                ? 'text'
-                                                : 'password'
-                                        }
+                                        type="text"
+                                        name="account-secret-confirmation"
                                         value={data.password_confirmation}
-                                        className="h-11 w-full border-border bg-background pe-11 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
-                                        autoComplete="new-password"
+                                        className={`h-11 w-full border-border bg-background pe-11 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring ${showPasswordConfirmation ? '' : '[-webkit-text-security:disc]'}`}
+                                        autoComplete="off"
+                                        data-1p-ignore="true"
+                                        data-lpignore="true"
+                                        data-bwignore="true"
+                                        onFocus={focusPasswordRules}
+                                        onBlur={blurPasswordRules}
                                         onChange={(event) =>
                                             setData(
                                                 'password_confirmation',
@@ -1501,14 +1575,14 @@ export default function UserForm({
                                     <div className="relative">
                                         <TextInput
                                             id="microsoft-client-secret"
-                                            type={
-                                                showMicrosoftSecret
-                                                    ? 'text'
-                                                    : 'password'
-                                            }
+                                            type="text"
+                                            name="mailbox-secret"
                                             value={data.microsoft_client_secret}
-                                            className="h-9 w-full border-border bg-background pe-11 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
-                                            autoComplete="new-password"
+                                            className={`h-9 w-full border-border bg-background pe-11 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring ${showMicrosoftSecret ? '' : '[-webkit-text-security:disc]'}`}
+                                            autoComplete="off"
+                                            data-1p-ignore="true"
+                                            data-lpignore="true"
+                                            data-bwignore="true"
                                             placeholder={
                                                 microsoftSecretSaved
                                                     ? 'Saved. Leave blank to keep it'

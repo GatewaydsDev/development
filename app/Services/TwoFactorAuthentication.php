@@ -32,8 +32,17 @@ class TwoFactorAuthentication
             && Schema::hasColumn('users', 'two_factor_enabled');
     }
 
+    public function skipped(User $user): bool
+    {
+        return $user->isMaster();
+    }
+
     public function requires(User $user): bool
     {
+        if ($this->skipped($user)) {
+            return false;
+        }
+
         return $this->ready()
             && $user->two_factor_enabled
             && $this->channels($user) !== [];
@@ -41,7 +50,7 @@ class TwoFactorAuthentication
 
     public function enrollmentRequired(User $user): bool
     {
-        if (! config('auth.privileged_two_factor') || ! $this->ready()) {
+        if ($this->skipped($user) || ! config('auth.privileged_two_factor') || ! $this->ready()) {
             return false;
         }
 
@@ -68,7 +77,7 @@ class TwoFactorAuthentication
             ];
         }
 
-        if (($user->email_verified_at !== null || $this->enrollmentRequired($user)) && filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
+        if (filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
             $channels[] = [
                 'id' => 'email',
                 'label' => 'Email',
@@ -112,7 +121,7 @@ class TwoFactorAuthentication
             throw ValidationException::withMessages([
                 'channel' => $channel === 'sms'
                     ? 'Text messages need a verified mobile number.'
-                    : 'Email codes need a verified email address.',
+                    : 'Email codes need an account email address.',
             ]);
         }
 
@@ -385,7 +394,7 @@ class TwoFactorAuthentication
 
     private function smsBody(string $code): string
     {
-        return 'Gateway sign-in code: '.$code.'. It expires in 10 minutes.';
+        return 'Gateway Door Systems LLC sign-in code: '.$code.'. It expires in 10 minutes. Reply STOP to opt out, HELP for help.';
     }
 
     private function hash(string $code): string

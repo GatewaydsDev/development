@@ -24,6 +24,16 @@ class SeoController extends Controller
                 'changefreq' => 'monthly',
                 'priority' => '0.8',
             ],
+            [
+                'loc' => url('/privacy-policy'),
+                'changefreq' => 'yearly',
+                'priority' => '0.4',
+            ],
+            [
+                'loc' => url('/terms-and-conditions'),
+                'changefreq' => 'yearly',
+                'priority' => '0.4',
+            ],
         ];
 
         foreach (array_keys(config('public_service_groups')) as $slug) {

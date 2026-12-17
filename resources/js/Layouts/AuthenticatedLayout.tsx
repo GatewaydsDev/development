@@ -8,6 +8,7 @@ import FollowUpReminders from '@/Components/FollowUpReminders';
 import ContactFollowUpReminders from '@/Components/ContactFollowUpReminders';
 import TabUnreadBadge from '@/Components/TabUnreadBadge';
 import AiAssistant from '@/Components/AiAssistant';
+import LegalFooterLinks from '@/Components/LegalFooterLinks';
 import DailySecurityQuiz from '@/Components/DailySecurityQuiz';
 import InternalChat from '@/Components/InternalChat';
 import DashboardSnapDrawer from '@/Components/DashboardSnapDrawer';
@@ -445,6 +446,9 @@ export default function Authenticated({
                     </header>
                 ) : null}
                 <main className="min-w-0">{children}</main>
+                <footer className="border-t border-border px-4 py-4">
+                    <LegalFooterLinks className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground" />
+                </footer>
             </div>
         );
     }
@@ -896,6 +900,9 @@ export default function Authenticated({
                     ) : null}
 
                     <main className="relative z-0 min-w-0 flex-1 overflow-x-clip">{children}</main>
+                    <footer className="border-t border-border px-4 py-4 sm:px-6 lg:px-8">
+                        <LegalFooterLinks className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground" />
+                    </footer>
                 </div>
             </div>
 

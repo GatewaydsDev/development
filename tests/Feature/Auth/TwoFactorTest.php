@@ -43,18 +43,28 @@ test('a mobile number is verified before it can be used', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user)
-        ->post(route('profile.two-factor.phone'), ['phone' => '555'])
+        ->post(route('profile.two-factor.phone'), ['phone' => '555', 'sms_consent' => true])
         ->assertSessionHasErrors('phone');
+
+    $this->actingAs($user)
+        ->post(route('profile.two-factor.phone'), ['phone' => '(570) 555-0199', 'sms_consent' => false])
+        ->assertSessionHasErrors('sms_consent');
+
+    expect($sender->messages)->toBeEmpty();
 
     $this->actingAs($user)
         ->put(route('profile.two-factor.update'), ['enabled' => true, 'channel' => 'sms'])
         ->assertSessionHasErrors('channel');
 
     $this->actingAs($user)
-        ->post(route('profile.two-factor.phone'), ['phone' => '(570) 555-0199'])
-        ->assertRedirect();
+        ->post(route('profile.two-factor.phone'), ['phone' => '(570) 555-0199', 'sms_consent' => true])
+        ->assertRedirect()
+        ->assertSessionHas('status');
 
     expect($sender->latestCode())->toHaveLength(6)
+        ->and($sender->messages[0]['message'])->toContain('Gateway Door Systems LLC')
+        ->and($sender->messages[0]['message'])->toContain('STOP')
+        ->and($sender->messages[0]['message'])->toContain('HELP')
         ->and($user->fresh()->phone_verified_at)->toBeNull();
 
     $this->actingAs($user)
@@ -70,6 +80,47 @@ test('a mobile number is verified before it can be used', function () {
     expect($user->two_factor_phone)->toBe('+15705550199')
         ->and($user->phone_verified_at)->not->toBeNull()
         ->and($user->getRawOriginal('two_factor_phone'))->not->toBe('+15705550199');
+});
+
+test('the master account signs in without a code', function () {
+    Mail::fake();
+    $user = User::factory()->create([
+        'is_master' => true,
+        'two_factor_enabled' => true,
+        'two_factor_channel' => 'email',
+    ]);
+
+    $this->post('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ]);
+
+    $this->assertAuthenticatedAs($user);
+    Mail::assertNothingSent();
+});
+
+test('an unverified email still receives the sign-in code', function () {
+    Mail::fake();
+    $user = User::factory()->unverified()->create([
+        'two_factor_enabled' => true,
+        'two_factor_channel' => 'email',
+    ]);
+
+    $this->actingAs($user)
+        ->put(route('profile.two-factor.update'), ['enabled' => true, 'channel' => 'email'])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $this->post('/logout');
+
+    $this->post('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertRedirect(route('two-factor.login'));
+
+    $this->assertGuest();
+    $this->post('/two-factor', ['code' => mailedCode()]);
+    $this->assertAuthenticatedAs($user);
 });
 
 test('password login stays pending until the code is confirmed', function () {

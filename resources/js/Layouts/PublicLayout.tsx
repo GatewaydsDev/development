@@ -1,4 +1,5 @@
 import ApplicationLogo from '@/Components/ApplicationLogo';
+import LegalFooterLinks from '@/Components/LegalFooterLinks';
 import ContactSlideOver from '@/Components/ContactSlideOver';
 import FloatingSiteGear from '@/Components/FloatingSiteGear';
 import SiteVaultIntro from '@/Components/SiteVaultIntro';
@@ -667,13 +668,14 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                         </div>
                     </div>
 
-                    <div className="mt-12 flex flex-col gap-4 border-t border-white/10 pt-8 text-sm text-emerald-50/60 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="mt-12 flex flex-col gap-4 border-t border-white/10 pt-8 text-sm text-emerald-50/80 sm:flex-row sm:items-center sm:justify-between">
                         <p>
                             {t('footer.copyright', {
                                 year: new Date().getFullYear(),
                             })}
                         </p>
-                        <div className="flex flex-wrap gap-4">
+                        <LegalFooterLinks className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-white" />
+                        <div className="flex flex-wrap gap-4 text-emerald-50/60">
                             <span>{t('footer.tags.doors')}</span>
                             <span>{t('footer.tags.hardware')}</span>
                             <span>{t('footer.tags.access')}</span>

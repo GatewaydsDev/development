@@ -82,6 +82,7 @@ use App\Http\Controllers\ContactSubmissionController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DashboardThemeController;
 use App\Http\Controllers\InternalChatController;
+use App\Http\Controllers\LegalPageController;
 use App\Http\Controllers\MailboxController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
@@ -122,6 +123,9 @@ Route::get('/certifications', function () {
         'canonicalUrl' => url()->current(),
     ]);
 })->name('certifications');
+
+Route::get('/privacy-policy', [LegalPageController::class, 'privacy'])->name('privacy-policy');
+Route::get('/terms-and-conditions', [LegalPageController::class, 'terms'])->name('terms-and-conditions');
 
 Route::get('/services/{service}', function (string $service) {
     $groups = config('public_service_groups');

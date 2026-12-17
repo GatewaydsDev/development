@@ -88,6 +88,12 @@ class AuthController extends Controller
 
         $twoFactor = app(TwoFactorAuthentication::class);
 
+        if (! $twoFactor->skipped($user) && $user->two_factor_enabled && $twoFactor->ready() && ! $twoFactor->requires($user)) {
+            throw ValidationException::withMessages([
+                'email' => 'Sign-in codes are on for this account, but no email or verified mobile number can receive them.',
+            ]);
+        }
+
         if ($twoFactor->requires($user)) {
             try {
                 $challenge = $twoFactor->begin($user, $request->ip());
@@ -426,7 +432,7 @@ class AuthController extends Controller
                 'channel' => $user->two_factor_channel,
                 'phone_verified' => $user->phone_verified_at !== null,
                 'phone_masked' => $user->phone_verified_at ? PhoneNumber::mask($user->two_factor_phone) : null,
-                'email_masked' => $user->email_verified_at ? PhoneNumber::maskEmail($user->email) : null,
+                'email_masked' => filter_var($user->email, FILTER_VALIDATE_EMAIL) ? PhoneNumber::maskEmail($user->email) : null,
             ] : null,
         ];
     }
