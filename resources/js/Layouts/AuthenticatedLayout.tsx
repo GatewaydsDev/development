@@ -37,10 +37,13 @@ import {
 
 import { openSnapDrawer } from '@/lib/shortcuts';
 import { PageProps } from '@/types';
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
 import {
     BellIcon,
+    Eye,
+    EyeOff,
+    LockKeyhole,
     SparklesIcon,
     MailOpenIcon,
     LogOutIcon,
@@ -58,21 +61,69 @@ import {
     useState,
 } from 'react';
 
-function SessionLockScreen({ onUnlock }: { onUnlock: () => void }) {
-    const { data, setData, post, processing, errors, reset } = useForm({
-        password: '',
-    });
+function xsrfToken(): string {
+    const raw = document.cookie
+        .split('; ')
+        .find((item) => item.startsWith('XSRF-TOKEN='))
+        ?.slice('XSRF-TOKEN='.length);
 
-    const submit = (event: FormEvent) => {
+    return raw ? decodeURIComponent(raw) : '';
+}
+
+function SessionLockScreen({
+    name,
+    avatarUrl,
+    onUnlock,
+}: {
+    name: string;
+    avatarUrl?: string | null;
+    onUnlock: () => void;
+}) {
+    const [password, setPassword] = useState('');
+    const [visible, setVisible] = useState(false);
+    const [processing, setProcessing] = useState(false);
+    const [error, setError] = useState('');
+
+    const submit = async (event: FormEvent) => {
         event.preventDefault();
-        post(route('session.unlock'), {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                reset('password');
+        setProcessing(true);
+        setError('');
+
+        try {
+            const response = await fetch(route('session.unlock'), {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-XSRF-TOKEN': xsrfToken(),
+                },
+                body: JSON.stringify({ password }),
+            });
+
+            if (response.status === 204) {
+                setPassword('');
                 onUnlock();
-            },
-        });
+
+                return;
+            }
+
+            const body = (await response.json().catch(() => null)) as {
+                message?: string;
+                errors?: { password?: string[] };
+            } | null;
+
+            setError(
+                body?.errors?.password?.[0] ??
+                    body?.message ??
+                    'That password did not unlock the workspace.',
+            );
+        } catch {
+            setError('The workspace could not be unlocked. Try again.');
+        } finally {
+            setProcessing(false);
+        }
     };
 
     return (
@@ -80,37 +131,62 @@ function SessionLockScreen({ onUnlock }: { onUnlock: () => void }) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="session-lock-title"
-            className="fixed inset-0 z-[300] flex items-center justify-center bg-background px-4"
+            className="pointer-events-auto fixed inset-0 z-[300] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xl"
         >
-            <form onSubmit={submit} autoComplete="off" className="w-full max-w-sm">
-                <h2 id="session-lock-title" className="text-lg font-semibold text-foreground">
+            <form
+                onSubmit={submit}
+                autoComplete="off"
+                className="w-full max-w-sm rounded-2xl border border-white/10 bg-card px-6 py-7 text-card-foreground shadow-2xl"
+            >
+                <div className="flex items-center gap-3">
+                    <UserAvatar name={name} avatarUrl={avatarUrl} className="size-12 text-base" />
+                    <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">{name}</p>
+                        <p className="text-xs text-muted-foreground">Signed in</p>
+                    </div>
+                </div>
+                <div className="mt-5 flex size-11 items-center justify-center rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300">
+                    <LockKeyhole className="size-5" aria-hidden="true" />
+                </div>
+                <h2 id="session-lock-title" className="mt-3 text-lg font-semibold text-foreground">
                     Workspace locked
                 </h2>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                    The screen was hidden after a period of inactivity. Enter your password to continue.
+                <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
+                    This screen was covered after a period of inactivity. Enter your password to continue.
                 </p>
-                <label htmlFor="session-lock-password" className="mt-4 block text-sm font-medium text-foreground">
+                <label htmlFor="session-lock-password" className="mt-5 block text-sm font-medium text-foreground">
                     Password
                 </label>
-                <input
-                    id="session-lock-password"
-                    type="text"
-                    name="session-lock-secret"
-                    value={data.password}
-                    autoComplete="off"
-                    autoFocus
-                    onChange={(event) => setData('password', event.target.value)}
-                    className="mt-1 block h-10 w-full rounded-md border border-border bg-background px-3 text-foreground [-webkit-text-security:disc] focus:border-ring focus:ring-ring"
-                />
-                {errors.password ? (
-                    <p className="mt-2 text-sm text-destructive">{errors.password}</p>
-                ) : null}
+                <div className="relative mt-1.5">
+                    <input
+                        id="session-lock-password"
+                        type="text"
+                        name="session-lock-secret"
+                        value={password}
+                        autoComplete="off"
+                        autoFocus
+                        data-1p-ignore="true"
+                        data-lpignore="true"
+                        data-bwignore="true"
+                        onChange={(event) => setPassword(event.target.value)}
+                        className={`block h-11 w-full rounded-md border border-border bg-background pe-11 px-3 text-foreground focus:border-ring focus:ring-ring ${visible ? '' : '[-webkit-text-security:disc]'}`}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => setVisible((current) => !current)}
+                        className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                        aria-label={visible ? 'Hide password' : 'Show password'}
+                    >
+                        {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </button>
+                </div>
+                {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
                 <button
                     type="submit"
-                    disabled={processing || data.password === ''}
-                    className="mt-4 inline-flex h-10 items-center rounded-md bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                    disabled={processing || password === ''}
+                    className="mt-5 inline-flex h-11 w-full items-center justify-center rounded-md bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
-                    Continue
+                    {processing ? 'Checking…' : 'Continue'}
                 </button>
             </form>
         </div>
@@ -531,7 +607,7 @@ export default function Authenticated({
 
     if (embedded) {
         return (
-            <div className="min-h-screen bg-muted/30 text-foreground">
+            <div className={cn('min-h-screen bg-muted/30 text-foreground', sessionLocked && 'pointer-events-none')}>
                 <Head>
                     <meta head-key="robots" name="robots" content="noindex, nofollow" />
                 </Head>
@@ -543,20 +619,32 @@ export default function Authenticated({
                         </div>
                     </header>
                 ) : null}
-                <div className={sessionLocked ? 'invisible' : undefined} inert={sessionLocked ? true : undefined} aria-hidden={sessionLocked}>
+                <div inert={sessionLocked ? true : undefined} aria-hidden={sessionLocked || undefined}>
                     <main className="min-w-0">{children}</main>
                     <footer className="border-t border-border px-4 py-4">
                         <LegalFooterLinks className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground" />
                     </footer>
                 </div>
-                {sessionLocked ? <SessionLockScreen onUnlock={unlockSession} /> : null}
+                {sessionLocked ? (
+                    <SessionLockScreen
+                        name={user.name}
+                        avatarUrl={user.avatar_url}
+                        onUnlock={unlockSession}
+                    />
+                ) : null}
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-muted/30 text-foreground">
-            {sessionLocked ? <SessionLockScreen onUnlock={unlockSession} /> : null}
+        <div className={cn('min-h-screen bg-muted/30 text-foreground', sessionLocked && 'pointer-events-none')}>
+            {sessionLocked ? (
+                <SessionLockScreen
+                    name={user.name}
+                    avatarUrl={user.avatar_url}
+                    onUnlock={unlockSession}
+                />
+            ) : null}
             <Head>
                 <meta head-key="robots" name="robots" content="noindex, nofollow" />
             </Head>

@@ -31,7 +31,6 @@ import {
     EyeOff,
     KeyRoundIcon,
     PlugIcon,
-    ShieldCheckIcon,
     SparklesIcon,
     UserRoundIcon,
 } from 'lucide-react';
@@ -497,7 +496,18 @@ export default function UserForm({
 
         return match?.country ?? defaultTimezoneCountry;
     });
+    const [timezoneQuery, setTimezoneQuery] = useState('');
     const timezoneRows = timezones.filter((zone) => zone.country === timezoneCountry);
+    const timezoneSearch = timezoneQuery.trim().toLowerCase();
+    const visibleTimezones = timezoneRows.filter((zone) => {
+        if (timezoneSearch === '') {
+            return true;
+        }
+
+        return [zone.city, zone.offset, zone.coverage, zone.label, zone.id]
+            .filter(Boolean)
+            .some((value) => String(value).toLowerCase().includes(timezoneSearch));
+    });
     const selectedPosition = positionOptions.find(
         (position) =>
             position.name.toLowerCase() === data.job_title.trim().toLowerCase(),
@@ -753,7 +763,7 @@ export default function UserForm({
                         }
                     />
                     <FormSection icon={UserRoundIcon} tone="emerald" title="Profile"
-                                 description="Name, photo, sign-in email and preferences.">
+                                 description="Name, photo, and preferences.">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                             <UserAvatar
                                 name={data.name}
@@ -952,6 +962,7 @@ export default function UserForm({
                                     placeholder="Select a country"
                                     onChange={(country) => {
                                         setTimezoneCountry(country);
+                                        setTimezoneQuery('');
 
                                         const stillValid = timezones.some(
                                             (zone) =>
@@ -970,7 +981,7 @@ export default function UserForm({
                             <div className="flex flex-col gap-2 md:col-span-2">
                                 <div className="flex items-center justify-between gap-3">
                                     <InputLabel
-                                        htmlFor="timezone"
+                                        id="timezone"
                                         value="Timezone"
                                         className="text-emerald-700 dark:text-emerald-300"
                                     />
@@ -984,56 +995,58 @@ export default function UserForm({
                                         </button>
                                     ) : null}
                                 </div>
-                                <div className="overflow-x-auto overscroll-x-contain rounded-md border border-border">
-                                    <table className="w-full min-w-[42rem] text-left text-sm sm:min-w-[48rem]">
-                                        <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-                                            <tr>
-                                                <th className="px-3 py-2 font-medium">Time Zone</th>
-                                                <th className="px-3 py-2 font-medium">Standard / Daylight Offset</th>
-                                                <th className="px-3 py-2 font-medium">Coverage</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {timezoneRows.map((zone) => {
-                                                const selected =
-                                                    zone.id === data.timezone ||
-                                                    (zone.aliases ?? []).includes(data.timezone);
+                                {timezoneRows.length > 8 ? (
+                                    <TextInput
+                                        id="timezone_search"
+                                        value={timezoneQuery}
+                                        className="h-11 w-full border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
+                                        placeholder="Search timezones"
+                                        onChange={(event) => setTimezoneQuery(event.target.value)}
+                                    />
+                                ) : null}
+                                <div
+                                    role="group"
+                                    aria-labelledby="timezone"
+                                    className="flex max-h-80 flex-col gap-1 overflow-y-auto rounded-md border border-border bg-background p-1.5"
+                                >
+                                    {visibleTimezones.length === 0 ? (
+                                        <p className="px-2 py-3 text-sm text-muted-foreground">
+                                            No timezones match that search.
+                                        </p>
+                                    ) : visibleTimezones.map((zone) => {
+                                        const selected =
+                                            zone.id === data.timezone ||
+                                            (zone.aliases ?? []).includes(data.timezone);
 
-                                                return (
-                                                    <tr
-                                                        key={zone.id}
-                                                        className={
-                                                            selected
-                                                                ? 'bg-emerald-500/10'
-                                                                : 'cursor-pointer hover:bg-muted/30'
-                                                        }
-                                                        onClick={() => setData('timezone', zone.id)}
-                                                    >
-                                                        <td className="px-3 py-2 align-top">
-                                                            <label className="flex cursor-pointer items-start gap-2">
-                                                                <input
-                                                                    type="radio"
-                                                                    name="timezone_choice"
-                                                                    className="mt-1"
-                                                                    checked={selected}
-                                                                    onChange={() => setData('timezone', zone.id)}
-                                                                />
-                                                                <span className="font-medium text-foreground">
-                                                                    {zone.city}
-                                                                </span>
-                                                            </label>
-                                                        </td>
-                                                        <td className="px-3 py-2 align-top whitespace-nowrap text-foreground">
-                                                            {zone.offset}
-                                                        </td>
-                                                        <td className="px-3 py-2 align-top text-muted-foreground">
-                                                            {zone.coverage}
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
+                                        return (
+                                            <label
+                                                key={zone.id}
+                                                className={`flex cursor-pointer items-start gap-3 rounded-md px-2.5 py-2 ${
+                                                    selected
+                                                        ? 'bg-emerald-500/15 ring-1 ring-emerald-600/40'
+                                                        : 'hover:bg-muted/50'
+                                                }`}
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    className="mt-1 size-4 shrink-0 accent-emerald-600"
+                                                    checked={selected}
+                                                    onChange={() => setData('timezone', selected ? '' : zone.id)}
+                                                />
+                                                <span className="min-w-0 flex-1">
+                                                    <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                                                        <span className="font-medium text-foreground">{zone.city}</span>
+                                                        {zone.offset ? (
+                                                            <span className="text-xs text-muted-foreground">{zone.offset}</span>
+                                                        ) : null}
+                                                    </span>
+                                                    {zone.coverage ? (
+                                                        <span className="mt-0.5 block text-xs text-muted-foreground">{zone.coverage}</span>
+                                                    ) : null}
+                                                </span>
+                                            </label>
+                                        );
+                                    })}
                                 </div>
                                 {timezoneRows.some((zone) => (zone.offset ?? '').includes('*')) ? (
                                     <p className="text-xs text-muted-foreground">
@@ -1045,7 +1058,46 @@ export default function UserForm({
                         </div>
                     </FormSection>
 
-                    <FormSection icon={ShieldCheckIcon} tone="amber" title="Access" description="User level and account status.">
+                    <FormSection icon={KeyRoundIcon} tone="emerald" title="Access and password"
+                                 description="Employee access to the system."
+                                 action={
+                                     userId && !editingSuperAdmin && canChangeStatus ? (
+                                         <div className="flex w-full flex-col gap-2 sm:w-64">
+                                             <label htmlFor="status" className="text-sm font-medium">
+                                                 Account status
+                                             </label>
+                                             <select
+                                                 id="status"
+                                                 value={data.status}
+                                                 onChange={(e) => setData('status', e.target.value)}
+                                                 className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground focus:border-ring focus:ring-ring"
+                                             >
+                                                 <option value="active">Active</option>
+                                                 <option value="deactivated">Deactivated</option>
+                                                 <option value="blocked">Blocked</option>
+                                             </select>
+                                             <p className="text-xs text-muted-foreground">
+                                                 Only active users can sign in.
+                                             </p>
+                                             {data.status !== (initialValues.status ?? 'active') && (
+                                                 <>
+                                                     <label htmlFor="status_reason" className="text-sm font-medium">
+                                                         Reason for the change
+                                                     </label>
+                                                     <textarea
+                                                         id="status_reason"
+                                                         rows={3}
+                                                         maxLength={500}
+                                                         value={data.status_reason}
+                                                         onChange={(e) => setData('status_reason', e.target.value)}
+                                                         className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                                                     />
+                                                     <InputError message={errors.status_reason}/>
+                                                 </>
+                                             )}
+                                         </div>
+                                     ) : null
+                                 }>
                         <UserLevelSelect
                             id="level_id"
                             value={data.level_id}
@@ -1168,55 +1220,7 @@ export default function UserForm({
                             </div>
                         )}
 
-                        {userId && !editingSuperAdmin && canChangeStatus ? (
-                            <div className="flex w-full flex-col gap-2 md:w-1/2">
-                                <label
-                                    htmlFor="status"
-                                    className="text-sm font-medium"
-                                >
-                                    Account status
-                                </label>
-                                <select
-                                    id="status"
-                                    value={data.status}
-                                    onChange={(e) =>
-                                        setData('status', e.target.value)
-                                    }
-                                    className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground focus:border-ring focus:ring-ring"
-                                >
-                                    <option value="active">Active</option>
-                                    <option value="deactivated">Deactivated</option>
-                                    <option value="blocked">Blocked</option>
-                                </select>
-                                <p className="text-xs text-muted-foreground">
-                                    Only active users can sign in.
-                                </p>
-                                {data.status !== (initialValues.status ?? 'active') && (
-                                    <>
-                                        <label htmlFor="status_reason" className="text-sm font-medium">
-                                            Reason for the change
-                                        </label>
-                                        <textarea
-                                            id="status_reason"
-                                            rows={3}
-                                            maxLength={500}
-                                            value={data.status_reason}
-                                            onChange={(e) => setData('status_reason', e.target.value)}
-                                            className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-                                        />
-                                        <InputError message={errors.status_reason}/>
-                                    </>
-                                )}
-                            </div>
-                        ) : null}
-                    </FormSection>
-
-                    <FormSection icon={KeyRoundIcon} tone="emerald" title="Password"
-                                 description={
-                                     passwordOptional
-                                         ? 'The sign-in address, and a new password if this one should change.'
-                                         : 'The sign-in address and password for the first sign-in.'
-                                 }>
+                        <div className="flex flex-col gap-5 border-t border-emerald-200/80 pt-5 dark:border-emerald-900">
                         <div className="flex max-w-xl flex-col gap-2">
                             <InputLabel
                                 htmlFor="email"
@@ -1416,6 +1420,7 @@ export default function UserForm({
                                     message={errors.password_confirmation}
                                 />
                             </div>
+                        </div>
                         </div>
                     </FormSection>
 
