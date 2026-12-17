@@ -249,3 +249,25 @@ test('an administrator can review quiz progress and reset training', function ()
         ->and($profile->qualified_at)->toBeNull()
         ->and($profile->reset_at)->not->toBeNull();
 });
+
+test('not today keeps security practice hidden after the app is opened again', function () {
+    $user = quizUser();
+    answerDailyQuiz($user, true);
+    SecurityQuizProfile::query()->where('user_id', $user->id)->update([
+        'status' => SecurityQuizProfile::PROFICIENT,
+    ]);
+
+    expect(app(SecurityQuizService::class)->payload($user, quizRequest())['offerRefresher'])->toBeTrue();
+
+    $this->actingAs($user)
+        ->postJson(route('security-quiz.dismiss'))
+        ->assertNoContent();
+
+    expect(app(SecurityQuizService::class)->payload($user, quizRequest())['offerRefresher'])->toBeFalse();
+
+    Carbon::setTestNow(now()->addDay());
+
+    expect(app(SecurityQuizService::class)->payload($user, quizRequest())['offerRefresher'])->toBeTrue();
+
+    Carbon::setTestNow();
+});

@@ -118,6 +118,13 @@ class SecurityQuizService
         $this->createAttempt($user, $today, SecurityQuizAttempt::SOURCE_REFRESHER);
     }
 
+    public function dismissRefresher(User $user): void
+    {
+        $this->profile($user)->forceFill([
+            'refresher_dismissed_on' => $this->today($user),
+        ])->save();
+    }
+
     public function reset(User $user): void
     {
         $profile = $this->profile($user);
@@ -236,7 +243,7 @@ class SecurityQuizService
         if ($profile?->status === SecurityQuizProfile::PROFICIENT) {
             return [
                 'required' => false,
-                'offerRefresher' => $this->replayAllowed(),
+                'offerRefresher' => $this->shouldOfferRefresher($user, $profile),
                 'mastery' => $this->mastery($user, $profile),
             ];
         }
@@ -250,7 +257,7 @@ class SecurityQuizService
         if ($daily instanceof SecurityQuizAttempt) {
             return [
                 'required' => false,
-                'offerRefresher' => $this->replayAllowed(),
+                'offerRefresher' => $this->shouldOfferRefresher($user, $profile),
                 'mastery' => $this->mastery($user, $profile),
             ];
         }
@@ -642,6 +649,26 @@ class SecurityQuizService
     private function replayAllowed(): bool
     {
         return ! app()->isProduction();
+    }
+
+    private function shouldOfferRefresher(User $user, ?SecurityQuizProfile $profile): bool
+    {
+        if (! $this->replayAllowed() || $this->dismissedToday($user, $profile)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private function dismissedToday(User $user, ?SecurityQuizProfile $profile): bool
+    {
+        $dismissed = $profile?->refresher_dismissed_on;
+
+        if ($dismissed instanceof \DateTimeInterface) {
+            $dismissed = $dismissed->format('Y-m-d');
+        }
+
+        return is_string($dismissed) && $dismissed !== '' && $dismissed === $this->today($user);
     }
 
     /**

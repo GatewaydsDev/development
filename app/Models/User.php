@@ -133,6 +133,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             'last_seen_at' => 'datetime',
             'last_logout_at' => 'datetime',
             'login_locked_at' => 'datetime',
+            'sessions_invalid_before' => 'datetime',
             'password' => 'hashed',
             'is_master' => 'boolean',
             'microsoft_client_secret' => SafeEncrypted::class,

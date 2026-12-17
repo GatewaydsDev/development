@@ -28,7 +28,7 @@ class TwoFactorLoginController extends Controller
         return Inertia::render('Auth/TwoFactor', [
             ...$twoFactor->describe($challenge),
             'status' => session('status'),
-            'securityNotice' => SystemUseNotice::TEXT,
+            'securityNotice' => SystemUseNotice::text(),
         ]);
     }
 

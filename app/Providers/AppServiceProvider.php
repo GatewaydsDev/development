@@ -36,7 +36,9 @@ use App\Services\UserActivityLogger;
 use App\Support\DocumentAppearance;
 use App\Support\LoginAudit;
 use App\Support\LoginDevice;
+use App\Support\LoginLockout;
 use App\Support\ProductionHttps;
+use App\Support\SessionControl;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffOptionCache;
 use Illuminate\Auth\Events\Login;
@@ -45,6 +47,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -170,6 +173,12 @@ class AppServiceProvider extends ServiceProvider
             $user = $event->user;
             LoginAudit::record($user, UserLoginLog::LOGIN, request(), $event->guard);
 
+            if (request()->hasSession()) {
+                $started = now()->getTimestamp();
+                request()->session()->put('session_started_at', $started);
+                request()->session()->put('authenticated_at', $started);
+            }
+
             if (Schema::hasColumn('users', 'last_login_at')) {
                 $attributes = ['last_login_at' => now()];
 
@@ -213,6 +222,22 @@ class AppServiceProvider extends ServiceProvider
         ] as $model) {
             $model::observe(AuditModelObserver::class);
         }
+
+        User::updated(function (User $user): void {
+            $passwordChanged = $user->wasChanged('password');
+            $accessChanged = $user->wasChanged('level_id') || $user->wasChanged('role');
+            $deactivated = $user->wasChanged('account_status')
+                && $user->account_status !== LoginLockout::ACTIVE;
+
+            if (! $passwordChanged && ! $accessChanged && ! $deactivated) {
+                return;
+            }
+
+            SessionControl::invalidate(
+                $user,
+                keepCurrent: ! $deactivated && (int) Auth::id() === (int) $user->id,
+            );
+        });
 
         Project::observe(ProjectObserver::class);
         Bid::observe(BidObserver::class);

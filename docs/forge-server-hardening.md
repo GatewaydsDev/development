@@ -108,3 +108,9 @@ composer security-audit
 ```
 
 That command keeps Composer’s own exit code. Use it when you want a blocking review, and use `php artisan security:audit` on the deploy path.
+
+## PostgreSQL connection
+
+Hosted Postgres should use `DB_SSLMODE=require`. The application already chooses `require` when `DB_HOST` is not `127.0.0.1`, `localhost`, or `::1`, and `prefer` on those local hosts.
+
+Create a database role that can use the application tables and is not a superuser. Point `DB_USERNAME` at that role. The default name `postgres` in `config/database.php` is only a local starting value.

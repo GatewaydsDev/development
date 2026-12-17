@@ -9,6 +9,7 @@ use App\Models\EmployeeWorkSchedule;
 use App\Models\Project;
 use App\Models\QualityControlReport;
 use App\Models\User;
+use App\Services\UserActivityLogger;
 use App\Support\ClientPortalAccess;
 use App\Support\ProjectProgress;
 use App\Support\QualityControlAssignments;
@@ -175,6 +176,7 @@ class ClientPortalController extends Controller
 
         abort_unless($project && ClientPortalAccess::canViewProject($user, $project), 404);
         abort_unless(Storage::disk('local')->exists($photo->path), 404);
+        app(UserActivityLogger::class)->logFileAccess($user, $request, 'preview', $photo);
 
         return Storage::disk('local')->response($photo->path, $photo->original_name, [
             'Cache-Control' => 'private, max-age=86400',

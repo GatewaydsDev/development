@@ -10,6 +10,7 @@ use App\Models\DailyTaskTitle;
 use App\Models\EmployeeWorkSchedule;
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Services\UserActivityLogger;
 use App\Support\DailyTaskAccess;
 use App\Support\DailyTaskChecklist;
 use App\Support\DailyTaskProgressRules;
@@ -205,6 +206,7 @@ class DailyTaskController extends Controller
             403,
         );
         abort_unless(Storage::disk('local')->exists($photo->path), 404);
+        app(UserActivityLogger::class)->logFileAccess($user, request(), 'preview', $photo);
 
         return Storage::disk('local')->response($photo->path, $photo->original_name, [
             'Cache-Control' => 'private, max-age=86400',

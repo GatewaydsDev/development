@@ -6,6 +6,7 @@ use App\Exceptions\TwoFactorDeliveryException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Services\TwoFactorAuthentication;
+use App\Support\LoginLockout;
 use App\Support\SystemUseNotice;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -28,7 +29,7 @@ class AuthenticatedSessionController extends Controller
             'canResetPassword' => Route::has('password.request'),
             'status' => session('status'),
             'loginAlert' => session('login_alert'),
-            'securityNotice' => SystemUseNotice::TEXT,
+            'securityNotice' => SystemUseNotice::text(),
         ]);
     }
 
@@ -74,16 +75,34 @@ class AuthenticatedSessionController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        if (! Auth::guard('web')->validate([
+        if (Auth::guard('web')->validate([
             'email' => $request->user()->email,
             'password' => $validated['password'],
         ])) {
-            throw ValidationException::withMessages([
-                'password' => __('auth.password'),
-            ]);
+            $request->session()->forget('session_unlock_attempts');
+
+            return response()->json(null, 204);
         }
 
-        return response()->json(null, 204);
+        $attempts = (int) $request->session()->get('session_unlock_attempts', 0) + 1;
+        $remaining = LoginLockout::MAX_ATTEMPTS - $attempts;
+
+        if ($remaining <= 0) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            $request->session()->flash('status', 'Too many unlock attempts. Sign in again.');
+
+            return response()->json([
+                'message' => 'Too many unlock attempts. Sign in again.',
+            ], 401);
+        }
+
+        $request->session()->put('session_unlock_attempts', $attempts);
+
+        throw ValidationException::withMessages([
+            'password' => 'That password is incorrect. '.$remaining.' '.($remaining === 1 ? 'attempt' : 'attempts').' remaining.',
+        ]);
     }
 
     /**

@@ -36,6 +36,13 @@ class SecurityQuizController extends Controller
         return back();
     }
 
+    public function dismiss(Request $request): JsonResponse
+    {
+        $this->quizzes->dismissRefresher($this->person($request));
+
+        return response()->json(null, 204);
+    }
+
     private function person(Request $request): User
     {
         $user = $request->user();

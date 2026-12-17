@@ -1,8 +1,10 @@
 <?php
 
+use App\Models\SecurityIncidentReport;
 use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
+use App\Support\LoginLockout;
 use App\Support\SystemUseNotice;
 
 test('the physical access checklist is published in the security manual', function () {
@@ -47,6 +49,31 @@ test('the workspace stays locked until the password is confirmed', function () {
     $this->assertAuthenticatedAs($user);
 });
 
+test('three wrong unlock passwords sign the user out', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->postJson(route('session.unlock'), ['password' => 'not-the-password'])
+        ->assertStatus(422)
+        ->assertJsonPath('errors.password.0', 'That password is incorrect. 2 attempts remaining.');
+
+    $this->actingAs($user)
+        ->postJson(route('session.unlock'), ['password' => 'not-the-password'])
+        ->assertStatus(422)
+        ->assertJsonPath('errors.password.0', 'That password is incorrect. 1 attempt remaining.');
+
+    $this->actingAs($user)
+        ->postJson(route('session.unlock'), ['password' => 'not-the-password'])
+        ->assertUnauthorized()
+        ->assertJsonPath('message', 'Too many unlock attempts. Sign in again.');
+
+    $this->assertGuest();
+
+    $this->get(route('login'))
+        ->assertOk()
+        ->assertSee('Too many unlock attempts. Sign in again.', false);
+});
+
 test('an idle session is signed out on the server', function () {
     config(['session.idle_timeout_minutes' => 15]);
     $level = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
@@ -78,6 +105,97 @@ test('a denied permission is written to the activity log', function () {
         'event_type' => UserActivity::TYPE_ACCESS_DENIED,
         'action' => 'permission denied',
     ]);
+});
+
+test('the sign-in notice can be replaced from configuration', function () {
+    config(['security.system_use_notice' => 'Custom authorized use sentence.']);
+
+    $this->get(route('login'))
+        ->assertOk()
+        ->assertSee('Custom authorized use sentence.', false);
+});
+
+test('a session ends when its absolute lifetime is reached', function () {
+    config([
+        'session.absolute_timeout_minutes' => 10,
+        'session.idle_timeout_minutes' => 1000,
+    ]);
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $user = User::factory()->create([
+        'level_id' => $level->id,
+        'email_verified_at' => now(),
+    ]);
+
+    $this->actingAs($user)->get(route('profile.edit'))->assertOk();
+
+    $this->travel(11)->minutes();
+
+    $this->actingAs($user)
+        ->get(route('profile.edit'))
+        ->assertRedirect(route('login'));
+});
+
+test('a password change keeps this session and ends an older one', function () {
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $user = User::factory()->create([
+        'level_id' => $level->id,
+        'email_verified_at' => now(),
+    ]);
+
+    $this->actingAs($user)->get(route('profile.edit'))->assertOk();
+
+    $this->put(route('password.update'), [
+        'current_password' => 'password',
+        'password' => 'Gateway-Pass1!',
+        'password_confirmation' => 'Gateway-Pass1!',
+    ])->assertRedirect();
+
+    $this->assertAuthenticatedAs($user);
+    expect($user->fresh()->sessions_invalid_before)->not->toBeNull();
+
+    session(['authenticated_at' => now()->subMinutes(5)->getTimestamp()]);
+
+    $this->get(route('profile.edit'))->assertRedirect(route('login'));
+});
+
+test('deactivating an account ends its open session', function () {
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $user = User::factory()->create([
+        'level_id' => $level->id,
+        'email_verified_at' => now(),
+    ]);
+
+    $this->actingAs($user)->get(route('profile.edit'))->assertOk();
+
+    $this->travel(1)->seconds();
+    app(LoginLockout::class)->setStatus($user, LoginLockout::DEACTIVATED, 'user_management');
+
+    $this->get(route('profile.edit'))->assertRedirect(route('login'));
+});
+
+test('three failed sign-ins open a security incident', function () {
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $user = User::factory()->create([
+        'level_id' => $level->id,
+        'email' => 'lockout-incident@example.com',
+    ]);
+
+    foreach (range(1, 3) as $ignored) {
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'wrong-password',
+        ]);
+    }
+
+    expect($user->fresh()->account_status)->toBe(LoginLockout::BLOCKED);
+    $this->assertDatabaseHas('security_incident_reports', [
+        'user_id' => $user->id,
+        'category' => 'other',
+        'urgency' => 'high',
+        'status' => 'open',
+    ]);
+    expect(SecurityIncidentReport::query()->where('user_id', $user->id)->value('description'))
+        ->toContain('failed sign-in attempts');
 });
 
 test('old temporary files are removed and fresh ones stay', function () {

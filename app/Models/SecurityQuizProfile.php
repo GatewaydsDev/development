@@ -16,6 +16,7 @@ class SecurityQuizProfile extends Model
         'status',
         'qualified_at',
         'reset_at',
+        'refresher_dismissed_on',
     ];
 
     protected function casts(): array

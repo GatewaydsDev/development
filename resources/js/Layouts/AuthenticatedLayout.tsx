@@ -114,6 +114,12 @@ function SessionLockScreen({
                 errors?: { password?: string[] };
             } | null;
 
+            if (response.status === 401) {
+                window.location.assign(route('login'));
+
+                return;
+            }
+
             setError(
                 body?.errors?.password?.[0] ??
                     body?.message ??
@@ -152,7 +158,7 @@ function SessionLockScreen({
                     Workspace locked
                 </h2>
                 <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
-                    This screen was covered after a period of inactivity. Enter your password to continue.
+                    This screen was covered after a period of inactivity. Enter your password to continue. Three incorrect passwords sign you out.
                 </p>
                 <label htmlFor="session-lock-password" className="mt-5 block text-sm font-medium text-foreground">
                     Password

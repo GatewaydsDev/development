@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\LoginBlockLog;
+use App\Models\SecurityIncidentReport;
 use App\Models\User;
 use App\Services\MicrosoftGraphMailService;
 use Illuminate\Http\Request;
@@ -68,8 +69,24 @@ class LoginLockout
 
         $sent = $this->notifySuperAdmins($user, $request);
         $log->update(['emails_sent' => $sent]);
+        $this->recordLockoutIncident($user, $request, $attempts);
 
         return $sent;
+    }
+
+    private function recordLockoutIncident(User $user, Request $request, int $attempts): void
+    {
+        if (! Schema::hasTable('security_incident_reports')) {
+            return;
+        }
+
+        SecurityIncidentReport::query()->create([
+            'user_id' => $user->id,
+            'category' => 'other',
+            'urgency' => 'high',
+            'description' => 'The account was blocked after '.$attempts.' failed sign-in attempts from '.($request->ip() ?: 'an unknown address').'.',
+            'status' => 'open',
+        ]);
     }
 
     public function release(User $user, string $method, ?User $by = null, ?string $reason = null): void

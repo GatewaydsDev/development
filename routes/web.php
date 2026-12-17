@@ -304,6 +304,9 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
     Route::post('/security-quiz/refresher', [SecurityQuizController::class, 'refresher'])
         ->middleware('throttle:20,1')
         ->name('security-quiz.refresher');
+    Route::post('/security-quiz/dismiss', [SecurityQuizController::class, 'dismiss'])
+        ->middleware('throttle:20,1')
+        ->name('security-quiz.dismiss');
 });
 
 Route::middleware(['auth', 'prevent-back-history', 'can:manage-profile'])->group(function () {

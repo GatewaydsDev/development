@@ -265,6 +265,28 @@ export default function DailySecurityQuiz() {
         router.post(route('security-quiz.refresher'));
     };
 
+    const dismissOffer = async () => {
+        setHiddenOffer(true);
+
+        try {
+            const response = await fetch(route('security-quiz.dismiss'), {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-XSRF-TOKEN': csrfToken(),
+                },
+            });
+
+            if (!response.ok) {
+                setHiddenOffer(false);
+            }
+        } catch {
+            setHiddenOffer(false);
+        }
+    };
+
     if (required && current) {
         const prompt = t(`questions.${current.code}.prompt`, { defaultValue: current.prompt });
         const explanation = t(`questions.${current.code}.explanation`, {
@@ -430,7 +452,7 @@ export default function DailySecurityQuiz() {
                 <Button type="button" className="min-h-12 flex-1 sm:flex-none" onClick={runAgain}>
                     {t('runAgain')}
                 </Button>
-                <Button type="button" variant="ghost" className="min-h-12 flex-1 sm:flex-none" onClick={() => setHiddenOffer(true)}>
+                <Button type="button" variant="ghost" className="min-h-12 flex-1 sm:flex-none" onClick={() => void dismissOffer()}>
                     {t('offerDismiss')}
                 </Button>
             </div>
