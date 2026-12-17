@@ -35,6 +35,7 @@ type CreateProps = {
     positions?: CreatableOption[];
     userDefaults?: UserDefaultsData | null;
     clientCompanies?: { uuid: string; name: string }[];
+    companies?: { id: number; name: string }[];
     employees?: {
         uuid: string;
         name: string;
@@ -55,6 +56,7 @@ export default function Create({
     positions = [],
     userDefaults = null,
     clientCompanies = [],
+    companies = [],
     employees = [],
     timezones = [],
 }: CreateProps) {
@@ -85,6 +87,7 @@ export default function Create({
                         timezones={timezones}
                         userDefaults={userDefaults}
                         clientCompanies={clientCompanies}
+                        companies={companies}
                         employees={employees}
                         title="Create a team member"
                         description="Invite an internal user and choose the correct access level for Gateway Door Systems."

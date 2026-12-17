@@ -25,9 +25,9 @@ use App\Support\UserDefaults;
 use App\Support\UserLevelAccess;
 use App\Support\UserTimezones;
 use App\Support\UserViews;
-use DateTimeZone;
 use Carbon\CarbonImmutable;
 use Closure;
+use DateTimeZone;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -234,6 +234,7 @@ class UserController extends Controller
             'timezones' => UserTimezones::choices(),
             'userDefaults' => $this->userDefaults($request),
             'clientCompanies' => $this->clientCompanies(),
+            'companies' => $this->companyChoices(),
             'employees' => $this->employeeChoices(),
         ]);
     }
@@ -518,9 +519,11 @@ class UserController extends Controller
     {
         $this->prepareMailbox($request);
         $this->prepareMicrosoftCredentials($request);
+        $this->prepareCompany($request);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'company_id' => ['nullable', 'integer', Rule::exists(ContactCompany::class, 'id')->whereNull('deleted_at')],
             'company_name' => ['nullable', 'string', 'max:255'],
             'job_title' => ['nullable', 'string', 'max:80'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
@@ -547,10 +550,13 @@ class UserController extends Controller
         $this->assertClientCompany($level, $validated);
         $this->assertEmployeeLink(null, $level, $validated);
 
-        DB::transaction(function () use ($request, $validated, $level, $emails, $phones): void {
+        [$companyId, $companyName] = $this->linkedCompany($validated['company_id'] ?? null, $validated['company_name'] ?? null);
+
+        DB::transaction(function () use ($request, $validated, $level, $emails, $phones, $companyId, $companyName): void {
             $user = User::create([
                 'name' => $validated['name'],
-                'company_name' => $this->companyName($validated['company_name'] ?? null),
+                'company_name' => $companyName,
+                'contact_company_id' => $companyId,
                 'job_title' => $this->position($validated['job_title'] ?? null),
                 'email' => $validated['email'],
                 'avatar' => $request->hasFile('avatar')
@@ -584,6 +590,7 @@ class UserController extends Controller
 
         if ($fromView = UserViews::editForm($user->id, request()->user())) {
             $canManageMicrosoft = (bool) request()->user()?->managesMicrosoft365();
+            $company = $this->companyFields($user);
 
             return Inertia::render('Admin/Users/Edit', [
                 'userDefaults' => $this->userDefaults(request()),
@@ -598,14 +605,19 @@ class UserController extends Controller
                 'timezones' => UserTimezones::choices(),
                 'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
                 'clientCompanies' => $this->clientCompanies(),
+                'companies' => $this->companyChoices($company['company_id']),
                 'employees' => $this->employeeChoices($user),
                 'clientCompany' => $fromView['clientCompany'],
-                'managedUser' => $fromView['managedUser'],
+                'managedUser' => [
+                    ...$fromView['managedUser'],
+                    ...$company,
+                ],
             ]);
         }
 
         $user->load(['level:id,uuid,name', 'preferredLanguage:id,name,abbreviation', 'emails', 'phones']);
         $canManageMicrosoft = (bool) request()->user()?->managesMicrosoft365();
+        $company = $this->companyFields($user);
 
         return Inertia::render('Admin/Users/Edit', [
             'userDefaults' => $this->userDefaults(request()),
@@ -620,13 +632,15 @@ class UserController extends Controller
             'timezones' => UserTimezones::choices(),
             'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
             'clientCompanies' => $this->clientCompanies(),
+            'companies' => $this->companyChoices($company['company_id']),
             'employees' => $this->employeeChoices($user),
             'clientCompany' => $this->clientCompanyPayload($user),
             'managedUser' => [
                 'id' => $user->id,
                 'uuid' => $user->uuid,
                 'name' => $user->name,
-                'company_name' => $user->company_name,
+                'company_id' => $company['company_id'],
+                'company_name' => $company['company_name'],
                 'job_title' => $user->job_title,
                 'email' => $user->email,
                 'microsoft_mailbox' => $canManageMicrosoft
@@ -700,9 +714,11 @@ class UserController extends Controller
         abort_unless($request->user()?->canViewUserAccount($user), 404);
         $this->prepareMailbox($request);
         $this->prepareMicrosoftCredentials($request);
+        $this->prepareCompany($request);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'company_id' => ['nullable', 'integer', Rule::exists(ContactCompany::class, 'id')->whereNull('deleted_at')],
             'company_name' => ['nullable', 'string', 'max:255'],
             'job_title' => ['nullable', 'string', 'max:80'],
             'timezone' => ['nullable', 'string', Rule::in(DateTimeZone::listIdentifiers())],
@@ -739,9 +755,12 @@ class UserController extends Controller
         $this->assertClientCompany($level, $validated);
         $this->assertEmployeeLink($user, $level, $validated);
 
+        [$companyId, $companyName] = $this->linkedCompany($validated['company_id'] ?? null, $validated['company_name'] ?? null);
+
         $user->fill([
             'name' => $validated['name'],
-            'company_name' => $this->companyName($validated['company_name'] ?? null),
+            'company_name' => $companyName,
+            'contact_company_id' => $companyId,
             'job_title' => $this->position($validated['job_title'] ?? null),
             'email' => $validated['email'],
             'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
@@ -1190,6 +1209,81 @@ class UserController extends Controller
         $name = trim((string) $value);
 
         return $name === '' ? null : mb_substr($name, 0, 255);
+    }
+
+    private function prepareCompany(Request $request): void
+    {
+        $request->merge([
+            'company_id' => $request->filled('company_id') ? $request->integer('company_id') : null,
+        ]);
+    }
+
+    /**
+     * @return array{company_id: int|null, company_name: string|null}
+     */
+    private function companyFields(User $user): array
+    {
+        $company = $user->contact_company_id
+            ? ContactCompany::query()->find($user->contact_company_id)
+            : null;
+
+        if (! $company instanceof ContactCompany && filled($user->company_name)) {
+            $company = ContactCompany::query()
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim((string) $user->company_name))])
+                ->first();
+        }
+
+        return [
+            'company_id' => $company?->id,
+            'company_name' => $company?->name ?? $user->company_name,
+        ];
+    }
+
+    /**
+     * @return array{0: int|null, 1: string|null}
+     */
+    private function linkedCompany(mixed $id, mixed $name): array
+    {
+        $name = $this->companyName($name);
+        $company = null;
+
+        if (is_numeric($id)) {
+            $company = ContactCompany::query()->find((int) $id);
+        }
+
+        if (! $company instanceof ContactCompany && $name !== null) {
+            $company = ContactCompany::query()
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+                ->first();
+        }
+
+        if ($company instanceof ContactCompany) {
+            return [$company->id, $company->name];
+        }
+
+        return [null, $name];
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    private function companyChoices(?int $selectedId = null): array
+    {
+        return ContactCompany::query()
+            ->where(function ($query) use ($selectedId): void {
+                $query->where('is_active', true);
+
+                if ($selectedId) {
+                    $query->orWhereKey($selectedId);
+                }
+            })
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (ContactCompany $company): array => [
+                'id' => $company->id,
+                'name' => $company->name,
+            ])
+            ->all();
     }
 
     /**

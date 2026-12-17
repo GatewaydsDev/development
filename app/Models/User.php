@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\SafeEncrypted;
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Models\ContactDirectory\ContactCompany;
 use App\Notifications\ResetPasswordNotification;
 use App\Support\AccountPhone;
 use App\Support\ClientPortalAccess;
@@ -62,6 +63,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         'job_title',
         'profile_title',
         'company_name',
+        'contact_company_id',
         'email',
         'avatar',
         'signature_path',
@@ -220,6 +222,11 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
     public function employee(): HasOne
     {
         return $this->hasOne(Employee::class);
+    }
+
+    public function contactCompany(): BelongsTo
+    {
+        return $this->belongsTo(ContactCompany::class);
     }
 
     public function emails(): HasMany

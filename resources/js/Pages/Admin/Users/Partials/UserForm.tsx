@@ -68,6 +68,7 @@ type ContactValue = {
 
 type UserFormData = {
     name: string;
+    company_id: string;
     company_name: string;
     email: string;
     avatar: File | null;
@@ -115,6 +116,7 @@ type UserFormProps = {
     passwordOptional?: boolean;
     userDefaults?: UserDefaultsData | null;
     clientCompanies?: { uuid: string; name: string }[];
+    companies?: { id: number; name: string }[];
     employees?: {
         uuid: string;
         name: string;
@@ -361,6 +363,7 @@ export default function UserForm({
                                      passwordOptional = false,
                                      userDefaults = null,
                                      clientCompanies = [],
+                                     companies = [],
                                      employees = [],
                                      timezones = [],
                                  }: UserFormProps) {
@@ -378,6 +381,7 @@ export default function UserForm({
     const {data, setData, errors, processing, post, transform} =
         useForm<UserFormData>({
             name: initialValues.name ?? '',
+            company_id: initialValues.company_id ?? '',
             company_name: initialValues.company_name ?? '',
             email: initialValues.email ?? '',
             avatar: null,
@@ -508,6 +512,43 @@ export default function UserForm({
             .filter(Boolean)
             .some((value) => String(value).toLowerCase().includes(timezoneSearch));
     });
+    const companyOptions = useMemo(() => {
+        const options = companies.map((company) => ({
+            id: company.id,
+            name: company.name,
+        }));
+        const current = data.company_name.trim();
+        const linked = data.company_id !== ''
+            && options.some((option) => String(option.id) === data.company_id);
+
+        if (
+            !linked
+            && current !== ''
+            && !options.some((option) => option.name.toLowerCase() === current.toLowerCase())
+        ) {
+            options.push({id: current, name: current});
+        }
+
+        return options;
+    }, [companies, data.company_id, data.company_name]);
+    const companyDraft = useRef({
+        id: initialValues.company_id ?? '',
+        name: initialValues.company_name ?? '',
+    });
+    const assignCompany = (id: string, option?: CreatableOption) => {
+        const match = companies.find((company) => String(company.id) === id);
+        const next = {
+            id: match ? String(match.id) : '',
+            name: match ? match.name : (option?.name ?? id).trim(),
+        };
+
+        companyDraft.current = next;
+        setData((current) => ({
+            ...current,
+            company_id: next.id,
+            company_name: next.name,
+        }));
+    };
     const selectedPosition = positionOptions.find(
         (position) =>
             position.name.toLowerCase() === data.job_title.trim().toLowerCase(),
@@ -539,6 +580,9 @@ export default function UserForm({
         if (levelName !== 'Employee') {
             rest.employee_uuid = '';
         }
+
+        rest.company_id = companyDraft.current.id;
+        rest.company_name = companyDraft.current.name;
 
         if (!canAssignMailbox) {
             delete rest.microsoft_mailbox;
@@ -840,24 +884,19 @@ export default function UserForm({
                             </div>
 
                             <div className="flex flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="company_name"
-                                    value="Company name"
-                                    className="text-emerald-700 dark:text-emerald-300"
-                                />
-                                <TextInput
+                                <CreatableSelect
                                     id="company_name"
-                                    value={data.company_name}
-                                    className="h-11 w-full border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
-                                    placeholder="Company this person belongs to"
-                                    onChange={(event) =>
-                                        setData('company_name', event.target.value)
-                                    }
+                                    label="Company name"
+                                    value={data.company_id !== '' ? data.company_id : data.company_name}
+                                    options={companyOptions}
+                                    allowCreate={false}
+                                    keepTypedValue
+                                    entityLabel="company"
+                                    placeholder="Choose a company or type a name"
+                                    hint="Choose a company from the list, or type a name. A typed name is saved on this user."
+                                    error={errors.company_name || errors.company_id}
+                                    onChange={assignCompany}
                                 />
-                                <p className="text-xs text-muted-foreground">
-                                    One company name for this user.
-                                </p>
-                                <InputError message={errors.company_name}/>
                             </div>
 
                             <div className="flex flex-col gap-2">

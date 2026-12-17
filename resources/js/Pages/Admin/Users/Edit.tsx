@@ -26,6 +26,7 @@ type ManagedUser = {
     id: number;
     uuid: string;
     name: string;
+    company_id?: number | null;
     company_name?: string | null;
     job_title?: string | null;
     email: string;
@@ -68,6 +69,7 @@ type EditProps = {
     positions?: CreatableOption[];
     userDefaults?: UserDefaultsData | null;
     clientCompanies?: { uuid: string; name: string }[];
+    companies?: { id: number; name: string }[];
     employees?: {
         uuid: string;
         name: string;
@@ -91,6 +93,7 @@ export default function Edit({
     positions = [],
     userDefaults = null,
     clientCompanies = [],
+    companies = [],
     employees = [],
     clientCompany = null,
     managedUser,
@@ -125,6 +128,7 @@ export default function Edit({
                         timezones={timezones}
                         userDefaults={userDefaults}
                         clientCompanies={clientCompanies}
+                        companies={companies}
                         employees={employees}
                         microsoftSecretSaved={
                             managedUser.microsoft_client_secret_saved ?? false
@@ -160,6 +164,9 @@ export default function Edit({
                                 : '',
                             client_company_uuid: clientCompany?.uuid ?? '',
                             client_company_master: clientCompany?.is_master ?? false,
+                            company_id: managedUser.company_id
+                                ? String(managedUser.company_id)
+                                : '',
                             company_name: managedUser.company_name ?? '',
                             emails: managedUser.emails ?? [],
                             phones: managedUser.phones ?? [],

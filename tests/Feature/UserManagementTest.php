@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Company;
+use App\Models\ContactDirectory\ContactCompany;
 use App\Models\User;
 use App\Models\UserEmail;
 use App\Models\UserLevel;
@@ -219,6 +221,65 @@ test('a user sharing the owner name is editable by the owner account', function 
     $other = User::factory()->create(['email' => 'rscarpim1973@gmail.com', 'name' => 'Ricardo Scarpim', 'level_id' => $owner->level_id]);
 
     $this->actingAs($owner)->get(route('admin.users.edit', $other))->assertOk();
+});
+
+test('an existing company is stored by id and an unknown name stays as text', function () {
+    $superAdmin = userWithLevel(UserLevel::SUPER_ADMIN);
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $company = ContactCompany::query()->create(['name' => 'Harbor Doors']);
+    $directoryCount = ContactCompany::query()->count();
+    $profileCount = Company::query()->count();
+
+    $this->actingAs($superAdmin)
+        ->post(route('admin.users.store'), [
+            'name' => 'Linked Person',
+            'email' => 'linked-person@example.com',
+            'company_id' => $company->id,
+            'company_name' => 'Harbor Doors',
+            'level_id' => $level->id,
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
+        ])
+        ->assertRedirect();
+
+    $linked = User::query()->where('email', 'linked-person@example.com')->first();
+    expect($linked?->contact_company_id)->toBe($company->id)
+        ->and($linked?->company_name)->toBe('Harbor Doors');
+
+    $this->actingAs($superAdmin)
+        ->post(route('admin.users.store'), [
+            'name' => 'Outside Person',
+            'email' => 'outside-person@example.com',
+            'company_id' => '',
+            'company_name' => 'Not In The System',
+            'level_id' => $level->id,
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
+        ])
+        ->assertRedirect();
+
+    $outside = User::query()->where('email', 'outside-person@example.com')->first();
+    expect($outside?->contact_company_id)->toBeNull()
+        ->and($outside?->company_name)->toBe('Not In The System')
+        ->and(ContactCompany::query()->count())->toBe($directoryCount)
+        ->and(Company::query()->count())->toBe($profileCount)
+        ->and(ContactCompany::query()->where('name', 'Not In The System')->exists())->toBeFalse();
+
+    $this->actingAs($superAdmin)
+        ->patch(route('admin.users.update', $linked), [
+            'name' => 'Linked Person',
+            'email' => 'linked-person@example.com',
+            'company_id' => '',
+            'company_name' => 'harbor doors',
+            'level_id' => $level->id,
+            'password' => '',
+            'password_confirmation' => '',
+        ])
+        ->assertRedirect();
+
+    expect($linked->fresh())
+        ->contact_company_id->toBe($company->id)
+        ->company_name->toBe('Harbor Doors');
 });
 
 test('a super sales manager can view users but cannot administer them', function () {
