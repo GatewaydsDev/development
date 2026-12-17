@@ -37,7 +37,7 @@ import {
 
 import { openSnapDrawer } from '@/lib/shortcuts';
 import { PageProps } from '@/types';
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
 import {
     BellIcon,
@@ -49,6 +49,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+    FormEvent,
     PropsWithChildren,
     ReactNode,
     useEffect,
@@ -56,6 +57,65 @@ import {
     useRef,
     useState,
 } from 'react';
+
+function SessionLockScreen({ onUnlock }: { onUnlock: () => void }) {
+    const { data, setData, post, processing, errors, reset } = useForm({
+        password: '',
+    });
+
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        post(route('session.unlock'), {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                reset('password');
+                onUnlock();
+            },
+        });
+    };
+
+    return (
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="session-lock-title"
+            className="fixed inset-0 z-[300] flex items-center justify-center bg-background px-4"
+        >
+            <form onSubmit={submit} autoComplete="off" className="w-full max-w-sm">
+                <h2 id="session-lock-title" className="text-lg font-semibold text-foreground">
+                    Workspace locked
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                    The screen was hidden after a period of inactivity. Enter your password to continue.
+                </p>
+                <label htmlFor="session-lock-password" className="mt-4 block text-sm font-medium text-foreground">
+                    Password
+                </label>
+                <input
+                    id="session-lock-password"
+                    type="text"
+                    name="session-lock-secret"
+                    value={data.password}
+                    autoComplete="off"
+                    autoFocus
+                    onChange={(event) => setData('password', event.target.value)}
+                    className="mt-1 block h-10 w-full rounded-md border border-border bg-background px-3 text-foreground [-webkit-text-security:disc] focus:border-ring focus:ring-ring"
+                />
+                {errors.password ? (
+                    <p className="mt-2 text-sm text-destructive">{errors.password}</p>
+                ) : null}
+                <button
+                    type="submit"
+                    disabled={processing || data.password === ''}
+                    className="mt-4 inline-flex h-10 items-center rounded-md bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                    Continue
+                </button>
+            </form>
+        </div>
+    );
+}
 
 const notificationPollInterval = 60_000;
 const idleActivityEvents = [
@@ -96,6 +156,7 @@ export default function Authenticated({
     ) ?? null;
     const user = auth.user;
     const idleTimeoutMinutes = Number(session?.idleTimeoutMinutes ?? 0);
+    const sessionLockMinutes = Number(session?.sessionLockMinutes ?? 0);
     const canManageExpenses = Boolean(auth.can?.manageExpenses);
     const canManageNotifications = Boolean(auth.can?.manageNotifications);
     const notifications = auth.notifications;
@@ -103,7 +164,11 @@ export default function Authenticated({
     const hasUnreadNotifications = notifications.unreadCount > 0;
     const previousUnreadCount = useRef(notifications.unreadCount);
     const idleTimeoutRef = useRef<number | null>(null);
+    const lockTimeoutRef = useRef<number | null>(null);
     const hasIdleLoggedOut = useRef(false);
+    const lockedRef = useRef(false);
+    const armIdleRef = useRef<() => void>(() => undefined);
+    const [sessionLocked, setSessionLocked] = useState(false);
     const [shouldShakeBell, setShouldShakeBell] = useState(false);
 
     const [confirmLogout, setConfirmLogout] = useState(false);
@@ -379,15 +444,28 @@ export default function Authenticated({
     }, [notifications.unreadCount]);
 
     useEffect(() => {
+        lockedRef.current = sessionLocked;
+    }, [sessionLocked]);
+
+    useEffect(() => {
         if (!user || idleTimeoutMinutes <= 0) {
             return;
         }
 
         const idleTimeoutMs = idleTimeoutMinutes * 60 * 1000;
+        const lockMs =
+            sessionLockMinutes > 0
+                ? sessionLockMinutes * 60 * 1000
+                : 0;
         const clearIdleTimeout = () => {
             if (idleTimeoutRef.current !== null) {
                 window.clearTimeout(idleTimeoutRef.current);
                 idleTimeoutRef.current = null;
+            }
+
+            if (lockTimeoutRef.current !== null) {
+                window.clearTimeout(lockTimeoutRef.current);
+                lockTimeoutRef.current = null;
             }
         };
         const logoutForInactivity = () => {
@@ -400,36 +478,56 @@ export default function Authenticated({
                 preserveScroll: false,
             });
         };
-        const resetIdleTimeout = () => {
-            if (hasIdleLoggedOut.current) {
+        const armIdle = () => {
+            if (hasIdleLoggedOut.current || lockedRef.current) {
                 return;
             }
 
             clearIdleTimeout();
+
+            if (lockMs > 0 && lockMs < idleTimeoutMs) {
+                lockTimeoutRef.current = window.setTimeout(() => {
+                    lockedRef.current = true;
+                    setSessionLocked(true);
+                }, lockMs);
+            }
+
             idleTimeoutRef.current = window.setTimeout(
                 logoutForInactivity,
                 idleTimeoutMs,
             );
         };
+        const resetIdleTimeout = () => {
+            if (lockedRef.current) {
+                return;
+            }
 
-        resetIdleTimeout();
+            armIdle();
+        };
+
+        armIdleRef.current = armIdle;
+        armIdle();
         idleActivityEvents.forEach((eventName) => {
             window.addEventListener(eventName, resetIdleTimeout, {
                 passive: true,
             });
         });
-        document.addEventListener('visibilitychange', resetIdleTimeout);
 
         return () => {
             clearIdleTimeout();
             idleActivityEvents.forEach((eventName) => {
                 window.removeEventListener(eventName, resetIdleTimeout);
             });
-            document.removeEventListener('visibilitychange', resetIdleTimeout);
         };
-    }, [idleTimeoutMinutes, user]);
+    }, [idleTimeoutMinutes, sessionLockMinutes, user]);
 
     const embedded = typeof window !== 'undefined' && window.parent !== window;
+
+    const unlockSession = () => {
+        lockedRef.current = false;
+        setSessionLocked(false);
+        armIdleRef.current();
+    };
 
     if (embedded) {
         return (
@@ -445,16 +543,20 @@ export default function Authenticated({
                         </div>
                     </header>
                 ) : null}
-                <main className="min-w-0">{children}</main>
-                <footer className="border-t border-border px-4 py-4">
-                    <LegalFooterLinks className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground" />
-                </footer>
+                <div className={sessionLocked ? 'invisible' : undefined} inert={sessionLocked ? true : undefined} aria-hidden={sessionLocked}>
+                    <main className="min-w-0">{children}</main>
+                    <footer className="border-t border-border px-4 py-4">
+                        <LegalFooterLinks className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground" />
+                    </footer>
+                </div>
+                {sessionLocked ? <SessionLockScreen onUnlock={unlockSession} /> : null}
             </div>
         );
     }
 
     return (
         <div className="min-h-screen bg-muted/30 text-foreground">
+            {sessionLocked ? <SessionLockScreen onUnlock={unlockSession} /> : null}
             <Head>
                 <meta head-key="robots" name="robots" content="noindex, nofollow" />
             </Head>

@@ -184,6 +184,7 @@ export type PageProps<
     };
     session: {
         idleTimeoutMinutes: number;
+        sessionLockMinutes?: number;
     };
     contactGuard?: string | null;
     securityQuiz?: {

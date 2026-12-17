@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
+use App\Support\SystemUseNotice;
 
 test('the physical access checklist is published in the security manual', function () {
     $this->assertDatabaseHas('security_manuals', [
@@ -23,6 +24,27 @@ test('a privileged account without sign-in codes can open the workspace', functi
     $this->actingAs($user)
         ->get(route('dashboard'))
         ->assertOk();
+});
+
+test('the sign-in page shows the system use notice', function () {
+    $this->get(route('login'))
+        ->assertOk()
+        ->assertSee(SystemUseNotice::TEXT, false);
+});
+
+test('the workspace stays locked until the password is confirmed', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->postJson(route('session.unlock'), ['password' => 'not-the-password'])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('password');
+
+    $this->actingAs($user)
+        ->postJson(route('session.unlock'), ['password' => 'password'])
+        ->assertNoContent();
+
+    $this->assertAuthenticatedAs($user);
 });
 
 test('an idle session is signed out on the server', function () {

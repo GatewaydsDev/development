@@ -207,13 +207,14 @@ function PasswordRulesCard({
                         <span
                             className={`flex size-4 shrink-0 items-center justify-center rounded-full border ${
                                 rule.ok
-                                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                                    : 'border-border bg-background'
+                                    ? 'border-emerald-600 bg-emerald-600/15 text-emerald-600 dark:text-emerald-400'
+                                    : 'border-border bg-background text-transparent'
                             }`}
                         >
-                            {rule.ok ? (
-                                <Check className="size-2.5" strokeWidth={3} />
-                            ) : null}
+                            <Check
+                                className="size-3"
+                                strokeWidth={3}
+                            />
                         </span>
                         {rule.label}
                     </li>

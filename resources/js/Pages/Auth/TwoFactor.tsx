@@ -1,5 +1,6 @@
 import InputError from '@/Components/InputError';
 import { Button } from '@/Components/ui/button';
+import SystemUseNotice from '@/Components/SystemUseNotice';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { MailIcon, ShieldCheckIcon, SmartphoneIcon } from 'lucide-react';
@@ -17,12 +18,14 @@ export default function TwoFactor({
     masked,
     resendIn,
     status,
+    securityNotice,
 }: {
     channels: Channel[];
     channel: 'sms' | 'email';
     masked: string;
     resendIn: number;
     status?: string;
+    securityNotice?: string;
 }) {
     const form = useForm({ code: '' });
     const sender = useForm({ channel });
@@ -75,6 +78,7 @@ export default function TwoFactor({
                             <div className="flex flex-col gap-2">
                                 <p className="text-sm font-medium text-muted-foreground">One more step</p>
                                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">Enter your sign-in code</h1>
+                                <SystemUseNotice notice={securityNotice} />
                                 <p className="text-sm leading-6 text-muted-foreground">
                                     {selected
                                         ? `We sent a 6-digit code to ${selected.masked}.`

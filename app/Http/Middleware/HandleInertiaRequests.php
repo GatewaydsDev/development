@@ -131,6 +131,7 @@ class HandleInertiaRequests extends Middleware
                 : 0,
             'session' => [
                 'idleTimeoutMinutes' => max(0, (int) config('session.idle_timeout_minutes')),
+                'sessionLockMinutes' => self::sessionLockMinutes(),
             ],
             'impersonation' => $request->user() && $request->session()->has('impersonator_id')
                 ? [
@@ -483,5 +484,16 @@ class HandleInertiaRequests extends Middleware
                     : ['count' => 0, 'items' => []],
             ],
         ];
+    }
+
+    private static function sessionLockMinutes(): int
+    {
+        $idle = max(0, (int) config('session.idle_timeout_minutes'));
+
+        if ($idle <= 1) {
+            return 0;
+        }
+
+        return min(5, max(1, intdiv($idle, 2)));
     }
 }

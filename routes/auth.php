@@ -80,6 +80,10 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
         ->name('register.reopen');
 });
 
+Route::post('session/unlock', [AuthenticatedSessionController::class, 'unlock'])
+    ->middleware(['auth', 'throttle:10,1'])
+    ->name('session.unlock');
+
 Route::middleware(['auth', 'prevent-back-history', 'can:manage-profile'])->group(function () {
     Route::get('verify-email', EmailVerificationPromptController::class)
         ->name('verification.notice');

@@ -3,6 +3,7 @@ import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
+import SystemUseNotice from '@/Components/SystemUseNotice';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { conditionalPasskeysAvailable, loginWithPasskey, passkeysSupported } from '@/lib/passkeys';
@@ -195,10 +196,12 @@ export default function Login({
     status,
     canResetPassword,
     loginAlert,
+    securityNotice,
 }: {
     status?: string;
     canResetPassword: boolean;
     loginAlert?: LoginAlert | null;
+    securityNotice?: string;
 }) {
     const [showPassword, setShowPassword] = useState(false);
     const { data, setData, post, processing, errors, reset } = useForm({
@@ -283,6 +286,8 @@ export default function Login({
                                     Sign in to your account
                                 </h1>
                             </div>
+
+                            <SystemUseNotice notice={securityNotice} />
 
                             {status && (
                                 <div className="mt-6 rounded-lg border border-primary/20 bg-primary/10 px-3 py-2 text-sm font-medium text-primary">

@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\TwoFactorChallenge;
 use App\Models\User;
 use App\Services\TwoFactorAuthentication;
+use App\Support\SystemUseNotice;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,6 +28,7 @@ class TwoFactorLoginController extends Controller
         return Inertia::render('Auth/TwoFactor', [
             ...$twoFactor->describe($challenge),
             'status' => session('status'),
+            'securityNotice' => SystemUseNotice::TEXT,
         ]);
     }
 
