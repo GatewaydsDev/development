@@ -14,6 +14,7 @@ type TwoFactorSettings = {
     emailMasked: string | null;
     emailAvailable: boolean;
     phoneVerified: boolean;
+    required?: boolean;
 };
 
 export default function TwoFactorForm({
@@ -82,6 +83,7 @@ export default function TwoFactorForm({
                     <h2 className="text-lg font-medium text-foreground">Sign-in codes</h2>
                     <p className="mt-1 text-sm text-muted-foreground">
                         After the password is correct, Gateway sends a 6-digit code by text or email. You choose which one at sign-in when both are verified.
+                        {twoFactor.required ? ' Super Admin and Administrator accounts keep this on.' : ''}
                     </p>
                 </div>
             </header>

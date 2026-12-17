@@ -82,8 +82,8 @@ test('record creation actions are logged', function () {
             'name' => 'Audited User',
             'email' => 'audited-user@example.com',
             'level_id' => $adminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertRedirect(route('admin.users.index', absolute: false));
 

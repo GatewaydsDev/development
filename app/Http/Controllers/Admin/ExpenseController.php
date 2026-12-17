@@ -3,18 +3,18 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Events\ExpenseChanged;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Exceptions\AiDraftException;
 use App\Http\Controllers\Controller;
 use App\Models\Contact;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
 use App\Models\Project;
 use App\Models\User;
-use App\Exceptions\AiDraftException;
 use App\Services\ReceiptScanService;
 use App\Services\UserActivityLogger;
 use App\Support\ExpenseReceiptFile;
 use App\Support\ExpenseShareMail;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -100,7 +100,7 @@ class ExpenseController extends Controller
     public function scan(Request $request, ReceiptScanService $scanner): JsonResponse
     {
         $this->authorizeExpenses($request);
-        $request->validate(['receipt' => ['required', 'file', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120']]);
+        $request->validate(['receipt' => ['required', 'file', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120']]);
 
         try {
             return response()->json(['fields' => $scanner->scan($request->file('receipt'))]);
@@ -426,7 +426,7 @@ class ExpenseController extends Controller
             'recurring_starts_on' => ['nullable', 'required_with:recurring_frequency', 'date'],
             'recurring_ends_on' => ['nullable', 'date', 'after_or_equal:recurring_starts_on'],
             'notes' => ['nullable', 'string', 'max:2000'],
-            'receipt' => ['nullable', 'file', 'mimes:pdf,jpeg,jpg,png,webp,gif', 'max:5120'],
+            'receipt' => ['nullable', 'file', 'mimes:pdf,jpeg,jpg,png,webp,gif', 'mimetypes:application/pdf,image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'receipt_warning_confirmed' => ['sometimes', 'boolean'],
             'remove_receipt' => ['sometimes', 'boolean'],
             'payments' => ['nullable', 'array', 'max:60'],

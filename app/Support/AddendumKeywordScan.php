@@ -6,6 +6,7 @@ use App\Models\AddendumReading;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Smalot\PdfParser\Config;
 use Smalot\PdfParser\Parser;
@@ -667,14 +668,14 @@ class AddendumKeywordScan
             return;
         }
 
-        $absolute = \Illuminate\Support\Facades\Storage::disk('local')->path($path);
+        $absolute = Storage::disk('local')->path($path);
 
         if (! is_file($absolute)) {
             return;
         }
 
         $binary = $this->pdftoppmBinary();
-        $directory = \Illuminate\Support\Facades\Storage::disk('local')->path($reading->previewDirectory());
+        $directory = Storage::disk('local')->path($reading->previewDirectory());
 
         if (! is_dir($directory) && ! mkdir($directory, 0755, true) && ! is_dir($directory)) {
             return;
@@ -2153,6 +2154,8 @@ class AddendumKeywordScan
         $binary = $this->pdftocairoBinary() ?? $this->pdftoppmBinary();
 
         if ($binary === null) {
+            @rmdir($directory);
+
             return [];
         }
 

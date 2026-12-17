@@ -155,9 +155,9 @@ const generatePassword = () => {
 
 const passwordStrength = (value: string) => {
     return [
-        value.length >= 8,
         value.length >= 12,
-        /[a-z]/.test(value) && /[A-Z]/.test(value),
+        /[a-z]/.test(value),
+        /[A-Z]/.test(value),
         /\d/.test(value),
         /[^A-Za-z0-9]/.test(value),
     ].filter(Boolean).length;
@@ -1221,7 +1221,7 @@ export default function UserForm({
                                             key={step}
                                             className={`h-full flex-1 rounded-full ${
                                                 step <= strength
-                                                    ? strength >= 4
+                                                    ? strength >= 5
                                                         ? 'bg-emerald-600'
                                                         : 'bg-amber-500'
                                                     : 'bg-muted'
@@ -1230,7 +1230,7 @@ export default function UserForm({
                                     ))}
                                 </div>
                                 <span className="text-xs text-muted-foreground">
-                                    {strength >= 4
+                                    {strength >= 5
                                         ? 'Strong'
                                         : strength >= 3
                                           ? 'Fair'

@@ -67,15 +67,15 @@ test('non super admin can update own name and password', function () {
     $this->actingAs($user)
         ->patch(route('admin.account.update'), [
             'name' => 'Updated Admin',
-            'password' => 'updated-password',
-            'password_confirmation' => 'updated-password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertRedirect(route('dashboard', absolute: false));
 
     $user->refresh();
 
     expect($user->name)->toBe('Updated Admin');
-    expect(Hash::check('updated-password', $user->password))->toBeTrue();
+    expect(Hash::check('Gateway-Pass1!', $user->password))->toBeTrue();
 });
 
 test('super admins cannot open non super admin account page', function () {

@@ -192,6 +192,26 @@
                 "watch": "Pedirle a la persona más cercana que la cuide y dejar la sesión abierta."
             }
         },
+        "access-sign-in-codes": {
+            "prompt": "Un Super Admin o un Administrator quiere apagar los códigos de inicio de sesión porque el paso extra lo retrasa.",
+            "explanation": "Las cuentas Super Admin y Administrator mantienen los códigos de inicio de sesión activados. Los encienden antes de usar el resto del espacio de trabajo y no los apagan.",
+            "choices": {
+                "off": "Apagar los códigos y seguir trabajando.",
+                "share": "Compartir un código con el equipo para que cualquiera apruebe un inicio de sesión.",
+                "keep": "Dejar los códigos activados. Las cuentas Super Admin y Administrator los usan antes del resto del espacio de trabajo, y los códigos siguen activados.",
+                "borrow": "Usar la computadora de un compañero que ya inició sesión para no necesitar los códigos."
+            }
+        },
+        "access-idle": {
+            "prompt": "Dejas el espacio de trabajo abierto en una laptop durante una reunión. La pestaña sigue abierta y la página sigue revisando si hay correo nuevo en segundo plano.",
+            "explanation": "El espacio de trabajo cierra la sesión después de un tiempo sin actividad. Una pestaña quieta y las revisiones en segundo plano no mantienen la sesión viva. Cuando vuelvas, inicia sesión de nuevo.",
+            "choices": {
+                "open": "Dejarla abierta. Las revisiones en segundo plano te mantienen dentro.",
+                "watch": "Pedirle a alguien cerca que cuide la pantalla y dejar la sesión abierta.",
+                "return": "Dejar que la sesión termine. Al volver, iniciar sesión de nuevo. Una pestaña quieta no mantiene la sesión viva.",
+                "link": "Enviarte un enlace de la sesión para reabrirla desde el teléfono sin iniciar sesión."
+            }
+        },
         "access-report": {
             "prompt": "Ves un aviso de inicio de sesión desde una ciudad donde no estás, o una regla nueva de reenvío de correo que tú no creaste.",
             "explanation": "Un inicio extraño o una regla nueva de reenvío es la forma en que una intrusión silenciosa continúa. Repórtalo de inmediato y deja la regla hasta que la vea quien administra las cuentas.",

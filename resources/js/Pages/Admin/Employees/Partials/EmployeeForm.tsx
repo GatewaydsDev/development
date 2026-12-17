@@ -241,11 +241,19 @@ function employeeSchema(
         const confirmation = value.account_password_confirmation.trim();
         const passwordRequired = !hasLogin || password !== '';
 
-        if (passwordRequired && password.length < 8) {
+        if (
+            passwordRequired &&
+            (password.length < 12 ||
+                !/[a-z]/.test(password) ||
+                !/[A-Z]/.test(password) ||
+                !/\d/.test(password) ||
+                !/[^A-Za-z0-9]/.test(password))
+        ) {
             context.addIssue({
                 code: z.ZodIssueCode.custom,
                 path: ['account_password'],
-                message: 'Enter a password of at least 8 characters.',
+                message:
+                    'Use at least 12 characters with uppercase, lowercase, a number, and a symbol.',
             });
         }
 

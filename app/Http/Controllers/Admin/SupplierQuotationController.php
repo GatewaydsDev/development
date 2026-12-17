@@ -4,27 +4,27 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\MicrosoftGraphException;
 use App\Http\Controllers\Controller;
-use App\Services\UserActivityLogger;
-use App\Models\ContactDirectory\EmailTemplate;
-use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Models\AddendumQuotationLink;
 use App\Models\Company;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\ContactDirectory\ContactDirectoryContact;
+use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Manufacturer;
 use App\Models\Product;
 use App\Models\Project;
 use App\Models\Service;
 use App\Models\SupplierQuotation;
+use App\Models\SupplierQuotationItem;
 use App\Models\SupplierQuotationOpeningLine;
-use App\Models\SupplierQuotationSend;
 use App\Models\SupplierQuotationRevision;
+use App\Models\SupplierQuotationSend;
 use App\Models\Takeoff;
 use App\Models\TakeoffOpening;
-use App\Models\SupplierQuotationItem;
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Services\MicrosoftGraphMailService;
+use App\Services\UserActivityLogger;
 use App\Support\BidApplicationText;
 use App\Support\MailboxComposition;
 use App\Support\NdaAccess;
@@ -35,10 +35,10 @@ use App\Support\TakeoffPdfScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -865,7 +865,7 @@ class SupplierQuotationController extends Controller
     public function readPdf(Request $request): JsonResponse
     {
         $request->validate([
-            'file' => ['required', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            'file' => ['required', 'file', 'mimes:pdf', 'mimetypes:application/pdf', 'max:'.config('takeoffs.max_kilobytes')],
         ]);
         TakeoffPdfScope::assertPdf($request->file('file'));
 
@@ -1320,7 +1320,7 @@ class SupplierQuotationController extends Controller
             'included_scope' => ['nullable', 'string', 'max:20000'],
             'exclusions' => ['nullable', 'string', 'max:20000'],
             'pricing_notes' => ['nullable', 'string', 'max:20000'],
-            'file' => ['nullable', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            'file' => ['nullable', 'file', 'mimes:pdf', 'mimetypes:application/pdf', 'max:'.config('takeoffs.max_kilobytes')],
         ]);
 
         $contact = ContactDirectoryContact::query()->with('company:id,name')->findOrFail($data['contact_id']);

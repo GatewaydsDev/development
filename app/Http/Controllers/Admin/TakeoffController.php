@@ -10,13 +10,13 @@ use App\Models\Product;
 use App\Models\Project;
 use App\Models\Quotation;
 use App\Models\SupplierQuotation;
-use App\Models\SupplierQuotationOpeningLine;
 use App\Models\SupplierQuotationItem;
+use App\Models\SupplierQuotationOpeningLine;
 use App\Models\Takeoff;
 use App\Models\TakeoffForm;
-use App\Models\TakeoffOverview;
 use App\Models\TakeoffOpening;
 use App\Models\TakeoffOpeningType;
+use App\Models\TakeoffOverview;
 use App\Models\TakeoffRevisionEntry;
 use App\Models\TaxState;
 use App\Models\User;
@@ -30,24 +30,25 @@ use App\Support\TakeoffConversion;
 use App\Support\TakeoffCsv;
 use App\Support\TakeoffMoney;
 use App\Support\TakeoffNamer;
-use App\Support\TakeoffPdfScope;
 use App\Support\TakeoffOverviewHydrator;
+use App\Support\TakeoffPdfScope;
 use App\Support\TakeoffPresenter;
 use App\Support\TakeoffRelease;
-use App\Support\TakeoffViews;
 use App\Support\TakeoffScopeImporter;
+use App\Support\TakeoffViews;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TakeoffController extends Controller
 {
@@ -109,7 +110,7 @@ class TakeoffController extends Controller
             'project_id' => ['nullable', 'integer', 'exists:projects,id'],
             'title' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:60000'],
-            'file' => ['nullable', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            'file' => ['nullable', 'file', 'mimes:pdf', 'mimetypes:application/pdf', 'max:'.config('takeoffs.max_kilobytes')],
             ...NdaAccess::rules(),
         ]);
 
@@ -555,7 +556,7 @@ class TakeoffController extends Controller
      *
      * @param  array{search?: string, status?: string, project_id?: int}  $filters
      */
-    private function takeoffPage(array $filters, User $user): \Illuminate\Contracts\Pagination\LengthAwarePaginator
+    private function takeoffPage(array $filters, User $user): LengthAwarePaginator
     {
         return Takeoff::query()
             ->select([
@@ -877,40 +878,40 @@ class TakeoffController extends Controller
                 ])->values()->all();
 
                 return [
-                'id' => $product->id,
-                'name' => $product->name,
-                'sku' => $product->sku,
-                'abbreviation' => $product->abbreviation,
-                'kind' => $product->kind,
-                'supplier_name' => $product->manufacturer?->name,
-                'category_name' => $product->category?->name,
-                'subcategory_name' => $product->subcategory?->name,
-                'fire_label' => $product->fire_label,
-                'sci_standard' => $product->sci_standard,
-                'cam_lift_hinge' => $product->cam_lift_hinge,
-                'stc_rating' => $product->stc_rating,
-                'ada' => $product->ada === null ? null : (bool) $product->ada,
-                'rf_shielding' => $product->rf_shielding,
-                'thickness' => $product->thickness !== null && $product->thickness !== '' ? (string) $product->thickness : null,
-                'glass_type' => $product->glassType?->name,
-                'glazing_type' => $product->glazingType?->name,
-                'seal' => $product->seal?->name,
-                'configurations' => $names($product->configurations),
-                'handings' => $names($product->handings),
-                'frames' => $names($product->frames),
-                'panels' => $names($product->panels),
-                'finishes' => $names($product->finishes),
-                'hinges' => $names($product->hinges),
-                'sound_seals' => $names($product->soundSeals),
-                'vision_lights' => $names($product->visionLights),
-                'thresholds' => $names($product->thresholds),
-                'constructions' => $names($product->constructions),
-                'state_prices' => $product->statePrices->map(fn ($row): array => [
-                    'tax_state_id' => (int) $row->tax_state_id,
-                    'unit_price' => $row->price !== null && $row->price !== '' ? (string) $row->price : null,
-                    'tax_rate' => $row->tax_rate !== null && $row->tax_rate !== '' ? (string) $row->tax_rate : null,
-                ])->values()->all(),
-            ];
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'sku' => $product->sku,
+                    'abbreviation' => $product->abbreviation,
+                    'kind' => $product->kind,
+                    'supplier_name' => $product->manufacturer?->name,
+                    'category_name' => $product->category?->name,
+                    'subcategory_name' => $product->subcategory?->name,
+                    'fire_label' => $product->fire_label,
+                    'sci_standard' => $product->sci_standard,
+                    'cam_lift_hinge' => $product->cam_lift_hinge,
+                    'stc_rating' => $product->stc_rating,
+                    'ada' => $product->ada === null ? null : (bool) $product->ada,
+                    'rf_shielding' => $product->rf_shielding,
+                    'thickness' => $product->thickness !== null && $product->thickness !== '' ? (string) $product->thickness : null,
+                    'glass_type' => $product->glassType?->name,
+                    'glazing_type' => $product->glazingType?->name,
+                    'seal' => $product->seal?->name,
+                    'configurations' => $names($product->configurations),
+                    'handings' => $names($product->handings),
+                    'frames' => $names($product->frames),
+                    'panels' => $names($product->panels),
+                    'finishes' => $names($product->finishes),
+                    'hinges' => $names($product->hinges),
+                    'sound_seals' => $names($product->soundSeals),
+                    'vision_lights' => $names($product->visionLights),
+                    'thresholds' => $names($product->thresholds),
+                    'constructions' => $names($product->constructions),
+                    'state_prices' => $product->statePrices->map(fn ($row): array => [
+                        'tax_state_id' => (int) $row->tax_state_id,
+                        'unit_price' => $row->price !== null && $row->price !== '' ? (string) $row->price : null,
+                        'tax_rate' => $row->tax_rate !== null && $row->tax_rate !== '' ? (string) $row->tax_rate : null,
+                    ])->values()->all(),
+                ];
             })
             ->values()
             ->all();

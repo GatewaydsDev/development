@@ -23,7 +23,7 @@
         "symfony/postmark-mailer": "^7.4",
         "symfony/resend-mailer": "^7.4",
         "tightenco/ziggy": "^2.0",
-        "twilio/sdk": "^8.11"
+        "twilio/sdk": "^8.15"
     },
     "require-dev": {
         "barryvdh/laravel-debugbar": "^4.4",
@@ -84,6 +84,17 @@
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
+        },
+        "policy": {
+            "advisories": {
+                "ignore": {
+                    "laravel/framework": {
+                        "constraint": "^11.31",
+                        "reason": "The fixes are in Laravel 12.75 and 13.45. This application stays on Laravel 11, and composer audit still reports these advisories.",
+                        "on-audit": false
+                    }
+                }
+            }
         }
     },
     "minimum-stability": "stable",

@@ -131,8 +131,8 @@ test('an employee login can use a user level chosen from the dropdown', function
             'email' => 'riley@example.com',
             'employment_status' => Employee::STATUS_ACTIVE,
             'account_level_id' => $level->id,
-            'account_password' => 'password',
-            'account_password_confirmation' => 'password',
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('admin.employees.index'));
@@ -165,8 +165,8 @@ test('creating an employee creates an employee login', function () {
             'email' => 'jordan@example.com',
             'employment_status' => Employee::STATUS_ACTIVE,
             'account_role' => 'employee',
-            'account_password' => 'password',
-            'account_password_confirmation' => 'password',
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('admin.employees.index'));
@@ -178,7 +178,7 @@ test('creating an employee creates an employee login', function () {
         '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/',
     )->and(route('admin.employees.edit', $employee))->toContain($employee->uuid)
         ->and($user->level?->name)->toBe(UserLevel::EMPLOYEE)
-        ->and(Hash::check('password', $user->password))->toBeTrue()
+        ->and(Hash::check('Gateway-Pass1!', $user->password))->toBeTrue()
         ->and($user->hasPermission('view-dashboard'))->toBeTrue()
         ->and($user->hasPermission('view-employees'))->toBeFalse()
         ->and(EmployeeAccess::canView($user))->toBeFalse();
@@ -198,8 +198,8 @@ test('a foreman employee login can see only the crew designated to them', functi
             'email' => 'alex.foreman@example.com',
             'employment_status' => Employee::STATUS_ACTIVE,
             'account_role' => 'foreman',
-            'account_password' => 'password',
-            'account_password_confirmation' => 'password',
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertSessionHasNoErrors();
 
@@ -297,8 +297,8 @@ test('updating an employee rejects an email changed to one already in use', func
             'email' => 'taken@email.com',
             'employment_status' => Employee::STATUS_ACTIVE,
             'account_level_id' => $level->id,
-            'account_password' => 'password',
-            'account_password_confirmation' => 'password',
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertRedirect(route('admin.employees.edit', $employee))
         ->assertSessionHasErrors('email');

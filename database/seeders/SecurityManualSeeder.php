@@ -63,6 +63,30 @@ MD,
 MD,
             ],
             [
+                'title' => 'Physical access checklist',
+                'version' => '1.0',
+                'role_scope' => 'all',
+                'summary' => 'Office, laptop, and server controls that sit outside the application.',
+                'content' => <<<'MD'
+## Server
+- Forge access is limited to named people, with its own two-factor sign-in.
+- Use SSH keys. Do not share a server password.
+- Leave automatic operating-system security updates enabled.
+
+## Workstations
+- Encrypt the disk and lock the screen when you step away.
+- Do not share a Windows or Mac login for anyone who opens quotes, bids, or drawings.
+
+## Office
+- Sign visitors in and stay with them.
+- Put printed bids and drawings away when the room is empty.
+
+## Backups and disposal
+- Database and file backups stay encrypted, with access limited to the same people who can open Forge.
+- Wipe a laptop before it leaves, and shred printed federal contract information.
+MD,
+            ],
+            [
                 'title' => 'Shop and warehouse handoff',
                 'version' => '1.0',
                 'role_scope' => 'shop_warehouse',

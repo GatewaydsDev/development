@@ -25,6 +25,7 @@ export default function Edit({
         emailMasked: string | null;
         emailAvailable: boolean;
         phoneVerified: boolean;
+        required?: boolean;
     };
 }>) {
     return (

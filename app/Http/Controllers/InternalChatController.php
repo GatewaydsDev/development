@@ -3,14 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\InternalChatGroup;
-use App\Policies\InternalMessageAttachmentPolicy;
-use App\Services\UserActivityLogger;
 use App\Models\InternalMessage;
 use App\Models\InternalMessageAttachment;
 use App\Models\InternalMessageReaction;
 use App\Models\InternalMessageRead;
 use App\Models\User;
-use App\Models\UserLevel;
+use App\Policies\InternalMessageAttachmentPolicy;
+use App\Services\UserActivityLogger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -98,7 +97,7 @@ class InternalChatController extends Controller
             'body' => ['nullable', 'string', 'max:4000'],
             'reply_to_message_id' => ['nullable', 'integer'],
             'files' => ['nullable', 'array', 'max:5'],
-            'files.*' => ['file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf,txt,csv,doc,docx,xls,xlsx'],
+            'files.*' => ['file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf,txt,csv,doc,docx,xls,xlsx', 'mimetypes:image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,text/csv,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
         ]);
         $group = ! empty($validated['group_id']) ? $this->group($user, (int) $validated['group_id']) : null;
         $recipient = $group ? null : $this->peer($user, (int) $validated['recipient_id']);

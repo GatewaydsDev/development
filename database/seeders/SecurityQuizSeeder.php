@@ -220,6 +220,30 @@ class SecurityQuizSeeder extends Seeder
                 ],
             ],
             [
+                'code' => 'access-sign-in-codes',
+                'topic' => 'access',
+                'prompt' => 'A Super Admin or Administrator wants to turn off sign-in codes because the extra step slows them down.',
+                'explanation' => 'Super Admin and Administrator accounts keep sign-in codes on. They turn the codes on before using the rest of the workspace, and they do not turn them off.',
+                'choices' => [
+                    ['code' => 'off', 'label' => 'Turn the codes off and keep working.', 'correct' => false],
+                    ['code' => 'share', 'label' => 'Share one code with the team so anyone can approve a sign-in.', 'correct' => false],
+                    ['code' => 'keep', 'label' => 'Keep the codes on. Super Admin and Administrator accounts use them before the rest of the workspace, and the codes stay on.', 'correct' => true],
+                    ['code' => 'borrow', 'label' => 'Use a coworker’s signed-in computer so the codes are not needed.', 'correct' => false],
+                ],
+            ],
+            [
+                'code' => 'access-idle',
+                'topic' => 'access',
+                'prompt' => 'You leave the workspace open on a laptop during a meeting. The tab stays open, and the page still checks for new mail in the background.',
+                'explanation' => 'The workspace signs you out after a period of inactivity. A quiet tab and background checks do not keep the session alive. When you come back, sign in again.',
+                'choices' => [
+                    ['code' => 'open', 'label' => 'Leave it open. The background checks keep you signed in.', 'correct' => false],
+                    ['code' => 'watch', 'label' => 'Ask someone nearby to watch the screen and stay signed in.', 'correct' => false],
+                    ['code' => 'return', 'label' => 'Let the session end. When you return, sign in again. A quiet tab does not keep the session alive.', 'correct' => true],
+                    ['code' => 'link', 'label' => 'Send yourself a session link so you can reopen it from your phone without signing in.', 'correct' => false],
+                ],
+            ],
+            [
                 'code' => 'access-report',
                 'topic' => 'access',
                 'prompt' => 'You notice a sign-in alert from a city you are not in, or a new mail-forwarding rule you did not create.',

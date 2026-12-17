@@ -155,6 +155,7 @@ class ProfileController extends Controller
                 'emailMasked' => null,
                 'emailAvailable' => false,
                 'phoneVerified' => false,
+                'required' => false,
             ];
         }
 
@@ -167,6 +168,7 @@ class ProfileController extends Controller
             'emailMasked' => $user->email_verified_at ? PhoneNumber::maskEmail($user->email) : null,
             'emailAvailable' => collect($channels)->contains('id', 'email'),
             'phoneVerified' => $user->phone_verified_at !== null,
+            'required' => $twoFactor->enrollmentRequired($user),
         ];
     }
 }

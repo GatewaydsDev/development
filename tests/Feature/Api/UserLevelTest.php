@@ -99,8 +99,8 @@ test('the employee api creates an employee or foreman login', function () {
             'employment_status' => Employee::STATUS_ACTIVE,
             'account' => [
                 'role' => 'employee',
-                'password' => 'password',
-                'password_confirmation' => 'password',
+                'password' => 'Gateway-Pass1!',
+                'password_confirmation' => 'Gateway-Pass1!',
             ],
         ])
         ->assertCreated()

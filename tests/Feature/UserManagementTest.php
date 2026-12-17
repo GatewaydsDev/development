@@ -1,7 +1,9 @@
 <?php
 
 use App\Models\User;
+use App\Models\UserEmail;
 use App\Models\UserLevel;
+use App\Models\UserPhone;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function userWithLevel(string $levelName): User
@@ -45,8 +47,8 @@ test('super admins can create users', function () {
             'name' => 'New Gateway Admin',
             'email' => 'new-admin@example.com',
             'level_id' => $adminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertRedirect(route('admin.users.index', absolute: false));
 
@@ -150,7 +152,6 @@ test('granted user permissions open the user pages and denied permissions keep t
         ->assertForbidden();
 });
 
-
 test('a super admin can save a user through the spoofed form post', function () {
     $superAdmin = userWithLevel(UserLevel::SUPER_ADMIN);
     $target = userWithLevel(UserLevel::ADMIN);
@@ -177,13 +178,13 @@ test('a super admin archives a user and the archive cascades', function () {
 
     expect(User::find($target->id))->toBeNull()
         ->and(User::withTrashed()->find($target->id))->not->toBeNull()
-        ->and(\App\Models\UserEmail::where('user_id', $target->id)->count())->toBe(0)
-        ->and(\App\Models\UserEmail::withTrashed()->where('user_id', $target->id)->count())->toBe(1)
-        ->and(\App\Models\UserPhone::where('user_id', $target->id)->count())->toBe(0);
+        ->and(UserEmail::where('user_id', $target->id)->count())->toBe(0)
+        ->and(UserEmail::withTrashed()->where('user_id', $target->id)->count())->toBe(1)
+        ->and(UserPhone::where('user_id', $target->id)->count())->toBe(0);
 
     User::withTrashed()->find($target->id)->restore();
 
-    expect(\App\Models\UserEmail::where('user_id', $target->id)->count())->toBe(1);
+    expect(UserEmail::where('user_id', $target->id)->count())->toBe(1);
 });
 
 test('only super admins can archive and never themselves or other super admins', function () {

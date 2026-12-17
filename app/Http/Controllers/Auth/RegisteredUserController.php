@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\Auth;
 
-use Closure;
 use App\Http\Controllers\Controller;
 use App\Models\RegistrationRequest;
 use App\Models\User;
 use App\Support\RegistrationApproval;
 use App\Support\RobotChallenge;
 use App\Support\Turnstile;
+use Closure;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -135,7 +135,7 @@ class RegisteredUserController extends Controller
             'password' => [
                 'required',
                 'confirmed',
-                Rules\Password::min(8)->mixedCase()->numbers()->symbols(),
+                Rules\Password::defaults(),
                 function (string $attribute, mixed $value, Closure $fail) use ($registration): void {
                     $local = strtolower(strstr($registration->email, '@', true) ?: '');
 

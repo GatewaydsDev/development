@@ -149,8 +149,8 @@ export default function Defaults({
                     </div>
                     <InputError message={errors.password} />
                     <p className="text-xs text-muted-foreground">
-                        Leave empty to have no default. It must meet the normal
-                        password rules.
+                        Leave empty to have no default. Use at least 12 characters
+                        with uppercase, lowercase, a number, and a symbol.
                     </p>
                 </Section>
 

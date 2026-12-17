@@ -271,6 +271,8 @@ export default function DailySecurityQuiz() {
             defaultValue: result?.explanation ?? '',
         });
 
+        const answering = !showSummary && !result?.released;
+
         return createPortal(
             <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-6">
                 <QuizFireworks burst={burst} />
@@ -283,27 +285,30 @@ export default function DailySecurityQuiz() {
                     onKeyDown={onKeyDown}
                     className="relative z-20 flex max-h-[100dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-border bg-card text-card-foreground shadow-sm outline-none sm:max-h-[min(100dvh-2rem,44rem)] sm:rounded-2xl"
                 >
-                    <div className="shrink-0 px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-8 sm:pt-8">
-                    <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">{t('eyebrow')}</p>
-                    <h2 id={titleId} className="mt-2 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-                        {t('title')}
-                    </h2>
-                    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                        <span>{t('progress', { current: position, total: questions.length })}</span>
-                        <TopicBadge topic={current.topic} label={t(`topics.${current.topic}`, { defaultValue: current.topic })} />
-                    </div>
-                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                        <div
-                            className="h-full rounded-full bg-emerald-600"
-                            style={{ width: `${(position / Math.max(questions.length, 1)) * 100}%` }}
-                        />
-                    </div>
+                    <div className="shrink-0 border-b border-border bg-card px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 sm:px-8 sm:pt-6">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                            <p className="font-medium text-emerald-700 dark:text-emerald-300">{t('eyebrow')}</p>
+                            <span>{t('progress', { current: position, total: questions.length })}</span>
+                            <TopicBadge topic={current.topic} label={t(`topics.${current.topic}`, { defaultValue: current.topic })} />
+                        </div>
+                        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                            <div
+                                className="h-full rounded-full bg-emerald-600"
+                                style={{ width: `${(position / Math.max(questions.length, 1)) * 100}%` }}
+                            />
+                        </div>
+                        {answering ? (
+                            <h2 id={titleId} className="mt-4 rounded-xl bg-muted px-4 py-3 text-xl font-semibold leading-snug tracking-tight text-foreground sm:text-2xl">
+                                {prompt}
+                            </h2>
+                        ) : (
+                            <h2 id={titleId} className="mt-4 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                                {t('title')}
+                            </h2>
+                        )}
                     </div>
 
                     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-8">
-                    {!showSummary && !result?.released && quiz.mastery ? (
-                        <GoalSection mastery={quiz.mastery} />
-                    ) : null}
                     {result?.released ? (
                         <div className="mt-6">
                             <h3 className="text-lg font-semibold">{t('releasedTitle')}</h3>
@@ -316,14 +321,12 @@ export default function DailySecurityQuiz() {
                         <ResultSummary result={result} onContinue={advance} onAgain={runAgain} canRunAgain={Boolean(quiz.allowReplay)} />
                     ) : (
                         <form
-                            className="mt-1"
                             onSubmit={(event: FormEvent) => {
                                 event.preventDefault();
                                 void submit(current.choices[selected]);
                             }}
                         >
-                            <p className="text-base leading-7 text-foreground">{prompt}</p>
-                            <fieldset className="mt-4" disabled={saving || Boolean(result)}>
+                            <fieldset disabled={saving || Boolean(result)}>
                                 <legend className="sr-only">{t('choicesLabel')}</legend>
                                 <div className="grid gap-2">
                                     {current.choices.map((choice, index) => {
@@ -394,6 +397,11 @@ export default function DailySecurityQuiz() {
                             ) : null}
 
                             {saving ? <p className="mt-3 text-sm text-muted-foreground">{t('saving')}</p> : null}
+                            {!result && quiz.mastery ? (
+                                <div className="mt-6">
+                                    <GoalSection mastery={quiz.mastery} />
+                                </div>
+                            ) : null}
                         </form>
                     )}
                     </div>

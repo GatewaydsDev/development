@@ -70,7 +70,7 @@ function passwordChecks(password: string, email = '') {
     const local = email.split('@')[0]?.toLowerCase() ?? '';
 
     return [
-        { label: 'At least 8 characters', ok: password.length >= 8 },
+        { label: 'At least 12 characters', ok: password.length >= 12 },
         { label: 'An uppercase and a lowercase letter', ok: /[a-z]/.test(password) && /[A-Z]/.test(password) },
         { label: 'At least one number', ok: /\d/.test(password) },
         { label: 'At least one symbol (!@#$…)', ok: /[^A-Za-z0-9]/.test(password) },

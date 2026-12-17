@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Database\PostgresConnection;
+use App\Listeners\LogOutgoingMail;
 use App\Models\Bid;
 use App\Models\Company;
 use App\Models\Contractor;
@@ -27,8 +29,6 @@ use App\Observers\EmployeeObserver;
 use App\Observers\ProjectObserver;
 use App\Observers\QuotationObserver;
 use App\Observers\SkillObserver;
-use App\Database\PostgresConnection;
-use App\Listeners\LogOutgoingMail;
 use App\Services\Sms\LogSmsSender;
 use App\Services\Sms\SmsSender;
 use App\Services\Sms\TwilioSmsSender;
@@ -39,12 +39,12 @@ use App\Support\LoginDevice;
 use App\Support\ProductionHttps;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffOptionCache;
-use Illuminate\Database\Connection;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
-use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -52,6 +52,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 use PhpOffice\PhpWord\Settings as WordSettings;
 
 class AppServiceProvider extends ServiceProvider
@@ -86,6 +87,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Password::defaults(fn (): Password => Password::min(12)->mixedCase()->numbers()->symbols());
         WordSettings::setOutputEscapingEnabled(true);
         ProductionHttps::enforce();
         Event::listen(MessageSent::class, LogOutgoingMail::class);

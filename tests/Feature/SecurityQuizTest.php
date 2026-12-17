@@ -51,6 +51,18 @@ function answerDailyQuiz(User $user, bool $correct): void
     }
 }
 
+test('sign-in codes and idle sessions are in the daily quiz', function () {
+    foreach (['access-sign-in-codes', 'access-idle'] as $code) {
+        $question = SecurityQuizQuestion::query()->where('code', $code)->first();
+
+        expect($question)->not->toBeNull()
+            ->and($question->topic)->toBe('access')
+            ->and($question->is_active)->toBeTrue()
+            ->and($question->choices()->where('is_correct', true)->count())->toBe(1)
+            ->and($question->choices()->count())->toBe(4);
+    }
+});
+
 test('guests do not receive the daily security quiz', function () {
     $this->get('/')
         ->assertOk()

@@ -4,8 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\AuthorizesTakeoffs;
 use App\Http\Controllers\Controller;
-use App\Services\UserActivityLogger;
 use App\Models\OpeningCategory;
+use App\Models\SupplierQuotation;
 use App\Models\Takeoff;
 use App\Models\TakeoffAssemblyTemplate;
 use App\Models\TakeoffCost;
@@ -16,23 +16,23 @@ use App\Models\TakeoffMarker;
 use App\Models\TakeoffMarkup;
 use App\Models\TakeoffOpening;
 use App\Models\TakeoffOpeningInclusion;
-use App\Models\TakeoffReference;
 use App\Models\TakeoffOpeningType;
+use App\Models\TakeoffReference;
 use App\Models\TakeoffSection;
-use App\Models\SupplierQuotation;
 use App\Models\TakeoffSupplierQuote;
 use App\Models\TakeoffSupplierQuoteItem;
 use App\Models\User;
-use App\Support\ProjectControlTakeoff;
+use App\Services\UserActivityLogger;
 use App\Support\NdaAccess;
+use App\Support\ProjectControlTakeoff;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffGrouping;
 use App\Support\TakeoffMoney;
-use App\Support\TakeoffPricing;
 use App\Support\TakeoffNamer;
 use App\Support\TakeoffPdfScope;
-use App\Support\TakeoffSpecFields;
+use App\Support\TakeoffPricing;
 use App\Support\TakeoffScopeImporter;
+use App\Support\TakeoffSpecFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -58,7 +58,7 @@ class TakeoffWorkspaceController extends Controller
         $user = $this->ensureEditable($request, $takeoff);
         TakeoffPdfScope::assertUploaded($request->file('file'));
         $data = $request->validate([
-            'file' => ['required', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            'file' => ['required', 'file', 'mimes:pdf', 'mimetypes:application/pdf', 'max:'.config('takeoffs.max_kilobytes')],
             'document_type' => ['required', Rule::in(config('takeoffs.document_types'))],
             'revision_label' => ['nullable', 'string', 'max:100'],
             'sheet_number' => ['nullable', 'string', 'max:50'],
@@ -2465,7 +2465,7 @@ class TakeoffWorkspaceController extends Controller
             'included_scope' => ['nullable', 'string', 'max:5000'],
             'exclusions' => ['nullable', 'string', 'max:5000'],
             'pricing_notes' => ['nullable', 'string', 'max:5000'],
-            'file' => ['nullable', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            'file' => ['nullable', 'file', 'mimes:pdf', 'mimetypes:application/pdf', 'max:'.config('takeoffs.max_kilobytes')],
         ]);
 
         if (! empty($data['opening_id'])) {

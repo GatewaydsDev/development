@@ -99,7 +99,7 @@ Put this after `php artisan migrate --force` in the Forge deploy script. `securi
 php artisan security:audit
 ```
 
-The same check also runs weekly from the application scheduler. The scheduler must be running in Forge (**Scheduler** on the site, or `schedule:run` every minute).
+The command also runs `npm audit` and writes that result to the same logs. It still exits 0 so a known advisory does not skip later deploy steps. The same check also runs weekly from the application scheduler. A daily task deletes leftover temporary files that are older than a day. The scheduler must be running in Forge (**Scheduler** on the site, or `schedule:run` every minute).
 
 To fail a manual check when advisories exist, run:
 

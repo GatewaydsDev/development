@@ -7,6 +7,7 @@ use App\Mail\TwoFactorCodeMail;
 use App\Models\TwoFactorChallenge;
 use App\Models\User;
 use App\Models\UserActivity;
+use App\Models\UserLevel;
 use App\Services\Sms\SmsSender;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\Cache;
@@ -38,6 +39,20 @@ class TwoFactorAuthentication
             && $this->channels($user) !== [];
     }
 
+    public function enrollmentRequired(User $user): bool
+    {
+        if (! config('auth.privileged_two_factor') || ! $this->ready()) {
+            return false;
+        }
+
+        return $user->isSuperAdmin() || $user->hasUserLevel(UserLevel::ADMINISTRATOR);
+    }
+
+    public function mustEnroll(User $user): bool
+    {
+        return $this->enrollmentRequired($user) && ! $user->two_factor_enabled;
+    }
+
     /**
      * @return list<array{id: string, label: string, masked: string}>
      */
@@ -53,7 +68,7 @@ class TwoFactorAuthentication
             ];
         }
 
-        if ($user->email_verified_at !== null && filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
+        if (($user->email_verified_at !== null || $this->enrollmentRequired($user)) && filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
             $channels[] = [
                 'id' => 'email',
                 'label' => 'Email',
@@ -281,6 +296,12 @@ class TwoFactorAuthentication
     public function save(User $user, bool $enabled, ?string $channel): void
     {
         if (! $enabled) {
+            if ($this->enrollmentRequired($user)) {
+                throw ValidationException::withMessages([
+                    'enabled' => 'Super Admin and Administrator accounts keep sign-in codes on.',
+                ]);
+            }
+
             $user->forceFill([
                 'two_factor_enabled' => false,
                 'two_factor_channel' => null,

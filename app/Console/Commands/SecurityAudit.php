@@ -10,7 +10,7 @@ class SecurityAudit extends Command
 {
     protected $signature = 'security:audit {--binary=}';
 
-    protected $description = 'Run composer audit and record the result without stopping a deploy';
+    protected $description = 'Run composer and npm audits and record the result without stopping a deploy';
 
     public function handle(): int
     {
@@ -34,17 +34,60 @@ class SecurityAudit extends Command
         if ($process->isSuccessful()) {
             Log::info('composer audit completed.', ['output' => $output]);
             $this->info($output === '' ? 'composer audit found no advisories.' : $output);
-
-            return self::SUCCESS;
+        } else {
+            Log::warning('composer audit reported advisories.', [
+                'exit' => $process->getExitCode(),
+                'output' => $output,
+            ]);
+            $this->warn($output === '' ? 'composer audit reported advisories.' : $output);
         }
 
-        Log::warning('composer audit reported advisories.', [
+        $this->auditNpm();
+
+        return self::SUCCESS;
+    }
+
+    private function auditNpm(): void
+    {
+        $npm = $this->executable('npm');
+
+        if ($npm === null) {
+            Log::warning('npm audit was skipped because the npm binary was not found.');
+            $this->warn('npm was not found. Audit skipped.');
+
+            return;
+        }
+
+        $process = new Process([$npm, 'audit', '--json'], base_path());
+        $process->setTimeout(120);
+        $process->run();
+        $output = trim($process->getOutput()."\n".$process->getErrorOutput());
+
+        if ($process->isSuccessful()) {
+            Log::info('npm audit completed.', ['output' => $output]);
+            $this->info('npm audit found no advisories.');
+
+            return;
+        }
+
+        Log::warning('npm audit reported advisories.', [
             'exit' => $process->getExitCode(),
             'output' => $output,
         ]);
-        $this->warn($output === '' ? 'composer audit reported advisories.' : $output);
+        $this->warn('npm audit reported advisories.');
+    }
 
-        return self::SUCCESS;
+    private function executable(string $name): ?string
+    {
+        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $directory) {
+            $path = $directory.DIRECTORY_SEPARATOR.$name;
+
+            if (is_executable($path)) {
+                return $path;
+            }
+        }
+
+        return null;
     }
 
     private function composerBinary(): ?string
@@ -55,17 +98,6 @@ class SecurityAudit extends Command
             return is_executable($binary) ? $binary : null;
         }
 
-        $found = null;
-
-        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $directory) {
-            $path = $directory.DIRECTORY_SEPARATOR.'composer';
-
-            if (is_executable($path)) {
-                $found = $path;
-                break;
-            }
-        }
-
-        return $found;
+        return $this->executable('composer');
     }
 }

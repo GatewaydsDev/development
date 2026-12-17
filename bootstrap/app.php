@@ -4,8 +4,11 @@ require_once __DIR__.'/../scripts/patch-php85-mysql-ssl.php';
 
 patchPhp85MysqlSslCa(dirname(__DIR__));
 
+use App\Http\Middleware\AuthorizeDatabaseManager;
+use App\Http\Middleware\ExpireIdleSession;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\LogAccessDenied;
 use App\Http\Middleware\LogUserPageAccess;
 use App\Http\Middleware\PreventBackHistory;
 use App\Http\Middleware\RecoverMissingDatabase;
@@ -32,6 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withSchedule(function (Schedule $schedule): void {
         $schedule->command('user-activities:archive')->daily();
         $schedule->command('security:audit')->weekly()->withoutOverlapping();
+        $schedule->command('security:prune-temporary-files')->daily()->withoutOverlapping();
         $schedule->command('mail:deliver-notifications')->everyMinute()->withoutOverlapping();
         $schedule->command('project-control:deliver-reminders')->everyMinute()->withoutOverlapping();
         $schedule->command('contact-directory:deliver-follow-up-reminders')->everyMinute()->withoutOverlapping();
@@ -65,6 +69,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(append: [
             SecurityHeaders::class,
+            ExpireIdleSession::class,
+            LogAccessDenied::class,
             LogUserPageAccess::class,
             TrackPresence::class,
             HandleInertiaRequests::class,
@@ -77,13 +83,14 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->api(append: [
             SecurityHeaders::class,
+            LogAccessDenied::class,
             TrackPresence::class,
             'throttle:api',
         ]);
 
         $middleware->alias([
             'prevent-back-history' => PreventBackHistory::class,
-            'database-manager' => \App\Http\Middleware\AuthorizeDatabaseManager::class,
+            'database-manager' => AuthorizeDatabaseManager::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

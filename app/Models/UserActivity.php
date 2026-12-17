@@ -25,6 +25,8 @@ class UserActivity extends Model
 
     public const TYPE_FILE_ACCESS = 'file_access';
 
+    public const TYPE_ACCESS_DENIED = 'access_denied';
+
     /**
      * The retention job sets this while it copies old rows into the archive.
      */

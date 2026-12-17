@@ -123,8 +123,8 @@ test('mobile users can register with an access code and receive a token', functi
         'access_code' => 'FCKGWRHQQ5',
         'name' => 'Mobile User',
         'email' => 'mobile@example.com',
-        'password' => 'password',
-        'password_confirmation' => 'password',
+        'password' => 'Gateway-Pass1!',
+        'password_confirmation' => 'Gateway-Pass1!',
         'device_name' => 'Android',
     ]);
 
@@ -144,13 +144,28 @@ test('mobile users can register with an access code and receive a token', functi
         ->assertJsonPath('user.email', 'mobile@example.com');
 });
 
+test('mobile registration cannot create a privileged account', function () {
+    $this->postJson('/api/auth/register', [
+        'access_code' => 'FCKGWRHQQ1',
+        'name' => 'Mobile Admin',
+        'email' => 'mobile-admin@example.com',
+        'password' => 'Gateway-Pass1!',
+        'password_confirmation' => 'Gateway-Pass1!',
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('access_code');
+
+    $this->assertDatabaseMissing('users', [
+        'email' => 'mobile-admin@example.com',
+    ]);
+});
+
 test('mobile registration requires a valid access code', function () {
     $this->postJson('/api/auth/register', [
         'access_code' => 'FCKGWRHQQ9',
         'name' => 'Mobile User',
         'email' => 'mobile@example.com',
-        'password' => 'password',
-        'password_confirmation' => 'password',
+        'password' => 'Gateway-Pass1!',
+        'password_confirmation' => 'Gateway-Pass1!',
     ])->assertUnprocessable()
         ->assertJsonValidationErrors('access_code');
 
@@ -419,16 +434,16 @@ test('mobile users can reset a password with the emailed token', function () {
     $this->postJson('/api/auth/reset-password', [
         'email' => $user->email,
         'token' => $token,
-        'password' => 'new-password',
-        'password_confirmation' => 'new-password',
+        'password' => 'Gateway-Pass1!',
+        'password_confirmation' => 'Gateway-Pass1!',
     ])->assertOk();
 
-    expect(Hash::check('new-password', $user->refresh()->password))->toBeTrue()
+    expect(Hash::check('Gateway-Pass1!', $user->refresh()->password))->toBeTrue()
         ->and($user->tokens()->count())->toBe(0);
 
     $this->postJson('/api/auth/login', [
         'email' => $user->email,
-        'password' => 'new-password',
+        'password' => 'Gateway-Pass1!',
     ])->assertOk();
 });
 
@@ -440,11 +455,11 @@ test('mobile users can change their password while signed in', function () {
     $this->withToken($token)
         ->putJson('/api/auth/password', [
             'current_password' => 'password',
-            'password' => 'changed-password',
-            'password_confirmation' => 'changed-password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
         ])->assertOk();
 
-    expect(Hash::check('changed-password', $user->refresh()->password))->toBeTrue()
+    expect(Hash::check('Gateway-Pass1!', $user->refresh()->password))->toBeTrue()
         ->and($user->tokens()->count())->toBe(1);
 
     $this->withToken($token)
