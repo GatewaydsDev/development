@@ -822,6 +822,60 @@ test('inbox status filters use graph and stay bound to their pagination cursor',
         ->assertInertia(fn (Assert $page) => $page->where('status', 'all'));
 });
 
+test('unread mail stays open when microsoft rejects the unread filter', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 1]);
+        }
+
+        if (str_contains($request->url(), 'isRead+eq+false') || str_contains($request->url(), 'isRead%20eq%20false') || str_contains($request->url(), 'isRead eq false')) {
+            return Http::response(['error' => ['code' => 'ErrorInvalidUrl', 'message' => 'The restriction or sort order is too complex for this operation.']], 400);
+        }
+
+        return Http::response(['value' => [
+            [
+                'id' => 'msg-unread',
+                'subject' => 'Needs a reply',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Please review the drawing',
+                'receivedDateTime' => '2026-12-17T15:00:00Z',
+                'isRead' => false,
+            ],
+            [
+                'id' => 'msg-read',
+                'subject' => 'Already read',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'This one was opened',
+                'receivedDateTime' => '2026-12-16T15:00:00Z',
+                'isRead' => true,
+            ],
+        ]]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['status' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('status', 'unread')
+            ->where('graphError', null)
+            ->has('messages', 1)
+            ->where('messages.0.subject', 'Needs a reply')
+            ->where('messages.0.is_read', false)
+        );
+});
+
 test('mailbox search looks through the subject and the message text', function () {
     $user = mailboxUser();
     $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('ricardo@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=search-page-2';

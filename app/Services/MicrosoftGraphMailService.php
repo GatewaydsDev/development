@@ -304,10 +304,27 @@ class MicrosoftGraphMailService
             return ['messages' => [], 'nextLink' => null];
         }
 
+        $filtering = $this->filtersReadState($folder, $status, $query);
         $url = $nextUrl ?? $this->folderUrl($mailbox, $folder, $status, $query);
 
         if ($nextUrl !== null) {
             app(MicrosoftGraphPageCursor::class)->assertLink($nextUrl, $mailbox, $folder);
+        }
+
+        if ($filtering && ($nextUrl === null || ! $this->urlFiltersReadState($nextUrl))) {
+            if ($nextUrl === null) {
+                $response = $this->graph('GET', $url, null, false);
+
+                if ($response->failed()) {
+                    if (! $this->readFilterRejected($response)) {
+                        throw new MicrosoftGraphException($this->failureMessage($response, false));
+                    }
+                } elseif (! $this->pageIgnoredReadFilter($response, $status)) {
+                    return $this->pageMessages($response, $folder);
+                }
+            }
+
+            return $this->listByReadState($mailbox, $folder, $status, $nextUrl ?? $this->folderUrl($mailbox, $folder));
         }
 
         $response = $this->graph('GET', $url, null, false);
@@ -316,12 +333,78 @@ class MicrosoftGraphMailService
             throw new MicrosoftGraphException($this->failureMessage($response, false));
         }
 
+        return $this->pageMessages($response, $folder);
+    }
+
+    /**
+     * @return array{messages: list<array<string, mixed>>, nextLink: ?string}
+     */
+    private function pageMessages(Response $response, string $folder): array
+    {
         $payload = $response->json();
         $next = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+
+        return [
+            'messages' => $this->visibleMessages($response->json('value') ?? [], $folder),
+            'nextLink' => is_string($next) && $next !== '' ? $next : null,
+        ];
+    }
+
+    /**
+     * Microsoft 365 rejects isRead filters on large mailboxes. Walk the inbox
+     * and keep the matching messages so they can still be opened.
+     *
+     * @return array{messages: list<array<string, mixed>>, nextLink: ?string}
+     */
+    private function listByReadState(string $mailbox, string $folder, string $status, string $url): array
+    {
+        $wantRead = $status === 'read';
+        $messages = [];
+        $pages = 0;
+        $next = null;
+
+        while ($url !== '' && count($messages) < 25 && $pages < 40) {
+            $pages++;
+            app(MicrosoftGraphPageCursor::class)->assertLink($url, $mailbox, $folder);
+            $response = $this->graph('GET', $url, null, false);
+
+            if ($response->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($response, false));
+            }
+
+            foreach ($this->visibleMessages($response->json('value') ?? [], $folder, $wantRead) as $message) {
+                $messages[] = $message;
+            }
+
+            $payload = $response->json();
+            $candidate = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+            $next = is_string($candidate) && $candidate !== '' && $candidate !== $url ? $candidate : null;
+            $url = $next ?? '';
+        }
+
+        return [
+            'messages' => $messages,
+            'nextLink' => $pages >= 40 || count($messages) >= 25 ? $next : null,
+        ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function visibleMessages(mixed $items, string $folder, ?bool $wantRead = null): array
+    {
+        if (! is_array($items)) {
+            return [];
+        }
+
         $messages = [];
 
-        foreach ($response->json('value') ?? [] as $item) {
+        foreach ($items as $item) {
             if (! is_array($item)) {
+                continue;
+            }
+
+            if ($wantRead !== null && (($item['isRead'] ?? false) === true) !== $wantRead) {
                 continue;
             }
 
@@ -334,10 +417,43 @@ class MicrosoftGraphMailService
             $messages[] = $summary;
         }
 
-        return [
-            'messages' => $messages,
-            'nextLink' => is_string($next) && $next !== '' ? $next : null,
-        ];
+        return $messages;
+    }
+
+    private function filtersReadState(string $folder, string $status, string $query): bool
+    {
+        return $folder === 'inbox' && trim($query) === '' && in_array($status, ['read', 'unread'], true);
+    }
+
+    private function readFilterRejected(Response $response): bool
+    {
+        return $response->status() === 400;
+    }
+
+    private function pageIgnoredReadFilter(Response $response, string $status): bool
+    {
+        $wantRead = $status === 'read';
+
+        foreach ($response->json('value') ?? [] as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            if ((($item['isRead'] ?? false) === true) !== $wantRead) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function urlFiltersReadState(string $url): bool
+    {
+        $query = [];
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $filter = strtolower((string) ($query['$filter'] ?? ''));
+
+        return str_contains($filter, 'isread');
     }
 
     public function unreadInboxCount(string $mailbox): int
@@ -1681,7 +1797,8 @@ class MicrosoftGraphMailService
             $parameters['$orderby'] = $order;
 
             if ($folder === 'inbox' && in_array($status, ['read', 'unread'], true)) {
-                $parameters['$filter'] = 'receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq '.($status === 'read' ? 'true' : 'false');
+                unset($parameters['$orderby']);
+                $parameters['$filter'] = 'isRead eq '.($status === 'read' ? 'true' : 'false');
             }
         }
 
