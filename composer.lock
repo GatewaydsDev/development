@@ -768,7 +768,7 @@
                 "shasum": ""
             },
             "require": {
-                "php": "^8.2|^8.3|^8.4|^8.5"
+                "php": "^8.2|^8.3|^8.4|^8.5|^8.6"
             },
             "replace": {
                 "mtdowling/cron-expression": "^1.0"

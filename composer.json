@@ -52,6 +52,7 @@
     "scripts": {
         "post-autoload-dump": [
             "@php scripts/patch-php85-mysql-ssl.php",
+            "@php scripts/patch-php86-session-handlers.php",
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
         ],
