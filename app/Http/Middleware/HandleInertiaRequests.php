@@ -83,6 +83,7 @@ class HandleInertiaRequests extends Middleware
                 'flash' => [
                     'success' => $request->session()->get('success'),
                     'error' => $request->session()->get('error'),
+                    'importReport' => $request->session()->get('import_report'),
                 ],
             ];
         }
@@ -97,6 +98,7 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
+                'importReport' => $request->session()->get('import_report'),
                 'counted_opening_id' => $request->session()->get('counted_opening_id'),
                 'supplier_quote_id' => $request->session()->get('supplier_quote_id'),
                 'created_openings' => $request->session()->get('created_openings'),

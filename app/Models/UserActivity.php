@@ -27,6 +27,8 @@ class UserActivity extends Model
 
     public const TYPE_ACCESS_DENIED = 'access_denied';
 
+    public const TYPE_SMS = 'sms';
+
     /**
      * The retention job sets this while it copies old rows into the archive.
      */

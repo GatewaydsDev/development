@@ -93,7 +93,6 @@ use App\Http\Controllers\TwoFactorSettingsController;
 use App\Http\Controllers\WebAuthn\WebAuthnRegisterController;
 use App\Models\Company;
 use App\Models\User;
-use App\Services\TwilioSmsService;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -1647,11 +1646,5 @@ Route::middleware(['auth', 'prevent-back-history', 'can:manage-user-levels'])
         Route::patch('/user-levels/{level}', [UserLevelController::class, 'update'])->name('user-levels.update');
         Route::delete('/user-levels/{level}', [UserLevelController::class, 'destroy'])->name('user-levels.destroy');
     });
-
-Route::get('/send-sms', function (TwilioSmsService $sms) {
-    $sms->send('+19736995232', 'Test SMS from Laravel 🚀');
-
-    return 'SMS sent (check your phone)';
-});
 
 require __DIR__.'/auth.php';

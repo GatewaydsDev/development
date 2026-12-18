@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Models\UserActivity;
+use App\Support\PhoneNumber;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -95,6 +96,28 @@ class UserActivityLogger
                 'record_id' => $recordId,
             ], fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []),
             pageName: 'Email',
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     */
+    public function logSms(?User $user, string $action, string $description, array $metadata = []): ?UserActivity
+    {
+        unset($metadata['to'], $metadata['from'], $metadata['phone'], $metadata['body'], $metadata['message']);
+
+        if (isset($metadata['phone_mask'])) {
+            $metadata['phone_mask'] = PhoneNumber::mask((string) $metadata['phone_mask']);
+        }
+
+        return $this->write(
+            user: $user,
+            eventType: UserActivity::TYPE_SMS,
+            action: $action,
+            description: $description,
+            request: request(),
+            metadata: $metadata,
+            pageName: 'SMS',
         );
     }
 

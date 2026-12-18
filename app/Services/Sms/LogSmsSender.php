@@ -3,6 +3,7 @@
 namespace App\Services\Sms;
 
 use App\Exceptions\TwoFactorDeliveryException;
+use App\Models\SmsSuppression;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\Log;
 
@@ -10,6 +11,10 @@ class LogSmsSender implements SmsSender
 {
     public function send(string $to, string $message): void
     {
+        if (SmsSuppression::blocked($to)) {
+            throw new TwoFactorDeliveryException('This number has opted out of text messages. Use email.');
+        }
+
         if (app()->environment('local')) {
             Log::info('Local SMS was kept in the log because Twilio is not configured.', [
                 'to' => PhoneNumber::mask($to),

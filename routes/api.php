@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\PresenceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BidController;
 use App\Http\Controllers\Api\ClientPortalController;
+use App\Http\Controllers\Api\DailyOshaMeetingController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\EmployeeAttendanceController;
 use App\Http\Controllers\Api\EmployeeController;
@@ -14,17 +15,17 @@ use App\Http\Controllers\Api\ForemanFieldController;
 use App\Http\Controllers\Api\ForemanJobProgressController;
 use App\Http\Controllers\Api\ForemanScheduleController;
 use App\Http\Controllers\Api\JobProgressOverviewController;
-use App\Http\Controllers\Api\DailyOshaMeetingController;
-use App\Http\Controllers\Api\OshaSectionController;
-use App\Http\Controllers\Api\SecurityManualController as ApiSecurityManualController;
 use App\Http\Controllers\Api\LoginLogController;
+use App\Http\Controllers\Api\OshaSectionController;
 use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\QuotationController;
+use App\Http\Controllers\Api\SecurityManualController as ApiSecurityManualController;
 use App\Http\Controllers\Api\UserAccessController;
 use App\Http\Controllers\Api\UserLevelController;
 use App\Http\Controllers\Api\UserProfileController;
 use App\Http\Controllers\PostmarkWebhookController;
+use App\Http\Controllers\TwilioWebhookController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/status', fn (): array => [
@@ -199,3 +200,6 @@ Route::middleware('auth:sanctum')->prefix('projects')->group(function () {
 Route::post('/webhooks/postmark', [PostmarkWebhookController::class, 'store'])
     ->middleware('throttle:60,1')
     ->name('webhooks.postmark');
+Route::post('/webhooks/twilio', [TwilioWebhookController::class, 'store'])
+    ->middleware('throttle:60,1')
+    ->name('twilio.webhook');

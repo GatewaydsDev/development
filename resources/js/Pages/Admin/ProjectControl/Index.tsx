@@ -1,5 +1,4 @@
 import ActionHint from '@/Components/ActionHint';
-import { ManagementStats } from '@/Components/ManagementIndex';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import {
@@ -14,9 +13,9 @@ import ConvertJobDialog from './Partials/ConvertJobDialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { cn } from '@/lib/utils';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { BellIcon, DownloadIcon, FolderPlusIcon, EditIcon, ExpandIcon, EyeIcon, PlusIcon, SearchIcon, UploadIcon } from 'lucide-react';
+import { BellIcon, DownloadIcon, FolderPlusIcon, EditIcon, ExpandIcon, EyeIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from 'lucide-react';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { displayReminderWhen, reminderHow, reminderLabel, ReminderStatus, type ScheduledReminder } from './Partials/ReminderCards';
 import ReminderDialog, { type ReminderJob, type ReminderPerson } from './Partials/ReminderDialog';
 
@@ -41,6 +40,10 @@ type JobRow = {
     next_follow_up_date: string | null;
     next_step: string | null;
     cash_flag: string | null;
+    follow_up_flags: string[];
+    bid_source_urls: string[];
+    next_step_urls: string[];
+    bid_date: string | null;
     material_payment_date: string | null;
     customer_payment_date: string | null;
     counts_in_demonstrated: boolean;
@@ -152,9 +155,171 @@ const statusLabel = (status: string) => {
     return 'Active';
 };
 
+const statusVariant = (status: string): 'destructive' | 'secondary' | 'outline' => {
+    if (status === 'lost') {
+        return 'destructive';
+    }
+
+    if (status === 'on_hold') {
+        return 'secondary';
+    }
+
+    return 'outline';
+};
+
+type ImportTab = {
+    created: number;
+    updated: number;
+    skipped: number;
+};
+
+type ImportReport = {
+    tabs: Record<string, ImportTab>;
+    warnings: string[];
+};
+
+const importTabs = ['Jobs & Bids', 'Bid Versions', 'Lost Bids', 'On Hold Bids'];
+
+function ImportSummary({ report }: { report: ImportReport }) {
+    const [open, setOpen] = useState(false);
+    const warnings = report.warnings ?? [];
+
+    return (
+        <section className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+            <h3 className="font-semibold">Import summary</h3>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                {importTabs.map((name) => {
+                    const tab = report.tabs?.[name] ?? { created: 0, updated: 0, skipped: 0 };
+
+                    return (
+                        <div key={name} className="rounded-md border border-amber-200 bg-background px-3 py-2 text-foreground dark:border-amber-900">
+                            <p className="font-medium">{name}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                                Created {tab.created} · Updated {tab.updated} · Skipped {tab.skipped}
+                            </p>
+                        </div>
+                    );
+                })}
+            </div>
+            {warnings.length > 0 ? (
+                <div className="mt-3">
+                    <button type="button" className="text-sm font-medium underline" onClick={() => setOpen((value) => !value)}>
+                        {open ? 'Hide warnings' : `${warnings.length} warning${warnings.length === 1 ? '' : 's'}`}
+                    </button>
+                    {open ? (
+                        <ul className="mt-2 list-disc space-y-1 pl-5">
+                            {warnings.map((warning) => (
+                                <li key={warning}>{warning}</li>
+                            ))}
+                        </ul>
+                    ) : null}
+                </div>
+            ) : null}
+        </section>
+    );
+}
+
+function SourceLinks({ urls }: { urls: string[] }) {
+    if (urls.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="mt-1 flex flex-col gap-1">
+            {urls.map((url) => (
+                <a key={url} href={url} target="_blank" rel="noreferrer" className="truncate text-xs font-medium text-sky-700 hover:underline dark:text-sky-300">
+                    {url.replace(/^https?:\/\//, '')}
+                </a>
+            ))}
+        </div>
+    );
+}
+
 const headCell =
-    'sticky top-0 z-20 border-b border-emerald-200 bg-emerald-100 px-2 py-2 text-left text-[11px] font-semibold tracking-wide whitespace-nowrap text-emerald-800 uppercase dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200';
-const cell = 'border-b border-border px-2 py-2 align-top';
+    'sticky top-0 z-20 border-b border-border bg-muted px-3 py-2 text-left text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground uppercase';
+const cell = 'border-b border-border px-3 py-2.5 align-top';
+const panel = 'overflow-hidden rounded-lg border border-border bg-card';
+
+function WorkbookPicker({ importing }: { importing: boolean }) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const [fileName, setFileName] = useState('');
+
+    const reset = () => {
+        setFileName('');
+
+        if (inputRef.current) {
+            inputRef.current.value = '';
+        }
+    };
+
+    return (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <input
+                id="project-control-workbook"
+                ref={inputRef}
+                name="workbook"
+                type="file"
+                accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+                required
+                className="sr-only"
+                aria-label="Project control workbook"
+                onChange={(event) => setFileName(event.target.files?.[0]?.name ?? '')}
+            />
+            <Button type="button" variant="outline" className="min-h-9 bg-background" onClick={() => inputRef.current?.click()}>
+                <UploadIcon className="h-4 w-4" />
+                {fileName ? 'Change file' : 'Choose workbook'}
+            </Button>
+            {fileName ? (
+                <>
+                    <span className="max-w-44 truncate text-xs text-foreground" title={fileName}>{fileName}</span>
+                    <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" onClick={reset}>
+                        <XIcon className="h-3.5 w-3.5" />
+                        Reset
+                    </button>
+                    <Button type="submit" size="sm" className="min-h-9" disabled={importing}>
+                        {importing ? 'Importing' : 'Import'}
+                    </Button>
+                </>
+            ) : null}
+        </div>
+    );
+}
+
+function MetricCard({ label, value, note, alert = false }: { label: string; value: string; note?: string; alert?: boolean }) {
+    return (
+        <div className={cn('min-w-0 rounded-lg border px-3 py-3', alert ? 'border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30' : 'border-border bg-card')}>
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums tracking-tight text-foreground">{value}</p>
+            {note ? <p className="mt-1 text-pretty text-xs leading-5 text-muted-foreground" title={note}>{note}</p> : null}
+        </div>
+    );
+}
+
+function EmptyJobs() {
+    return (
+        <div className="flex flex-col items-center px-4 py-12 text-center">
+            <p className="text-base font-medium text-foreground">No jobs in this report.</p>
+            <p className="mt-1 max-w-md text-sm text-muted-foreground">Add a job, or choose a workbook and import it from the toolbar.</p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <Button asChild variant="create" className="min-h-11">
+                    <Link href={route('admin.project-control.create')}>
+                        <PlusIcon className="h-4 w-4" />
+                        Add job
+                    </Link>
+                </Button>
+                <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    onClick={() => document.getElementById('project-control-workbook')?.click()}
+                >
+                    <UploadIcon className="h-4 w-4" />
+                    Choose workbook
+                </Button>
+            </div>
+        </div>
+    );
+}
 
 export default function Index({
     report,
@@ -169,7 +334,9 @@ export default function Index({
     deposits,
     payments,
 }: Props) {
-    const errors = usePage().props.errors as { workbook?: string };
+    const page = usePage();
+    const errors = page.props.errors as { workbook?: string };
+    const importReport = (page.props.flash as { importReport?: ImportReport | null } | undefined)?.importReport ?? null;
     const [importing, setImporting] = useState(false);
     const [search, setSearch] = useState(filters.search);
     const [start, setStart] = useState(filters.start);
@@ -231,50 +398,36 @@ export default function Index({
         <AuthenticatedLayout
             fullWidth
             header={
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="min-w-0">
                         <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
                             Project control
                         </h2>
-                        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-                            Update the job, its current bid, and its openings. Pipeline value uses each active job&apos;s current value. Subset bids and opening prices stay out of that total.
+                        <p className="mt-1 max-w-2xl text-sm leading-5 text-muted-foreground">
+                            Track each job, its current bid, and its openings. Pipeline value uses each active job&apos;s current value.
                         </p>
                     </div>
-                    <div className="grid w-full shrink-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-
-
-                        <Button variant="outline" asChild className="min-h-11 w-full border-sky-300 bg-sky-600 text-white hover:bg-sky-700 hover:text-white sm:w-auto">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 p-1.5">
+                            <Button variant="outline" asChild className="min-h-9 bg-background">
                                 <a href={route('admin.project-control.export', {
-                                search: filters.search || undefined,
-                                start: filters.start || undefined,
-                                end: filters.end || undefined,
-                            })}>
-                                <DownloadIcon className="h-4 w-4" />
-                                Export Excel
-                            </a>
-                        </Button>
-
-                        <form onSubmit={submitImport} className="col-span-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:order-none sm:flex sm:flex-wrap sm:justify-end">
-                            <input
-                                name="workbook"
-                                type="file"
-                                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                                required
-                                className="h-11 min-w-0 w-full text-xs text-muted-foreground file:mr-2 file:h-11 file:rounded-md file:border-0 file:bg-amber-100 file:px-2 file:text-xs file:font-medium file:text-amber-900 sm:h-8 sm:max-w-40 sm:text-sm sm:file:h-8 sm:file:text-sm"
-                                aria-label="Project control workbook"
-                            />
-                            <Button type="submit" className="min-h-11 bg-amber-600 text-white hover:bg-amber-700 sm:min-h-9" disabled={importing}>
-                                <UploadIcon className="h-4 w-4" />
-                                {importing ? 'Importing' : 'Import'}
+                                    search: filters.search || undefined,
+                                    start: filters.start || undefined,
+                                    end: filters.end || undefined,
+                                })}>
+                                    <DownloadIcon className="h-4 w-4" />
+                                    Export Excel
+                                </a>
                             </Button>
-                        </form>                        
-
-                        <Button type="button" className="min-h-11 w-full bg-sky-700 text-white hover:bg-sky-800 sm:w-auto" onClick={() => openReminder(catalog[0]?.uuid ?? '')}>
+                            <form onSubmit={submitImport} className="min-w-0">
+                                <WorkbookPicker importing={importing} />
+                            </form>
+                        </div>
+                        <Button type="button" variant="outline" className="min-h-11" onClick={() => openReminder(catalog[0]?.uuid ?? '')}>
                             <BellIcon className="h-4 w-4" />
                             Reminder
                         </Button>
-
-                        <Button asChild variant="create" className="min-h-11 w-full sm:w-auto">
+                        <Button asChild variant="create" className="min-h-11">
                             <Link href={route('admin.project-control.create')}>
                                 <PlusIcon className="h-4 w-4" />
                                 Add job
@@ -287,70 +440,91 @@ export default function Index({
             <Head title="Project control" />
 
             <div className="space-y-4 px-3 py-3 sm:space-y-6 sm:px-6 sm:py-8 lg:px-8">
-                <form onSubmit={applySearch} className="flex flex-col gap-3 rounded-lg border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900 dark:bg-sky-950/30 sm:flex-row sm:flex-wrap sm:items-end">
-                    <label className="block w-full text-sm font-medium text-foreground sm:w-64">
-                        Search
-                        <ListSearchInput
-                            value={search}
-                            onChange={setSearch}
-                            onClear={clearSearchText}
-                            placeholder="Job, customer, or project"
-                            className="mt-1 sm:w-full"
-                        />
-                    </label>
-                    <label className="block w-full text-sm font-medium text-foreground sm:w-auto">
-                        Follow-up from
-                        <input
-                            type="date"
-                            value={start}
-                            onChange={(event) => setStart(event.target.value)}
-                            className="mt-1 h-11 w-full rounded-md border border-border bg-background px-3 text-base font-normal text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-auto sm:text-sm dark:[color-scheme:dark]"
-                        />
-                    </label>
-                    <label className="block w-full text-sm font-medium text-foreground sm:w-auto">
-                        Follow-up to
-                        <input
-                            type="date"
-                            value={end}
-                            onChange={(event) => setEnd(event.target.value)}
-                            className="mt-1 h-11 w-full rounded-md border border-border bg-background px-3 text-base font-normal text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-auto sm:text-sm dark:[color-scheme:dark]"
-                        />
-                    </label>
-                    <Button type="submit" className={`${listSearchButtonClassName} bg-emerald-600 text-white hover:bg-emerald-700`}>
-                        <SearchIcon className="h-4 w-4" />
-                        Search
-                    </Button>
-                    {filters.search || filters.start || filters.end ? (
-                        <Button type="button" variant="outline" className={listSearchButtonClassName} onClick={clearSearch}>
-                            Clear
-                        </Button>
-                    ) : null}
+                {importReport ? <ImportSummary report={importReport} /> : null}
+                <form onSubmit={applySearch} className="rounded-lg border border-border bg-card p-3">
+                    <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(10.5rem,0.7fr)_minmax(10.5rem,0.7fr)_auto]">
+                        <label className="block min-w-0 text-sm font-medium text-foreground">
+                            Search
+                            <ListSearchInput
+                                value={search}
+                                onChange={setSearch}
+                                onClear={clearSearchText}
+                                placeholder="Job, customer, or project"
+                                className="mt-1 w-full"
+                            />
+                        </label>
+                        <label className="block min-w-0 text-sm font-medium text-foreground">
+                            Follow-up from
+                            <input
+                                type="date"
+                                value={start}
+                                onChange={(event) => setStart(event.target.value)}
+                                className="mt-1 h-11 w-full min-w-0 rounded-md border border-border bg-background px-3 text-base font-normal text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm dark:[color-scheme:dark]"
+                            />
+                        </label>
+                        <label className="block min-w-0 text-sm font-medium text-foreground">
+                            Follow-up to
+                            <input
+                                type="date"
+                                value={end}
+                                onChange={(event) => setEnd(event.target.value)}
+                                className="mt-1 h-11 w-full min-w-0 rounded-md border border-border bg-background px-3 text-base font-normal text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm dark:[color-scheme:dark]"
+                            />
+                        </label>
+                        <div className="flex items-center gap-2">
+                            <Button type="submit" className={`${listSearchButtonClassName} bg-emerald-600 text-white hover:bg-emerald-700`}>
+                                <SearchIcon className="h-4 w-4" />
+                                Search
+                            </Button>
+                            {search || start || end ? (
+                                <Button type="button" variant="ghost" className={listSearchButtonClassName} onClick={clearSearch}>
+                                    Reset
+                                </Button>
+                            ) : null}
+                        </div>
+                    </div>
                 </form>
 
-                <ManagementStats
-                    groups={[
-                        {
-                            title: 'Pipeline',
-                            hint: `${summary.active_count} active jobs`,
-                            items: [
-                                { label: 'Pipeline value', value: money(summary.pipeline_value) },
-                                { label: 'Known margin', value: summary.known_margin === null ? '—' : `${summary.known_margin}%`, note: `${money(summary.known_profit)} on ${money(summary.known_cost)} known cost` },
-                                { label: 'Deposits due', value: money(summary.deposits_due), note: 'From the deposit percent on active jobs' },
-                            ],
-                        },
-                        {
-                            title: 'Follow-up',
-                            hint: 'Through Sunday',
-                            items: [
-                                { label: 'Unordered openings', value: summary.unordered_openings, note: 'Active jobs with no purchase order' },
-                                { label: 'Calls this week', value: summary.calls_this_week, note: 'Follow-ups due through Sunday' },
-                            ],
-                        },
-                    ]}
-                />
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.9fr)]">
+                    <section className="min-w-0">
+                        <div className="mb-2 flex items-baseline justify-between gap-3">
+                            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Pipeline</h3>
+                            <p className="text-xs text-muted-foreground">{summary.active_count} active jobs</p>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <MetricCard label="Pipeline value" value={money(summary.pipeline_value)} />
+                            <MetricCard
+                                label="Known margin"
+                                value={summary.known_margin === null ? '—' : `${summary.known_margin}%`}
+                                note={`${money(summary.known_profit)} on ${money(summary.known_cost)} known cost`}
+                            />
+                            <MetricCard label="Deposits due" value={money(summary.deposits_due)} note="From the deposit percent on active jobs" />
+                        </div>
+                    </section>
+                    <section className="min-w-0">
+                        <div className="mb-2 flex items-baseline justify-between gap-3">
+                            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Follow-up</h3>
+                            <p className="text-xs text-muted-foreground">Through Sunday</p>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <MetricCard
+                                label="Unordered openings"
+                                value={summary.unordered_openings.toLocaleString()}
+                                note="Active jobs with no purchase order"
+                                alert={summary.unordered_openings > 0}
+                            />
+                            <MetricCard
+                                label="Calls this week"
+                                value={summary.calls_this_week.toLocaleString()}
+                                note="Follow-ups due through Sunday"
+                                alert={summary.calls_this_week > 0}
+                            />
+                        </div>
+                    </section>
+                </div>
 
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <nav className="-mx-3 flex snap-x gap-2 overflow-x-auto px-3 pb-1 touch-pan-x sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0" aria-label="Reports">
+                <div className="flex flex-col gap-3">
+                    <nav className="flex max-w-full gap-1 overflow-x-auto rounded-lg border border-border bg-muted/50 p-1" aria-label="Reports">
                         {reports.map((item) => (
                             <Link
                                 key={item.id}
@@ -360,22 +534,27 @@ export default function Index({
                                     start: filters.start || undefined,
                                     end: filters.end || undefined,
                                 })}
+                                aria-current={report === item.id ? 'page' : undefined}
                                 className={
                                     report === item.id
-                                        ? 'inline-flex min-h-11 shrink-0 snap-start items-center rounded-md bg-emerald-700 px-3 text-sm font-medium text-white sm:min-h-8'
-                                        : 'inline-flex min-h-11 shrink-0 snap-start items-center rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted sm:min-h-8'
+                                        ? 'inline-flex min-h-10 shrink-0 items-center rounded-md bg-card px-3 text-sm font-medium text-foreground shadow-sm ring-1 ring-border'
+                                        : 'inline-flex min-h-10 shrink-0 items-center rounded-md px-3 text-sm font-medium text-muted-foreground hover:bg-card/70 hover:text-foreground'
                                 }
                             >
                                 {item.label}
                             </Link>
                         ))}
                     </nav>
-
                 </div>
                 {errors.workbook ? <p className="text-sm text-destructive">{errors.workbook}</p> : null}
-                <p className="text-sm text-muted-foreground">
-                    Super administrators can upload the latest workbook at any time. Jobs are matched by Job ID, changed fields and related rows are updated, and duplicate spreadsheet rows are ignored. Records added manually are not deleted. Demonstrated value in this set is {money(summary.demonstrated_value)}. On hold: {summary.hold_count}. Lost: {summary.lost_count}.
-                </p>
+                <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+                    <p>Jobs are matched by Job ID. Changed fields and related rows are updated, duplicate spreadsheet rows are ignored, and records added by hand stay in place.</p>
+                    <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-foreground">
+                        <span>Demonstrated value <span className="font-medium tabular-nums">{money(summary.demonstrated_value)}</span></span>
+                        <span>On hold <span className="font-medium tabular-nums">{summary.hold_count}</span></span>
+                        <span>Lost <span className="font-medium tabular-nums">{summary.lost_count}</span></span>
+                    </p>
+                </div>
 
                 {report === 'queue' ? <CallList calls={calls} /> : null}
                 {report === 'hold' ? (
@@ -461,22 +640,32 @@ function JobTable({
     const forJob = (uuid: string) => reminders.filter((reminder) => reminder.job_uuid === uuid);
 
     return (
-        <section className="overflow-hidden rounded-lg border border-emerald-200 dark:border-emerald-900">
-            <div className="flex items-center justify-between border-b border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+        <section className={panel}>
+            <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-3">
                 <h3 className="font-semibold text-foreground">{title}</h3>
-                <p className="text-sm text-muted-foreground">{jobs.length}</p>
+                <p className="text-sm tabular-nums text-muted-foreground">{jobs.length}</p>
             </div>
-            <div className="space-y-3 p-3 md:hidden">
-                {jobs.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No jobs in this report.</p>
-                ) : (
-                    jobs.map((job) => (
+            {jobs.length === 0 ? (
+                <EmptyJobs />
+            ) : (
+            <>
+            <div className="space-y-3 p-3 xl:hidden">
+                    {jobs.map((job) => (
                         <article key={job.uuid} className="rounded-lg border border-border bg-card p-3 shadow-sm sm:p-4">
                             <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
                                     <Link href={route('admin.project-control.edit', job.uuid)} className="text-base font-semibold text-emerald-700 hover:underline dark:text-emerald-300">
                                         {job.job_code}
                                     </Link>
+                                    <div className="mt-1 flex flex-wrap gap-1">
+                                        <Badge variant={statusVariant(job.pipeline_status)}>
+                                            {statusLabel(job.pipeline_status)}
+                                        </Badge>
+                                        {(job.follow_up_flags ?? []).map((flag) => (
+                                            <Badge key={flag} variant="secondary">{flag}</Badge>
+                                        ))}
+                                    </div>
+                                    <SourceLinks urls={[...(job.bid_source_urls ?? []), ...(job.next_step_urls ?? [])]} />
                                     <ReminderBadges reminders={forJob(job.uuid)} onOpen={setOpenReminder} />
                                 </div>
                                 <p className="shrink-0 text-sm font-medium text-foreground">{money(job.current_value)}</p>
@@ -528,20 +717,19 @@ function JobTable({
                             <div className="mt-3">
                                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</p>
                                 <JobActions jobUuid={job.uuid} projectUrl={job.project} />
-                                <Button type="button" className="mt-2 min-h-11 w-full bg-sky-600 text-white hover:bg-sky-700" onClick={() => onRemind(job.uuid)}>
+                                <Button type="button" variant="outline" className="mt-2 min-h-11 w-full" onClick={() => onRemind(job.uuid)}>
                                     <BellIcon className="h-4 w-4" />
                                     Reminder
                                 </Button>
                             </div>
                         </article>
-                    ))
-                )}
+                    ))}
             </div>
-            <div className="hidden max-h-[40rem] overflow-auto md:block">
-                <table className="min-w-full border-separate border-spacing-0 text-sm">
+            <div className="hidden max-h-[40rem] overflow-auto xl:block">
+                <table className="min-w-[72rem] border-separate border-spacing-0 text-sm">
                     <thead>
                         <tr>
-                            <th className={headCell}>Job</th>
+                            <th className={`${headCell} left-0 z-30`}>Job</th>
                             <th className={headCell}>Project</th>
                             <th className={headCell}>Customer</th>
                             <th className={headCell}>Records</th>
@@ -571,19 +759,25 @@ function JobTable({
                         </tr>
                     </thead>
                     <tbody>
-                        {jobs.length === 0 ? (
-                            <tr>
-                                <td className={cell} colSpan={8}>
-                                    No jobs in this report.
-                                </td>
-                            </tr>
-                        ) : (
-                            jobs.map((job) => (
+                            {jobs.map((job) => (
                                 <tr key={job.uuid} className="hover:bg-muted/40">
-                                    <td className={`${cell} whitespace-nowrap font-medium`}>
+                                    <td className={`${cell} sticky left-0 z-10 whitespace-nowrap bg-card font-medium`}>
                                         <Link href={route('admin.project-control.edit', job.uuid)} className="text-emerald-700 hover:underline dark:text-emerald-300">
                                             {job.job_code}
                                         </Link>
+                                        <div className="mt-1">
+                                            <Badge variant={statusVariant(job.pipeline_status)}>
+                                                {statusLabel(job.pipeline_status)}
+                                            </Badge>
+                                        </div>
+                                        {(job.follow_up_flags ?? []).length > 0 ? (
+                                            <div className="mt-1 flex flex-wrap gap-1">
+                                                {job.follow_up_flags.map((flag) => (
+                                                    <Badge key={flag} variant="secondary">{flag}</Badge>
+                                                ))}
+                                            </div>
+                                        ) : null}
+                                        <SourceLinks urls={[...(job.bid_source_urls ?? []), ...(job.next_step_urls ?? [])]} />
                                         <ReminderBadges reminders={forJob(job.uuid)} onOpen={setOpenReminder} />
                                         <button type="button" className="mt-1 block text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-300" onClick={() => onRemind(job.uuid)}>
                                             Reminder
@@ -607,19 +801,24 @@ function JobTable({
                                             </div>
                                         </td>
                                     ) : null}
-                                    <td className={`${cell} whitespace-nowrap`}>{money(job.current_value)}</td>
+                                    <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>{money(job.current_value)}</td>
                                     {mode === 'cash' ? (
                                         <>
-                                            <td className={`${cell} whitespace-nowrap`}>{money(job.material_cost)}</td>
-                                            <td className={`${cell} whitespace-nowrap`}>{money(job.freight_cost)}</td>
-                                            <td className={`${cell} whitespace-nowrap`}>{money(job.labor_cost)}</td>
-                                            <td className={`${cell} whitespace-nowrap`}>{money(job.other_cost)}</td>
-                                            <td className={`${cell} whitespace-nowrap`}>{money(job.profit)}</td>
+                                            <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>{money(job.material_cost)}</td>
+                                            <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>{money(job.freight_cost)}</td>
+                                            <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>{money(job.labor_cost)}</td>
+                                            <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>{money(job.other_cost)}</td>
+                                            <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>{money(job.profit)}</td>
                                         </>
                                     ) : null}
-                                    {mode !== 'hold' ? <td className={`${cell} whitespace-nowrap`}>{job.margin === null ? '—' : `${job.margin}%`}</td> : null}
-                                    {mode !== 'queue' ? <td className={`${cell} whitespace-nowrap`}>{money(job.deposit_due)}</td> : null}
-                                    {mode !== 'cash' ? <td className={`${cell} whitespace-nowrap`}>{displayDate(job.next_follow_up_date)}</td> : null}
+                                    {mode !== 'hold' ? <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>{job.margin === null ? '—' : `${job.margin}%`}</td> : null}
+                                    {mode !== 'queue' ? <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>{money(job.deposit_due)}</td> : null}
+                                    {mode !== 'cash' ? (
+                                        <td className={`${cell} whitespace-nowrap`}>
+                                            <div>{displayDate(job.next_follow_up_date)}</div>
+                                            {job.bid_date ? <div className="text-xs text-muted-foreground">Bid {displayDate(job.bid_date)}</div> : null}
+                                        </td>
+                                    ) : null}
                                     {mode === 'cash' ? (
                                         <>
                                             <td className={`${cell} whitespace-nowrap`}>{displayDate(job.material_payment_date)}</td>
@@ -636,11 +835,12 @@ function JobTable({
                                         </div>
                                     </td>
                                 </tr>
-                            ))
-                        )}
+                            ))}
                     </tbody>
                 </table>
             </div>
+            </>
+            )}
             <Dialog open={openReminder !== null} onOpenChange={(open) => { if (!open) setOpenReminder(null); }}>
                 <DialogContent>
                     <DialogHeader>
@@ -802,8 +1002,8 @@ function UnorderedTable({ rows }: { rows: LineRow[] }) {
     const groups = groupUnordered(rows);
 
     return (
-        <section className="overflow-hidden rounded-lg border border-emerald-200 dark:border-emerald-900">
-            <div className="flex items-center justify-between border-b border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+        <section className={panel}>
+            <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-3">
                 <h3 className="font-semibold text-foreground">Openings still unordered</h3>
                 <p className="text-sm text-muted-foreground">{groups.length}</p>
             </div>
@@ -867,8 +1067,8 @@ function UnorderedTable({ rows }: { rows: LineRow[] }) {
 
 function DepositTable({ rows }: { rows: DepositRow[] }) {
     return (
-        <section className="overflow-hidden rounded-lg border border-emerald-200 dark:border-emerald-900">
-            <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+        <section className={panel}>
+            <div className="border-b border-border bg-muted/40 px-4 py-3">
                 <h3 className="font-semibold text-foreground">Deposits due</h3>
             </div>
             <div className="space-y-3 p-3 md:hidden">
@@ -924,8 +1124,8 @@ function DepositTable({ rows }: { rows: DepositRow[] }) {
 
 function PaymentTable({ rows }: { rows: PaymentRow[] }) {
     return (
-        <section className="overflow-hidden rounded-lg border border-emerald-200 dark:border-emerald-900">
-            <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+        <section className={panel}>
+            <div className="border-b border-border bg-muted/40 px-4 py-3">
                 <h3 className="font-semibold text-foreground">Expected payments</h3>
             </div>
             <div className="space-y-3 p-3 md:hidden">

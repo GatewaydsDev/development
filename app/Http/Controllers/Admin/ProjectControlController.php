@@ -4,6 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Contractor;
+use App\Models\JobBidVersion;
+use App\Models\JobLostBid;
+use App\Models\JobOnHoldBid;
 use App\Models\Project;
 use App\Models\ProjectControl;
 use App\Models\ProjectControlBid;
@@ -13,8 +16,9 @@ use App\Models\ProjectControlTerm;
 use App\Models\ProjectStatus;
 use App\Models\Takeoff;
 use App\Models\User;
+use App\Services\JobBidTrackerImporter;
+use App\Support\JobBidTrackerProcedure;
 use App\Support\ProjectAccess;
-use App\Support\ProjectControlImporter;
 use App\Support\ProjectControlReminderDelivery;
 use App\Support\ProjectControlReport;
 use App\Support\ProjectControlTakeoff;
@@ -40,7 +44,7 @@ class ProjectControlController extends Controller
 {
     public function __construct(
         private ProjectControlReport $reports,
-        private ProjectControlImporter $importer,
+        private JobBidTrackerImporter $importer,
     ) {}
 
     public function index(Request $request): Response
@@ -106,6 +110,7 @@ class ProjectControlController extends Controller
             'people' => $this->people(),
             'terms' => $this->terms(),
             'reminders' => $this->jobReminders($projectControl),
+            'history' => $this->history($projectControl),
             'connectedTakeoff' => $takeoff ? [
                 'title' => $takeoff->title,
                 'url' => route('admin.takeoffs.show', $takeoff),
@@ -252,11 +257,14 @@ class ProjectControlController extends Controller
     {
         $this->authorizeControl($request);
         $validated = $request->validate([
-            'workbook' => ['required', 'file', 'mimes:xlsx', 'max:20480'],
+            'workbook' => ['required', 'file', 'extensions:xlsx,csv', 'max:20480'],
+        ], [
+            'workbook.extensions' => 'Upload an Excel workbook (.xlsx) or a CSV file.',
         ]);
+        $workbook = $validated['workbook'];
 
         try {
-            $result = $this->importer->import($validated['workbook']->getRealPath());
+            $result = $this->importer->import($workbook->getRealPath(), $workbook->getClientOriginalName());
         } catch (RuntimeException $exception) {
             return back()->withErrors(['workbook' => $exception->getMessage()]);
         } catch (Throwable $exception) {
@@ -287,7 +295,12 @@ class ProjectControlController extends Controller
             }
         }
 
-        return back()->with('success', 'Import complete: '.implode(', ', $parts).'.');
+        return back()
+            ->with('success', 'Import complete: '.implode(', ', $parts).'.')
+            ->with('import_report', [
+                'tabs' => $result['tabs'] ?? [],
+                'warnings' => $result['warnings'] ?? [],
+            ]);
     }
 
     public function export(Request $request): StreamedResponse
@@ -1188,6 +1201,64 @@ class ProjectControlController extends Controller
                 'lead_time_id' => filled($procurement->lead_time_id) ? (string) $procurement->lead_time_id : '',
                 'next_action' => $procurement->next_action ?? '',
             ])->all(),
+        ];
+    }
+
+    /**
+     * @return array{versions: list<array<string, mixed>>, lost: list<array<string, mixed>>, hold: list<array<string, mixed>>}
+     */
+    private function history(ProjectControl $control): array
+    {
+        $code = $control->job_code;
+
+        return [
+            'versions' => JobBidTrackerProcedure::read(JobBidVersion::query(), 'v_job_bid_versions')
+                ->where('job_code', $code)
+                ->orderByDesc('quote_date')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (JobBidVersion $row): array => [
+                    'version_label' => $row->version_label,
+                    'quote_date' => $row->quote_date?->toDateString(),
+                    'quoted_value' => $row->quoted_value,
+                    'pricing_class' => $row->pricing_class,
+                    'is_current' => $row->is_current,
+                    'is_additive' => $row->is_additive,
+                    'scope_notes' => $row->scope_notes,
+                    'source_urls' => $row->source_urls ?? [],
+                ])->all(),
+            'lost' => JobBidTrackerProcedure::read(JobLostBid::query(), 'v_job_lost_bids')
+                ->where('job_code', $code)
+                ->orderByDesc('closed_date')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (JobLostBid $row): array => [
+                    'project_name' => $row->project_name,
+                    'customer_company' => $row->customer_company,
+                    'closed_date' => $row->closed_date?->toDateString(),
+                    'bid_value' => $row->bid_value,
+                    'supplier_cost' => $row->supplier_cost,
+                    'loss_reason' => $row->loss_reason,
+                    'competitor_info' => $row->competitor_info,
+                    'lessons_learned' => $row->lessons_learned,
+                    'source_urls' => $row->source_urls ?? [],
+                ])->all(),
+            'hold' => JobBidTrackerProcedure::read(JobOnHoldBid::query(), 'v_job_on_hold_bids')
+                ->where('job_code', $code)
+                ->orderByDesc('hold_date')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (JobOnHoldBid $row): array => [
+                    'project_name' => $row->project_name,
+                    'customer_company' => $row->customer_company,
+                    'hold_date' => $row->hold_date?->toDateString(),
+                    'last_contact_date' => $row->last_contact_date?->toDateString(),
+                    'bid_value' => $row->bid_value,
+                    'hold_reason' => $row->hold_reason,
+                    'reactivation_notes' => $row->reactivation_notes,
+                    'next_check_in_date' => $row->next_check_in_date?->toDateString(),
+                    'source_urls' => $row->source_urls ?? [],
+                ])->all(),
         ];
     }
 

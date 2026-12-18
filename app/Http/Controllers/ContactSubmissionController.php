@@ -3,13 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreContactSubmissionRequest;
+use App\Jobs\SendContactFormSms;
 use App\Mail\ContactSubmissionReceived;
 use App\Models\Company;
 use App\Models\ContactSubmission;
 use App\Models\User;
 use App\Notifications\NewContactSubmissionNotification;
 use App\Services\MicrosoftGraphMailService;
-use App\Services\TwilioSmsService;
+use App\Support\PhoneNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
@@ -19,7 +20,6 @@ class ContactSubmissionController extends Controller
 {
     public function store(
         StoreContactSubmissionRequest $request,
-        TwilioSmsService $sms,
         MicrosoftGraphMailService $mail,
     ): RedirectResponse {
         if ($request->filled('website')) {
@@ -56,7 +56,7 @@ class ContactSubmissionController extends Controller
 
         try {
             $this->notifyDashboardUsers($submission);
-            $this->sendSmsNotification($submission, $sms);
+            $this->queueSmsNotification($submission);
         } catch (Throwable $exception) {
             report($exception);
         }
@@ -161,47 +161,12 @@ class ContactSubmissionController extends Controller
         Notification::send($users, new NewContactSubmissionNotification($submission));
     }
 
-    private function sendSmsNotification(ContactSubmission $submission, TwilioSmsService $sms): void
+    private function queueSmsNotification(ContactSubmission $submission): void
     {
-        $recipient = config('services.twilio.to');
-
-        if (! is_string($recipient) || $recipient === '') {
+        if (PhoneNumber::e164((string) config('services.twilio.to')) === null) {
             return;
         }
 
-        try {
-            $sms->send($recipient, $this->smsMessage($submission));
-        } catch (Throwable $exception) {
-            report($exception);
-        }
-    }
-
-    private function smsMessage(ContactSubmission $submission): string
-    {
-        $parts = [
-            'New Gateway contact form submission.',
-            "Name: {$submission->name}",
-            "Email: {$submission->email}",
-        ];
-
-        if (is_string($submission->phone_number) && $submission->phone_number !== '') {
-            $parts[] = "Phone: {$submission->phone_number}";
-        }
-
-        if (is_string($submission->organization) && $submission->organization !== '') {
-            $parts[] = "Organization: {$submission->organization}";
-        }
-
-        $location = collect([$submission->address, $submission->state, $submission->country])
-            ->filter(fn ($value): bool => is_string($value) && $value !== '')
-            ->implode(', ');
-
-        if ($location !== '') {
-            $parts[] = "Location: {$location}";
-        }
-
-        $parts[] = 'Message: '.str($submission->message)->limit(160);
-
-        return implode("\n", $parts);
+        SendContactFormSms::dispatch($submission);
     }
 }

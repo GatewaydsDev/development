@@ -84,7 +84,7 @@ class SeoController extends Controller
             'Disallow: /verify-email',
             'Disallow: /confirm-password',
             'Disallow: /notifications',
-            'Disallow: /send-sms',
+            'Disallow: /api/webhooks',
             'Disallow: /portal',
             'Disallow: /email',
             'Disallow: /internal-chat',

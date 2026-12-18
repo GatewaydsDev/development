@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Models\Concerns\UsesJobBidProcedure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class ProjectControl extends Model
 {
     use HasUuidRouteKey;
+    use UsesJobBidProcedure;
 
     public const STATUSES = [
         'active' => 'Active',
@@ -23,6 +25,8 @@ class ProjectControl extends Model
         'job_code',
         'name',
         'customer',
+        'customer_company',
+        'customer_contact',
         'location',
         'bid_date',
         'current_value',
@@ -55,6 +59,18 @@ class ProjectControl extends Model
         'next_step',
         'bid_document',
         'counts_in_demonstrated',
+        'counts_in_master_value',
+        'counts_in_master_value_note',
+        'est_total_direct_cost',
+        'est_gross_profit',
+        'est_gross_margin',
+        'deposit_required',
+        'follow_up_flags',
+        'bid_source_urls',
+        'next_step_urls',
+        'lead_time_raw',
+        'last_imported_at',
+        'raw_import_payload',
     ];
 
     protected function casts(): array
@@ -73,6 +89,15 @@ class ProjectControl extends Model
             'deposit_percent' => 'decimal:2',
             'assembly_count' => 'integer',
             'counts_in_demonstrated' => 'boolean',
+            'counts_in_master_value' => 'boolean',
+            'est_total_direct_cost' => 'decimal:2',
+            'est_gross_profit' => 'decimal:2',
+            'est_gross_margin' => 'decimal:4',
+            'follow_up_flags' => 'array',
+            'bid_source_urls' => 'array',
+            'next_step_urls' => 'array',
+            'last_imported_at' => 'datetime',
+            'raw_import_payload' => 'array',
         ];
     }
 
@@ -94,7 +119,7 @@ class ProjectControl extends Model
     {
         $text = strtoupper($note);
 
-        if (str_contains($text, 'LOST') || str_contains($text, 'CLOSED')) {
+        if (str_contains($text, 'LOST') || str_contains($text, 'CLOSED') || str_contains($text, 'NO-FIT') || str_contains($text, 'NO FIT')) {
             return 'lost';
         }
 
@@ -143,6 +168,21 @@ class ProjectControl extends Model
     public function bids(): HasMany
     {
         return $this->hasMany(ProjectControlBid::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function bidVersions(): HasMany
+    {
+        return $this->hasMany(JobBidVersion::class)->orderByDesc('quote_date')->orderBy('id');
+    }
+
+    public function lostBids(): HasMany
+    {
+        return $this->hasMany(JobLostBid::class)->orderByDesc('closed_date')->orderBy('id');
+    }
+
+    public function onHoldBids(): HasMany
+    {
+        return $this->hasMany(JobOnHoldBid::class)->orderByDesc('hold_date')->orderBy('id');
     }
 
     public function openings(): HasMany
