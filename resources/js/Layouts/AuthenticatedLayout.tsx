@@ -11,7 +11,6 @@ import AiAssistant from '@/Components/AiAssistant';
 import LegalFooterLinks from '@/Components/LegalFooterLinks';
 import DailySecurityQuiz from '@/Components/DailySecurityQuiz';
 import InternalChat from '@/Components/InternalChat';
-import DashboardSnapDrawer from '@/Components/DashboardSnapDrawer';
 import QuickSearch, { QuickSearchButton } from '@/Components/QuickSearch';
 import NavLink from '@/Components/NavLink';
 import PermissionWatcher from '@/Components/PermissionWatcher';
@@ -35,7 +34,6 @@ import {
     DropdownMenuTrigger,
 } from '@/Components/ui/dropdown-menu';
 
-import { openSnapDrawer } from '@/lib/shortcuts';
 import { PageProps } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
@@ -48,7 +46,6 @@ import {
     MailOpenIcon,
     LogOutIcon,
     XIcon,
-    ZapIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -775,17 +772,6 @@ export default function Authenticated({
 
                         <div className="hidden gap-2 lg:ms-6 lg:flex lg:items-center lg:gap-4">
                             <QuickSearchButton />
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => openSnapDrawer()}
-                                aria-label="Open fast menu"
-                                title="Fast menu"
-                            >
-                                <ZapIcon data-icon="inline-start" />
-                                <span className="hidden xl:inline">Fast</span>
-                            </Button>
                             <ThemeModeToggle />
                             <div className="flex items-center gap-1.5">
                             {systemUpdatesUnread > 0 && (
@@ -997,20 +983,6 @@ export default function Authenticated({
                                     </Link>
                                 </div>
                                 <ThemeModeToggle />
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="icon"
-                                    className="size-11 shrink-0"
-                                    onClick={() => {
-                                        setShowingNavigationDropdown(false);
-                                        openSnapDrawer();
-                                    }}
-                                    aria-label="Open fast menu"
-                                    title="Fast menu"
-                                >
-                                    <ZapIcon />
-                                </Button>
                                 <DialogPrimitive.Close
                                     aria-label="Close menu"
                                     className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -1119,7 +1091,6 @@ export default function Authenticated({
             </div>
 
             <DailySecurityQuiz />
-            <DashboardSnapDrawer />
             <QuickSearch />
             <InternalChat />
             {can.viewDashboard ? <AiAssistant /> : null}

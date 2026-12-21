@@ -2,9 +2,11 @@
 
 require_once __DIR__.'/../scripts/patch-php85-mysql-ssl.php';
 require_once __DIR__.'/../scripts/patch-php86-session-handlers.php';
+require_once __DIR__.'/../scripts/patch-php86-spl-object-hash.php';
 
 patchPhp85MysqlSslCa(dirname(__DIR__));
 patchPhp86SessionHandlers(dirname(__DIR__));
+patchPhp86SplObjectHashes(dirname(__DIR__));
 
 use App\Http\Middleware\AuthorizeDatabaseManager;
 use App\Http\Middleware\ExpireIdleSession;
