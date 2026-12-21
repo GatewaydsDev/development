@@ -1,4 +1,5 @@
 import { MailNoticePanel } from '@/Components/MailNotice';
+import { restoreUnreadMailReminder, useMailReminderOff } from '@/lib/mailReminder';
 import { useUnreadMail, useUnreadMailFailing, useUnreadMailMessages } from '@/lib/unreadMail';
 import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
@@ -147,6 +148,7 @@ function UnreadMailMenu({
     const { t } = useTranslation('mail');
     const unread = useUnreadMail();
     const messages = useUnreadMailMessages();
+    const reminderSilenced = useMailReminderOff();
     const [style, setStyle] = useState<CSSProperties>({ position: 'fixed', zIndex: 80 });
 
     useLayoutEffect(() => {
@@ -213,6 +215,8 @@ function UnreadMailMenu({
                 title={t('unreadMail')}
                 count={unread}
                 messages={messages}
+                reminderSilenced={reminderSilenced}
+                onRestoreReminder={restoreUnreadMailReminder}
             />
         </div>,
         document.body,

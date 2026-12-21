@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\AiDraftException;
+use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\User;
 use App\Services\AiAssistantService;
 use App\Services\AssistantReadyChecks;
 use App\Services\AssistantSearchHistory;
+use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Services\EmailComposeCommand;
+use App\Services\EmailTemplateCreateCommand;
 use App\Services\QuickSearchGuide;
 use App\Services\UserActivityLogger;
 use App\Support\AiSecretScanner;
@@ -60,6 +63,16 @@ class AiAssistantController extends Controller
             'messages.*.content' => ['required', 'string', 'max:4000'],
             'context' => ['sometimes', 'array'],
             'context.page' => ['nullable', 'string', 'max:300'],
+            'context.compose' => ['sometimes', 'array'],
+            'context.compose.to' => ['nullable', 'string', 'max:500'],
+            'context.compose.subject' => ['nullable', 'string', 'max:255'],
+            'context.compose.body' => ['nullable', 'string', 'max:20000'],
+            'context.compose.intent' => ['nullable', 'string', 'max:80'],
+            'context.template' => ['sometimes', 'array'],
+            'context.template.uuid' => ['nullable', 'string', 'max:80'],
+            'context.template.name' => ['nullable', 'string', 'max:255'],
+            'context.template.subject' => ['nullable', 'string', 'max:255'],
+            'context.template.body' => ['nullable', 'string', 'max:20000'],
         ]);
 
         $turns = array_map(fn (array $message): array => [
@@ -87,10 +100,38 @@ class AiAssistantController extends Controller
             }
         }
 
+        $composeAssist = $this->composeAssist($user, $validated['context'] ?? [], $scanner);
+
+        if (is_string($composeAssist)) {
+            $this->audit($audit, $user, $request, true, $composeAssist, $characters, count($turns), null, null);
+
+            return response()->json([
+                'message' => 'Remove passwords, keys, or government identifiers before sending.',
+            ], 422);
+        }
+
         $searches = $history->remember($user, $latest['content']);
         $page = $validated['context']['page'] ?? null;
         $leadContext = LeadAssistantContext::forPage($user, $page) ?? LeadAssistantContext::forComposeRecipient($user, $page);
-        $compose = app(EmailComposeCommand::class)->match($user, $latest['content'], $leadContext);
+        $created = $composeAssist === null
+            ? app(EmailTemplateCreateCommand::class)->match($user, $latest['content'], is_string($page) ? $page : null)
+            : null;
+
+        if ($created !== null) {
+            $this->audit($audit, $user, $request, false, null, $characters, count($turns), null, null, 'create_template');
+
+            return response()->json([
+                'reply' => $created['reply'],
+                'template' => $created['template'],
+                'saved' => $created['saved'],
+                'open' => $created['open'],
+                'searches' => $searches,
+            ]);
+        }
+
+        $compose = $composeAssist === null
+            ? app(EmailComposeCommand::class)->match($user, $latest['content'], $leadContext)
+            : null;
 
         if ($compose !== null) {
             $this->audit($audit, $user, $request, false, null, $characters, count($turns), null, null, 'compose');
@@ -114,7 +155,7 @@ class AiAssistantController extends Controller
         }
 
         try {
-            $result = $assistant->reply($turns, $leadContext?->prompt());
+            $result = $assistant->reply($turns, $leadContext?->prompt(), $composeAssist);
         } catch (AiDraftException $exception) {
             $offline = $this->offlineReply($user, $latest['content'], $exception);
 
@@ -144,7 +185,109 @@ class AiAssistantController extends Controller
             $result['completion_tokens'],
         );
 
-        return response()->json(['reply' => $result['reply'], 'searches' => $searches]);
+        $payload = ['reply' => $result['reply'], 'searches' => $searches];
+        $email = $composeAssist === null ? null : $this->emailDraft($result['reply']);
+
+        if ($email !== null) {
+            $payload['email'] = $email;
+            $payload['reply'] = 'Draft ready. Review it, then insert it into Compose or copy it. Nothing was sent.';
+        }
+
+        return response()->json($payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
+     * @return array{to: string, subject: string, body: string, template_name: string, template_subject: string, template_body: string, intent: string}|string|null
+     */
+    private function composeAssist(User $user, array $context, AiSecretScanner $scanner): array|string|null
+    {
+        $compose = is_array($context['compose'] ?? null) ? $context['compose'] : null;
+
+        if ($compose === null || ! $user->hasPermission('view-mailbox')) {
+            return null;
+        }
+
+        $template = $this->composeTemplate($user, is_array($context['template'] ?? null) ? $context['template'] : []);
+        $assist = [
+            'to' => trim((string) ($compose['to'] ?? '')),
+            'subject' => trim((string) ($compose['subject'] ?? '')),
+            'body' => trim((string) ($compose['body'] ?? '')),
+            'template_name' => $template['name'],
+            'template_subject' => $template['subject'],
+            'template_body' => $template['body'],
+            'intent' => trim((string) ($compose['intent'] ?? '')),
+        ];
+
+        foreach ([$assist['to'], $assist['subject'], $assist['body'], $assist['template_subject'], $assist['template_body']] as $text) {
+            $rule = $scanner->detect($text);
+
+            if ($rule !== null) {
+                return $rule;
+            }
+        }
+
+        return $assist;
+    }
+
+    /**
+     * @param  array<string, mixed>  $template
+     * @return array{name: string, subject: string, body: string}
+     */
+    private function composeTemplate(User $user, array $template): array
+    {
+        $uuid = trim((string) ($template['uuid'] ?? ''));
+
+        if ($uuid !== '' && ! str_starts_with($uuid, 'built-in-')) {
+            $saved = EmailTemplate::query()->availableTo($user)->where('uuid', $uuid)->first();
+
+            if ($saved instanceof EmailTemplate) {
+                $rendered = app(EmailTemplateRenderer::class)->availableFor($user, [], $uuid);
+                $match = collect($rendered)->firstWhere('uuid', $uuid);
+
+                return [
+                    'name' => $saved->name,
+                    'subject' => is_array($match) ? (string) ($match['subject'] ?? $saved->subject) : $saved->subject,
+                    'body' => is_array($match) ? (string) ($match['body'] ?? $saved->body) : $saved->body,
+                ];
+            }
+        }
+
+        if (str_starts_with($uuid, 'built-in-')) {
+            return [
+                'name' => trim((string) ($template['name'] ?? 'Built-in template')),
+                'subject' => trim((string) ($template['subject'] ?? '')),
+                'body' => trim((string) ($template['body'] ?? '')),
+            ];
+        }
+
+        return ['name' => '', 'subject' => '', 'body' => ''];
+    }
+
+    /**
+     * @return array{subject: string, body: string}|null
+     */
+    private function emailDraft(string $reply): ?array
+    {
+        if (preg_match('/^SUBJECT:\s*(.+)$/mi', $reply, $subject) !== 1) {
+            return null;
+        }
+
+        if (preg_match('/^BODY:\s*(.*)$/mis', $reply, $body) !== 1) {
+            return null;
+        }
+
+        $draftSubject = trim($subject[1]);
+        $draftBody = trim($body[1]);
+
+        if ($draftSubject === '' || $draftBody === '') {
+            return null;
+        }
+
+        return [
+            'subject' => mb_substr($draftSubject, 0, 255),
+            'body' => mb_substr($draftBody, 0, 20000),
+        ];
     }
 
     private function offlineReply(User $user, string $question, AiDraftException $exception): ?string

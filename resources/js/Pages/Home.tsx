@@ -219,7 +219,73 @@ export default function Home() {
                 </div>
             </section>
 
-            <section id="projects" className="scroll-mt-24 bg-background">
+            <section className="border-t border-border bg-background" aria-labelledby="government-title">
+                <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+                    <h2 id="government-title" className="text-3xl font-semibold tracking-tight text-foreground">
+                        {t('publicSite.government.title')}
+                    </h2>
+                    <p className="mt-3 max-w-3xl text-base leading-7 text-muted-foreground">
+                        {t('publicSite.government.intro')}
+                    </p>
+                    <div className="mt-10 grid gap-6 lg:grid-cols-3">
+                        <article className="border border-border bg-card p-5">
+                            <h3 className="text-lg font-semibold text-foreground">
+                                {t('publicSite.government.standardsTitle')}
+                            </h3>
+                            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                                {t('publicSite.government.standardsText')}
+                            </p>
+                        </article>
+                        <article className="border border-border bg-card p-5">
+                            <h3 className="text-lg font-semibold text-foreground">
+                                {t('publicSite.government.privacyTitle')}
+                            </h3>
+                            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                                {t('publicSite.government.privacyText')}
+                            </p>
+                        </article>
+                        <article className="border border-border bg-card p-5">
+                            <h3 className="text-lg font-semibold text-foreground">
+                                {t('publicSite.government.procurementTitle')}
+                            </h3>
+                            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                                {t('publicSite.government.procurementText')}
+                            </p>
+                            {/* Fill cage, uei, and naics in publicSite.government when the registration numbers are ready. Leave them blank to show the placeholder. */}
+                            <dl className="mt-4 space-y-2 text-sm">
+                                {([
+                                    ['cageLabel', 'cage'],
+                                    ['ueiLabel', 'uei'],
+                                    ['naicsLabel', 'naics'],
+                                ] as const).map(([labelKey, valueKey]) => {
+                                    const value = t(`publicSite.government.${valueKey}`).trim();
+
+                                    return (
+                                        <div key={valueKey} className="flex items-baseline justify-between gap-3 border-b border-border pb-2">
+                                            <dt className="font-medium text-foreground">
+                                                {t(`publicSite.government.${labelKey}`)}
+                                            </dt>
+                                            <dd className="text-muted-foreground">
+                                                {value || t('publicSite.government.pending')}
+                                            </dd>
+                                        </div>
+                                    );
+                                })}
+                            </dl>
+                        </article>
+                    </div>
+                    <Button
+                        type="button"
+                        size="lg"
+                        className="mt-8 h-12 bg-[#3FCF8E] text-[#111827] hover:bg-[#35b87d]"
+                        onClick={() => openContactForm()}
+                    >
+                        {t('publicSite.government.button')}
+                    </Button>
+                </div>
+            </section>
+
+            <section id="projects" className="scroll-mt-24 bg-muted">
                 <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
                     <h2 className="text-3xl font-semibold tracking-tight text-foreground">
                         {t('publicSite.projects.title')}

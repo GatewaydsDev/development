@@ -15,7 +15,7 @@ class TrackPresence
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if ($request->attributes->get('application_database_missing')) {
+        if ($request->attributes->get('application_database_missing') || $request->is('api/address/autocomplete')) {
             return $next($request);
         }
 

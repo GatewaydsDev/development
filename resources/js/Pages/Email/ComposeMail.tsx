@@ -14,6 +14,7 @@ import {
     type MailStationeryData,
 } from '@/Pages/Email/mailLayouts';
 import { Button } from '@/Components/ui/button';
+import { INSERT_COMPOSE_EVENT, draftHtml, publishComposeSnapshot, type ComposeInsert } from '@/lib/composeBridge';
 import { router, useForm } from '@inertiajs/react';
 import { Extension } from '@tiptap/core';
 import Color from '@tiptap/extension-color';
@@ -49,6 +50,7 @@ import {
     QuoteIcon,
     Redo2Icon,
     SaveIcon,
+    BookmarkPlusIcon,
     RemoveFormattingIcon,
     SendIcon,
     Settings2Icon,
@@ -733,6 +735,11 @@ export default function ComposeMail({
     const [recipientName, setRecipientName] = useState('');
     const [linkOpen, setLinkOpen] = useState(false);
     const [linkUrl, setLinkUrl] = useState('');
+    const [pickedTemplateUuid, setPickedTemplateUuid] = useState(draft?.templateUuid ?? '');
+    const [templateReferenceOpen, setTemplateReferenceOpen] = useState(false);
+    const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+    const [templateName, setTemplateName] = useState('');
+    const [savingTemplate, setSavingTemplate] = useState(false);
     const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
     const [shrinkingImages, setShrinkingImages] = useState(false);
     const attachedFilesRef = useRef<File[]>([]);
@@ -1086,6 +1093,7 @@ export default function ComposeMail({
             layoutLock.current = template.body;
             setTemplatePreview(template.body);
             form.setData((data) => ({ ...data, subject: template.subject, body: template.body }));
+            setPickedTemplateUuid(template.uuid);
 
             return;
         }
@@ -1098,6 +1106,64 @@ export default function ComposeMail({
         const normalized = editor?.getHTML() ?? html;
         layoutSnapshot.current = buildLayout(layout, activeStationery);
         form.setData((data) => ({ ...data, subject: template.subject, body: normalized }));
+        setPickedTemplateUuid(template.uuid);
+    };
+
+    const currentComposeBody = () => templatePreview ?? editor?.getHTML() ?? form.data.body;
+
+    const insertTemplate = (template: MailTemplateOption) => {
+        const current = currentComposeBody();
+        const empty = current.replace(/<[^>]+>/g, '').trim() === '';
+        const next = empty ? template.body : `${current}<p></p>${template.body}`;
+
+        layoutLock.current = null;
+        setTemplatePreview(null);
+        editor?.commands.setContent(next);
+        const normalized = editor?.getHTML() ?? next;
+        form.setData((data) => ({
+            ...data,
+            subject: data.subject.trim() === '' ? template.subject : data.subject,
+            body: normalized,
+        }));
+        setPickedTemplateUuid(template.uuid);
+        setTemplateReferenceOpen(false);
+    };
+
+    const applyGeneratedDraft = (subject: string, body: string) => {
+        const html = draftHtml(body);
+        layoutLock.current = null;
+        setTemplatePreview(null);
+        editor?.commands.setContent(html);
+        form.setData((data) => ({
+            ...data,
+            subject: subject.trim() !== '' ? subject : data.subject,
+            body: editor?.getHTML() ?? html,
+        }));
+    };
+
+    const saveAsTemplate = () => {
+        const name = templateName.trim();
+        const subject = form.data.subject.trim() || name;
+        const body = currentComposeBody();
+
+        if (name === '' || savingTemplate) {
+            return;
+        }
+
+        setSavingTemplate(true);
+        router.post(
+            route('mailbox.templates.store'),
+            { name, subject, body },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onFinish: () => setSavingTemplate(false),
+                onSuccess: () => {
+                    setSaveTemplateOpen(false);
+                    setTemplateName('');
+                },
+            },
+        );
     };
 
     const layouts: Array<{ id: MailLayoutId; title: string; detail: string }> = [
@@ -1151,6 +1217,39 @@ export default function ComposeMail({
         },
     ];
     const availableTemplates = [...builtInTemplates, ...emailTemplates];
+
+    useEffect(() => {
+        const selected = availableTemplates.find((template) => template.uuid === pickedTemplateUuid);
+        publishComposeSnapshot({
+            open: true,
+            to: form.data.to,
+            subject: form.data.subject,
+            body: currentComposeBody().slice(0, 20000),
+            templateUuid: selected?.uuid ?? '',
+            templateName: selected?.name ?? '',
+            templateSubject: selected?.subject ?? '',
+            templateBody: selected?.body ?? '',
+        });
+    }, [editor, emailTemplates, form.data.body, form.data.subject, form.data.to, pickedTemplateUuid, templatePreview]);
+
+    useEffect(() => () => publishComposeSnapshot(null), []);
+
+    useEffect(() => {
+        const onInsert = (event: Event) => {
+            const detail = (event as CustomEvent<ComposeInsert>).detail;
+
+            if (!detail || typeof detail.subject !== 'string' || typeof detail.body !== 'string') {
+                return;
+            }
+
+            applyGeneratedDraft(detail.subject, detail.body);
+        };
+
+        window.addEventListener(INSERT_COMPOSE_EVENT, onInsert);
+
+        return () => window.removeEventListener(INSERT_COMPOSE_EVENT, onInsert);
+    }, [editor]);
+
     const ribbonTabs = [
         { id: 'message', label: t('ribbonMessage') },
         { id: 'format', label: t('ribbonFormat') },
@@ -1379,6 +1478,10 @@ export default function ComposeMail({
                             <Button type="button" variant="outline" className="h-10 shrink-0" disabled={form.processing || shrinkingImages} onClick={saveDraft}>
                                 <SaveIcon className="size-4" />
                                 {shrinkingImages ? t('shrinkingImages') : form.processing ? t('savingDraft') : t('saveDraft')}
+                            </Button>
+                            <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => setSaveTemplateOpen((open) => !open)}>
+                                <BookmarkPlusIcon className="size-4" />
+                                {t('saveAsTemplate')}
                             </Button>
                             <Button type="button" variant="outline" className="h-10 shrink-0 max-sm:hidden" onClick={onDiscard}>
                                 <XIcon className="size-4" />
@@ -1808,6 +1911,101 @@ export default function ComposeMail({
                     </Button>
                 </div>
             ) : null}
+
+            <div className="grid gap-2 border-b border-border px-3 py-3">
+                <div className="flex flex-wrap items-end gap-2">
+                    <label className="grid min-w-0 flex-1 gap-1 text-sm text-foreground">
+                        <span className="font-medium">{t('savedTemplates')}</span>
+                        <select
+                            value={pickedTemplateUuid}
+                            onChange={(event) => {
+                                setPickedTemplateUuid(event.target.value);
+                                setTemplateReferenceOpen(event.target.value !== '');
+                            }}
+                            className="h-11 min-w-0 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                        >
+                            <option value="">{t('insertTemplate')}</option>
+                            {availableTemplates.map((template) => (
+                                <option key={template.uuid} value={template.uuid}>
+                                    {template.name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={pickedTemplateUuid === ''}
+                        onClick={() => setTemplateReferenceOpen((open) => !open)}
+                    >
+                        {t('previewTemplate')}
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={pickedTemplateUuid === ''}
+                        onClick={() => {
+                            const template = availableTemplates.find((item) => item.uuid === pickedTemplateUuid);
+                            if (template) {
+                                chooseTemplate(template);
+                            }
+                        }}
+                    >
+                        {t('useTemplate')}
+                    </Button>
+                    <Button
+                        type="button"
+                        className="h-11 bg-emerald-700 text-white hover:bg-emerald-800"
+                        disabled={pickedTemplateUuid === ''}
+                        onClick={() => {
+                            const template = availableTemplates.find((item) => item.uuid === pickedTemplateUuid);
+                            if (template) {
+                                insertTemplate(template);
+                            }
+                        }}
+                    >
+                        {t('insertIntoDraft')}
+                    </Button>
+                </div>
+                {templateReferenceOpen ? (
+                    <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+                        {(() => {
+                            const template = availableTemplates.find((item) => item.uuid === pickedTemplateUuid);
+                            if (!template) {
+                                return <p className="text-muted-foreground">{t('insertTemplate')}</p>;
+                            }
+
+                            return (
+                                <>
+                                    <p className="font-medium text-foreground">{template.subject}</p>
+                                    <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
+                                        {template.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
+                                    </p>
+                                    <p className="mt-2 text-xs text-muted-foreground">{t('templateReferenceHelp')}</p>
+                                </>
+                            );
+                        })()}
+                    </div>
+                ) : null}
+                {saveTemplateOpen ? (
+                    <div className="flex flex-wrap items-end gap-2">
+                        <label className="grid min-w-0 flex-1 gap-1 text-sm text-foreground">
+                            <span className="font-medium">{t('templateName')}</span>
+                            <input
+                                value={templateName}
+                                onChange={(event) => setTemplateName(event.target.value)}
+                                maxLength={255}
+                                className="h-11 rounded-md border border-border bg-background px-2 text-sm"
+                            />
+                        </label>
+                        <Button type="button" className="h-11" disabled={savingTemplate || templateName.trim() === ''} onClick={saveAsTemplate}>
+                            {savingTemplate ? t('savingTemplate') : t('saveTemplate')}
+                        </Button>
+                    </div>
+                ) : null}
+            </div>
 
             {(openedTemplate?.unresolved.length ?? 0) > 0 ? (
                 <p role="status" className="border-b border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">

@@ -145,7 +145,7 @@ export default function Index({ filters, categories, installationTypes, canManag
                                     value={category}
                                     aria-label="Category"
                                     onChange={(event) => setCategory(event.target.value)}
-                                    className="h-11 rounded-md border border-border bg-background px-3 text-sm text-foreground"
+                                    className="h-11 min-w-[12rem] shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground"
                                 >
                                     <option value="">All categories</option>
                                     {categories.map((item) => (
@@ -156,7 +156,7 @@ export default function Index({ filters, categories, installationTypes, canManag
                                     value={installation}
                                     aria-label="Installation type"
                                     onChange={(event) => setInstallation(event.target.value)}
-                                    className="h-11 rounded-md border border-border bg-background px-3 text-sm text-foreground"
+                                    className="h-11 min-w-[14rem] shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground"
                                 >
                                     <option value="">All installation types</option>
                                     {installationTypes.map((type) => (
@@ -168,7 +168,7 @@ export default function Index({ filters, categories, installationTypes, canManag
                                         value={status}
                                         aria-label="Status"
                                         onChange={(event) => setStatus(event.target.value)}
-                                        className="h-11 rounded-md border border-border bg-background px-3 text-sm text-foreground"
+                                        className="h-11 min-w-[12rem] shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground"
                                     >
                                         <option value="">All statuses</option>
                                         <option value="active">Visible</option>

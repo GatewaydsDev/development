@@ -1,3 +1,4 @@
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import FormActionFab from '@/Components/FormActionFab';
 import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSelect';
 import InputError from '@/Components/InputError';
@@ -721,7 +722,14 @@ export default function ProjectControlForm({
                         <input value={form.data.customer} onChange={(event) => form.setData('customer', event.target.value)} className={fieldClass} />
                     </Field>
                     <Field label="Location" error={form.errors.location}>
-                        <input value={form.data.location} onChange={(event) => form.setData('location', event.target.value)} className={fieldClass} />
+                        <AddressAutocomplete
+                            id="job-location"
+                            value={form.data.location}
+                            className={fieldClass}
+                            valueMode="label"
+                            placeholder="Street, city, state"
+                            onChange={(value) => form.setData('location', value)}
+                        />
                     </Field>
                     <Field label="Status" error={form.errors.pipeline_status}>
                         <select value={form.data.pipeline_status} onChange={(event) => form.setData('pipeline_status', event.target.value)} className={fieldClass}>

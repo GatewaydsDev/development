@@ -908,6 +908,24 @@ it('shows a bid, quotation, and takeoff when the project has them', function () 
     @unlink($saved);
 });
 
+test('a job can be turned into a project when no status exists yet', function () {
+    $user = User::factory()->create(['level_id' => UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN])->id]);
+    ProjectStatus::query()->delete();
+    $job = ProjectControl::create([
+        'job_code' => 'J-776', 'name' => 'Status Recovery Job', 'pipeline_status' => 'active',
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('admin.project-control.create-project', $job))
+        ->assertRedirect();
+
+    $project = $job->fresh()->project;
+
+    expect(ProjectStatus::query()->count())->toBeGreaterThan(0)
+        ->and($project)->not->toBeNull()
+        ->and($project?->project_status_id)->toBe(ProjectStatus::idFor('lead'));
+});
+
 test('a job can be turned into a project once', function () {
     $user = User::factory()->create(['level_id' => UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN])->id]);
     ProjectStatus::firstOrCreate(['name' => 'Planned']);

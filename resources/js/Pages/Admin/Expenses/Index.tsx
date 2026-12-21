@@ -339,7 +339,7 @@ export default function Index({
                                     value={filters.allocation}
                                     onChange={(event) => visit({ allocation: event.target.value })}
                                     aria-label="Cost center or project"
-                                    className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground"
+                                    className="h-9 min-w-[12rem] shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground"
                                 >
                                     <option value="">All cost centers</option>
                                     {allocations.map((allocation) => (
@@ -353,7 +353,7 @@ export default function Index({
                                         visit({ group: event.target.value });
                                     }}
                                     aria-label="Filter by group"
-                                    className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground"
+                                    className="h-9 min-w-[12rem] shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground"
                                 >
                                     <option value="">All groups</option>
                                     {groups.filter((item) => item.name !== '').map((item) => (
@@ -367,7 +367,7 @@ export default function Index({
                                         visit({ category: event.target.value });
                                     }}
                                     aria-label="Filter by category"
-                                    className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground"
+                                    className="h-9 min-w-[12rem] shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground"
                                 >
                                     <option value="">All categories</option>
                                     {Object.entries(categories).map(([value, label]) => (

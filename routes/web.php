@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AddressAutocompleteController;
 use App\Http\Controllers\Admin\AccessControlController;
 use App\Http\Controllers\Admin\AccountController;
 use App\Http\Controllers\Admin\AddendumReadingController;
@@ -176,6 +177,10 @@ Route::get('/dashboard', DashboardController::class)
     ->middleware(['auth', 'verified', 'prevent-back-history', 'can:view-dashboard'])
     ->name('dashboard');
 
+Route::get('/api/address/autocomplete', AddressAutocompleteController::class)
+    ->middleware(['prevent-back-history', 'throttle:60,1,address-autocomplete'])
+    ->name('address.autocomplete');
+
 Route::get('/api/ai-chat/searches', [AiAssistantController::class, 'index'])
     ->middleware(['auth', 'verified', 'prevent-back-history', 'can:view-dashboard'])
     ->name('ai-assistant.searches');
@@ -257,6 +262,9 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
             ->name('mailbox.footer');
         Route::put('/email/stationery', [MailboxController::class, 'updateStationery'])
             ->name('mailbox.stationery');
+        Route::post('/email/templates', [MailboxController::class, 'storeTemplate'])
+            ->middleware('throttle:20,1,mailbox-template')
+            ->name('mailbox.templates.store');
         Route::post('/email/recipients', [MailboxController::class, 'storeRecipient'])
             ->name('mailbox.recipients.store');
         Route::delete('/email/recipients/{recipient}', [MailboxController::class, 'destroyRecipient'])

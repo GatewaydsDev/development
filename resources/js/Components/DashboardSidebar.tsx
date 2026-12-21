@@ -1072,40 +1072,61 @@ export default function DashboardSidebar({
             )}
         >
             <div className="flex min-h-0 flex-1 flex-col gap-5">
-                {/* Brand / Logo Header */}
-                <div className="flex shrink-0 items-center border-b border-[#cfe0d6] pb-4 dark:border-white/10">
-                    <Link
-                        href={
-                            canViewDashboard
-                                ? route('dashboard')
-                                : canViewClientPortal
-                                  ? route('portal.index')
-                                  : route('profile.edit')
-                        }
-                        onClick={onNavigate}
-                        className="flex min-w-0 items-center gap-2.5 transition hover:opacity-90"
-                        title={collapsed ? 'Gateway Workspace' : undefined}
-                    >
-                        <ApplicationLogo
-                            className={cn(
-                                'shrink-0 bg-background transition-[width,height] duration-500 ease-in-out motion-reduce:transition-none',
-                                collapsed ? 'size-12' : 'size-16',
-                            )}
-                        />
-                        <span
-                            className={cn(
-                                'flex min-w-0 flex-col overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-500 ease-in-out motion-reduce:transition-none',
-                                collapsed ? 'max-w-0 opacity-0' : 'max-w-[9rem] opacity-100',
-                            )}
+                <div className="flex shrink-0 flex-col gap-2">
+                    {onToggleCollapse ? (
+                        <div className={cn('flex', collapsed ? 'justify-center' : 'justify-end')}>
+                            <button
+                                type="button"
+                                onClick={onToggleCollapse}
+                                title={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+                                aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+                                aria-expanded={!collapsed}
+                                className="inline-flex size-9 items-center justify-center rounded-md border border-primary/40 bg-primary/10 text-primary shadow-sm transition hover:bg-primary/20 hover:text-primary focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
+                            >
+                                {collapsed ? (
+                                    <PanelLeftOpenIcon className="size-4" />
+                                ) : (
+                                    <PanelLeftCloseIcon className="size-4" />
+                                )}
+                            </button>
+                        </div>
+                    ) : null}
+
+                    {/* Brand / Logo Header */}
+                    <div className="flex items-center border-b border-[#cfe0d6] pb-4 dark:border-white/10">
+                        <Link
+                            href={
+                                canViewDashboard
+                                    ? route('dashboard')
+                                    : canViewClientPortal
+                                      ? route('portal.index')
+                                      : route('profile.edit')
+                            }
+                            onClick={onNavigate}
+                            className="flex min-w-0 items-center gap-2.5 transition hover:opacity-90"
+                            title={collapsed ? 'Gateway Workspace' : undefined}
                         >
-                            <span className="text-base font-bold tracking-tight text-foreground">
-                                Gateway
+                            <ApplicationLogo
+                                className={cn(
+                                    'shrink-0 bg-background transition-[width,height] duration-500 ease-in-out motion-reduce:transition-none',
+                                    collapsed ? 'size-12' : 'size-16',
+                                )}
+                            />
+                            <span
+                                className={cn(
+                                    'flex min-w-0 flex-col overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-500 ease-in-out motion-reduce:transition-none',
+                                    collapsed ? 'max-w-0 opacity-0' : 'max-w-[9rem] opacity-100',
+                                )}
+                            >
+                                <span className="text-base font-bold tracking-tight text-foreground">
+                                    Gateway
+                                </span>
+                                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                                    Workspace
+                                </span>
                             </span>
-                            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                                Workspace
-                            </span>
-                        </span>
-                    </Link>
+                        </Link>
+                    </div>
                 </div>
 
                 {/* Logged User Info Card */}
@@ -1372,7 +1393,9 @@ export default function DashboardSidebar({
                                 )}
                             />
                         </span>
-                        <SidebarLabel collapsed={collapsed}>Hide sidebar</SidebarLabel>
+                        <SidebarLabel collapsed={collapsed}>
+                            {collapsed ? 'Show sidebar' : 'Hide sidebar'}
+                        </SidebarLabel>
                     </Button>
                 )}
             </div>

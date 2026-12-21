@@ -22,6 +22,7 @@ use App\Support\ProjectAccess;
 use App\Support\ProjectControlReminderDelivery;
 use App\Support\ProjectControlReport;
 use App\Support\ProjectControlTakeoff;
+use App\Support\ProjectTracker;
 use App\Support\SimpleXlsx;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffNamer;
@@ -248,6 +249,7 @@ class ProjectControlController extends Controller
             }
 
             $projectControl->update(['project_id' => $project->id]);
+            ProjectTracker::copyFromJob($project, $projectControl->fresh());
 
             return $project;
         });

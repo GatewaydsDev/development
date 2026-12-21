@@ -76,6 +76,24 @@
       "description": "Suministramos e instalamos productos de Allegion, Krieger y Lockmasters. Gateway está certificado por Lockmasters y trabaja con Lockmasters.",
       "note": "Las líneas específicas de Allegion se confirman en cada proyecto. No se publican logotipos de marca aprobados aquí."
     },
+    "government": {
+      "title": "Experiencia en gobierno y defensa",
+      "intro": "Gateway Door Systems apoya proyectos federales, estatales y municipales en Nueva York, Nueva Jersey y Pensilvania. Trabajamos junto a contratistas generales y administradores de instalaciones en aperturas sensibles, de acceso controlado y de misión crítica, incluidas instalaciones militares, navales y gubernamentales.",
+      "standardsTitle": "Normas y especificaciones",
+      "standardsText": "Instalación certificada de fábrica para herrajes FF-L-2740B (Kaba Mas X-10) y FF-L-2890C (LKM10K), aperturas con blindaje RF y construcción de salas SCIF.",
+      "privacyTitle": "Privacidad y seguridad",
+      "privacyText": "Para respetar los requisitos de seguridad de la instalación y la confidencialidad del cliente, no se publican ubicaciones específicas de proyectos, nombres de agencias ni fotografías de instalación.",
+      "procurementTitle": "Listo para contratación",
+      "procurementText": "Los datos de registro para compras federales se pueden agregar aquí.",
+      "cageLabel": "Código CAGE",
+      "ueiLabel": "UEI",
+      "naicsLabel": "NAICS principal",
+      "cage": "",
+      "uei": "",
+      "naics": "",
+      "pending": "Por agregar",
+      "button": "Solicitar revisión del proyecto"
+    },
     "projects": {
       "title": "Proyectos",
       "description": "No se publican fotos de instalaciones con nombre en este sitio. Gateway suministra e instala puertas y ventanas especiales para trabajo comercial e industrial en Nueva York, Nueva Jersey y Pensilvania."

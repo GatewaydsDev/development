@@ -1,7 +1,13 @@
 import { findSecret } from '@/lib/aiSecretScan';
 import { renderAssistantMarkdown } from '@/lib/aiAssistantMarkdown';
-import { router } from '@inertiajs/react';
-import { ArrowUpIcon, ChevronLeftIcon, SparklesIcon, XIcon } from 'lucide-react';
+import {
+    COMPOSE_SNAPSHOT_EVENT,
+    insertIntoCompose,
+    readComposeSnapshot,
+    type ComposeSnapshot,
+} from '@/lib/composeBridge';
+import { router, usePage } from '@inertiajs/react';
+import { ArrowUpIcon, ChevronLeftIcon, CopyIcon, Maximize2Icon, Minimize2Icon, SparklesIcon, XIcon } from 'lucide-react';
 import { FormEvent, KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -14,6 +20,25 @@ type ChatMessage = {
 const MESSAGE_LIMIT = 4000;
 const ASSISTANT_STORAGE_KEY = 'gateway-ai-assistant';
 const STARTER_PROMPTS = ['Check for leads', 'Check for Projects', 'Draft an introduction email', 'How do I add a user?'];
+const EMAIL_PROMPTS = [
+    { id: 'follow_up_quote', label: 'Follow up on quote / bid' },
+    { id: 'supplier_pricing', label: 'Request supplier pricing' },
+    { id: 'project_update', label: 'Send project update' },
+    { id: 'polish_draft', label: 'Professional reply / polish draft' },
+    { id: 'adapt_template', label: 'Adapt saved template to this situation' },
+] as const;
+
+type MailTemplateOption = {
+    uuid: string;
+    name: string;
+    subject: string;
+    body: string;
+};
+
+type GeneratedEmail = {
+    subject: string;
+    body: string;
+};
 
 type StoredAssistant = {
     open: boolean;
@@ -21,10 +46,11 @@ type StoredAssistant = {
     messages: ChatMessage[];
     nextId: number;
     assisting: boolean;
+    wide: boolean;
 };
 
 function emptyAssistant(): StoredAssistant {
-    return { open: false, draft: '', messages: [], nextId: 1, assisting: false };
+    return { open: false, draft: '', messages: [], nextId: 1, assisting: false, wide: false };
 }
 
 function readAssistant(): StoredAssistant {
@@ -59,6 +85,7 @@ function readAssistant(): StoredAssistant {
             messages,
             nextId: Math.max(highest + 1, typeof parsed.nextId === 'number' ? parsed.nextId : 1),
             assisting: parsed.assisting === true,
+            wide: parsed.wide === true,
         };
     } catch {
         return emptyAssistant();
@@ -98,11 +125,19 @@ function forgetAssistant(): void {
     }
 }
 
+function onEmailPage(): boolean {
+    return typeof window !== 'undefined' && /\/email\/?$/i.test(window.location.pathname);
+}
+
 function assistantPage(): string | null {
     const path = window.location.pathname;
     const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
     if (new RegExp(`/(?:leads|projects)/${uuid}(?:/|$)`, 'i').test(path)) {
+        return path;
+    }
+
+    if (/\/contact-directory\/email-templates\/?$/i.test(path)) {
         return path;
     }
 
@@ -150,9 +185,18 @@ export default function AiAssistant() {
     const [messages, setMessages] = useState<ChatMessage[]>(restored.messages);
     const [sending, setSending] = useState(false);
     const [assisting, setAssisting] = useState(restored.assisting);
+    const [wide, setWide] = useState(restored.wide);
     const [error, setError] = useState('');
     const [searches, setSearches] = useState<string[]>([]);
     const [mobileNavSlot, setMobileNavSlot] = useState<HTMLElement | null>(null);
+    const [composeSnapshot, setComposeSnapshot] = useState<ComposeSnapshot | null>(() => readComposeSnapshot());
+    const [selectedTemplateUuid, setSelectedTemplateUuid] = useState('');
+    const [generatedEmail, setGeneratedEmail] = useState<GeneratedEmail | null>(null);
+    const [copied, setCopied] = useState(false);
+    const page = usePage();
+    const emailTemplates = Array.isArray(page.props.emailTemplates)
+        ? (page.props.emailTemplates as MailTemplateOption[]).filter((template) => template && typeof template.uuid === 'string')
+        : [];
     const nextId = useRef(restored.nextId);
     const scroller = useRef<HTMLDivElement>(null);
     const field = useRef<HTMLTextAreaElement>(null);
@@ -197,8 +241,9 @@ export default function AiAssistant() {
             messages,
             nextId: nextId.current,
             assisting: handedOff ? true : assisting,
+            wide,
         });
-    }, [open, draft, messages, assisting]);
+    }, [open, draft, messages, assisting, wide]);
 
     useEffect(() => {
         return router.on('start', (event) => {
@@ -253,7 +298,15 @@ export default function AiAssistant() {
 
     useEffect(() => {
         scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-    }, [messages, sending, open]);
+    }, [messages, sending, open, generatedEmail]);
+
+    useEffect(() => {
+        const sync = () => setComposeSnapshot(readComposeSnapshot());
+        sync();
+        window.addEventListener(COMPOSE_SNAPSHOT_EVENT, sync);
+
+        return () => window.removeEventListener(COMPOSE_SNAPSHOT_EVENT, sync);
+    }, []);
 
     useEffect(() => {
         if (!open) {
@@ -295,7 +348,7 @@ export default function AiAssistant() {
         element.style.height = `${Math.min(element.scrollHeight, cap)}px`;
     }
 
-    async function send(preset?: string) {
+    async function send(preset?: string, intent?: string) {
         const content = (preset ?? draft).trim();
 
         if (content === '' || sending) {
@@ -316,7 +369,7 @@ export default function AiAssistant() {
 
         const history = [...messages, { id: nextId.current, role: 'user' as const, content }].slice(-8);
         nextId.current += 1;
-        setMessages((current) => [...current, { id: nextId.current - 1, role: 'user', content }].slice(-8));
+        setMessages((current) => [...current, { id: nextId.current - 1, role: 'user' as const, content }].slice(-8));
         setDraft('');
         setError('');
         setSending(true);
@@ -326,6 +379,17 @@ export default function AiAssistant() {
         }
 
         try {
+            const snapshot = readComposeSnapshot();
+            const selected = emailTemplates.find((template) => template.uuid === selectedTemplateUuid)
+                ?? (snapshot?.templateUuid
+                    ? {
+                        uuid: snapshot.templateUuid,
+                        name: snapshot.templateName,
+                        subject: snapshot.templateSubject,
+                        body: snapshot.templateBody,
+                    }
+                    : null);
+            const composeAssist = onEmailPage() && (intent || snapshot?.open);
             const response = await fetch(route('ai-assistant.chat'), {
                 method: 'POST',
                 credentials: 'same-origin',
@@ -340,7 +404,27 @@ export default function AiAssistant() {
                         role: message.role,
                         content: message.content,
                     })),
-                    ...(assistantPage() ? { context: { page: assistantPage() } } : {}),
+                    context: {
+                        ...(assistantPage() ? { page: assistantPage() } : {}),
+                        ...(composeAssist
+                            ? {
+                                compose: {
+                                    to: snapshot?.to ?? '',
+                                    subject: snapshot?.subject ?? '',
+                                    body: snapshot?.body ?? '',
+                                    intent: intent ?? '',
+                                },
+                                template: selected
+                                    ? {
+                                        uuid: selected.uuid,
+                                        name: selected.name,
+                                        subject: selected.subject,
+                                        body: selected.body,
+                                    }
+                                    : {},
+                            }
+                            : {}),
+                    },
                 }),
             });
             const payload = (await response.json().catch(() => null)) as {
@@ -348,6 +432,16 @@ export default function AiAssistant() {
                 message?: string;
                 searches?: unknown;
                 open?: { href?: string } | null;
+                email?: { subject?: string; body?: string } | null;
+                saved?: boolean;
+                template?: {
+                    name?: string;
+                    category?: string;
+                    visibility?: string;
+                    subject?: string;
+                    body?: string;
+                    fields?: Array<{ key?: string; label?: string }>;
+                } | null;
             } | null;
 
             if (Array.isArray(payload?.searches)) {
@@ -371,6 +465,34 @@ export default function AiAssistant() {
             nextId.current += 1;
             const assistantId = nextId.current;
             const reply = payload.reply ?? '';
+            const emailSubject = typeof payload.email?.subject === 'string' ? payload.email.subject : '';
+            const emailBody = typeof payload.email?.body === 'string' ? payload.email.body : '';
+            setGeneratedEmail(emailSubject !== '' && emailBody !== '' ? { subject: emailSubject, body: emailBody } : null);
+            setCopied(false);
+            const created = payload.template;
+            if (created && typeof created.name === 'string' && typeof created.subject === 'string' && typeof created.body === 'string') {
+                const detail = {
+                    name: created.name,
+                    category: typeof created.category === 'string' ? created.category : '',
+                    visibility: typeof created.visibility === 'string' ? created.visibility : 'organization',
+                    subject: created.subject,
+                    body: created.body,
+                    fields: Array.isArray(created.fields) ? created.fields : [],
+                };
+
+                try {
+                    window.sessionStorage.setItem('gateway-email-template-draft', JSON.stringify(detail));
+                } catch {
+                    // The templates page can still receive the fill event on this visit.
+                }
+
+                window.dispatchEvent(new CustomEvent('gateway:fill-email-template', { detail }));
+
+                if (payload.saved && /\/contact-directory\/email-templates\/?$/i.test(window.location.pathname)) {
+                    router.reload({ only: ['templates', 'categories'] });
+                }
+            }
+
             const href = payload.open?.href ?? '';
             const reroute = href.startsWith('/') && !href.startsWith('//');
             const handoff = reroute && phoneAssistant();
@@ -387,6 +509,7 @@ export default function AiAssistant() {
                     messages: next,
                     nextId: nextId.current,
                     assisting: handoff,
+                    wide,
                 });
 
                 return next;
@@ -489,7 +612,7 @@ export default function AiAssistant() {
             aria-labelledby={titleId}
             aria-expanded={true}
             tabIndex={-1}
-            className="ai-assistant-panel fixed z-50 flex min-h-0 max-w-full flex-col overflow-hidden rounded-3xl border border-border bg-background text-foreground shadow-[0_24px_80px_-28px_rgba(0,0,0,0.55)] outline-none"
+            className={`ai-assistant-panel fixed z-50 flex min-h-0 max-w-full flex-col overflow-hidden rounded-3xl border border-border bg-background text-foreground shadow-[0_24px_80px_-28px_rgba(0,0,0,0.55)] outline-none${wide ? ' is-wide' : ''}`}
         >
             <header className="flex shrink-0 items-center gap-2 px-3 py-2.5">
                 <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
@@ -500,11 +623,21 @@ export default function AiAssistant() {
                 </h2>
                 <button
                     type="button"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label={wide ? 'Use standard assistant size' : 'Expand assistant'}
+                    aria-pressed={wide}
+                    onClick={() => setWide((value) => !value)}
+                >
+                    {wide ? <Minimize2Icon className="size-4" /> : <Maximize2Icon className="size-4" />}
+                </button>
+                <button
+                    type="button"
                     className="shrink-0 rounded-full px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                     onClick={() => {
                         setMessages([]);
                         setDraft('');
                         setError('');
+                        setGeneratedEmail(null);
                     }}
                 >
                     Clear
@@ -579,6 +712,41 @@ export default function AiAssistant() {
                         </div>
                     )
                 ))}
+                {generatedEmail ? (
+                    <div className="rounded-2xl border border-border bg-muted/40 px-3 py-3">
+                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Generated email</p>
+                        <p className="mt-1 text-sm font-medium text-foreground">{generatedEmail.subject}</p>
+                        <div className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap text-sm leading-6 text-foreground">
+                            {generatedEmail.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                className="rounded-full bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800"
+                                onClick={() => {
+                                    const result = insertIntoCompose(generatedEmail.subject, generatedEmail.body);
+
+                                    if (result === 'opened' && !onEmailPage()) {
+                                        router.visit('/email?compose=1');
+                                    }
+                                }}
+                            >
+                                Insert into Compose
+                            </button>
+                            <button
+                                type="button"
+                                className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+                                onClick={() => {
+                                    const text = `Subject: ${generatedEmail.subject}\n\n${generatedEmail.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}`;
+                                    void navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => setError('The draft could not be copied.'));
+                                }}
+                            >
+                                <CopyIcon className="size-3.5" />
+                                {copied ? 'Copied' : 'Copy'}
+                            </button>
+                        </div>
+                    </div>
+                ) : null}
                 {sending ? (
                     <div className="flex items-center gap-2.5 text-muted-foreground" role="status">
                         <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
@@ -594,6 +762,38 @@ export default function AiAssistant() {
             </div>
 
             <form onSubmit={onSubmit} className="shrink-0 px-3 pb-3 pt-1">
+                {onEmailPage() ? (
+                    <div className="mb-2 grid gap-2">
+                        <label className="grid gap-1 text-xs text-muted-foreground">
+                            Saved template
+                            <select
+                                value={selectedTemplateUuid || composeSnapshot?.templateUuid || ''}
+                                onChange={(event) => setSelectedTemplateUuid(event.target.value)}
+                                className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                            >
+                                <option value="">Current draft only</option>
+                                {emailTemplates.map((template) => (
+                                    <option key={template.uuid} value={template.uuid}>
+                                        {template.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <div className="flex gap-2 overflow-x-auto pb-1">
+                            {EMAIL_PROMPTS.map((prompt) => (
+                                <button
+                                    key={prompt.id}
+                                    type="button"
+                                    className="shrink-0 rounded-full border border-border px-3 py-1 text-left text-xs text-foreground hover:bg-muted disabled:opacity-50"
+                                    disabled={sending}
+                                    onClick={() => void send(prompt.label, prompt.id)}
+                                >
+                                    {prompt.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                ) : null}
                 {searches.length > 0 && messages.length > 0 ? (
                     <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
                         {searches.map((phrase) => (

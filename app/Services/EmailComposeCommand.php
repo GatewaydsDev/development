@@ -254,6 +254,10 @@ class EmailComposeCommand
 
     private function isEmailCommand(string $message): bool
     {
+        if (app(EmailTemplateCreateCommand::class)->isCreateRequest($message)) {
+            return false;
+        }
+
         $text = mb_strtolower($message);
         $mentionsMail = preg_match('/\b(e-?mails?|mailbox|inbox|outreach)\b/u', $text) === 1;
         $mentionsTemplate = preg_match('/\btemplates?\b/u', $text) === 1;

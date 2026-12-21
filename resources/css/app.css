@@ -2684,20 +2684,31 @@ html[data-page-skeleton] main .page-skeleton-media * {
   transform: translateX(-50%);
   bottom: max(0.5rem, env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px));
   height: min(
-    26rem,
+    36rem,
     calc(100dvh - var(--app-sticky-top, 4.75rem) - 0.75rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px)))
   );
+}
+
+.ai-assistant-panel.is-wide {
+  width: min(100vw - 0.75rem - env(safe-area-inset-left) - env(safe-area-inset-right), 37.5rem);
+  height: calc(100dvh - var(--app-sticky-top, 4.75rem) - 0.75rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px)));
 }
 
 @media (min-width: 768px) {
   .ai-assistant-panel {
     left: auto;
     right: 1rem;
-    bottom: max(1.5rem, var(--ai-keyboard-inset, 0px));
-    width: 26.5rem;
-    height: min(40rem, calc(100dvh - 3rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px))));
-    max-height: min(40rem, calc(100dvh - 3rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px))));
+    bottom: max(1rem, var(--ai-keyboard-inset, 0px));
+    width: min(34rem, calc(100vw - 2rem));
+    height: calc(100dvh - 2rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px)));
+    max-height: calc(100dvh - 2rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px)));
     transform: none;
+  }
+
+  .ai-assistant-panel.is-wide {
+    width: min(37.5rem, calc(100vw - 2rem));
+    height: calc(100dvh - 2rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px)));
+    max-height: calc(100dvh - 2rem - max(env(safe-area-inset-bottom), var(--ai-keyboard-inset, 0px)));
   }
 }
 
@@ -2877,4 +2888,21 @@ html[data-page-skeleton] main .page-skeleton-media * {
     background-image: none;
     -webkit-text-fill-color: currentColor;
   }
+}
+
+/* Unlayered so px-* utilities cannot cover the chevron or clip the label. */
+select:not([multiple]):not([size]),
+select[size='1'] {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 0.6rem center;
+  background-repeat: no-repeat;
+  background-size: 1.15rem 1.15rem;
+  padding-inline-end: 2.5rem;
+}
+
+html.dark select:not([multiple]):not([size]),
+html.dark select[size='1'] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%23d4d4d8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
 }

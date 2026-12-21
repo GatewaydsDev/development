@@ -308,7 +308,7 @@ export default function Index({
                                             setProjectManager(event.target.value)
                                         }
                                         aria-label="Project manager"
-                                        className="h-11 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto sm:max-w-xs"
+                                        className="h-11 w-full min-w-0 max-w-full shrink-0 rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto sm:min-w-[14rem] sm:max-w-sm"
                                     >
                                         <option value="">All project managers</option>
                                         {(options.projectManagers ?? []).map((manager) => (
@@ -322,7 +322,7 @@ export default function Index({
                                         onChange={(event) =>
                                             setStatus(event.target.value)
                                         }
-                                        className="h-11 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto sm:max-w-[11rem]"
+                                        className="h-11 w-full min-w-0 max-w-full shrink-0 rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto sm:min-w-[12rem] sm:max-w-xs"
                                     >
                                         <option value="">All statuses</option>
                                         {options.statuses.map((item) => (

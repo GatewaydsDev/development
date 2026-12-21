@@ -1,3 +1,4 @@
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSelect';
 import ReceiptCamera from '@/Components/ReceiptCamera';
 import { FormAddButton, FormRemoveButton } from '@/Components/ContactDirectory/FormSection';
@@ -1068,12 +1069,13 @@ export default function ExpenseForm({
                             </label>
                             <label className="grid gap-2 text-sm font-medium text-foreground sm:col-span-2">
                                 Store address (optional)
-                                <input
+                                <AddressAutocomplete
+                                    id="expense-store-address"
                                     value={form.data.address}
-                                    onChange={(event) => form.setData('address', event.target.value)}
-                                    maxLength={255}
-                                    placeholder="Street, city, state, zip"
                                     className={fieldClass}
+                                    valueMode="label"
+                                    placeholder="Street, city, state, zip"
+                                    onChange={(value) => form.setData('address', value)}
                                 />
                                 <InputError message={form.errors.address} />
                             </label>

@@ -14,6 +14,7 @@ import {
     CardHeader,
     CardTitle,
 } from '@/Components/ui/card';
+import { OPEN_COMPOSE_DRAFT_EVENT } from '@/lib/composeBridge';
 import { acknowledgeUnreadMail, adjustUnreadMail, setUnreadMail } from '@/lib/unreadMail';
 import { cn } from '@/lib/utils';
 import { Head, Link, router, usePage } from '@inertiajs/react';
@@ -582,6 +583,9 @@ export default function Index({
     const [viewer, setViewer] = useState<AttachmentViewer | null>(null);
     const [viewerFailed, setViewerFailed] = useState(false);
     const [showBlocked, setShowBlocked] = useState(false);
+    const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+    const [templateName, setTemplateName] = useState('');
+    const [savingTemplate, setSavingTemplate] = useState(false);
     const listPane = useRef<HTMLDivElement>(null);
     const messagePane = useRef<HTMLDivElement>(null);
 
@@ -595,6 +599,38 @@ export default function Index({
     useEffect(() => {
         setSearchTerm(query);
     }, [query]);
+
+    useEffect(() => {
+        const openStoredDraft = () => {
+            const storedDraft = window.sessionStorage.getItem('gateway-mail-draft');
+
+            if (!storedDraft) {
+                return;
+            }
+
+            window.sessionStorage.removeItem('gateway-mail-draft');
+
+            try {
+                const parsed = JSON.parse(storedDraft) as { subject?: string; body?: string };
+                setDraft({
+                    saved: true,
+                    to: '',
+                    cc: '',
+                    bcc: '',
+                    subject: String(parsed.subject ?? '').slice(0, 255),
+                    body: String(parsed.body ?? '').slice(0, 20000),
+                });
+                setDraftKey((key) => key + 1);
+                setShowCompose(true);
+            } catch {
+                window.sessionStorage.removeItem('gateway-mail-draft');
+            }
+        };
+
+        window.addEventListener(OPEN_COMPOSE_DRAFT_EVENT, openStoredDraft);
+
+        return () => window.removeEventListener(OPEN_COMPOSE_DRAFT_EVENT, openStoredDraft);
+    }, []);
 
     useEffect(() => {
         if (!composeRequested) {
@@ -1300,7 +1336,56 @@ export default function Index({
                                                         <ForwardIcon className="size-4" />
                                                         {t('forward')}
                                                     </Button>
+                                                    {folder === 'sent' || folder === 'drafts' ? (
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            className="min-h-11 touch-manipulation px-2 text-xs sm:text-sm"
+                                                            onClick={() => {
+                                                                setTemplateName(message.subject === '(No subject)' ? '' : message.subject);
+                                                                setSaveTemplateOpen(true);
+                                                            }}
+                                                        >
+                                                            {t('saveAsTemplate')}
+                                                        </Button>
+                                                    ) : null}
                                                 </div>
+                                                {saveTemplateOpen && (folder === 'sent' || folder === 'drafts') ? (
+                                                    <div className="flex flex-wrap items-end gap-2 rounded-md border border-border px-3 py-2">
+                                                        <label className="grid min-w-0 flex-1 gap-1 text-sm text-foreground">
+                                                            <span className="font-medium">{t('templateName')}</span>
+                                                            <input
+                                                                value={templateName}
+                                                                onChange={(event) => setTemplateName(event.target.value)}
+                                                                maxLength={255}
+                                                                className="h-11 rounded-md border border-border bg-background px-2 text-sm"
+                                                            />
+                                                        </label>
+                                                        <Button
+                                                            type="button"
+                                                            className="h-11"
+                                                            disabled={savingTemplate || templateName.trim() === ''}
+                                                            onClick={() => {
+                                                                setSavingTemplate(true);
+                                                                router.post(
+                                                                    route('mailbox.templates.store'),
+                                                                    {
+                                                                        name: templateName.trim(),
+                                                                        subject: message.subject === '(No subject)' ? templateName.trim() : message.subject,
+                                                                        body: message.html || message.body,
+                                                                    },
+                                                                    {
+                                                                        preserveScroll: true,
+                                                                        onFinish: () => setSavingTemplate(false),
+                                                                        onSuccess: () => setSaveTemplateOpen(false),
+                                                                    },
+                                                                );
+                                                            }}
+                                                        >
+                                                            {savingTemplate ? t('savingTemplate') : t('saveTemplate')}
+                                                        </Button>
+                                                    </div>
+                                                ) : null}
                                                 {(message.attachments ?? []).length > 0 ||
                                                 (message.images ?? []).length > 0 ||
                                                 message.has_attachments ? (

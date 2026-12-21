@@ -16,6 +16,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             UserLevelSeeder::class,
             OshaSectionSeeder::class,
+            PricingClassSeeder::class,
         ]);
 
         // User::factory(10)->create();

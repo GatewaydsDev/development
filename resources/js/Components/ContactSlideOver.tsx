@@ -1,3 +1,4 @@
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import PhoneInput from '@/Components/PhoneInput';
@@ -117,6 +118,7 @@ export default function ContactSlideOver({
         reset,
         setError,
         setFocus,
+        setValue,
         clearErrors,
         watch,
         formState: { errors },
@@ -420,20 +422,40 @@ export default function ContactSlideOver({
                                     className={labelClassName}
                                 />
                                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
-                                    <TextInput
-                                        id="contact-address"
-                                        className={inputClassName}
-                                        autoComplete="street-address"
-                                        placeholder={t(
-                                            'contact.fields.addressPlaceholder',
+                                    <Controller
+                                        name="address"
+                                        control={control}
+                                        render={({ field }) => (
+                                            <AddressAutocomplete
+                                                id="contact-address"
+                                                value={field.value}
+                                                className={inputClassName}
+                                                autoComplete="street-address"
+                                                placeholder={t(
+                                                    'contact.fields.addressPlaceholder',
+                                                )}
+                                                aria-invalid={Boolean(errors.address)}
+                                                valueMode="label"
+                                                onChange={field.onChange}
+                                                onSelect={(suggestion) => {
+                                                    field.onChange(suggestion.label);
+                                                    if (
+                                                        (serviceStates as readonly string[]).includes(
+                                                            suggestion.state,
+                                                        )
+                                                    ) {
+                                                        setValue('state', suggestion.state, {
+                                                            shouldValidate: true,
+                                                        });
+                                                    }
+                                                }}
+                                            />
                                         )}
-                                        aria-invalid={Boolean(errors.address)}
-                                        {...register('address')}
                                     />
                                     <select
                                         id="contact-state"
                                         aria-label={t('contact.fields.state')}
-                                        className="h-11 w-full rounded-md border border-border bg-background px-3 text-foreground shadow-sm focus:border-ring focus:ring-ring dark:bg-input/30 sm:w-32"
+                                        className="h-11 w-full rounded-md border border-border bg-background px-3 text-foreground shadow-sm focus:border-ring focus:ring-ring dark:bg-input/30 sm:w-40"
                                         aria-invalid={Boolean(errors.state)}
                                         {...register('state')}
                                     >

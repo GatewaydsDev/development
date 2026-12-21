@@ -74,6 +74,8 @@ export type ProjectOptions = {
     }>;
     can: ProjectCapabilities;
     nextProjectNumber?: string;
+    pricingClasses?: Array<{ id: number; name: string; slug: string }>;
+    vendorCompanies?: Array<{ id: number; name: string }>;
 };
 
 export type ProjectContractor = {
@@ -241,6 +243,57 @@ export type ProjectPayload = {
         amount: string | number;
     }>;
     internal_notes?: string | null;
+    job_code?: string | null;
+    award_status?: string | null;
+    probability?: number | null;
+    include_in_pipeline?: boolean;
+    pricing_class_id?: number | null;
+    assembly_count?: number | null;
+    scope_summary?: string | null;
+    bid_quote_date?: string | null;
+    next_follow_up_date?: string | null;
+    next_step?: string | null;
+    bonding_required?: string | null;
+    customer_deposit_pct?: string | number | null;
+    payment_billing_plan?: string | null;
+    lead_time_weeks_min?: number | null;
+    lead_time_weeks_max?: number | null;
+    lead_time_notes?: string | null;
+    est_total_direct_cost?: string | null;
+    est_gross_profit?: string | null;
+    est_gross_margin_pct?: string | null;
+    deposit_required_amount?: string | null;
+    flags?: string[];
+    cost_items?: Array<{
+        id: number;
+        cost_category: string;
+        description: string | null;
+        amount: string | number;
+        vendor_company_id: number | null;
+        is_active: boolean;
+    }>;
+    payment_milestones?: Array<{
+        id: number;
+        direction: string;
+        label: string;
+        percentage: string | number | null;
+        amount: string | number | null;
+        expected_date: string | null;
+        paid_at: string | null;
+    }>;
+    references?: Array<{
+        id: number;
+        reference_type: string;
+        label: string;
+        url_or_path: string;
+    }>;
+    status_updates?: Array<{
+        id: number;
+        update_type: string;
+        body: string;
+        recorded_at: string | null;
+        user_name: string | null;
+    }>;
     contractors: ProjectContractor[];
     companies?: Array<{ uuid: string; name: string; main_office: string | null }>;
     scopes: ProjectScope[];
@@ -401,6 +454,59 @@ export type ProjectFormData = {
     revisions: ProjectRevisionFormData[];
     bid_dates: ProjectBidDateFormData[];
     addendums: ProjectAddendumFormData[];
+    job_code: string;
+    award_status: string;
+    probability: string;
+    include_in_pipeline: boolean;
+    pricing_class_id: string;
+    assembly_count: string;
+    scope_summary: string;
+    bid_quote_date: string;
+    next_follow_up_date: string;
+    next_step: string;
+    bonding_required: string;
+    customer_deposit_pct: string;
+    payment_billing_plan: string;
+    lead_time_weeks_min: string;
+    lead_time_weeks_max: string;
+    lead_time_notes: string;
+    est_total_direct_cost: string;
+    est_gross_profit: string;
+    est_gross_margin_pct: string;
+    deposit_required_amount: string;
+    flags: string[];
+    cost_items: Array<{
+        id: string;
+        cost_category: string;
+        description: string;
+        amount: string;
+        vendor_company_id: string;
+        is_active: boolean;
+    }>;
+    payment_milestones: Array<{
+        id: string;
+        direction: string;
+        label: string;
+        percentage: string;
+        amount: string;
+        expected_date: string;
+        paid_at: string;
+    }>;
+    references: Array<{
+        id: string;
+        reference_type: string;
+        label: string;
+        url_or_path: string;
+    }>;
+    status_updates: Array<{
+        id: number;
+        update_type: string;
+        body: string;
+        recorded_at: string | null;
+        user_name: string | null;
+    }>;
+    status_update_type: string;
+    status_update_body: string;
 };
 
 export function scopeTypeLabel(
@@ -606,6 +712,53 @@ export function projectToFormData(
                       user_name: bidDate.user?.name ?? '',
                   }))
                 : [],
+        job_code: project?.job_code ?? '',
+        award_status: project?.award_status ?? 'pending',
+        probability: project?.probability === null || project?.probability === undefined ? '' : String(project.probability),
+        include_in_pipeline: project?.include_in_pipeline ?? true,
+        pricing_class_id: project?.pricing_class_id ? String(project.pricing_class_id) : '',
+        assembly_count: project?.assembly_count === null || project?.assembly_count === undefined ? '' : String(project.assembly_count),
+        scope_summary: project?.scope_summary ?? '',
+        bid_quote_date: project?.bid_quote_date ?? '',
+        next_follow_up_date: project?.next_follow_up_date ?? '',
+        next_step: project?.next_step ?? '',
+        bonding_required: project?.bonding_required ?? 'tbd',
+        customer_deposit_pct: project?.customer_deposit_pct === null || project?.customer_deposit_pct === undefined ? '' : String(project.customer_deposit_pct),
+        payment_billing_plan: project?.payment_billing_plan ?? '',
+        lead_time_weeks_min: project?.lead_time_weeks_min === null || project?.lead_time_weeks_min === undefined ? '' : String(project.lead_time_weeks_min),
+        lead_time_weeks_max: project?.lead_time_weeks_max === null || project?.lead_time_weeks_max === undefined ? '' : String(project.lead_time_weeks_max),
+        lead_time_notes: project?.lead_time_notes ?? '',
+        est_total_direct_cost: project?.est_total_direct_cost ?? '',
+        est_gross_profit: project?.est_gross_profit ?? '',
+        est_gross_margin_pct: project?.est_gross_margin_pct ?? '',
+        deposit_required_amount: project?.deposit_required_amount ?? '',
+        flags: project?.flags ?? [],
+        cost_items: (project?.cost_items ?? []).map((item) => ({
+            id: String(item.id),
+            cost_category: item.cost_category,
+            description: item.description ?? '',
+            amount: String(item.amount ?? ''),
+            vendor_company_id: item.vendor_company_id ? String(item.vendor_company_id) : '',
+            is_active: item.is_active,
+        })),
+        payment_milestones: (project?.payment_milestones ?? []).map((item) => ({
+            id: String(item.id),
+            direction: item.direction,
+            label: item.label ?? '',
+            percentage: item.percentage === null || item.percentage === undefined ? '' : String(item.percentage),
+            amount: item.amount === null || item.amount === undefined ? '' : String(item.amount),
+            expected_date: item.expected_date ?? '',
+            paid_at: item.paid_at ?? '',
+        })),
+        references: (project?.references ?? []).map((item) => ({
+            id: String(item.id),
+            reference_type: item.reference_type,
+            label: item.label ?? '',
+            url_or_path: item.url_or_path ?? '',
+        })),
+        status_updates: project?.status_updates ?? [],
+        status_update_type: 'note',
+        status_update_body: '',
         addendums:
             project?.addendums && project.addendums.length > 0
                 ? project.addendums.map((addendum) => ({

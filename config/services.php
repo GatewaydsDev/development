@@ -104,6 +104,12 @@ return [
         'secret_key' => env('TURNSTILE_SECRET_KEY'),
     ],
 
+    'geoapify' => [
+        'key' => env('GEOAPIFY_API_KEY', env('GEOAPIFY_KEY')),
+        'timeout' => (int) env('GEOAPIFY_TIMEOUT', 6),
+        'cache_seconds' => (int) env('GEOAPIFY_CACHE_SECONDS', 600),
+    ],
+
     'sam_gov' => [
         'url' => env('SAM_GOV_API_URL', 'https://api.sam.gov/opportunities/v2/search'),
         'description_url' => env('SAM_GOV_DESCRIPTION_URL', 'https://api.sam.gov/prod/opportunities/v1/noticedesc'),

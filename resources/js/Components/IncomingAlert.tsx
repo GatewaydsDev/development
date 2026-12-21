@@ -1,59 +1,52 @@
+import { readDismissedAlerts, saveDismissedAlerts, silenceUnreadMailReminder, useMailReminderOff, type DismissedAlerts } from '@/lib/mailReminder';
 import { useUnreadChat } from '@/lib/unreadChat';
 import { useUnreadMail, useUnreadMailMessageIds } from '@/lib/unreadMail';
 import { Link } from '@inertiajs/react';
 import { FlagIcon, XIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-
-type DismissedAlerts = {
-    mailIds: string[];
-    mailCount: number;
-    chatCount: number;
-};
-
-const storageKey = 'gateway-dismissed-incoming-alerts';
-
-function savedDismissal(): DismissedAlerts | null {
-    if (typeof window === 'undefined') {
-        return null;
-    }
-
-    try {
-        const value = JSON.parse(window.localStorage.getItem(storageKey) ?? 'null') as Partial<DismissedAlerts> | null;
-
-        if (!value || !Array.isArray(value.mailIds)) {
-            return null;
-        }
-
-        return {
-            mailIds: value.mailIds.filter((id): id is string => typeof id === 'string'),
-            mailCount: typeof value.mailCount === 'number' && Number.isFinite(value.mailCount) ? Math.max(0, value.mailCount) : 0,
-            chatCount: typeof value.chatCount === 'number' && Number.isFinite(value.chatCount) ? Math.max(0, value.chatCount) : 0,
-        };
-    } catch {
-        return null;
-    }
-}
 
 export default function IncomingAlert() {
     const { t } = useTranslation('mail');
     const unreadMail = useUnreadMail();
     const unreadMailIds = useUnreadMailMessageIds();
     const unreadChat = useUnreadChat();
-    const [dismissed, setDismissed] = useState<DismissedAlerts | null>(savedDismissal);
-    const hasNewMailId = unreadMailIds.some((id) => !dismissed?.mailIds.includes(id));
-    const hasMail = unreadMail > 0
-        && (dismissed === null || hasNewMailId || (unreadMailIds.length === 0 && unreadMail > dismissed.mailCount));
+    const mailOff = useMailReminderOff();
+    const [dismissed, setDismissed] = useState<DismissedAlerts | null>(readDismissedAlerts);
+    const hasMail = !mailOff
+        && unreadMail > 0
+        && (dismissed === null || unreadMail > dismissed.mailCount);
     const hasChat = unreadChat > 0 && (dismissed === null || unreadChat > dismissed.chatCount);
+
+    useEffect(() => {
+        const sync = () => setDismissed(readDismissedAlerts());
+
+        window.addEventListener('gateway:mail-reminder', sync);
+
+        return () => window.removeEventListener('gateway:mail-reminder', sync);
+    }, []);
 
     const dismiss = () => {
         const next = {
             mailIds: unreadMailIds,
             mailCount: unreadMail,
             chatCount: unreadChat,
+            mailOff: dismissed?.mailOff === true,
         };
 
-        window.localStorage.setItem(storageKey, JSON.stringify(next));
+        saveDismissedAlerts(next);
+        setDismissed(next);
+    };
+
+    const discardMailReminder = () => {
+        const next = {
+            mailIds: unreadMailIds,
+            mailCount: unreadMail,
+            chatCount: dismissed?.chatCount ?? unreadChat,
+            mailOff: true,
+        };
+
+        silenceUnreadMailReminder(next);
         setDismissed(next);
     };
 
@@ -80,6 +73,15 @@ export default function IncomingAlert() {
                 >
                     <FlagIcon className="size-4" />
                     {unreadChat === 1 ? '1 new message' : `${unreadChat} new messages`}
+                </button>
+            ) : null}
+            {hasMail ? (
+                <button
+                    type="button"
+                    onClick={discardMailReminder}
+                    className="inline-flex h-9 items-center rounded-md px-2 text-sm font-medium text-red-800 underline-offset-2 hover:bg-red-100 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                >
+                    {t('discardUnreadReminder')}
                 </button>
             ) : null}
             <button

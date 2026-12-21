@@ -1,5 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormActionFab from '@/Components/FormActionFab';
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import PhoneInput from '@/Components/PhoneInput';
@@ -534,16 +535,33 @@ export default function Show({ company, ndaUsers = [] }: ShowProps) {
                                             value="Address line 1"
                                             className="text-emerald-700 dark:text-emerald-300"
                                         />
-                                        <TextInput
+                                        <AddressAutocomplete
                                             id="address_line_1"
                                             value={data.address_line_1}
                                             className={inputClassName}
-                                            onChange={(event) =>
-                                                setData(
-                                                    'address_line_1',
-                                                    event.target.value,
-                                                )
-                                            }
+                                            autofill={{
+                                                street: 'address_line_1',
+                                                city: 'city',
+                                                state: 'state',
+                                                postcode: 'postal_code',
+                                                country: 'country',
+                                            }}
+                                            onChange={(value) => setData('address_line_1', value)}
+                                            onSelect={(suggestion) => {
+                                                setData('address_line_1', suggestion.address_line1 || suggestion.label);
+                                                if (suggestion.city) {
+                                                    setData('city', suggestion.city);
+                                                }
+                                                if (suggestion.state) {
+                                                    setData('state', normalizeStateInitials(suggestion.state));
+                                                }
+                                                if (suggestion.postcode) {
+                                                    setData('postal_code', normalizePostalCode(suggestion.postcode));
+                                                }
+                                                if (suggestion.country) {
+                                                    setData('country', suggestion.country);
+                                                }
+                                            }}
                                         />
                                         <InputError
                                             message={errors.address_line_1}

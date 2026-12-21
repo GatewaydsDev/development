@@ -1,3 +1,4 @@
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import ClientLevelSelect from '@/Components/ClientLevelSelect';
 import DateMaskInput from '@/Components/DateMaskInput';
 import InputError from '@/Components/InputError';
@@ -78,6 +79,7 @@ import {
     type ProjectRevisionFormData,
     type ProjectScopeFormData,
 } from '../types';
+import ProjectTrackerFields from './ProjectTrackerFields';
 
 type ProjectFormProps = {
     action: string;
@@ -269,6 +271,67 @@ function projectSchema(options: ProjectOptions, canEditCoreFields: boolean) {
                     user_name: z.string(),
                 }),
             ),
+            job_code: z.string().trim().max(40),
+            award_status: z.string(),
+            probability: z.string(),
+            include_in_pipeline: z.boolean(),
+            pricing_class_id: z.string(),
+            assembly_count: z.string(),
+            scope_summary: z.string().max(65000),
+            bid_quote_date: optionalDateSchema,
+            next_follow_up_date: optionalDateSchema,
+            next_step: z.string().max(65000),
+            bonding_required: z.string(),
+            customer_deposit_pct: z.string(),
+            payment_billing_plan: z.string().max(65000),
+            lead_time_weeks_min: z.string(),
+            lead_time_weeks_max: z.string(),
+            lead_time_notes: z.string().max(255),
+            est_total_direct_cost: z.string(),
+            est_gross_profit: z.string(),
+            est_gross_margin_pct: z.string(),
+            deposit_required_amount: z.string(),
+            flags: z.array(z.string()),
+            cost_items: z.array(
+                z.object({
+                    id: z.string(),
+                    cost_category: z.string(),
+                    description: z.string(),
+                    amount: z.string(),
+                    vendor_company_id: z.string(),
+                    is_active: z.boolean(),
+                }),
+            ),
+            payment_milestones: z.array(
+                z.object({
+                    id: z.string(),
+                    direction: z.string(),
+                    label: z.string(),
+                    percentage: z.string(),
+                    amount: z.string(),
+                    expected_date: z.string(),
+                    paid_at: z.string(),
+                }),
+            ),
+            references: z.array(
+                z.object({
+                    id: z.string(),
+                    reference_type: z.string(),
+                    label: z.string(),
+                    url_or_path: z.string(),
+                }),
+            ),
+            status_updates: z.array(
+                z.object({
+                    id: z.number(),
+                    update_type: z.string(),
+                    body: z.string(),
+                    recorded_at: z.string().nullable(),
+                    user_name: z.string().nullable(),
+                }),
+            ),
+            status_update_type: z.string(),
+            status_update_body: z.string(),
         })
         .superRefine((values, context) => {
             if (
@@ -871,6 +934,61 @@ export default function ProjectForm({
                     bid_time: bidDate.bid_time,
                     notes: bidDate.notes,
                 })),
+            job_code: values.job_code,
+            award_status: values.award_status,
+            probability: values.probability,
+            include_in_pipeline: values.include_in_pipeline,
+            pricing_class_id: values.pricing_class_id,
+            assembly_count: values.assembly_count,
+            scope_summary: values.scope_summary,
+            bid_quote_date: values.bid_quote_date,
+            next_follow_up_date: values.next_follow_up_date,
+            next_step: values.next_step,
+            bonding_required: values.bonding_required,
+            lead_time_weeks_min: values.lead_time_weeks_min,
+            lead_time_weeks_max: values.lead_time_weeks_max,
+            lead_time_notes: values.lead_time_notes,
+            references: (values.references ?? [])
+                .filter((item) => item.label.trim() !== '' || item.url_or_path.trim() !== '')
+                .map((item) => ({
+                    id: item.id.trim() || null,
+                    reference_type: item.reference_type,
+                    label: item.label,
+                    url_or_path: item.url_or_path,
+                })),
+            status_updates: values.status_update_body.trim() === ''
+                ? []
+                : [{
+                      update_type: values.status_update_type || 'note',
+                      body: values.status_update_body,
+                  }],
+            ...(canViewPrices
+                ? {
+                      customer_deposit_pct: values.customer_deposit_pct,
+                      payment_billing_plan: values.payment_billing_plan,
+                      cost_items: (values.cost_items ?? [])
+                          .filter((item) => item.amount.trim() !== '' || item.description.trim() !== '')
+                          .map((item) => ({
+                              id: item.id.trim() || null,
+                              cost_category: item.cost_category,
+                              description: item.description,
+                              amount: inputToDecimal(item.amount) || item.amount,
+                              vendor_company_id: item.vendor_company_id.trim() || null,
+                              is_active: item.is_active,
+                          })),
+                      payment_milestones: (values.payment_milestones ?? [])
+                          .filter((item) => item.label.trim() !== '')
+                          .map((item) => ({
+                              id: item.id.trim() || null,
+                              direction: item.direction,
+                              label: item.label,
+                              percentage: item.percentage,
+                              amount: inputToDecimal(item.amount) || item.amount,
+                              expected_date: item.expected_date,
+                              paid_at: item.paid_at,
+                          })),
+                  }
+                : {}),
             ...(canViewAddendums
                 ? {
                       addendums: (values.addendums ?? [])
@@ -1341,7 +1459,7 @@ export default function ProjectForm({
                         {canEditCoreFields && (
                             <div className="grid items-start gap-5 rounded-lg border border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30 p-4 md:grid-cols-2 xl:grid-cols-4">
                                 <div className="flex flex-col gap-2 md:col-span-2 xl:col-span-4">
-                                    <FormSectionHeading icon={MapPinIcon} title="Address" description="Site location where the project work will happen." />
+                                    <FormSectionHeading icon={MapPinIcon} title="Address" description="Keep street, city, state, and postal code in their own fields." />
                                 </div>
                                 <div className="flex flex-col gap-2 xl:col-span-2">
                                     <InputLabel
@@ -1349,16 +1467,35 @@ export default function ProjectForm({
                                         value="Address line 1"
                                         className={labelClassName}
                                     />
-                                    <TextInput
+                                    <AddressAutocomplete
                                         id="site-address-line-1"
                                         value={data.site_address_line_1}
                                         className={inputClassName}
-                                        onChange={(event) =>
-                                            setData(
-                                                'site_address_line_1',
-                                                event.target.value,
-                                            )
+                                        autofill={{
+                                            street: 'site-address-line-1',
+                                            city: 'site-city',
+                                            state: 'site-state',
+                                            postcode: 'site-postal-code',
+                                            country: 'site-country',
+                                        }}
+                                        onChange={(value) =>
+                                            setData('site_address_line_1', value)
                                         }
+                                        onSelect={(suggestion) => {
+                                            setData('site_address_line_1', suggestion.address_line1 || suggestion.label);
+                                            if (suggestion.city) {
+                                                setData('site_city', suggestion.city);
+                                            }
+                                            if (suggestion.state) {
+                                                setData('site_state', normalizeStateInitials(suggestion.state));
+                                            }
+                                            if (suggestion.postcode) {
+                                                setData('site_postal_code', normalizePostalCode(suggestion.postcode));
+                                            }
+                                            if (suggestion.country) {
+                                                setData('site_country', suggestion.country);
+                                            }
+                                        }}
                                     />
                                 </div>
                                 <div className="flex flex-col gap-2 xl:col-span-2">
@@ -2390,6 +2527,17 @@ export default function ProjectForm({
                                 </FormAddButton>
                             </div>
                         )}
+
+                        {project?.id ? (
+                            <ProjectTrackerFields
+                                data={data}
+                                setData={setData}
+                                options={options}
+                                canViewPrices={canViewPrices}
+                                inputClassName={inputClassName}
+                                labelClassName={labelClassName}
+                            />
+                        ) : null}
 
                         {canEditCoreFields && (
                             <div data-add-scope className="flex flex-col gap-4 rounded-lg border border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30 p-4">

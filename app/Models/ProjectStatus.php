@@ -52,7 +52,35 @@ class ProjectStatus extends Model
         $id = static::idFor('lead')
             ?? static::query()->orderBy('id')->value('id');
 
+        if ($id !== null) {
+            return (int) $id;
+        }
+
+        static::ensureDefaults();
+
+        $id = static::idFor('lead')
+            ?? static::query()->orderBy('id')->value('id');
+
         return $id !== null ? (int) $id : null;
+    }
+
+    public static function ensureDefaults(): void
+    {
+        foreach (self::DEFAULTS as $status) {
+            $existing = static::query()
+                ->where('slug', $status['slug'])
+                ->orWhereRaw('LOWER(name) = ?', [mb_strtolower($status['name'])])
+                ->first();
+
+            if ($existing instanceof self) {
+                continue;
+            }
+
+            static::query()->create([
+                'slug' => $status['slug'],
+                'name' => $status['name'],
+            ]);
+        }
     }
 
     public static function uniqueSlug(string $name): string

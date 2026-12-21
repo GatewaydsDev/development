@@ -3,10 +3,9 @@
 namespace App\Services\ContactDirectory;
 
 use App\Models\Company;
-use App\Support\IntroductionEmailLayout;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\User;
-use InvalidArgumentException;
+use App\Support\IntroductionEmailLayout;
 
 class EmailTemplateRenderer
 {
@@ -19,14 +18,15 @@ class EmailTemplateRenderer
      */
     public function render(EmailTemplate $template, array $values): array
     {
-        $allowed = array_keys(EmailTemplate::placeholders());
+        $values = $this->withAliases($values);
+        $allowed = [...array_keys(EmailTemplate::placeholders()), 'name', 'company', 'project'];
 
         $subject = $template->subject;
         $body = $template->body;
 
         foreach ($allowed as $key) {
             $value = $values[$key] ?? null;
-            $token = '{{' . $key . '}}';
+            $token = '{{'.$key.'}}';
 
             if ($value === null || trim((string) $value) === '') {
                 // The signature is optional: the mailbox adds the user's own one.
@@ -116,10 +116,10 @@ class EmailTemplateRenderer
         $allowed = array_keys(EmailTemplate::placeholders());
         $unresolved = [];
 
-        $text = $subject . "\n" . $body;
+        $text = $subject."\n".$body;
 
         foreach ($allowed as $key) {
-            $token = '{{' . $key . '}}';
+            $token = '{{'.$key.'}}';
 
             if ($key !== 'user_email_signature' && str_contains($text, $token) && (empty($values[$key]) || trim((string) $values[$key]) === '')) {
                 $unresolved[] = $key;
@@ -277,10 +277,32 @@ class EmailTemplateRenderer
      */
     public function leftoverPlaceholders(string $text): array
     {
-        return collect(array_keys(EmailTemplate::placeholders()))
+        return collect([...array_keys(EmailTemplate::placeholders()), 'name', 'company', 'project'])
             ->filter(fn (string $key): bool => $key !== 'user_email_signature' && str_contains($text, '{{'.$key.'}}'))
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function withAliases(array $values): array
+    {
+        $values['name'] ??= $values['contact_first_name']
+            ?? $values['lead_contact_name']
+            ?? $values['recipient_name']
+            ?? null;
+        $values['company'] ??= $values['company_name']
+            ?? $values['lead_company']
+            ?? $values['job_customer']
+            ?? null;
+        $values['project'] ??= $values['project_name']
+            ?? $values['lead_job_name']
+            ?? $values['job_name']
+            ?? null;
+
+        return $values;
     }
 
     public function previewValues(User $actor, array $context = []): array

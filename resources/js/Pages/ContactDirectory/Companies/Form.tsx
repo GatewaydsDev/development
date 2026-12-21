@@ -1,5 +1,6 @@
 import ContactMethodFields, { contactMethodsPayload, emailRows, phoneRow, withPrimary, type PhoneRecord, type EmailRecord } from '@/Components/ContactDirectory/ContactMethodFields';
 import FormActionFab from '@/Components/FormActionFab';
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import CreatableSelect from '@/Components/CreatableSelect';
@@ -132,7 +133,30 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], auth
                                     <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
                                         {ADDRESS_FIELDS.map(([field, label, autoComplete]) => <div key={field} className={field === 'postal_code' ? 'space-y-2 md:col-span-1 md:max-w-40' : 'space-y-2'}>
                                             <InputLabel htmlFor={`company-address-${index}-${field}`} value={label} className={labelClass} />
-                                            <TextInput id={`company-address-${index}-${field}`} maxLength={255} autoComplete={autoComplete} value={address[field]} className={field === 'postal_code' ? `${inputClass} max-w-32` : inputClass} inputMode={field === 'postal_code' ? 'numeric' : undefined} onChange={(event) => updateAddress(index, { [field]: field === 'postal_code' ? event.target.value.replace(/[^0-9-]/g, '') : event.target.value })} />
+                                            {field === 'address_line_1' ? (
+                                                <AddressAutocomplete
+                                                    id={`company-address-${index}-address_line_1`}
+                                                    value={address.address_line_1}
+                                                    className={inputClass}
+                                                    autofill={{
+                                                        street: `company-address-${index}-address_line_1`,
+                                                        city: `company-address-${index}-city`,
+                                                        state: `company-address-${index}-state`,
+                                                        postcode: `company-address-${index}-postal_code`,
+                                                        country: `company-address-${index}-country`,
+                                                    }}
+                                                    onChange={(value) => updateAddress(index, { address_line_1: value })}
+                                                    onSelect={(suggestion) => updateAddress(index, {
+                                                        address_line_1: suggestion.address_line1 || suggestion.label,
+                                                        city: suggestion.city || address.city,
+                                                        state: suggestion.state || address.state,
+                                                        postal_code: suggestion.postcode ? suggestion.postcode.replace(/[^0-9-]/g, '') : address.postal_code,
+                                                        country: suggestion.country || address.country,
+                                                    })}
+                                                />
+                                            ) : (
+                                                <TextInput id={`company-address-${index}-${field}`} maxLength={255} autoComplete={autoComplete} value={address[field]} className={field === 'postal_code' ? `${inputClass} max-w-32` : inputClass} inputMode={field === 'postal_code' ? 'numeric' : undefined} onChange={(event) => updateAddress(index, { [field]: field === 'postal_code' ? event.target.value.replace(/[^0-9-]/g, '') : event.target.value })} />
+                                            )}
                                             <InputError message={errors[`addresses.${index}.${field}`]} />
                                         </div>)}
                                     </div>

@@ -1,3 +1,4 @@
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSelect';
 import FormActionFab from '@/Components/FormActionFab';
 import { FormPageHeader } from '@/Components/FormPage';
@@ -519,7 +520,7 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                             </div>
                             <div className="space-y-2 md:col-span-3">
                                 <InputLabel htmlFor="city" value="City" />
-                                <TextInput id="city" value={form.data.city} className={fieldClass} onChange={(event) => form.setData('city', event.target.value)} />
+                                <AddressAutocomplete id="city" value={form.data.city} className={fieldClass} autoComplete="address-level2" placeholder="City or jobsite address" onChange={(value) => form.setData('city', value)} onSelect={(suggestion) => form.setData('city', suggestion.city || suggestion.label)} />
                                 <InputError message={errors.city} />
                             </div>
                             <div className="space-y-2 md:col-span-2">
@@ -672,7 +673,25 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                             </div>
                             <div className="space-y-2 sm:col-span-2">
                                 <InputLabel htmlFor="new-contractor-address" value="Address" />
-                                <TextInput id="new-contractor-address" value={contractorDraft.address_line_1} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, address_line_1: event.target.value }))} />
+                                <AddressAutocomplete
+                                    id="new-contractor-address"
+                                    value={contractorDraft.address_line_1}
+                                    className={fieldClass}
+                                    autofill={{
+                                        street: 'new-contractor-address',
+                                        city: 'new-contractor-city',
+                                        state: 'new-contractor-state',
+                                        postcode: 'new-contractor-postal',
+                                    }}
+                                    onChange={(value) => setContractorDraft((current) => ({ ...current, address_line_1: value }))}
+                                    onSelect={(suggestion) => setContractorDraft((current) => ({
+                                        ...current,
+                                        address_line_1: suggestion.address_line1 || suggestion.label,
+                                        city: suggestion.city || current.city,
+                                        state: suggestion.state || current.state,
+                                        postal_code: suggestion.postcode || current.postal_code,
+                                    }))}
+                                />
                                 <InputError message={contractorErrors.address_line_1} />
                             </div>
                             <div className="space-y-2">

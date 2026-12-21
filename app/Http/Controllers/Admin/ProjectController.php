@@ -3,12 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Services\UserActivityLogger;
+use App\Http\Requests\Admin\UpdateProjectTrackerRequest;
 use App\Models\Bid;
 use App\Models\ClientCompany;
 use App\Models\Company;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Contractor;
+use App\Models\PricingClass;
 use App\Models\Product;
 use App\Models\Project;
 use App\Models\ProjectAddendum;
@@ -23,16 +24,18 @@ use App\Models\Quotation;
 use App\Models\Service;
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Services\UserActivityLogger;
 use App\Support\AddendumDocumentReader;
 use App\Support\BidAccess;
 use App\Support\BidApplicationText;
-use App\Support\PostalCode;
 use App\Support\ClientCompanyTeam;
 use App\Support\NdaAccess;
+use App\Support\PostalCode;
 use App\Support\ProjectAccess;
 use App\Support\ProjectDocument;
 use App\Support\ProjectListDocument;
 use App\Support\ProjectListVersion;
+use App\Support\ProjectTracker;
 use App\Support\StateInitials;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -40,6 +43,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -48,6 +52,7 @@ use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProjectController extends Controller
 {
@@ -388,6 +393,11 @@ class ProjectController extends Controller
             'addendums.user:id,name',
             'prices',
             'status',
+            'pricingClass',
+            'costItems',
+            'paymentMilestones',
+            'references',
+            'statusUpdates.user:id,name',
         ]);
 
         return Inertia::render('Admin/Projects/Edit', [
@@ -402,14 +412,33 @@ class ProjectController extends Controller
         abort_unless(ProjectAccess::canUpdate($request->user()), 403);
         $this->authorizeProjectOpen($request, $project);
 
-        $validated = $this->validatedProject($request, $project);
+        $request->merge(UpdateProjectTrackerRequest::normalized($request->all()));
+
+        $validated = [
+            ...$this->validatedProject($request, $project),
+            ...$request->validate(app(UpdateProjectTrackerRequest::class)->rules()),
+        ];
+
+        if (
+            filled($validated['lead_time_weeks_min'] ?? null)
+            && filled($validated['lead_time_weeks_max'] ?? null)
+            && (int) $validated['lead_time_weeks_max'] < (int) $validated['lead_time_weeks_min']
+        ) {
+            throw ValidationException::withMessages([
+                'lead_time_weeks_max' => 'Maximum lead time must be greater than or equal to the minimum.',
+            ]);
+        }
 
         DB::transaction(function () use ($request, $project, $validated): void {
-            $project->fill($this->projectAttributes($request, $validated));
+            $project->fill([
+                ...$this->projectAttributes($request, $validated),
+                ...ProjectTracker::attributes($validated),
+            ]);
             $project->save();
 
             $this->syncProjectRelations($request, $project, $validated);
             $this->syncPrices($project, $validated);
+            ProjectTracker::sync($project, $validated, $request->user());
             $this->syncNda($request, $project, $validated, inherit: false);
         });
 
@@ -474,7 +503,7 @@ class ProjectController extends Controller
         return response()->json(AddendumDocumentReader::read($request->file('document')));
     }
 
-    public function addendumDocument(Request $request, Project $project, string $addendum): BinaryFileResponse|\Symfony\Component\HttpFoundation\StreamedResponse
+    public function addendumDocument(Request $request, Project $project, string $addendum): BinaryFileResponse|StreamedResponse
     {
         $this->authorizeProjectOpen($request, $project);
         abort_unless(
@@ -1488,7 +1517,7 @@ class ProjectController extends Controller
         $addendums = collect($addendums)
             ->map(function (array $addendum, int|string $index) use ($request): array {
                 $uploaded = $request->file("addendums.$index.document");
-                $addendum['_document'] = $uploaded instanceof \Illuminate\Http\UploadedFile ? $uploaded : null;
+                $addendum['_document'] = $uploaded instanceof UploadedFile ? $uploaded : null;
 
                 return $addendum;
             })
@@ -1565,7 +1594,7 @@ class ProjectController extends Controller
         $uploaded = $input['_document'] ?? null;
         $remove = filter_var($input['remove_document'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
-        if ($uploaded instanceof \Illuminate\Http\UploadedFile) {
+        if ($uploaded instanceof UploadedFile) {
             $addendum->storeDocument($uploaded);
             $addendum->save();
 
@@ -1699,34 +1728,34 @@ class ProjectController extends Controller
                 ->all(),
             'addendums' => ProjectAccess::canViewAddendums($user)
                 ? $project->addendums
-                ->map(fn (ProjectAddendum $addendum): array => $summary
-                    ? [
-                        'id' => $addendum->id,
-                        'number' => $addendum->number,
-                        'issued_on' => $addendum->issued_on?->toDateString(),
-                        'notes' => null,
-                    ]
-                    : [
-                        'id' => $addendum->id,
-                        'number' => $addendum->number,
-                        'issued_on' => $addendum->issued_on?->toDateString(),
-                        'notes' => $addendum->notes,
-                        'document' => filled($addendum->document_path)
-                            ? [
-                                'name' => $addendum->document_name,
-                                'url' => route('admin.projects.addendums.document', [$project, $addendum->uuid]),
-                            ]
-                            : null,
-                        'user_id' => $addendum->user_id,
-                        'user' => $addendum->user
-                            ? [
-                                'id' => $addendum->user->id,
-                                'name' => $addendum->user->name,
-                            ]
-                            : null,
-                    ])
-                ->values()
-                ->all()
+                    ->map(fn (ProjectAddendum $addendum): array => $summary
+                        ? [
+                            'id' => $addendum->id,
+                            'number' => $addendum->number,
+                            'issued_on' => $addendum->issued_on?->toDateString(),
+                            'notes' => null,
+                        ]
+                        : [
+                            'id' => $addendum->id,
+                            'number' => $addendum->number,
+                            'issued_on' => $addendum->issued_on?->toDateString(),
+                            'notes' => $addendum->notes,
+                            'document' => filled($addendum->document_path)
+                                ? [
+                                    'name' => $addendum->document_name,
+                                    'url' => route('admin.projects.addendums.document', [$project, $addendum->uuid]),
+                                ]
+                                : null,
+                            'user_id' => $addendum->user_id,
+                            'user' => $addendum->user
+                                ? [
+                                    'id' => $addendum->user->id,
+                                    'name' => $addendum->user->name,
+                                ]
+                                : null,
+                        ])
+                    ->values()
+                    ->all()
                 : [],
             'assigned_to' => $project->assigned_to,
             'assignee' => $project->assignee
@@ -1759,6 +1788,30 @@ class ProjectController extends Controller
                     : null),
             'bid_scopes' => $this->bidScopePayload($project),
         ];
+
+        if (! $summary) {
+            $tracker = ProjectTracker::payload($project);
+
+            if (! ProjectAccess::canViewPrices($user)) {
+                unset(
+                    $tracker['cost_items'],
+                    $tracker['payment_milestones'],
+                    $tracker['customer_deposit_pct'],
+                    $tracker['est_total_direct_cost'],
+                    $tracker['est_gross_profit'],
+                    $tracker['est_gross_margin_pct'],
+                    $tracker['deposit_required_amount'],
+                    $tracker['flags'],
+                    $tracker['pricing_class_id'],
+                    $tracker['payment_billing_plan'],
+                );
+            }
+
+            $payload = [
+                ...$payload,
+                ...$tracker,
+            ];
+        }
 
         if (! $summary) {
             $payload = [
@@ -2025,6 +2078,23 @@ class ProjectController extends Controller
             'companies' => ProjectAccess::canViewCompanies($user)
                 ? $this->projectCompanyOptions()
                 : [],
+            'pricingClasses' => PricingClass::query()
+                ->orderBy('name')
+                ->get(['id', 'name', 'slug'])
+                ->map(fn (PricingClass $class): array => [
+                    'id' => $class->id,
+                    'name' => $class->name,
+                    'slug' => $class->slug,
+                ])
+                ->all(),
+            'vendorCompanies' => Company::query()
+                ->orderBy('name')
+                ->get(['id', 'name'])
+                ->map(fn (Company $company): array => [
+                    'id' => $company->id,
+                    'name' => $company->name,
+                ])
+                ->all(),
             'contractors' => Contractor::query()
                 ->with([
                     'contacts' => fn ($query) => $query->orderByDesc('is_primary')->orderBy('name'),
@@ -2118,6 +2188,9 @@ class ProjectController extends Controller
             $request->request->remove('prices');
             $request->request->remove('price_label');
             $request->request->remove('price_amount');
+            $request->request->remove('cost_items');
+            $request->request->remove('payment_milestones');
+            $request->request->remove('customer_deposit_pct');
         }
     }
 }

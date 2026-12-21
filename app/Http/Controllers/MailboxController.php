@@ -3,33 +3,35 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\MicrosoftGraphException;
+use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Lead;
+use App\Models\LeadRequestItem;
 use App\Models\MailSavedRecipient;
 use App\Models\Project;
 use App\Models\User;
-use Illuminate\Support\Facades\Gate;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
-use App\Services\UserActivityLogger;
 use App\Services\MailboxStateService;
 use App\Services\MicrosoftGraphMailService;
 use App\Services\MicrosoftGraphPageCursor;
+use App\Services\UserActivityLogger;
 use App\Support\EmailPlainText;
 use App\Support\MailAuthentication;
-use App\Support\ProjectAccess;
-use App\Support\ProjectEmailContext;
 use App\Support\MailboxComposition;
 use App\Support\MailStationery;
+use App\Support\ProjectAccess;
+use App\Support\ProjectEmailContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Symfony\Component\HttpFoundation\HeaderUtils;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 class MailboxController extends Controller
 {
@@ -579,6 +581,37 @@ class MailboxController extends Controller
             ->with('success', 'The message was saved as a draft.');
     }
 
+    public function storeTemplate(Request $request, EmailTemplateRenderer $renderer): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'subject' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:50000'],
+        ]);
+
+        $body = $renderer->sanitize($validated['body']);
+        $text = trim(html_entity_decode(strip_tags(str_replace(['<br>', '<br/>', '<br />'], ' ', $body))));
+
+        if ($text === '') {
+            throw ValidationException::withMessages([
+                'body' => 'Write a message before saving a template.',
+            ]);
+        }
+
+        EmailTemplate::query()->create([
+            'name' => trim($validated['name']),
+            'category' => 'mailbox',
+            'subject' => trim($validated['subject']),
+            'body' => $body,
+            'is_active' => true,
+            'owner_id' => $request->user()->id,
+            'visibility' => 'private',
+            'is_system' => false,
+        ]);
+
+        return back()->with('success', 'Template saved.');
+    }
+
     public function storeRecipient(Request $request): RedirectResponse
     {
         $validated = $request->validate([
@@ -735,7 +768,7 @@ class MailboxController extends Controller
             'contact_email' => $contactEmail,
             'referrer_name' => trim((string) ($lead->referred_by ?? '')),
             'approved_request_lines' => $lead->requestItems
-                ->where('status', \App\Models\LeadRequestItem::APPROVED)
+                ->where('status', LeadRequestItem::APPROVED)
                 ->pluck('term')
                 ->implode("\n"),
             'introduction_sent_at' => $lead->introduction_sent_at?->toIso8601String() ?? '',

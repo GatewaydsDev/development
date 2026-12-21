@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AssistantSearch;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Contractor;
 use App\Models\ContractorContact;
@@ -10,10 +11,10 @@ use App\Models\LeadSender;
 use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Models\User;
-use App\Services\ContactDirectory\EmailTemplateRenderer;
-use App\Support\ProjectEmailContext;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
+use App\Services\ContactDirectory\EmailTemplateRenderer;
+use App\Support\ProjectEmailContext;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -658,7 +659,7 @@ test('assistant searches are saved and can be called again', function () {
         ->assertOk()
         ->assertJsonPath('searches', []);
 
-    expect(\App\Models\AssistantSearch::query()->where('user_id', $admin->id)->count())->toBe(2);
+    expect(AssistantSearch::query()->where('user_id', $admin->id)->count())->toBe(2);
 });
 
 test('check for leads and projects lists the repeating work without calling the model', function () {
@@ -735,5 +736,148 @@ test('the ready checks stay closed when the account cannot open them', function 
         ->assertOk()
         ->assertJsonPath('reply', 'Projects are not available for this account.');
 
+    Http::assertNothingSent();
+});
+
+test('compose assist adapts the current draft and returns a subject and body', function () {
+    config([
+        'services.ai.base_url' => 'https://ai.test/v1',
+        'services.ai.key' => 'test-key',
+        'services.ai.chat_model' => 'gemma-test',
+    ]);
+    Http::fake([
+        'https://ai.test/v1/chat/completions' => Http::response([
+            'choices' => [[
+                'message' => ['content' => "SUBJECT: Following up on the lobby quote\nBODY:\n<p>Hello, checking in on the lobby quote.</p>"],
+            ]],
+            'usage' => ['prompt_tokens' => 40, 'completion_tokens' => 20],
+        ]),
+    ]);
+    $admin = assistantAdmin();
+    $template = EmailTemplate::query()->create([
+        'name' => 'Quote follow-up',
+        'category' => 'mailbox',
+        'subject' => 'Following up on {{project}}',
+        'body' => '<p>Hello {{name}}, checking in on {{project}}.</p>',
+        'is_active' => true,
+        'owner_id' => $admin->id,
+        'visibility' => 'private',
+    ]);
+
+    $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), [
+            'messages' => [
+                ['role' => 'user', 'content' => 'Follow up on quote / bid'],
+            ],
+            'context' => [
+                'page' => '/email',
+                'compose' => [
+                    'to' => 'ada@example.com',
+                    'subject' => 'Lobby quote',
+                    'body' => '<p>Please review the lobby quote.</p>',
+                    'intent' => 'follow_up_quote',
+                ],
+                'template' => [
+                    'uuid' => $template->uuid,
+                    'name' => $template->name,
+                    'subject' => $template->subject,
+                    'body' => $template->body,
+                ],
+            ],
+        ])
+        ->assertOk()
+        ->assertJsonPath('email.subject', 'Following up on the lobby quote')
+        ->assertJsonPath('email.body', '<p>Hello, checking in on the lobby quote.</p>')
+        ->assertJsonPath('reply', 'Draft ready. Review it, then insert it into Compose or copy it. Nothing was sent.')
+        ->assertJsonMissingPath('open');
+
+    Http::assertSent(function ($request) use ($template): bool {
+        $messages = $request->data()['messages'] ?? [];
+        $system = collect($messages)->first(fn (array $message): bool => $message['role'] === 'system');
+
+        return $request->url() === 'https://ai.test/v1/chat/completions'
+            && ($request->data()['max_tokens'] ?? null) === 1400
+            && is_string($system['content'] ?? null)
+            && str_contains($system['content'], 'Please review the lobby quote.')
+            && str_contains($system['content'], $template->name)
+            && str_contains($system['content'], 'SUBJECT: the email subject');
+    });
+});
+
+test('creating an email template fills the form on the templates page', function () {
+    config([
+        'services.ai.base_url' => '',
+        'services.ai.chat_model' => '',
+    ]);
+    Http::fake();
+    $admin = assistantAdmin();
+
+    $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), [
+            'messages' => [
+                ['role' => 'user', 'content' => 'add a new email template'],
+            ],
+            'context' => [
+                'page' => '/contact-directory/email-templates',
+            ],
+        ])
+        ->assertOk()
+        ->assertJsonPath('saved', false)
+        ->assertJsonPath('template.name', 'Project & Scope Introduction (Specialty / Ballistics)')
+        ->assertJsonPath('template.category', 'Bid Invitations')
+        ->assertJsonPath('template.visibility', 'organization')
+        ->assertJsonPath('template.subject', 'Bid Inquiry: {{project_name}} – {{scope_summary}} ({{company_name}})')
+        ->assertJsonPath('open', null);
+
+    expect(EmailTemplate::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+test('creating an email template saves it when the templates form is not open', function () {
+    config([
+        'services.ai.base_url' => '',
+        'services.ai.chat_model' => '',
+    ]);
+    Http::fake();
+    $admin = assistantAdmin();
+
+    $this->actingAs($admin)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('create an introduction email template and change scope to Division 08 hollow metal and fire doors and due date to Jan 15'))
+        ->assertOk()
+        ->assertJsonPath('saved', true)
+        ->assertJsonPath('open.href', '/contact-directory/email-templates');
+
+    $template = EmailTemplate::query()->where('owner_id', $admin->id)->first();
+
+    expect($template)->not->toBeNull()
+        ->and($template?->name)->toBe('Project & Scope Introduction (Specialty / Ballistics)')
+        ->and($template?->category)->toBe('Bid Invitations')
+        ->and($template?->visibility)->toBe('organization')
+        ->and($template?->subject)->toContain('Division 08 hollow metal and fire doors')
+        ->and($template?->body)->toContain('Jan 15')
+        ->and($template?->body)->toContain('{{contact_first_name}}')
+        ->and($template?->body)->toContain('{{referrer_name}}')
+        ->and($template?->body)->toContain('{{current_user_name}}')
+        ->and($template?->body)->not->toContain('{{sender_name}}');
+
+    Http::assertNothingSent();
+});
+
+test('a user who cannot manage templates cannot create one from the assistant', function () {
+    Http::fake();
+    $user = User::factory()->create([
+        'permission_overrides' => [
+            'view-dashboard' => true,
+            'manage-email-templates' => false,
+        ],
+    ]);
+
+    $this->actingAs($user)
+        ->postJson(route('ai-assistant.chat'), assistantPayload('initiate a new template'))
+        ->assertOk()
+        ->assertJsonPath('reply', 'Email templates cannot be created from this account.')
+        ->assertJsonPath('saved', false);
+
+    expect(EmailTemplate::query()->count())->toBe(0);
     Http::assertNothingSent();
 });

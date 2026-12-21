@@ -522,7 +522,7 @@ export default function Index({
                                     name="status"
                                     defaultValue={filters.status}
                                     aria-label="Status"
-                                    className="h-11 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring sm:w-56"
+                                    className="h-11 w-full min-w-0 shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring sm:w-auto sm:min-w-[12rem]"
                                 >
                                     <option value="">All statuses</option>
                                     {statuses.map((status) => (
@@ -535,7 +535,7 @@ export default function Index({
                                     name="project_manager"
                                     defaultValue={filters.project_manager}
                                     aria-label="Project manager"
-                                    className="h-11 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring sm:w-56"
+                                    className="h-11 w-full min-w-0 shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring sm:w-auto sm:min-w-[16rem]"
                                 >
                                     <option value="">All project managers</option>
                                     {projectManagers.map((manager) => (

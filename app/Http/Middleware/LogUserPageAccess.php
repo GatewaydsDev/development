@@ -24,6 +24,7 @@ class LogUserPageAccess
             || ! $request->isMethod('GET')
             || $response->getStatusCode() >= 400
             || $this->isPartialInertiaReload($request)
+            || $request->is('api/address/autocomplete')
         ) {
             return;
         }

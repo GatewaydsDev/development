@@ -237,7 +237,7 @@ export default function PaginationNav({
                             'shrink-0 rounded-md border border-border bg-background text-foreground',
                             prominent
                                 ? 'h-12 w-56 px-3 pr-10 text-lg font-medium leading-7'
-                                : 'h-10 w-44 px-3 pr-9 text-sm leading-6',
+                                : 'h-10 w-48 px-3 text-sm leading-6',
                         )}
                     >
                         {pageSize.options.map((option) => (

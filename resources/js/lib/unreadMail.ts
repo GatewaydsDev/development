@@ -1,4 +1,5 @@
 import { notifyNewMail } from '@/Components/MailNotice';
+import { readDismissedAlerts } from '@/lib/mailReminder';
 import { usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
@@ -304,7 +305,7 @@ function announceNewMail(messages: UnreadMessage[]): void {
         return true;
     });
 
-    if (fresh.length > 0) {
+    if (fresh.length > 0 && readDismissedAlerts()?.mailOff !== true) {
         playMailChime();
         notifyNewMail(fresh);
     }

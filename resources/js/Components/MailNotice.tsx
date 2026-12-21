@@ -15,12 +15,16 @@ export function MailNoticePanel({
     count,
     messages,
     onNavigate,
+    reminderSilenced = false,
+    onRestoreReminder,
     className,
 }: {
     title: string;
     count: number;
     messages: MailNoticeMessage[];
     onNavigate?: () => void;
+    reminderSilenced?: boolean;
+    onRestoreReminder?: () => void;
     className?: string;
 }) {
     const shown = messages.slice(0, 5);
@@ -68,6 +72,17 @@ export function MailNoticePanel({
                 </Link>
                 {extra > 0 ? <span className="text-xs text-muted-foreground">+{extra}</span> : null}
             </div>
+            {reminderSilenced && onRestoreReminder ? (
+                <div className="border-t border-border px-3 py-2">
+                    <button
+                        type="button"
+                        onClick={onRestoreReminder}
+                        className="text-sm font-medium text-foreground underline-offset-2 hover:underline"
+                    >
+                        {i18n.t('mail:showUnreadReminder')}
+                    </button>
+                </div>
+            ) : null}
         </div>
     );
 }

@@ -4,7 +4,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormActionFab from '@/Components/FormActionFab';
 import { Link, router, usePage } from '@inertiajs/react';
 import { FileUpIcon, MailIcon, PencilIcon, PowerIcon, Trash2Icon } from 'lucide-react';
-import { useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -105,6 +105,46 @@ export default function EmailTemplatesIndex({
 
         return [...names.entries()].map(([id, name]) => ({ id, name }));
     }, [categories, draftCategory]);
+    useEffect(() => {
+        const fill = (template: { name?: string; category?: string; subject?: string; body?: string; visibility?: string; fields?: Array<{ key?: string; label?: string }> }) => {
+            if (!template.name || !template.subject || !template.body) {
+                return;
+            }
+
+            loadIntoForm({
+                name: template.name,
+                category: template.category ?? '',
+                subject: template.subject,
+                body: template.body,
+                visibility: template.visibility ?? 'organization',
+            });
+            setFieldRows(
+                (template.fields ?? [])
+                    .filter((field): field is { key: string; label: string } => typeof field.key === 'string' && typeof field.label === 'string')
+                    .map((field) => ({ key: field.key, label: field.label })),
+            );
+        };
+
+        const onFill = (event: Event) => {
+            fill((event as CustomEvent).detail ?? {});
+        };
+
+        window.addEventListener('gateway:fill-email-template', onFill);
+
+        try {
+            const stored = window.sessionStorage.getItem('gateway-email-template-draft');
+
+            if (stored) {
+                window.sessionStorage.removeItem('gateway-email-template-draft');
+                fill(JSON.parse(stored) as { name?: string; category?: string; subject?: string; body?: string; visibility?: string; fields?: Array<{ key?: string; label?: string }> });
+            }
+        } catch {
+            window.sessionStorage.removeItem('gateway-email-template-draft');
+        }
+
+        return () => window.removeEventListener('gateway:fill-email-template', onFill);
+    }, []);
+
     const closeEditor = () => {
         setCreateOpen(false);
         setEditingId(null);

@@ -65,11 +65,11 @@ export default function Index({ filters, takeoffs, projects, can }: Props) {
                         }
                         placeholder="Search title or project"
                     />
-                    <select className="h-11 w-full min-w-0 rounded-md border border-border bg-background px-3 text-sm text-foreground" value={status} onChange={(event) => setStatus(event.target.value)}>
+                    <select className="h-11 w-full min-w-[12rem] rounded-md border border-border bg-background px-3 text-sm text-foreground" value={status} onChange={(event) => setStatus(event.target.value)}>
                         <option value="">All statuses</option>
                         {Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
-                    <select className="h-11 w-full min-w-0 rounded-md border border-border bg-background px-3 text-sm text-foreground" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+                    <select className="h-11 w-full min-w-[12rem] rounded-md border border-border bg-background px-3 text-sm text-foreground" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
                         <option value="">All projects</option>
                         {projects.map((project) => <option key={project.id} value={project.id}>{project.project_number ? `${project.project_number} — ` : ''}{project.name}</option>)}
                     </select>

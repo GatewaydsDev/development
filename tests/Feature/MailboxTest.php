@@ -1,12 +1,14 @@
 <?php
 
 use App\Exceptions\MicrosoftGraphException;
+use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Employee;
 use App\Models\MailMessageState;
 use App\Models\MailSavedRecipient;
 use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
+use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Services\MicrosoftGraphMailService;
 use App\Services\MicrosoftGraphPageCursor;
 use App\Support\EmailPlainText;
@@ -1954,4 +1956,63 @@ test('an unsent message can be saved in drafts', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->where('folder', 'drafts')
             ->where('messages.0.subject', 'Hold this'));
+});
+
+test('a mailbox user can save a private template from compose', function () {
+    $user = mailboxUser();
+
+    $this->actingAs($user)
+        ->from(route('mailbox.index'))
+        ->post(route('mailbox.templates.store'), [
+            'name' => 'Quote follow-up',
+            'subject' => 'Following up on {{project}}',
+            'body' => '<p>Hello {{name}}, checking in with {{company}}.</p>',
+        ])
+        ->assertRedirect(route('mailbox.index'))
+        ->assertSessionHas('success', 'Template saved.');
+
+    $template = EmailTemplate::query()->where('owner_id', $user->id)->first();
+
+    expect($template)->not->toBeNull()
+        ->and($template?->visibility)->toBe('private')
+        ->and($template?->category)->toBe('mailbox')
+        ->and($template?->subject)->toBe('Following up on {{project}}')
+        ->and($template?->body)->toContain('{{name}}');
+});
+
+test('a user without the mailbox cannot save a compose template', function () {
+    $user = User::factory()->create([
+        'permission_overrides' => ['view-mailbox' => false],
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('mailbox.templates.store'), [
+            'name' => 'Blocked',
+            'subject' => 'Blocked',
+            'body' => '<p>Should not save.</p>',
+        ])
+        ->assertForbidden();
+});
+
+test('template aliases fill name company and project', function () {
+    $user = mailboxUser();
+    $template = EmailTemplate::query()->create([
+        'name' => 'Alias note',
+        'category' => 'mailbox',
+        'subject' => '{{project}}',
+        'body' => '<p>Hello {{name}} at {{company}}.</p>',
+        'is_active' => true,
+        'owner_id' => $user->id,
+        'visibility' => 'private',
+    ]);
+
+    $rendered = app(EmailTemplateRenderer::class)->render($template, [
+        'contact_first_name' => 'Sam',
+        'company_name' => 'Acme Supply',
+        'project_name' => 'Lobby doors',
+    ]);
+
+    expect($rendered['subject'])->toBe('Lobby doors')
+        ->and($rendered['body'])->toContain('Sam')
+        ->and($rendered['body'])->toContain('Acme Supply');
 });

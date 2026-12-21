@@ -1,4 +1,5 @@
 import { FormAddButton, FormRemoveButton } from '@/Components/ContactDirectory/FormSection';
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import FormActionFab from '@/Components/FormActionFab';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -749,16 +750,33 @@ export default function ContractorForm({
                                 value="Address line 1"
                                 className={labelClassName}
                             />
-                            <TextInput
+                            <AddressAutocomplete
                                 id="address-line-1"
                                 value={data.address_line_1}
                                 className={inputClassName}
-                                onChange={(event) =>
-                                    setData(
-                                        'address_line_1',
-                                        event.target.value,
-                                    )
-                                }
+                                autofill={{
+                                    street: 'address-line-1',
+                                    city: 'city',
+                                    state: 'state',
+                                    postcode: 'postal-code',
+                                    country: 'country',
+                                }}
+                                onChange={(value) => setData('address_line_1', value)}
+                                onSelect={(suggestion) => {
+                                    setData('address_line_1', suggestion.address_line1 || suggestion.label);
+                                    if (suggestion.city) {
+                                        setData('city', suggestion.city);
+                                    }
+                                    if (suggestion.state) {
+                                        setData('state', normalizeStateInitials(suggestion.state));
+                                    }
+                                    if (suggestion.postcode) {
+                                        setData('postal_code', normalizePostalCode(suggestion.postcode));
+                                    }
+                                    if (suggestion.country) {
+                                        setData('country', suggestion.country);
+                                    }
+                                }}
                             />
                             <InputError message={errors.address_line_1} />
                         </div>

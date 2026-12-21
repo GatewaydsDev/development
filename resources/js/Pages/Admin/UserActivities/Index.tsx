@@ -476,7 +476,7 @@ export default function Index({
                                         setCustomDays('');
                                         visit(viewingArchive, search, next);
                                     }}
-                                    className="h-11 w-44 shrink-0 rounded-md border border-border bg-background px-3 pr-8 text-sm text-foreground"
+                                    className="h-11 w-52 shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground"
                                 >
                                     {customDays.trim() !== '' ? (
                                         <option value="">Other</option>

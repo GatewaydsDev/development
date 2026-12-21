@@ -179,7 +179,7 @@ export default function Index({ filters, meetings, projects, installationTypes }
                                     value={installation}
                                     aria-label="Installation type"
                                     onChange={(event) => setInstallation(event.target.value)}
-                                    className="h-11 w-full min-w-0 max-w-full shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground sm:w-auto sm:max-w-xs"
+                                    className="h-11 w-full min-w-0 max-w-full shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground sm:w-auto sm:min-w-[14rem] sm:max-w-sm"
                                 >
                                     <option value="">All installation types</option>
                                     {installationTypes.map((type) => (

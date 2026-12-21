@@ -83,7 +83,7 @@ export default function Index({ manuals, reports, scope, scopes, categories, urg
                         <select
                             value={scope}
                             onChange={(event) => router.get(route('admin.security-manuals.index'), { scope: event.target.value }, { preserveState: true })}
-                            className="h-11 rounded-md border border-input bg-background px-3"
+                            className="h-11 min-w-[12rem] shrink-0 rounded-md border border-input bg-background px-3"
                         >
                             <option value="">All roles</option>
                             {scopes.map((item) => (
