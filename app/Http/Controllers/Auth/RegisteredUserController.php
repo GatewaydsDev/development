@@ -35,7 +35,7 @@ class RegisteredUserController extends Controller
                 : null,
             'requested' => session('registration_requested'),
             'turnstileSiteKey' => Turnstile::enabled() ? Turnstile::siteKey() : null,
-            'robotChallenge' => RobotChallenge::enabled() ? RobotChallenge::make() : null,
+            'robotChallenge' => RobotChallenge::publicPayload(RobotChallenge::enabled() ? RobotChallenge::make() : null),
         ]);
     }
 
@@ -64,7 +64,7 @@ class RegisteredUserController extends Controller
 
         if (! RobotChallenge::passes($request->input('challenge_token'), $request->input('challenge_answer'))) {
             throw ValidationException::withMessages([
-                'captcha' => 'The robot check answer was wrong or expired. Please try again.',
+                'captcha' => 'The robot check was incomplete or expired. Click every matching tile and try again.',
             ]);
         }
 

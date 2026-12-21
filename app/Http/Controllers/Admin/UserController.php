@@ -1663,7 +1663,7 @@ class UserController extends Controller
                 $query->where('is_active', true);
 
                 if ($selectedId) {
-                    $query->orWhereKey($selectedId);
+                    $query->orWhere('id', $selectedId);
                 }
             })
             ->orderBy('name')

@@ -291,6 +291,56 @@ test('only a super admin or administrator can add a client user and override per
         ->and($created->permission_overrides['view-project-photos'] ?? null)->toBeFalse();
 });
 
+test('a client user with a linked company can be opened and updated', function () {
+    UserLevelCatalog::seed();
+    $admin = User::factory()->create([
+        'level_id' => UserLevel::query()->where('name', UserLevel::SUPER_ADMIN)->value('id'),
+        'role' => 'super_admin',
+        'is_master' => true,
+    ]);
+    $viewer = UserLevel::query()->where('name', UserLevel::CLIENT_VIEWER)->firstOrFail();
+    $directory = ContactCompany::create([
+        'name' => 'Harbor Edit Client',
+        'company_type' => 'client',
+        'is_client' => true,
+        'client_portal_enabled' => true,
+        'is_active' => true,
+    ]);
+    $company = ClientCompany::create([
+        'name' => 'Harbor Edit Client',
+        'contact_company_id' => $directory->id,
+        'company_type' => 'client',
+        'portal_enabled' => true,
+    ]);
+    $client = User::factory()->create([
+        'name' => 'Harbor Client User',
+        'email' => 'harbor.client.edit@example.com',
+        'level_id' => $viewer->id,
+        'role' => 'client_viewer',
+        'contact_company_id' => $directory->id,
+        'company_name' => $directory->name,
+    ]);
+    $company->users()->attach($client->id, ['is_master' => false, 'all_projects' => true]);
+
+    $this->actingAs($admin)->get(route('admin.users.edit', $client))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Users/Edit')
+            ->where('managedUser.company_id', $directory->id)
+            ->has('companies'));
+
+    $this->actingAs($admin)->patch(route('admin.users.update', $client), [
+        'name' => 'Harbor Client Updated',
+        'email' => 'harbor.client.edit@example.com',
+        'level_id' => $viewer->id,
+        'user_scope' => 'client',
+        'client_company_uuid' => $company->uuid,
+        'company_id' => $directory->id,
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    expect($client->fresh()->name)->toBe('Harbor Client Updated');
+});
+
 test('a client user can override inherited portal permissions', function () {
     UserLevelCatalog::seed();
     $admin = User::factory()->create([

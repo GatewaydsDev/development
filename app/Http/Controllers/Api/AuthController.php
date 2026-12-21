@@ -305,10 +305,7 @@ class AuthController extends Controller
         $challenge = RobotChallenge::enabled() ? RobotChallenge::make() : null;
 
         return response()->json([
-            'robot_challenge' => $challenge ? [
-                'question' => $challenge['question'],
-                'token' => $challenge['token'],
-            ] : null,
+            'robot_challenge' => RobotChallenge::publicPayload($challenge),
             'turnstile_required' => Turnstile::enabled(),
         ]);
     }

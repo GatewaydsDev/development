@@ -31,7 +31,7 @@ class PasswordResetGuard
             return;
         }
 
-        $request->session()->put('password_reset_started_at', time());
+        $request->session()->put('password_reset_started_at', now()->getTimestamp());
         $request->session()->put('password_reset_challenge_id', $challenge['id'] ?? null);
     }
 
@@ -44,7 +44,7 @@ class PasswordResetGuard
         if ($bindSession && $request->hasSession() && (RobotChallenge::enabled() || Turnstile::enabled())) {
             $started = (int) $request->session()->get('password_reset_started_at', 0);
 
-            if ($started < 1 || (time() - $started) < self::MIN_FORM_SECONDS) {
+            if ($started < 1 || (now()->getTimestamp() - $started) < self::MIN_FORM_SECONDS) {
                 throw ValidationException::withMessages([
                     'captcha' => 'Please confirm you are not a robot and try again.',
                 ]);
@@ -63,7 +63,7 @@ class PasswordResetGuard
 
         if (! RobotChallenge::passes($request->input('challenge_token'), $request->input('challenge_answer'), is_string($expectedId) ? $expectedId : null)) {
             throw ValidationException::withMessages([
-                'captcha' => 'The robot check answer was wrong or expired. Please try again.',
+                'captcha' => 'The robot check was incomplete or expired. Click every matching tile and try again.',
             ]);
         }
     }

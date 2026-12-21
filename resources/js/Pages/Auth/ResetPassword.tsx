@@ -1,7 +1,9 @@
-import InputError from '@/Components/InputError';
+import FieldAlert from '@/Components/FieldAlert';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
+import LoginMotion from '@/Components/LoginMotion';
+import SystemUseNotice from '@/Components/SystemUseNotice';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { Check, Eye, EyeOff } from 'lucide-react';
@@ -25,12 +27,14 @@ export default function ResetPassword({
     phoneChallenge = null,
     status,
     codeError,
+    securityNotice,
 }: {
     token: string;
     email: string;
     phoneChallenge?: { masked: string; resendIn: number } | null;
     status?: string;
     codeError?: string;
+    securityNotice?: string;
 }) {
     const [showPassword, setShowPassword] = useState(false);
     const [showPasswordConfirmation, setShowPasswordConfirmation] =
@@ -96,6 +100,8 @@ export default function ResetPassword({
                                 </p>
                             </div>
 
+                            <SystemUseNotice notice={securityNotice} />
+
                             {phoneChallenge && (
                                 <p className="mt-4 text-sm leading-6 text-muted-foreground">
                                     Enter the verification code sent to{' '}
@@ -111,8 +117,18 @@ export default function ResetPassword({
 
                             <form
                                 onSubmit={submit}
+                                noValidate
                                 className="mt-8 flex flex-col gap-5"
                             >
+                                {Object.keys(errors).length > 0 && (
+                                    <div
+                                        role="alert"
+                                        className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive"
+                                    >
+                                        Please correct the highlighted fields
+                                        before saving.
+                                    </div>
+                                )}
                                 {phoneChallenge && (
                                     <div className="flex flex-col gap-2">
                                         <InputLabel
@@ -131,9 +147,9 @@ export default function ResetPassword({
                                                 setData('code', e.target.value)
                                             }
                                         />
-                                        <InputError
+                                        <FieldAlert
+                                            title="Check the verification code"
                                             message={errors.code || codeError}
-                                            className="text-destructive"
                                         />
                                         <button
                                             type="button"
@@ -195,9 +211,9 @@ export default function ResetPassword({
                                         </button>
                                     </div>
 
-                                    <InputError
+                                    <FieldAlert
+                                        title="Check your password"
                                         message={errors.password}
-                                        className="text-destructive"
                                     />
                                 </div>
 
@@ -294,13 +310,13 @@ export default function ResetPassword({
                                         </button>
                                     </div>
 
-                                    <InputError
+                                    <FieldAlert
+                                        title="Check the confirmation"
                                         message={errors.password_confirmation}
-                                        className="text-destructive"
                                     />
-                                    <InputError
+                                    <FieldAlert
+                                        title="Check your email"
                                         message={errors.email}
-                                        className="text-destructive"
                                     />
                                 </div>
 
@@ -327,6 +343,7 @@ export default function ResetPassword({
 
                     <div className="flex items-center justify-center px-4 py-16 text-center sm:px-6 lg:px-8">
                         <div className="max-w-2xl">
+                            <LoginMotion />
                             <p className="text-sm font-medium uppercase tracking-[0.3em] text-primary">
                                 Gateway Door Systems
                             </p>

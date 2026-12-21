@@ -2,6 +2,7 @@ import FieldAlert from '@/Components/FieldAlert';
 import InputLabel from '@/Components/InputLabel';
 import RegistrationShell from '@/Components/RegistrationShell';
 import TextInput from '@/Components/TextInput';
+import RobotClickChallenge, { type RobotChallengeData } from '@/Components/RobotClickChallenge';
 import TurnstileWidget from '@/Components/TurnstileWidget';
 import { Button } from '@/Components/ui/button';
 import { Link, useForm } from '@inertiajs/react';
@@ -12,7 +13,7 @@ type Props = {
     emailAvailability?: { email: string; taken: boolean } | null;
     requested?: { email: string; emailed: boolean } | null;
     turnstileSiteKey?: string | null;
-    robotChallenge?: { question: string; token: string } | null;
+    robotChallenge?: RobotChallengeData | null;
 };
 
 export default function Register({ emailAvailability, requested, turnstileSiteKey, robotChallenge }: Props) {
@@ -25,10 +26,6 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
         challenge_token: robotChallenge?.token ?? '',
         challenge_answer: '',
     });
-    const captchaMissing =
-        (Boolean(turnstileSiteKey) && !form.data['cf-turnstile-response']) ||
-        (Boolean(robotChallenge) && !form.data.challenge_answer);
-
     // A fresh question arrives after every attempt.
     useEffect(() => {
         if (robotChallenge) {
@@ -90,6 +87,7 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
             heading="Sign up for Gateway"
         >
             <form
+                noValidate
                 onSubmit={(event) => {
                     event.preventDefault();
                     form.post(route('register'), {
@@ -99,6 +97,11 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
                 }}
                 className="flex flex-col gap-5"
             >
+                {form.hasErrors && (
+                    <div role="alert" className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive">
+                        Please correct the highlighted fields before continuing.
+                    </div>
+                )}
                 <div className="flex flex-col gap-2">
                     <InputLabel htmlFor="name" value="Name" className="text-foreground" />
                     <TextInput
@@ -116,7 +119,8 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
                     <InputLabel htmlFor="email" value="Email" className="text-foreground" />
                     <TextInput
                         id="email"
-                        type="email"
+                        type="text"
+                        inputMode="email"
                         className="block h-10 w-full border-border bg-background px-3 text-foreground"
                         value={form.data.email}
                         autoComplete="email"
@@ -149,22 +153,12 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
                 )}
 
                 {robotChallenge && (
-                    <div className="flex flex-col gap-2">
-                        <InputLabel
-                            htmlFor="challenge_answer"
-                            value={`Robot check: ${robotChallenge.question}`}
-                            className="text-foreground"
-                        />
-                        <TextInput
-                            id="challenge_answer"
-                            className="block h-10 w-full border-border bg-background px-3 text-foreground"
-                            inputMode="numeric"
-                            autoComplete="off"
-                            value={form.data.challenge_answer}
-                            onChange={(event) => form.setData('challenge_answer', event.target.value)}
-                        />
-                        <FieldAlert title="Robot check" message={(form.errors as Record<string, string>).captcha} />
-                    </div>
+                    <RobotClickChallenge
+                        challenge={robotChallenge}
+                        value={form.data.challenge_answer}
+                        error={(form.errors as Record<string, string>).captcha}
+                        onChange={(answer) => form.setData('challenge_answer', answer)}
+                    />
                 )}
 
                 <p className="text-xs leading-5 text-muted-foreground">
@@ -173,7 +167,7 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
                     The link is valid for 8 minutes.
                 </p>
 
-                <Button type="submit" size="lg" className="w-full" disabled={form.processing || captchaMissing}>
+                <Button type="submit" size="lg" className="w-full" disabled={form.processing}>
                     Request access
                 </Button>
             </form>

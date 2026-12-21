@@ -131,6 +131,7 @@ export default function TwoFactor({
                             )}
 
                             <form
+                                noValidate
                                 onSubmit={(event) => {
                                     event.preventDefault();
                                     form.post(route('two-factor.store'), { preserveScroll: true });

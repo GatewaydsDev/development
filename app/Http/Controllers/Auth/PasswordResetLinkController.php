@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Support\PasswordResetAudit;
 use App\Support\PasswordResetGuard;
 use App\Support\RobotChallenge;
+use App\Support\SystemUseNotice;
 use App\Support\Turnstile;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,10 +25,8 @@ class PasswordResetLinkController extends Controller
         return Inertia::render('Auth/ForgotPassword', [
             'status' => session('status'),
             'turnstileSiteKey' => Turnstile::enabled() ? Turnstile::siteKey() : null,
-            'robotChallenge' => $challenge ? [
-                'question' => $challenge['question'],
-                'token' => $challenge['token'],
-            ] : null,
+            'robotChallenge' => RobotChallenge::publicPayload($challenge),
+            'securityNotice' => SystemUseNotice::text(),
         ]);
     }
 

@@ -3,29 +3,19 @@ import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
+import LoginMotion from '@/Components/LoginMotion';
 import SystemUseNotice from '@/Components/SystemUseNotice';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { conditionalPasskeysAvailable, loginWithPasskey, passkeysSupported } from '@/lib/passkeys';
 import {
     BanIcon,
-    BriefcaseIcon,
-    Building2Icon,
-    CalendarDaysIcon,
-    DoorOpenIcon,
     Eye,
     EyeOff,
-    FileSpreadsheetIcon,
-    HardHatIcon,
-    LockKeyholeIcon,
-    MailIcon,
-    RulerIcon,
     TimerIcon,
     ScanFaceIcon,
     MailCheckIcon,
     ShieldAlertIcon,
-    ShieldCheckIcon,
-    type LucideIcon,
 } from 'lucide-react';
 import { FormEventHandler } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -38,48 +28,6 @@ type LoginAlert = {
     emailed: boolean;
     seconds?: number;
 };
-
-const loginMotion: Array<{ icon: LucideIcon; label: string }> = [
-    { icon: DoorOpenIcon, label: 'Doors' },
-    { icon: LockKeyholeIcon, label: 'Secure locks' },
-    { icon: RulerIcon, label: 'Takeoffs' },
-    { icon: BriefcaseIcon, label: 'Projects' },
-    { icon: MailIcon, label: 'Mail' },
-    { icon: CalendarDaysIcon, label: 'Schedules' },
-    { icon: FileSpreadsheetIcon, label: 'Bids' },
-    { icon: ShieldCheckIcon, label: 'Security' },
-    { icon: HardHatIcon, label: 'Installation' },
-    { icon: Building2Icon, label: 'Facilities' },
-];
-
-function LoginMotion() {
-    return (
-        <div className="login-motion">
-            <p className="sr-only">
-                {loginMotion.map((item) => item.label).join(', ')}
-            </p>
-            <div className="login-motion__ring" aria-hidden="true">
-                {loginMotion.map((item, index) => {
-                    const Icon = item.icon;
-
-                    return (
-                        <div
-                            key={item.label}
-                            className="login-motion__arm"
-                            style={{ ['--login-motion-index' as string]: index }}
-                        >
-                            <div className="login-motion__pin">
-                                <span className="login-motion__badge">
-                                    <Icon className="size-5" />
-                                </span>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-        </div>
-    );
-}
 
 function LoginCooldownCard({ seconds }: { seconds: number }) {
     const total = Math.max(1, seconds);
@@ -304,6 +252,7 @@ export default function Login({
                             <form
                                 onSubmit={submit}
                                 autoComplete="off"
+                                noValidate
                                 className="mt-8 flex flex-col gap-5"
                             >
                                 <div className="flex flex-col gap-2">
@@ -315,7 +264,8 @@ export default function Login({
 
                                     <TextInput
                                         id="email"
-                                        type="email"
+                                        type="text"
+                                        inputMode="email"
                                         name="email"
                                         value={data.email}
                                         className="block h-10 w-full border-border bg-background px-3 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"

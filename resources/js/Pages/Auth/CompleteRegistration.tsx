@@ -176,6 +176,7 @@ export default function CompleteRegistration(props: Props) {
                 </dl>
 
                 <form
+                    noValidate
                     onSubmit={(event) => {
                         event.preventDefault();
                         form.post(props.submitUrl!, { preserveScroll: true });

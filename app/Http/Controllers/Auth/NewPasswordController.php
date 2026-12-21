@@ -10,6 +10,7 @@ use App\Support\PasswordResetGuard;
 use App\Support\PasswordResetPhone;
 use App\Support\PasswordResetRules;
 use App\Support\PasswordResetTokens;
+use App\Support\SystemUseNotice;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -60,6 +61,7 @@ class NewPasswordController extends Controller
                     'resendIn' => 0,
                 ],
                 'codeError' => $exception->errors()['code'][0] ?? 'The verification code could not be sent.',
+                'securityNotice' => SystemUseNotice::text(),
             ]);
         }
 
@@ -71,6 +73,7 @@ class NewPasswordController extends Controller
             'email' => $user->email,
             'token' => $token,
             'phoneChallenge' => $challenge,
+            'securityNotice' => SystemUseNotice::text(),
         ]);
     }
 

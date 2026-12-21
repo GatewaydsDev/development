@@ -421,7 +421,8 @@ test('mobile password reset requires the robot check', function () {
 
     $this->getJson('/api/auth/forgot-password/challenge')
         ->assertOk()
-        ->assertJsonPath('robot_challenge.question', fn ($question) => is_string($question) && $question !== '');
+        ->assertJsonPath('robot_challenge.prompt', fn ($prompt) => is_string($prompt) && str_starts_with($prompt, 'Click every '))
+        ->assertJsonPath('robot_challenge.tiles', fn ($tiles) => is_array($tiles) && count($tiles) === 16);
 
     $this->postJson('/api/auth/forgot-password', [
         'email' => $user->email,

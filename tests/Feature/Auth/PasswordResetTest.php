@@ -6,6 +6,8 @@ use App\Notifications\PasswordChangedNotification;
 use App\Notifications\ResetPasswordNotification;
 use App\Services\Sms\SmsSender;
 use App\Support\PasswordResetGuard;
+use App\Support\RobotChallenge;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -48,6 +50,7 @@ test('reset password link screen can be rendered', function () {
     $response->assertStatus(200)
         ->assertInertia(fn (Assert $page) => $page
             ->component('Auth/ForgotPassword')
+            ->where('securityNotice', 'Authorized use only. Gateway Door Systems LLC may monitor sign-in and workspace activity. Do not continue if you are not authorized.')
             ->missing('phoneRequired')
         );
 });
@@ -61,6 +64,22 @@ test('reset password link can be requested', function () {
         ->assertSessionHas('status', PasswordResetGuard::GENERIC_STATUS);
 
     Notification::assertSentTo($user, ResetPasswordNotification::class);
+});
+
+test('reset password requests require a valid email address', function () {
+    Notification::fake();
+
+    $this->from('/forgot-password')
+        ->post('/forgot-password', ['email' => ''])
+        ->assertRedirect('/forgot-password')
+        ->assertSessionHasErrors('email');
+
+    $this->from('/forgot-password')
+        ->post('/forgot-password', ['email' => 'not-an-email'])
+        ->assertRedirect('/forgot-password')
+        ->assertSessionHasErrors('email');
+
+    Notification::assertNothingSent();
 });
 
 test('reset password requests refuse an email that does not belong to an account', function () {
@@ -101,12 +120,42 @@ test('reset password requests require the robot check', function () {
 
     $user = User::factory()->create();
 
-    $this->get('/forgot-password')->assertOk();
+    $this->get('/forgot-password')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Auth/ForgotPassword')
+            ->where('robotChallenge.prompt', fn ($prompt) => is_string($prompt) && str_starts_with($prompt, 'Click every '))
+            ->has('robotChallenge.tiles', 16)
+        );
 
     $this->post('/forgot-password', ['email' => $user->email])
         ->assertSessionHasErrors('captcha');
 
     Notification::assertNothingSent();
+});
+
+test('reset password requests accept a completed click robot check', function () {
+    Notification::fake();
+    config(['services.robot_challenge' => true]);
+
+    $user = User::factory()->create();
+    $challenge = RobotChallenge::make();
+    $payload = json_decode(Crypt::decryptString($challenge['token']), true);
+
+    $this->withSession([
+        'password_reset_started_at' => now()->getTimestamp(),
+        'password_reset_challenge_id' => $challenge['id'],
+    ]);
+    $this->travel(4)->seconds();
+
+    $this->post('/forgot-password', [
+        'email' => $user->email,
+        'challenge_token' => $challenge['token'],
+        'challenge_answer' => implode(',', $payload['answers']),
+    ])->assertSessionHasNoErrors()
+        ->assertSessionHas('status', PasswordResetGuard::GENERIC_STATUS);
+
+    Notification::assertSentTo($user, ResetPasswordNotification::class);
 });
 
 test('an account with a phone number still receives the reset email without asking for the phone first', function () {
@@ -160,7 +209,11 @@ test('reset password screen can be rendered', function () {
     Notification::assertSentTo($user, ResetPasswordNotification::class, function ($notification) use ($user) {
         $response = $this->get('/reset-password/'.$notification->token.'?email='.urlencode($user->email));
 
-        $response->assertStatus(200);
+        $response->assertStatus(200)
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Auth/ResetPassword')
+                ->where('securityNotice', 'Authorized use only. Gateway Door Systems LLC may monitor sign-in and workspace activity. Do not continue if you are not authorized.')
+            );
 
         return true;
     });

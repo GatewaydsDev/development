@@ -505,7 +505,7 @@ class DirectoryClientCompany
                 $query->where('user_id', $user->id);
 
                 if ($user->employee_id) {
-                    $query->orWhereKey($user->employee_id);
+                    $query->orWhere('id', $user->employee_id);
                 }
             })
             ->update([

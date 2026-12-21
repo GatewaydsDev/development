@@ -1,7 +1,9 @@
 import FieldAlert from '@/Components/FieldAlert';
-import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
+import LoginMotion from '@/Components/LoginMotion';
+import RobotClickChallenge, { type RobotChallengeData } from '@/Components/RobotClickChallenge';
+import SystemUseNotice from '@/Components/SystemUseNotice';
 import TurnstileWidget from '@/Components/TurnstileWidget';
 import { Button } from '@/Components/ui/button';
 import PublicLayout from '@/Layouts/PublicLayout';
@@ -16,10 +18,12 @@ export default function ForgotPassword({
     status,
     turnstileSiteKey,
     robotChallenge,
+    securityNotice,
 }: {
     status?: string;
     turnstileSiteKey?: string | null;
-    robotChallenge?: { question: string; token: string } | null;
+    robotChallenge?: RobotChallengeData | null;
+    securityNotice?: string;
 }) {
     const [toast, setToast] = useState<string | null>(null);
     const [captchaReset, setCaptchaReset] = useState(0);
@@ -30,10 +34,6 @@ export default function ForgotPassword({
         challenge_token: robotChallenge?.token ?? '',
         challenge_answer: '',
     });
-    const captchaMissing =
-        (Boolean(turnstileSiteKey) && !form.data['cf-turnstile-response']) ||
-        (Boolean(robotChallenge) && !form.data.challenge_answer);
-
     useEffect(() => {
         if (robotChallenge) {
             form.setData((data) => ({
@@ -107,6 +107,8 @@ export default function ForgotPassword({
                                 </p>
                             </div>
 
+                            <SystemUseNotice notice={securityNotice} />
+
                             {status && !form.hasErrors && (
                                 <div className="mt-6 rounded-lg border border-primary/20 bg-primary/10 px-3 py-2 text-sm font-medium text-primary">
                                     {status}
@@ -119,8 +121,19 @@ export default function ForgotPassword({
 
                             <form
                                 onSubmit={submit}
+                                noValidate
                                 className="mt-8 flex flex-col gap-5"
                             >
+                                {form.hasErrors && (
+                                    <div
+                                        role="alert"
+                                        className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive"
+                                    >
+                                        Please correct the highlighted fields
+                                        before continuing.
+                                    </div>
+                                )}
+
                                 <div className="flex flex-col gap-2">
                                     <InputLabel
                                         htmlFor="email"
@@ -130,20 +143,22 @@ export default function ForgotPassword({
 
                                     <TextInput
                                         id="email"
-                                        type="email"
+                                        type="text"
+                                        inputMode="email"
                                         name="email"
                                         value={form.data.email}
                                         className="block h-10 w-full border-border bg-background px-3 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
                                         autoComplete="username"
                                         isFocused={true}
+                                        aria-invalid={Boolean(form.errors.email)}
                                         onChange={(e) =>
                                             form.setData('email', e.target.value)
                                         }
                                     />
 
-                                    <InputError
+                                    <FieldAlert
+                                        title="Check your email"
                                         message={form.errors.email}
-                                        className="text-destructive"
                                     />
                                 </div>
 
@@ -196,44 +211,31 @@ export default function ForgotPassword({
                                 )}
 
                                 {robotChallenge && (
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="challenge_answer"
-                                            value={`Robot check: ${robotChallenge.question}`}
-                                            className="text-foreground"
-                                        />
-                                        <TextInput
-                                            id="challenge_answer"
-                                            className="block h-10 w-full border-border bg-background px-3 text-foreground"
-                                            inputMode="numeric"
-                                            autoComplete="off"
-                                            value={form.data.challenge_answer}
-                                            onChange={(event) =>
-                                                form.setData(
-                                                    'challenge_answer',
-                                                    event.target.value,
-                                                )
-                                            }
-                                        />
-                                        <FieldAlert
-                                            title="Robot check"
-                                            message={
-                                                (
-                                                    form.errors as Record<
-                                                        string,
-                                                        string
-                                                    >
-                                                ).captcha
-                                            }
-                                        />
-                                    </div>
+                                    <RobotClickChallenge
+                                        challenge={robotChallenge}
+                                        value={form.data.challenge_answer}
+                                        error={
+                                            (
+                                                form.errors as Record<
+                                                    string,
+                                                    string
+                                                >
+                                            ).captcha
+                                        }
+                                        onChange={(answer) =>
+                                            form.setData(
+                                                'challenge_answer',
+                                                answer,
+                                            )
+                                        }
+                                    />
                                 )}
 
                                 <Button
                                     type="submit"
                                     size="lg"
                                     className="w-full"
-                                    disabled={form.processing || captchaMissing}
+                                    disabled={form.processing}
                                 >
                                     Continue
                                 </Button>
@@ -253,6 +255,7 @@ export default function ForgotPassword({
 
                     <div className="flex items-center justify-center px-4 py-16 text-center sm:px-6 lg:px-8">
                         <div className="max-w-2xl">
+                            <LoginMotion />
                             <p className="text-sm font-medium uppercase tracking-[0.3em] text-primary">
                                 Gateway Door Systems
                             </p>
