@@ -371,6 +371,8 @@ class ProjectController extends Controller
             'clientCompany' => $project->clientCompany ? [
                 'uuid' => $project->clientCompany->uuid,
                 'name' => $project->clientCompany->name,
+                'company_type' => $project->clientCompany->company_type ?: 'client',
+                'portal_enabled' => (bool) ($project->clientCompany->portal_enabled ?? true),
                 'members' => $project->clientCompany->users
                     ->sortByDesc(fn (User $member) => (int) $member->pivot->is_master)
                     ->map(fn (User $member): array => [
@@ -2149,7 +2151,7 @@ class ProjectController extends Controller
             ->where(function (Builder $query) use ($selectedIds): void {
                 $query->where(function (Builder $query): void {
                     $query->whereDoesntHave('level', function (Builder $query): void {
-                        $query->whereIn('name', [UserLevel::CLIENT, UserLevel::CLIENT_MANAGER]);
+                        $query->whereIn('name', UserLevel::clientNames());
                     });
                 });
 

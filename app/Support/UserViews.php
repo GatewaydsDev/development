@@ -7,6 +7,9 @@ use App\Models\RegistrationRequest;
 use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
+use App\Services\UserActivityArchiver;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -15,7 +18,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
- * Reads the Users-category MySQL views. SQLite tests keep the Eloquent path.
+ * Reads the Users-category views on MySQL and PostgreSQL. SQLite tests keep the Eloquent path.
  */
 class UserViews
 {
@@ -27,13 +30,13 @@ class UserViews
             return self::$available;
         }
 
-        if (DB::getDriverName() !== 'mysql') {
+        if (! in_array(DB::getDriverName(), ['mysql', 'pgsql'], true)) {
             return self::$available = false;
         }
 
         $found = DB::select(
             'select table_name from information_schema.views where table_schema = ? and table_name = ? limit 1',
-            [DB::getDatabaseName(), 'user_management_listing'],
+            [self::viewSchema(), 'user_management_listing'],
         );
 
         return self::$available = $found !== [];
@@ -42,7 +45,7 @@ class UserViews
     /**
      * @return array<string, mixed>|null
      */
-    public static function managementIndex(\Illuminate\Http\Request $request): ?array
+    public static function managementIndex(Request $request): ?array
     {
         if (! self::available()) {
             return null;
@@ -90,9 +93,9 @@ class UserViews
     public static function directoryStats(?User $actor): array
     {
         $row = self::visible(DB::table('user_management_listing'), $actor)
-            ->selectRaw(self::directoryStatsSelect().",
+            ->selectRaw(self::directoryStatsSelect().',
                 COUNT(DISTINCT CASE WHEN deleted_at IS NULL AND client_company_id IS NOT NULL THEN client_company_id END) AS client_companies
-            ")
+            ')
             ->first();
 
         return self::directoryStatsPayload($row, (int) ($row->client_companies ?? 0));
@@ -376,11 +379,14 @@ class UserViews
         $orders = Schema::hasColumn('user_levels', 'sort_order')
             ? DB::table('user_levels')->pluck('sort_order', 'id')
             : collect();
+        $scopes = Schema::hasColumn('user_levels', 'scope')
+            ? DB::table('user_levels')->pluck('scope', 'id')
+            : collect();
 
         return DB::table('user_level_options')
             ->orderBy('id')
             ->get()
-            ->map(function (object $row) use ($orders): UserLevel {
+            ->map(function (object $row) use ($orders, $scopes): UserLevel {
                 $level = new UserLevel;
                 $level->forceFill([
                     'id' => (int) $row->id,
@@ -388,6 +394,7 @@ class UserViews
                     'name' => $row->name,
                     'parent_id' => isset($row->parent_id) && $row->parent_id !== null ? (int) $row->parent_id : null,
                     'sort_order' => (int) ($orders[$row->id] ?? 0),
+                    'scope' => $scopes[$row->id] ?? null,
                     'permissions' => self::json($row->permissions) ?: null,
                     'mobile_permissions' => self::json($row->mobile_permissions) ?: null,
                 ]);
@@ -485,7 +492,7 @@ class UserViews
     /**
      * @return array<string, mixed>|null
      */
-    public static function activityPage(\Illuminate\Http\Request $request): ?array
+    public static function activityPage(Request $request): ?array
     {
         if (! self::available()) {
             return null;
@@ -509,7 +516,7 @@ class UserViews
                 'period_label' => $period['label'],
             ],
             'archiveCount' => DB::table('user_activity_listing')->where('source', 'archive')->count(),
-            'retentionMonths' => \App\Services\UserActivityArchiver::RETENTION_MONTHS,
+            'retentionMonths' => UserActivityArchiver::RETENTION_MONTHS,
             'stats' => self::activityStats($filtered),
             'activities' => self::activityGroups($request, $filtered),
         ];
@@ -518,7 +525,7 @@ class UserViews
     /**
      * @return array{key: string, days: int|null, label: string}
      */
-    public static function activityPeriod(\Illuminate\Http\Request $request): array
+    public static function activityPeriod(Request $request): array
     {
         $raw = strtolower(trim((string) $request->query('period', '10')));
 
@@ -550,7 +557,7 @@ class UserViews
     }
 
     /**
-     * @param  \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder<UserActivity>  $query
+     * @param  Builder|\Illuminate\Database\Eloquent\Builder<UserActivity>  $query
      */
     public static function constrainActivityPeriod(object $query, ?int $days, bool $useViewColumn = false): void
     {
@@ -580,7 +587,7 @@ class UserViews
     /**
      * One pass over the activity view (or the activity table) so the counts add up.
      *
-     * @param  \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder<UserActivity>  $query
+     * @param  Builder|\Illuminate\Database\Eloquent\Builder<UserActivity>  $query
      * @return array<string, int>
      */
     public static function activityStats($query): array
@@ -644,9 +651,9 @@ class UserViews
     }
 
     /**
-     * @param  \Illuminate\Database\Query\Builder  $filtered
+     * @param  Builder  $filtered
      */
-    private static function activityGroups(\Illuminate\Http\Request $request, $filtered): LengthAwarePaginator
+    private static function activityGroups(Request $request, $filtered): LengthAwarePaginator
     {
         $perPage = 10;
         $page = max(1, (int) $request->query('page', 1));
@@ -918,11 +925,16 @@ class UserViews
         ];
     }
 
+    private static function viewSchema(): string
+    {
+        return DB::getDriverName() === 'pgsql' ? 'public' : (string) DB::getDatabaseName();
+    }
+
     private static function viewExists(string $name): bool
     {
         $found = DB::select(
             'select table_name from information_schema.views where table_schema = ? and table_name = ? limit 1',
-            [DB::getDatabaseName(), $name],
+            [self::viewSchema(), $name],
         );
 
         return $found !== [];
@@ -1091,7 +1103,7 @@ class UserViews
         return UserLevel::isSuperAdminName($row->level_name ?? null);
     }
 
-    private static function visible(\Illuminate\Database\Query\Builder $query, ?User $actor): \Illuminate\Database\Query\Builder
+    private static function visible(Builder $query, ?User $actor): Builder
     {
         if ($actor?->isPrivateAccountOwner()) {
             return $query;
@@ -1100,7 +1112,7 @@ class UserViews
         return $query->whereRaw("LOWER(COALESCE(email, '')) != ?", [User::PRIVATE_ACCOUNT_EMAIL]);
     }
 
-    private static function searchPeople(\Illuminate\Database\Query\Builder $query, string $search): void
+    private static function searchPeople(Builder $query, string $search): void
     {
         $query->where(function ($query) use ($search): void {
             $query->where('name', 'like', "%{$search}%")
@@ -1127,7 +1139,7 @@ class UserViews
         return false;
     }
 
-    private static function searchActivities(\Illuminate\Database\Query\Builder $query, string $search): void
+    private static function searchActivities(Builder $query, string $search): void
     {
         $query->where(function ($query) use ($search): void {
             $query->where('event_type', 'like', "%{$search}%")

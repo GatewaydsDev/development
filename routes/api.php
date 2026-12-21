@@ -38,7 +38,8 @@ Route::prefix('auth')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1');
     Route::post('two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:10,1');
     Route::post('two-factor/send', [AuthController::class, 'twoFactorSend'])->middleware('throttle:6,1');
-    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
+    Route::get('forgot-password/challenge', [AuthController::class, 'forgotPasswordChallenge'])->middleware('throttle:10,1');
+    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
     Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
 
     Route::middleware('auth:sanctum')->group(function () {
@@ -71,6 +72,9 @@ Route::middleware('auth:sanctum')->prefix('client-portal')->group(function () {
     Route::get('/quality-reports/{report:uuid}', [ClientPortalController::class, 'qualityReport']);
     Route::get('/projects/{project:uuid}', [ClientPortalController::class, 'show']);
     Route::get('/photos/{photo:uuid}', [ClientPortalController::class, 'photo']);
+    Route::post('/projects/{project:uuid}/photos', [ClientPortalController::class, 'storePhoto']);
+    Route::post('/projects/{project:uuid}/inquiries', [ClientPortalController::class, 'storeInquiry']);
+    Route::post('/quotations/{quotation:uuid}/approve', [ClientPortalController::class, 'approveQuotation']);
 });
 
 Route::middleware('auth:sanctum')->get('/dashboard', [DashboardController::class, 'show']);

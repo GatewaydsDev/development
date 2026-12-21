@@ -4,12 +4,14 @@ namespace App\Models\ContactDirectory;
 
 use App\Models\Concerns\HasNdaUsers;
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Models\Employee;
 use App\Models\Project;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Schema;
 
 class ContactCompany extends Model
 {
@@ -31,6 +33,9 @@ class ContactCompany extends Model
         'country',
         'notes',
         'is_active',
+        'company_type',
+        'is_client',
+        'client_portal_enabled',
         'is_nda',
         'nda_signed_at',
         'nda_expires_at',
@@ -41,15 +46,56 @@ class ContactCompany extends Model
     {
         return [
             'is_active' => 'boolean',
+            'is_client' => 'boolean',
+            'client_portal_enabled' => 'boolean',
             'is_nda' => 'boolean',
             'nda_signed_at' => 'date',
             'nda_expires_at' => 'date',
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::creating(function (ContactCompany $company): void {
+            if (Schema::hasColumn('contact_companies', 'company_type')) {
+                $company->company_type ??= 'internal';
+            }
+
+            if (Schema::hasColumn('contact_companies', 'is_client')) {
+                $company->is_client ??= false;
+            }
+
+            if (Schema::hasColumn('contact_companies', 'client_portal_enabled')) {
+                $company->client_portal_enabled ??= false;
+            }
+        });
+
+        static::saving(function (ContactCompany $company): void {
+            if (! Schema::hasColumn('contact_companies', 'is_client')) {
+                return;
+            }
+
+            $isClient = (bool) $company->is_client || $company->company_type === 'client';
+            $company->is_client = $isClient;
+
+            if (Schema::hasColumn('contact_companies', 'company_type') && $company->company_type !== 'parent') {
+                $company->company_type = $isClient ? 'client' : ($company->company_type ?: 'internal');
+            }
+
+            if (Schema::hasColumn('contact_companies', 'client_portal_enabled') && ! $isClient) {
+                $company->client_portal_enabled = false;
+            }
+        });
+    }
+
     public function contacts(): HasMany
     {
         return $this->hasMany(ContactDirectoryContact::class, 'company_id');
+    }
+
+    public function employees(): HasMany
+    {
+        return $this->hasMany(Employee::class, 'contact_company_id');
     }
 
     public function projects(): BelongsToMany

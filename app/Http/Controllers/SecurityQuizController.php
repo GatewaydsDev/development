@@ -48,6 +48,7 @@ class SecurityQuizController extends Controller
         $user = $request->user();
 
         abort_unless($user instanceof User, 403);
+        abort_if($user->level?->isClientLevel() || $user->activeLevel()?->isClientLevel(), 403);
 
         return $user;
     }

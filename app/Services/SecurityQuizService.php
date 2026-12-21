@@ -38,6 +38,10 @@ class SecurityQuizService
                 return $this->withReplay($this->idle());
             }
 
+            if ($user->level?->isClientLevel() || $user->activeLevel()?->isClientLevel()) {
+                return $this->withReplay($this->idle());
+            }
+
             return $this->withReplay($this->buildPayload($user));
         } catch (Throwable $exception) {
             Log::warning('Daily security quiz could not be prepared.', [

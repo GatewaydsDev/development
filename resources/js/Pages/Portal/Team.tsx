@@ -74,6 +74,7 @@ type Props = {
     members: Member[];
     projects: Project[];
     fieldWork?: FieldWork | null;
+    clientLevels?: Array<{ id: number; name: string }>;
 };
 
 const selectClass =
@@ -326,11 +327,12 @@ function MemberRow({ member, projects, isMaster }: { member: Member; projects: P
     );
 }
 
-export default function Team({ company, isMaster, members, projects, fieldWork = null }: Props) {
+export default function Team({ company, isMaster, members, projects, fieldWork = null, clientLevels = [] }: Props) {
     const form = useForm({
         name: '',
         email: '',
         role: 'viewer',
+        level_id: clientLevels[0] ? String(clientLevels[0].id) : '',
         all_projects: true,
         project_uuids: [] as string[],
     });
@@ -402,6 +404,20 @@ export default function Team({ company, isMaster, members, projects, fieldWork =
                                     >
                                         <option value="viewer">Viewer</option>
                                         <option value="manager">Manager</option>
+                                    </select>
+                                )}
+                                {clientLevels.length > 0 && (
+                                    <select
+                                        value={form.data.level_id}
+                                        onChange={(event) => form.setData('level_id', event.target.value)}
+                                        className={selectClass}
+                                        aria-label="Client user level"
+                                    >
+                                        {clientLevels.map((level) => (
+                                            <option key={level.id} value={level.id}>
+                                                {level.name}
+                                            </option>
+                                        ))}
                                     </select>
                                 )}
                                 <Button type="submit" disabled={form.processing}>

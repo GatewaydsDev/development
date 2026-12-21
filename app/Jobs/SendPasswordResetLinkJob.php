@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\User;
+use App\Support\PasswordResetGuard;
 use App\Support\PasswordResetLink;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -24,7 +25,7 @@ class SendPasswordResetLinkJob implements ShouldQueue
 
         $user = User::query()->find($this->userId);
 
-        if (! $user instanceof User) {
+        if (! $user instanceof User || ! app(PasswordResetGuard::class)->eligibleAccount($user)) {
             return;
         }
 

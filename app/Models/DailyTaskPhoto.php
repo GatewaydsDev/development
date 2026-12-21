@@ -19,11 +19,17 @@ class DailyTaskPhoto extends Model
         'size',
         'caption',
         'taken_at',
+        'client_visible',
+        'is_draft',
     ];
 
     protected function casts(): array
     {
-        return ['taken_at' => 'datetime'];
+        return [
+            'taken_at' => 'datetime',
+            'client_visible' => 'boolean',
+            'is_draft' => 'boolean',
+        ];
     }
 
     protected static function booted(): void

@@ -3,9 +3,11 @@
 namespace App\Support;
 
 use App\Jobs\SendPasswordResetLinkJob;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -13,14 +15,40 @@ class PasswordResetGuard
 {
     public const GENERIC_STATUS = 'If an account matches that email address, we have sent further password reset instructions.';
 
+    public const UNKNOWN_ACCOUNT = 'Password reset is available only for an existing account.';
+
+    public const INELIGIBLE_ACCOUNT = 'This account cannot request a password reset. Contact an administrator.';
+
     public const MAX_REQUESTS = 3;
 
     public const DECAY_SECONDS = 900;
 
-    public function assertHuman(Request $request): void
+    public const MIN_FORM_SECONDS = 3;
+
+    public function rememberChallenge(Request $request, ?array $challenge): void
+    {
+        if (! $request->hasSession()) {
+            return;
+        }
+
+        $request->session()->put('password_reset_started_at', time());
+        $request->session()->put('password_reset_challenge_id', $challenge['id'] ?? null);
+    }
+
+    public function assertHuman(Request $request, bool $bindSession = true): void
     {
         if (filled($request->input('website'))) {
             return;
+        }
+
+        if ($bindSession && $request->hasSession() && (RobotChallenge::enabled() || Turnstile::enabled())) {
+            $started = (int) $request->session()->get('password_reset_started_at', 0);
+
+            if ($started < 1 || (time() - $started) < self::MIN_FORM_SECONDS) {
+                throw ValidationException::withMessages([
+                    'captcha' => 'Please confirm you are not a robot and try again.',
+                ]);
+            }
         }
 
         if (! Turnstile::passes($request->input('cf-turnstile-response'), $request->ip())) {
@@ -29,11 +57,28 @@ class PasswordResetGuard
             ]);
         }
 
-        if (! RobotChallenge::passes($request->input('challenge_token'), $request->input('challenge_answer'))) {
+        $expectedId = $bindSession && $request->hasSession()
+            ? $request->session()->get('password_reset_challenge_id')
+            : null;
+
+        if (! RobotChallenge::passes($request->input('challenge_token'), $request->input('challenge_answer'), is_string($expectedId) ? $expectedId : null)) {
             throw ValidationException::withMessages([
                 'captcha' => 'The robot check answer was wrong or expired. Please try again.',
             ]);
         }
+    }
+
+    public function eligibleAccount(?User $user): bool
+    {
+        if (! $user instanceof User || $user->trashed()) {
+            return false;
+        }
+
+        if (! Schema::hasColumn('users', 'account_status')) {
+            return true;
+        }
+
+        return ($user->account_status ?: LoginLockout::ACTIVE) === LoginLockout::ACTIVE;
     }
 
     public function honeypotTriggered(Request $request): bool

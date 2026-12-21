@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Project;
+use App\Models\ProjectOverview;
 use App\Models\User;
 use App\Models\UserLevel;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,6 +17,10 @@ class ProjectAccess
 
     public static function canCreate(User $user): bool
     {
+        if ($user->bypassesPermissionChecks()) {
+            return true;
+        }
+
         return $user->permissionGranted('create-projects', $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
@@ -26,6 +31,10 @@ class ProjectAccess
 
     public static function canUpdate(User $user): bool
     {
+        if ($user->bypassesPermissionChecks()) {
+            return true;
+        }
+
         return $user->permissionGranted('update-projects', $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
@@ -37,6 +46,10 @@ class ProjectAccess
 
     public static function canDelete(User $user): bool
     {
+        if ($user->bypassesPermissionChecks()) {
+            return true;
+        }
+
         return $user->permissionGranted('delete-projects', $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
@@ -46,6 +59,10 @@ class ProjectAccess
 
     public static function canViewSensitiveFields(User $user): bool
     {
+        if ($user->bypassesPermissionChecks()) {
+            return true;
+        }
+
         return $user->hasUserLevel([
             UserLevel::SUPER_ADMIN,
             UserLevel::SUPER_SALES_MANAGER,
@@ -80,7 +97,7 @@ class ProjectAccess
      */
     public static function canOpen(User $user, Project $project): bool
     {
-        if ($user->isSuperAdmin()) {
+        if ($user->bypassesPermissionChecks()) {
             return true;
         }
 
@@ -100,6 +117,10 @@ class ProjectAccess
             return ClientPortalAccess::canViewProject($user, $project);
         }
 
+        if (! self::belongsToAssignedCompany($user, $project)) {
+            return false;
+        }
+
         if (! $project->accessUsers()->exists()) {
             return true;
         }
@@ -107,12 +128,33 @@ class ProjectAccess
         return $project->accessUsers()->whereKey($user->id)->exists();
     }
 
+    public static function belongsToAssignedCompany(User $user, Project $project): bool
+    {
+        $level = $user->activeLevel() ?? $user->level;
+
+        if (! $level || $level->resolvedScope() !== UserLevel::SCOPE_INTERNAL || ! $user->contact_company_id) {
+            return true;
+        }
+
+        if (! $project->contactCompanies()->exists()) {
+            return true;
+        }
+
+        return $project->contactCompanies()->whereKey($user->contact_company_id)->exists();
+    }
+
     /**
-     * @param  Builder<Project>|Builder<\App\Models\ProjectOverview>  $query
+     * @param  Builder<Project>|Builder<ProjectOverview>  $query
      */
     public static function limitToAccessible(Builder $query, User $user, string $projectColumn = 'projects.id'): void
     {
-        if ($user->isSuperAdmin()) {
+        if ($user->bypassesPermissionChecks()) {
+            return;
+        }
+
+        if (ClientPortalAccess::canOpen($user)) {
+            $query->whereIn($projectColumn, ClientPortalAccess::projects($user)->select('projects.id'));
+
             return;
         }
 
@@ -132,6 +174,22 @@ class ProjectAccess
 
             NdaAccess::orProjectGrant($query, $user, $projectColumn);
         });
+
+        $level = $user->activeLevel() ?? $user->level;
+
+        if ($level?->resolvedScope() === UserLevel::SCOPE_INTERNAL && $user->contact_company_id) {
+            $query->where(function (Builder $query) use ($user, $projectColumn): void {
+                $query->whereNotExists(function ($inner) use ($projectColumn): void {
+                    $inner->selectRaw('1')
+                        ->from('project_contact_company')
+                        ->whereColumn('project_contact_company.project_id', $projectColumn);
+                })->orWhereExists(function ($inner) use ($user, $projectColumn): void {
+                    $inner->selectRaw('1')
+                        ->from('project_contact_company')
+                        ->whereColumn('project_contact_company.project_id', $projectColumn)
+                        ->where('project_contact_company.contact_company_id', $user->contact_company_id);
+                });
+            });
+        }
     }
 }
-

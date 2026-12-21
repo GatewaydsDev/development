@@ -11,6 +11,8 @@ class PermissionRealtime
 {
     public static function publish(User $user): void
     {
+        AccessPermissionCache::forgetUser($user);
+
         $userId = $user->id;
         $revision = $user->permissionsRevision();
 

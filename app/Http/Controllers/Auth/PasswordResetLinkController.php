@@ -16,12 +16,18 @@ use Inertia\Response;
 
 class PasswordResetLinkController extends Controller
 {
-    public function create(): Response
+    public function create(Request $request, PasswordResetGuard $guard): Response
     {
+        $challenge = RobotChallenge::enabled() ? RobotChallenge::make() : null;
+        $guard->rememberChallenge($request, $challenge);
+
         return Inertia::render('Auth/ForgotPassword', [
             'status' => session('status'),
             'turnstileSiteKey' => Turnstile::enabled() ? Turnstile::siteKey() : null,
-            'robotChallenge' => RobotChallenge::enabled() ? RobotChallenge::make() : null,
+            'robotChallenge' => $challenge ? [
+                'question' => $challenge['question'],
+                'token' => $challenge['token'],
+            ] : null,
         ]);
     }
 
@@ -63,10 +69,20 @@ class PasswordResetLinkController extends Controller
 
         if (! $user instanceof User) {
             $guard->dummyWork();
-            $guard->dispatchSend(null);
-            $audit->record(null, $request, 'requested password reset', 'accepted', ['email' => $email]);
+            $audit->record(null, $request, 'requested password reset', 'rejected', ['email' => $email, 'reason' => 'unknown account']);
 
-            return $generic;
+            throw ValidationException::withMessages([
+                'email' => PasswordResetGuard::UNKNOWN_ACCOUNT,
+            ]);
+        }
+
+        if (! $guard->eligibleAccount($user)) {
+            $guard->dummyWork();
+            $audit->record($user, $request, 'requested password reset', 'rejected', ['email' => $email, 'reason' => 'ineligible account']);
+
+            throw ValidationException::withMessages([
+                'email' => PasswordResetGuard::INELIGIBLE_ACCOUNT,
+            ]);
         }
 
         $audit->record($user, $request, 'requested password reset', 'accepted', ['email' => $email]);

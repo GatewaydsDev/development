@@ -1,11 +1,15 @@
 <?php
 
+use App\Events\UserPermissionsChanged;
 use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
 use App\Models\UserLoginLog;
 use App\Models\UserPresenceDevice;
+use App\Support\ProjectAccess;
+use App\Support\TakeoffAccess;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -179,14 +183,14 @@ test('several permission overrides save together and the gates follow them', fun
         ->and(Gate::forUser($member)->allows('view-takeoffs'))->toBeTrue()
         ->and(Gate::forUser($member)->allows('create-projects'))->toBeTrue()
         ->and(Gate::forUser($member)->denies('view-mailbox'))->toBeTrue()
-        ->and(\App\Support\TakeoffAccess::canView($member))->toBeTrue()
-        ->and(\App\Support\ProjectAccess::canCreate($member))->toBeTrue()
+        ->and(TakeoffAccess::canView($member))->toBeTrue()
+        ->and(ProjectAccess::canCreate($member))->toBeTrue()
         ->and($member->hasMobilePermission('view-projects'))->toBeTrue()
         ->and($member->hasMobilePermission('view-mailbox'))->toBeFalse();
 });
 
 test('saving permission overrides tells every open session to refresh', function () {
-    \Illuminate\Support\Facades\Event::fake([\App\Events\UserPermissionsChanged::class]);
+    Event::fake([UserPermissionsChanged::class]);
 
     $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
     $userLevel = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
@@ -202,9 +206,9 @@ test('saving permission overrides tells every open session to refresh', function
 
     $member = $member->fresh();
 
-    \Illuminate\Support\Facades\Event::assertDispatched(
-        \App\Events\UserPermissionsChanged::class,
-        fn (\App\Events\UserPermissionsChanged $event): bool => $event->userId === $member->id
+    Event::assertDispatched(
+        UserPermissionsChanged::class,
+        fn (UserPermissionsChanged $event): bool => $event->userId === $member->id
             && $event->revision === $member->permissionsRevision()
             && $event->broadcastAs() === 'permissions.changed'
             && $event->broadcastOn()[0]->name === 'private-App.Models.User.'.$member->id,
@@ -476,7 +480,7 @@ test('grant permissions lists each subcategory under its category', function () 
 test('super admins can list, rename and delete user levels', function () {
     $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
     $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
-    $level = UserLevel::create(['name' => 'Estimator', 'permissions' => [], 'mobile_permissions' => []]);
+    $level = UserLevel::create(['name' => 'Bid Estimator', 'permissions' => [], 'mobile_permissions' => []]);
 
     $this->actingAs($superAdmin)
         ->get(route('admin.access-control.index'))
@@ -499,7 +503,7 @@ test('super admins can list, rename and delete user levels', function () {
 test('levels with users and the super admin level cannot be deleted', function () {
     $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
     $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
-    $level = UserLevel::create(['name' => 'Estimator', 'permissions' => [], 'mobile_permissions' => []]);
+    $level = UserLevel::create(['name' => 'Bid Estimator', 'permissions' => [], 'mobile_permissions' => []]);
     User::factory()->create(['level_id' => $level->id]);
 
     $this->actingAs($superAdmin)->delete(route('admin.access-control.levels.destroy', $level));
@@ -716,10 +720,10 @@ test('a level can be nested, reordered, promoted, and kept out of an invalid par
         'permissions' => ['view-projects' => true],
     ])->save();
 
-    $payloadFor = function (?string $managerParent) use ($manager, $client): array {
+    $payloadFor = function (?string $managerParent) use ($manager): array {
         $parents = UserLevel::query()->pluck('uuid', 'id');
 
-        return UserLevel::query()->orderBy('id')->get()->map(function (UserLevel $level) use ($manager, $client, $managerParent, $parents): array {
+        return UserLevel::query()->orderBy('id')->get()->map(function (UserLevel $level) use ($manager, $managerParent, $parents): array {
             $parentUuid = $level->parent_id ? $parents[$level->parent_id] ?? null : null;
 
             if ($level->uuid === $manager->uuid) {

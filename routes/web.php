@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccessContextController;
 use App\Http\Controllers\AddressAutocompleteController;
 use App\Http\Controllers\Admin\AccessControlController;
 use App\Http\Controllers\Admin\AccountController;
@@ -196,6 +197,9 @@ Route::middleware(['auth', 'verified', 'prevent-back-history', 'can:view-client-
         Route::get('/photos/{photo}', [ClientPortalController::class, 'photo'])->name('photos.show');
         Route::get('/quality-reports/{report}', [ClientPortalController::class, 'qualityReport'])->name('quality-reports.show');
         Route::get('/projects/{project}', [ClientPortalController::class, 'show'])->name('projects.show');
+        Route::post('/projects/{project}/photos', [ClientPortalController::class, 'storePhoto'])->name('photos.store');
+        Route::post('/projects/{project}/inquiries', [ClientPortalController::class, 'storeInquiry'])->name('inquiries.store');
+        Route::post('/quotations/{quotation}/approve', [ClientPortalController::class, 'approveQuotation'])->name('quotations.approve');
         Route::prefix('payments')->name('payments.')->group(function () {
             Route::get('/', [ClientPaymentController::class, 'show'])->name('show');
             Route::post('/method', [ClientPaymentController::class, 'storeMethod'])->name('method.store');
@@ -226,6 +230,8 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
     })->name('permissions.revision');
     Route::delete('/impersonation', [ImpersonationController::class, 'destroy'])
         ->name('impersonation.destroy');
+    Route::post('/access-context', [AccessContextController::class, 'update'])
+        ->name('access-context.update');
     Route::middleware('can:view-mailbox')->group(function () {
         Route::get('/email', [MailboxController::class, 'index'])->name('mailbox.index');
         Route::get('/email/unread', [MailboxController::class, 'unread'])
@@ -371,6 +377,8 @@ Route::middleware(['auth', 'prevent-back-history', 'can:view-contacts-directory'
 
         Route::prefix('companies')->name('companies.')->group(function () {
             Route::get('/', [ContactCompanyController::class, 'index'])->name('index');
+            Route::get('/email-availability', [ContactCompanyController::class, 'emailAvailability'])->name('email-availability')
+                ->middleware('can:manage-contacts-directory');
             Route::get('/create', [ContactCompanyController::class, 'create'])->name('create')
                 ->middleware('can:manage-contacts-directory');
             Route::get('/{company}/edit', [ContactCompanyController::class, 'edit'])->name('edit')
@@ -547,7 +555,7 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->middleware('can:update-users')
             ->name('users.edit');
         Route::patch('/users/{user}/permissions', [UserController::class, 'updatePermissions'])
-            ->middleware('can:manage-access')
+            ->middleware('can:update-users')
             ->name('users.permissions.update');
         Route::patch('/users/{user}', [UserController::class, 'update'])
             ->middleware('can:update-users')
@@ -1592,6 +1600,9 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])
             ->middleware('can:delete-projects')
             ->name('projects.destroy');
+        Route::patch('/client-companies/{company}', [ClientCompanyController::class, 'update'])
+            ->middleware('can:update-projects')
+            ->name('client-companies.update');
         Route::post('/client-companies/{company}/members', [ClientCompanyController::class, 'storeMember'])
             ->middleware('can:update-users')
             ->name('client-companies.members.store');

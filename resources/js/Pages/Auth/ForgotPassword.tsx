@@ -45,10 +45,10 @@ export default function ForgotPassword({
     }, [robotChallenge?.token]);
 
     useEffect(() => {
-        if (status) {
+        if (status && !form.hasErrors) {
             setToast(status);
         }
-    }, [status]);
+    }, [status, form.hasErrors]);
 
     useEffect(() => {
         if (!toast) {
@@ -66,12 +66,19 @@ export default function ForgotPassword({
         form.post(route('password.email'), {
             onSuccess: (page) => {
                 const nextStatus = page.props.status;
+                const nextErrors = page.props.errors ?? {};
                 setCaptchaReset((current) => current + 1);
+
+                if (Object.keys(nextErrors).length > 0) {
+                    setToast(null);
+                    return;
+                }
 
                 if (typeof nextStatus === 'string' && nextStatus !== '') {
                     setToast(nextStatus);
                 }
             },
+            onError: () => setToast(null),
         });
     };
 
@@ -94,13 +101,13 @@ export default function ForgotPassword({
                                     Reset your password
                                 </h1>
                                 <p className="text-sm leading-6 text-muted-foreground">
-                                    Enter your email address. If an account
-                                    matches, we will send further password reset
-                                    instructions.
+                                    Enter the email for an existing account.
+                                    Password reset is available only after the
+                                    robot check and only for an active account.
                                 </p>
                             </div>
 
-                            {status && (
+                            {status && !form.hasErrors && (
                                 <div className="mt-6 rounded-lg border border-primary/20 bg-primary/10 px-3 py-2 text-sm font-medium text-primary">
                                     {status}
                                     <span className="mt-1 block text-xs font-normal text-muted-foreground">

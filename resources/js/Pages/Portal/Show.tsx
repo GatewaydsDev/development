@@ -9,7 +9,8 @@ import {
 } from '@/Components/ui/card';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { cn } from '@/lib/utils';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { FormEvent } from 'react';
 import {
     CalendarClockIcon,
     CameraIcon,
@@ -60,9 +61,34 @@ type Props = {
             taken_at: string | null;
             work_date: string | null;
         }[];
+        videos?: {
+            uuid: string;
+            caption: string | null;
+            task: string | null;
+            taken_at: string | null;
+            work_date: string | null;
+        }[];
     };
     canManageTeam: boolean;
     canPay: boolean;
+    canUploadPhotos: boolean;
+    canPostInquiry: boolean;
+    canViewQuotations: boolean;
+    canApproveQuotations: boolean;
+    inquiries: {
+        uuid: string;
+        body: string;
+        author: string | null;
+        posted_on: string | null;
+    }[];
+    quotations: {
+        uuid: string;
+        number: string | null;
+        title: string;
+        status: string;
+        status_label: string;
+        amount: string | null;
+    }[];
     contracts: {
         title: string;
         signed_on: string | null;
@@ -76,7 +102,40 @@ type Props = {
     }[];
 };
 
-export default function Show({ project, progress, canManageTeam, canPay, contracts }: Props) {
+export default function Show({
+    project,
+    progress,
+    canManageTeam,
+    canPay,
+    canUploadPhotos,
+    canPostInquiry,
+    canViewQuotations,
+    canApproveQuotations,
+    inquiries,
+    quotations,
+    contracts,
+}: Props) {
+    const photoForm = useForm<{ photo: File | null; caption: string }>({
+        photo: null,
+        caption: '',
+    });
+    const inquiryForm = useForm({ body: '' });
+
+    const uploadPhoto = (event: FormEvent) => {
+        event.preventDefault();
+        photoForm.post(route('portal.photos.store', project.uuid), {
+            forceFormData: true,
+            onSuccess: () => photoForm.reset(),
+        });
+    };
+
+    const sendInquiry = (event: FormEvent) => {
+        event.preventDefault();
+        inquiryForm.post(route('portal.inquiries.store', project.uuid), {
+            onSuccess: () => inquiryForm.reset(),
+        });
+    };
+
     return (
         <AuthenticatedLayout
             header={
@@ -325,6 +384,165 @@ export default function Show({ project, progress, canManageTeam, canPay, contrac
                         )}
                     </CardContent>
                 </Card>
+
+                {(progress.videos?.length ?? 0) > 0 ? (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <CameraIcon className="size-5 text-muted-foreground" />
+                                Videos
+                            </CardTitle>
+                            <CardDescription>
+                                Videos taken on site by the crew.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                {progress.videos?.map((video) => (
+                                    <a
+                                        key={video.uuid}
+                                        href={route('portal.photos.show', video.uuid)}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="block overflow-hidden rounded-lg border border-border bg-muted/20"
+                                    >
+                                        <video
+                                            src={route('portal.photos.show', video.uuid)}
+                                            controls
+                                            className="aspect-video w-full bg-black"
+                                        />
+                                        <span className="block p-2 text-xs text-muted-foreground">
+                                            {video.task ?? 'Video'}
+                                            {video.work_date && ` · ${formatDate(video.work_date)}`}
+                                        </span>
+                                    </a>
+                                ))}
+                            </div>
+                        </CardContent>
+                    </Card>
+                ) : null}
+
+                {canUploadPhotos && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Upload a photo</CardTitle>
+                            <CardDescription>
+                                Add a client-visible picture for this project.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <form onSubmit={uploadPhoto} className="flex flex-col gap-3">
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(event) =>
+                                        photoForm.setData(
+                                            'photo',
+                                            event.target.files?.[0] ?? null,
+                                        )
+                                    }
+                                />
+                                <input
+                                    type="text"
+                                    value={photoForm.data.caption}
+                                    onChange={(event) =>
+                                        photoForm.setData('caption', event.target.value)
+                                    }
+                                    placeholder="Caption"
+                                    className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+                                />
+                                <Button type="submit" size="sm" disabled={photoForm.processing}>
+                                    Upload photo
+                                </Button>
+                            </form>
+                        </CardContent>
+                    </Card>
+                )}
+
+                {canPostInquiry && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Project inquiry</CardTitle>
+                            <CardDescription>
+                                Send a comment or question about this project.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="flex flex-col gap-4">
+                            <form onSubmit={sendInquiry} className="flex flex-col gap-3">
+                                <textarea
+                                    value={inquiryForm.data.body}
+                                    onChange={(event) =>
+                                        inquiryForm.setData('body', event.target.value)
+                                    }
+                                    rows={3}
+                                    className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+                                />
+                                <Button type="submit" size="sm" disabled={inquiryForm.processing}>
+                                    Send inquiry
+                                </Button>
+                            </form>
+                            {inquiries.map((inquiry) => (
+                                <div key={inquiry.uuid} className="rounded-lg border border-border p-3 text-sm">
+                                    <p>{inquiry.body}</p>
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                        {inquiry.author ?? 'Client'}
+                                    </p>
+                                </div>
+                            ))}
+                        </CardContent>
+                    </Card>
+                )}
+
+                {canViewQuotations && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Quotations</CardTitle>
+                            <CardDescription>
+                                Quotations and change orders for this project.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="flex flex-col gap-3">
+                            {quotations.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">
+                                    No quotations are ready for review.
+                                </p>
+                            ) : (
+                                quotations.map((quotation) => (
+                                    <div
+                                        key={quotation.uuid}
+                                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3"
+                                    >
+                                        <div>
+                                            <p className="text-sm font-medium">
+                                                {quotation.number ?? quotation.title}
+                                            </p>
+                                            <p className="text-xs text-muted-foreground">
+                                                {quotation.status_label}
+                                                {quotation.amount ? ` · ${quotation.amount}` : ''}
+                                            </p>
+                                        </div>
+                                        {canApproveQuotations && quotation.status === 'sent' && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                onClick={() =>
+                                                    router.post(
+                                                        route(
+                                                            'portal.quotations.approve',
+                                                            quotation.uuid,
+                                                        ),
+                                                    )
+                                                }
+                                            >
+                                                Approve
+                                            </Button>
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
 
                 {canManageTeam && (
                     <Card>

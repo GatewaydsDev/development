@@ -44,6 +44,7 @@ type Level = {
     parent_name: string | null;
     kind: "category" | "subcategory";
     locked: boolean;
+    scope?: "system" | "internal" | "client";
     users_count: number;
     permissions_count: number;
     mobile_count: number;
@@ -176,6 +177,12 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                        <p className="text-sm font-medium text-foreground">Super Admin bypasses all permission checks.</p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                            Roles are grouped as System / Parent Company, Company / Field Team, and Client Portal. Client levels can receive client-safe permissions only.
+                        </p>
+                    </div>
                     <div className="scroll-edge max-h-[calc(100vh-12rem)] overflow-auto rounded-lg border border-border bg-card shadow-sm">
                         <div className="min-w-[56rem]">
                             <div className={`sticky top-0 z-30 grid items-center gap-4 border-b border-border bg-muted py-3 pr-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground ${levelTableColumns}`}>
@@ -191,8 +198,23 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
                                     const last = nested && levelDrag.rows[index + 1]?.parent_id !== level.parent_id;
                                     const nesting = levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "nest";
                                     const before = levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "before";
+                                    const scope = level.scope ?? (level.client ? "client" : "internal");
+                                    const previousScope = index > 0
+                                        ? (levelDrag.rows[index - 1].scope ?? (levelDrag.rows[index - 1].client ? "client" : "internal"))
+                                        : null;
+                                    const scopeLabel = scope === "system"
+                                        ? "System / Parent Company"
+                                        : scope === "client"
+                                            ? "Client Portal"
+                                            : "Company / Field Team";
 
                                     return (
+                                    <div key={`${level.id}-group`}>
+                                    {previousScope !== scope && (
+                                        <div className="border-b border-border bg-muted/40 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                            {scopeLabel}
+                                        </div>
+                                    )}
                                     <div
                                         key={level.id}
                                         {...levelDrag.rowProps(level.uuid)}
@@ -288,6 +310,7 @@ export default function Index({ levels, totalPermissions }: IndexProps) {
                                                 )}
                                             </div>
                                         </div>
+                                    </div>
                                     </div>
                                     );
                                 })}

@@ -30,11 +30,13 @@ export default function Edit({
     level,
     categories,
     permissions,
+    clientDenied = [],
     children = [],
 }: {
     level: LevelInput;
     categories: Array<{ uuid: string; name: string }>;
     permissions: Permission[];
+    clientDenied?: string[];
     children?: ChildLevel[];
 }) {
     return (
@@ -50,6 +52,7 @@ export default function Edit({
             level={level}
             categories={categories}
             permissions={permissions}
+            clientDenied={clientDenied}
             children={children}
         />
     );

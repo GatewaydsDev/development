@@ -8,6 +8,7 @@ patchPhp85MysqlSslCa(dirname(__DIR__));
 patchPhp86SessionHandlers(dirname(__DIR__));
 patchPhp86SplObjectHashes(dirname(__DIR__));
 
+use App\Http\Middleware\ApplyAccessContext;
 use App\Http\Middleware\AuthorizeDatabaseManager;
 use App\Http\Middleware\ExpireIdleSession;
 use App\Http\Middleware\ForceHttps;
@@ -73,6 +74,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(append: [
             SecurityHeaders::class,
+            ApplyAccessContext::class,
             ExpireIdleSession::class,
             LogAccessDenied::class,
             LogUserPageAccess::class,
@@ -87,6 +89,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->api(append: [
             SecurityHeaders::class,
+            ApplyAccessContext::class,
             LogAccessDenied::class,
             TrackPresence::class,
             'throttle:api',

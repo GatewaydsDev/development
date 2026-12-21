@@ -36,6 +36,9 @@ class CompanyController extends Controller
                     'id' => $company->id,
                     'uuid' => $company->uuid,
                     'name' => $company->name,
+                    'company_type' => $company->company_type ?: 'parent',
+                    'is_client' => (bool) $company->is_client,
+                    'client_portal_enabled' => (bool) $company->client_portal_enabled,
                     'speciality' => $company->speciality,
                     'legal_name' => $company->legal_name,
                     'logo_url' => $company->logo_path
@@ -71,6 +74,7 @@ class CompanyController extends Controller
         $validated = $this->validatedCompanyData($request);
         $userIds = $validated['nda_user_ids'] ?? [];
         unset($validated['nda_user_ids']);
+        $validated['company_type'] = Company::TYPE_PARENT;
         $company = Company::create($this->companyDataWithLogo($request, null, $validated));
 
         if ($request->exists('nda_user_ids')) {
@@ -87,6 +91,7 @@ class CompanyController extends Controller
         $validated = $this->validatedCompanyData($request);
         $userIds = $validated['nda_user_ids'] ?? [];
         unset($validated['nda_user_ids']);
+        $validated['company_type'] = Company::TYPE_PARENT;
         $company->update($this->companyDataWithLogo($request, $company, $validated));
 
         if ($request->exists('nda_user_ids')) {

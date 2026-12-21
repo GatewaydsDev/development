@@ -33,6 +33,9 @@ type Company = {
     addresses: AddressRecord[];
     notes: string | null;
     is_active: boolean;
+    is_client?: boolean;
+    client_portal_enabled?: boolean;
+    company_type?: string | null;
     is_nda?: boolean;
     phone_numbers: PhoneRecord[];
     email_addresses: EmailRecord[];
@@ -60,6 +63,14 @@ export default function CompaniesShow({ company, contacts, projects = [], auth }
                     <Badge variant={company.is_active ? 'default' : 'outline'}>
                         {company.is_active ? 'Active' : 'Inactive'}
                     </Badge>
+                    <Badge variant={company.is_client || company.company_type === 'client' ? 'default' : 'secondary'}>
+                        {company.is_client || company.company_type === 'client' ? 'Client' : 'Company'}
+                    </Badge>
+                    {company.is_client || company.company_type === 'client' ? (
+                        <Badge variant="outline">
+                            {company.client_portal_enabled ? 'Portal enabled' : 'Portal off'}
+                        </Badge>
+                    ) : null}
                     <Badge variant="secondary">
                         {company.contacts_count} contact
                         {company.contacts_count === 1 ? '' : 's'}

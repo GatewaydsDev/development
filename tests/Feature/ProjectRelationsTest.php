@@ -5,7 +5,6 @@ use App\Models\BidScopeTitle;
 use App\Models\BidStageType;
 use App\Models\ClientCompany;
 use App\Models\ContactDirectory\ContactCompany;
-use App\Models\User;
 use App\Models\Contractor;
 use App\Models\Project;
 use App\Models\ProjectPriority;
@@ -13,6 +12,7 @@ use App\Models\ProjectScopeType;
 use App\Models\ProjectStatus;
 use App\Models\Quotation;
 use App\Models\Takeoff;
+use App\Models\User;
 use App\Models\UserLevel;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -1314,7 +1314,7 @@ test('a selected project company can gain and lose a user', function () {
     $client = ClientCompany::query()->where('contact_company_id', $company->id)->firstOrFail();
 
     expect($client->users()->whereKey($member->id)->exists())->toBeTrue()
-        ->and($member->level->name)->toBe(UserLevel::CLIENT_MANAGER);
+        ->and($member->level->name)->toBe(UserLevel::CLIENT_COORDINATOR);
 
     $this->actingAs($admin)
         ->post(route('admin.projects.companies.users.store', $company), [
@@ -1325,14 +1325,14 @@ test('a selected project company can gain and lose a user', function () {
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
-    expect(User::query()->where('email', 'bea@alpha.test')->firstOrFail()->level->name)->toBe(UserLevel::CLIENT_VIEW);
+    expect(User::query()->where('email', 'bea@alpha.test')->firstOrFail()->level->name)->toBe(UserLevel::CLIENT_VIEWER);
 
     $this->actingAs($admin)
         ->get(route('admin.projects.create'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where(
             'options.companies',
-            fn ($companies) => collect(collect($companies)->firstWhere('uuid', $company->uuid)['users'])->pluck('level')->sort()->values()->all() === [UserLevel::CLIENT_MANAGER, UserLevel::CLIENT_VIEW],
+            fn ($companies) => collect(collect($companies)->firstWhere('uuid', $company->uuid)['users'])->pluck('level')->sort()->values()->all() === [UserLevel::CLIENT_COORDINATOR, UserLevel::CLIENT_VIEWER],
         ));
 
     $this->actingAs($admin)
@@ -1597,12 +1597,12 @@ TXT);
 
 test('designated logins are the people who can open a project', function () {
     $admin = projectAdmin();
-    $level = UserLevel::create([
-        'name' => 'Estimator',
+    $level = UserLevel::query()->firstOrCreate(['name' => 'Estimator']);
+    $level->forceFill([
         'permissions' => [
             'view-projects' => true,
         ],
-    ]);
+    ])->save();
     $granted = User::factory()->create([
         'name' => 'Granted Login',
         'email' => 'granted-login@example.com',

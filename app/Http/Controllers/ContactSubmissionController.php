@@ -91,7 +91,7 @@ class ContactSubmissionController extends Controller
             ->whereRaw('lower(microsoft_mailbox) = ?', [$recipient])
             ->get()
             ->first(function (User $user): bool {
-                return $user->isSuperAdmin()
+                return $user->bypassesPermissionChecks()
                     && trim((string) $user->microsoft_client_secret) !== '';
             });
     }

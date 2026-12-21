@@ -1,9 +1,15 @@
 <?php
 
+use App\Models\ClientCompany;
+use App\Models\ContactDirectory\AddressType;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\ContactDirectory\ContactDirectoryContact;
+use App\Models\Employee;
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Support\ClientPortalAccess;
+use App\Support\UserDefaults;
+use App\Support\UserLevelCatalog;
 
 use function Pest\Laravel\actingAs;
 
@@ -35,6 +41,288 @@ it('opens standard company add and edit pages with loaded methods', function () 
     actingAs($this->admin)->get(route('contact-directory.companies.edit', $company))->assertOk()
         ->assertInertia(fn ($page) => $page->component('ContactDirectory/Companies/Form')
             ->where('company.id', $company->id)->has('company.phone_numbers')->has('company.email_addresses'));
+});
+
+it('marks a directory company as a client', function () {
+    actingAs($this->admin)->post(route('contact-directory.companies.store'), [
+        ...$this->payload,
+        'name' => 'Harbor Client Co',
+        'is_client' => true,
+        'client_portal_enabled' => true,
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $company = ContactCompany::query()->where('name', 'Harbor Client Co')->firstOrFail();
+
+    expect($company->is_client)->toBeTrue()
+        ->and($company->company_type)->toBe('client')
+        ->and($company->client_portal_enabled)->toBeTrue();
+});
+
+it('keeps a directory company marked as a company when it is not a client', function () {
+    actingAs($this->admin)->post(route('contact-directory.companies.store'), [
+        ...$this->payload,
+        'name' => 'Harbor Supplier Co',
+        'is_client' => false,
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $company = ContactCompany::query()->where('name', 'Harbor Supplier Co')->firstOrFail();
+
+    expect($company->is_client)->toBeFalse()
+        ->and($company->company_type)->toBe('internal')
+        ->and($company->client_portal_enabled)->toBeFalse();
+});
+
+it('adds client company users when a client company is saved', function () {
+    UserLevelCatalog::seed();
+    $viewer = UserLevel::query()->where('name', UserLevel::CLIENT_VIEWER)->firstOrFail();
+    $employee = Employee::query()->create([
+        'first_name' => 'Harbor',
+        'last_name' => 'Viewer',
+        'email' => 'harbor.viewer@example.com',
+        'employment_status' => Employee::STATUS_ACTIVE,
+    ]);
+
+    actingAs($this->admin)->post(route('contact-directory.companies.store'), [
+        ...$this->payload,
+        'name' => 'Harbor Client Users',
+        'is_client' => true,
+        'client_portal_enabled' => true,
+        'portal_users' => [[
+            'employee_uuid' => $employee->uuid,
+            'name' => 'Harbor Viewer',
+            'email' => 'harbor.viewer@example.com',
+            'level_id' => $viewer->id,
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
+            'permission_overrides' => [
+                'view-project-photos' => false,
+            ],
+            'mobile_permission_overrides' => [
+                'view-project-photos' => false,
+            ],
+        ]],
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $company = ContactCompany::query()->where('name', 'Harbor Client Users')->firstOrFail();
+    $user = User::query()->where('email', 'harbor.viewer@example.com')->firstOrFail();
+    $client = ClientCompany::query()->where('contact_company_id', $company->id)->firstOrFail();
+
+    expect($company->is_client)->toBeTrue()
+        ->and($client->users()->whereKey($user->id)->exists())->toBeTrue()
+        ->and($user->level_id)->toBe($viewer->id)
+        ->and(ClientPortalAccess::company($user)?->id)->toBe($client->id)
+        ->and($user->hasPermission('view-project-photos'))->toBeFalse()
+        ->and($user->permission_overrides['view-project-photos'] ?? null)->toBeFalse();
+
+    $employee = Employee::query()->where('email', 'harbor.viewer@example.com')->firstOrFail();
+
+    expect($employee->contact_company_id)->toBe($company->id)
+        ->and($employee->user_id)->toBe($user->id)
+        ->and($user->fresh()->employee_id)->toBe($employee->id)
+        ->and($user->fresh()->level_id)->toBe($viewer->id);
+
+    actingAs($this->admin)->get(route('contact-directory.companies.edit', $company))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('ContactDirectory/Companies/Form')
+            ->where('canManageClientUsers', true)
+            ->has('portalUsers', 1)
+            ->where('portalUsers.0.email', 'harbor.viewer@example.com')
+            ->has('companyEmployees', 1)
+            ->where('companyEmployees.0.email', 'harbor.viewer@example.com')
+            ->where('companyEmployees.0.level_id', $viewer->id)
+            ->has('clientLevels')
+            ->has('clientPermissions')
+            ->has('selectableEmployees', 1)
+            ->where('selectableEmployees.0.uuid', $employee->uuid));
+
+    actingAs($this->admin)->get(route('contact-directory.companies.index', ['search' => 'Harbor Client Users']))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->has('companies.data', 1)
+            ->where('companies.data.0.employees.0.name', 'Harbor Viewer')
+            ->where('companies.data.0.employees.0.email', 'harbor.viewer@example.com')
+            ->where('companies.data.0.employees.0.level_name', UserLevel::CLIENT_VIEWER));
+});
+
+it('shows a clear password message when a company employee password is too short', function () {
+    UserLevelCatalog::seed();
+    $viewer = UserLevel::query()->where('name', UserLevel::CLIENT_VIEWER)->firstOrFail();
+    $employee = Employee::query()->create([
+        'first_name' => 'Short',
+        'last_name' => 'Password',
+        'email' => 'short.password@example.com',
+        'employment_status' => Employee::STATUS_ACTIVE,
+    ]);
+
+    actingAs($this->admin)->from(route('contact-directory.companies.create'))
+        ->post(route('contact-directory.companies.store'), [
+            ...$this->payload,
+            'name' => 'Short Password Client',
+            'is_client' => true,
+            'client_portal_enabled' => true,
+            'portal_users' => [[
+                'employee_uuid' => $employee->uuid,
+                'email' => 'short.password@example.com',
+                'level_id' => $viewer->id,
+                'password' => 'short',
+                'password_confirmation' => 'short',
+            ]],
+        ])
+        ->assertRedirect(route('contact-directory.companies.create'))
+        ->assertSessionHasErrors([
+            'portal_users.0.password' => 'The password must be at least 12 characters.',
+        ]);
+});
+
+it('lists only employees without a company and checks username availability', function () {
+    UserLevelCatalog::seed();
+    UserDefaults::setPassword('Gateway-Pass1!');
+    $open = Employee::query()->create([
+        'first_name' => 'Open',
+        'last_name' => 'Employee',
+        'email' => 'open.employee@example.com',
+        'employment_status' => Employee::STATUS_ACTIVE,
+    ]);
+    $assignedCompany = ContactCompany::query()->create([
+        'name' => 'Assigned Co',
+        'is_active' => true,
+    ]);
+    Employee::query()->create([
+        'first_name' => 'Assigned',
+        'last_name' => 'Employee',
+        'email' => 'assigned.employee@example.com',
+        'employment_status' => Employee::STATUS_ACTIVE,
+        'contact_company_id' => $assignedCompany->id,
+    ]);
+
+    actingAs($this->admin)->get(route('contact-directory.companies.create'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->has('selectableEmployees', 1)
+            ->where('selectableEmployees.0.uuid', $open->uuid)
+            ->where('userDefaults.password', 'Gateway-Pass1!'));
+
+    actingAs($this->admin)->getJson(route('contact-directory.companies.email-availability', [
+        'email' => 'open.employee@example.com',
+        'employee' => $open->uuid,
+    ]))->assertOk()->assertJson(['available' => true]);
+
+    actingAs($this->admin)->getJson(route('contact-directory.companies.email-availability', [
+        'email' => $this->admin->email,
+    ]))->assertOk()->assertJson(['available' => false]);
+});
+
+it('lets a logged-in administrator add client company users and override permissions', function () {
+    UserLevelCatalog::seed();
+    $administrator = User::factory()->create([
+        'level_id' => UserLevel::query()->where('name', UserLevel::ADMINISTRATOR)->value('id'),
+        'role' => 'administrator',
+    ]);
+    $staff = User::factory()->create([
+        'level_id' => UserLevel::query()->create([
+            'name' => 'Directory Manager',
+            'permissions' => [
+                'view-contacts-directory' => true,
+                'manage-contacts-directory' => true,
+            ],
+        ])->id,
+        'role' => 'user',
+    ]);
+    $viewer = UserLevel::query()->where('name', UserLevel::CLIENT_VIEWER)->firstOrFail();
+    $staffEmployee = Employee::query()->create([
+        'first_name' => 'Staff',
+        'last_name' => 'Viewer',
+        'email' => 'staff.viewer@example.com',
+        'employment_status' => Employee::STATUS_ACTIVE,
+    ]);
+    $adminEmployee = Employee::query()->create([
+        'first_name' => 'Admin',
+        'last_name' => 'Viewer',
+        'email' => 'admin.viewer@example.com',
+        'employment_status' => Employee::STATUS_ACTIVE,
+    ]);
+
+    actingAs($administrator)->get(route('contact-directory.companies.create'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('canManageClientUsers', true)
+            ->has('clientPermissions'));
+
+    actingAs($staff)->get(route('contact-directory.companies.create'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('canManageClientUsers', false));
+
+    actingAs($staff)->post(route('contact-directory.companies.store'), [
+        ...$this->payload,
+        'name' => 'Staff Client Users',
+        'is_client' => true,
+        'client_portal_enabled' => true,
+        'portal_users' => [[
+            'employee_uuid' => $staffEmployee->uuid,
+            'name' => 'Staff Viewer',
+            'email' => 'staff.viewer@example.com',
+            'level_id' => $viewer->id,
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
+            'permission_overrides' => [
+                'view-project-photos' => false,
+            ],
+        ]],
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $staffCreated = User::query()->where('email', 'staff.viewer@example.com')->firstOrFail();
+
+    expect($staffCreated->permission_overrides['view-project-photos'] ?? null)->toBeNull();
+
+    actingAs($administrator)->post(route('contact-directory.companies.store'), [
+        ...$this->payload,
+        'name' => 'Admin Client Users',
+        'is_client' => true,
+        'client_portal_enabled' => true,
+        'portal_users' => [[
+            'employee_uuid' => $adminEmployee->uuid,
+            'name' => 'Admin Viewer',
+            'email' => 'admin.viewer@example.com',
+            'level_id' => $viewer->id,
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
+            'permission_overrides' => [
+                'view-project-photos' => false,
+            ],
+            'mobile_permission_overrides' => [
+                'view-project-photos' => false,
+            ],
+        ]],
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $created = User::query()->where('email', 'admin.viewer@example.com')->firstOrFail();
+
+    expect($created->hasPermission('view-project-photos'))->toBeFalse()
+        ->and($created->permission_overrides['view-project-photos'] ?? null)->toBeFalse();
+});
+
+it('keeps the parent company type when the directory record is saved', function () {
+    $company = ContactCompany::query()->create([
+        'name' => 'Parent Directory Co',
+        'company_type' => 'parent',
+        'is_client' => false,
+        'client_portal_enabled' => false,
+        'is_active' => true,
+    ]);
+
+    actingAs($this->admin)->patch(route('contact-directory.companies.update', $company), [
+        ...$this->payload,
+        'name' => 'Parent Directory Co',
+        'is_client' => true,
+        'client_portal_enabled' => true,
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $company->refresh();
+
+    expect($company->company_type)->toBe('parent')
+        ->and($company->is_client)->toBeFalse()
+        ->and($company->client_portal_enabled)->toBeFalse();
 });
 
 it('creates company methods with countries extensions and exactly the selected primaries', function () {
@@ -245,7 +533,7 @@ it('keeps several addresses and sanitises notes', function () {
         ...$this->payload,
         'phone_numbers' => [], 'email_addresses' => [],
         'addresses' => [
-            ['id' => $branch->id, 'address_type_id' => \App\Models\ContactDirectory\AddressType::where('name', 'Warehouse')->value('id'), 'is_headquarters' => true, 'address_line_1' => '9 Dock Road', 'city' => 'Allentown'],
+            ['id' => $branch->id, 'address_type_id' => AddressType::where('name', 'Warehouse')->value('id'), 'is_headquarters' => true, 'address_line_1' => '9 Dock Road', 'city' => 'Allentown'],
             ['address_line_1' => '', 'city' => ''],
         ],
     ])->assertSessionHasNoErrors();

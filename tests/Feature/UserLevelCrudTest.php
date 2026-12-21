@@ -89,14 +89,14 @@ test('a super administrator can add update and remove categories and subcategori
 
     $this->actingAs($superAdmin)
         ->post(route('admin.user-levels.store'), [
-            'name' => UserLevel::EMPLOYEE,
+            'name' => 'Shop Employee',
             'kind' => 'category',
             'permission_mode' => 'default',
         ])
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
-    expect(UserLevel::query()->where('name', UserLevel::EMPLOYEE)->firstOrFail()->permissionMode())->toBe('default');
+    expect(UserLevel::query()->where('name', 'Shop Employee')->firstOrFail()->permissionMode())->toBe('default');
 
     $this->actingAs($superAdmin)
         ->post(route('admin.user-levels.store'), [

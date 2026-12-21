@@ -8,6 +8,11 @@ use App\Support\ProjectAccess;
 
 class ProjectPolicy
 {
+    public function before(User $user): ?bool
+    {
+        return $user->bypassesPermissionChecks() ? true : null;
+    }
+
     public function open(User $user, Project $project): bool
     {
         return ProjectAccess::canOpen($user, $project);

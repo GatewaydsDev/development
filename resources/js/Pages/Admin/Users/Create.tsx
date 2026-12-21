@@ -30,19 +30,27 @@ type CreateProps = {
     languages: Language[];
     accessPermissions?: AccessPermission[];
     canCreateUserLevel?: boolean;
+    canManageClientUsers?: boolean;
+    canManageIndividualPermissions?: boolean;
     canAssignMailbox?: boolean;
     superAdminLevelNames?: string[];
     positions?: CreatableOption[];
     userDefaults?: UserDefaultsData | null;
-    clientCompanies?: { uuid: string; name: string }[];
-    companies?: { id: number; name: string }[];
+    clientCompanies?: { uuid: string; name: string; projects?: { uuid: string; name: string }[] }[];
+    companies?: { id: number; name: string; company_type?: string | null; is_client?: boolean; client_portal_enabled?: boolean }[];
+    parentCompany?: { id: number; name: string; company_type: string; contact_company_id?: number | null } | null;
     employees?: {
         uuid: string;
         name: string;
         email?: string | null;
         job_title?: string | null;
+        department?: string | null;
+        status?: string | null;
         status_label: string;
+        contact_company_id?: number | null;
+        user_id?: number | null;
     }[];
+    additionalLevelIds?: number[];
     timezones?: { id: string; country: string; city: string; label: string }[];
 };
 
@@ -51,13 +59,17 @@ export default function Create({
     languages,
     accessPermissions = [],
     canCreateUserLevel = false,
+    canManageClientUsers = false,
+    canManageIndividualPermissions = false,
     canAssignMailbox = false,
     superAdminLevelNames,
     positions = [],
     userDefaults = null,
     clientCompanies = [],
     companies = [],
+    parentCompany = null,
     employees = [],
+    additionalLevelIds = [],
     timezones = [],
 }: CreateProps) {
     return (
@@ -81,6 +93,8 @@ export default function Create({
                         languages={languages}
                         accessPermissions={accessPermissions}
                         canCreateUserLevel={canCreateUserLevel}
+                        canManageClientUsers={canManageClientUsers}
+                        canManageIndividualPermissions={canManageIndividualPermissions}
                         canAssignMailbox={canAssignMailbox}
                         superAdminLevelNames={superAdminLevelNames}
                         positions={positions}
@@ -88,9 +102,11 @@ export default function Create({
                         userDefaults={userDefaults}
                         clientCompanies={clientCompanies}
                         companies={companies}
+                        parentCompany={parentCompany}
                         employees={employees}
+                        additionalLevelIds={additionalLevelIds}
                         title="Create a team member"
-                        description="Invite an internal user and choose the correct access level for Gateway Door Systems."
+                        description="Add profile details, then set user scope, company, user level, and password."
                         action={route('admin.users.store')}
                         submitLabel="Create user"
                     />

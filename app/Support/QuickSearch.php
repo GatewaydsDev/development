@@ -123,7 +123,7 @@ class QuickSearch
 
         $protected = in_array($type, ['projects', 'takeoffs', 'quotations', 'supplier_quotations', 'bids'], true);
 
-        if ($type !== 'expenses' && self::viewReady() && ($user->isSuperAdmin() || ! $protected)) {
+        if ($type !== 'expenses' && self::viewReady() && ($user->bypassesPermissionChecks() || ! $protected)) {
             return self::fromView($type, $like);
         }
 

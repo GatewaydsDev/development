@@ -23,10 +23,13 @@ type Company = {
     country: string | null;
     headquarters?: { city: string | null; state: string | null; country: string | null } | null;
     is_active: boolean;
+    is_client?: boolean;
+    company_type?: string | null;
     is_nda?: boolean;
     contacts_count: number;
     primary_phone?: { phone_number: string; extension: string | null; country?: string | null } | null;
     primary_email?: { email_address: string } | null;
+    employees?: { name: string; email: string; level_name: string | null }[];
 };
 
 type Paginated<T> = Paginator & { data: T[] };
@@ -102,11 +105,12 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                         </p>
                     ) : (
                         <ul className="divide-y divide-border">
-                            <li className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,1.6fr)_6rem_7rem] gap-4 bg-muted/40 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid">
+                            <li className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1.8fr)_6rem_7rem] gap-4 bg-muted/40 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid">
                                 <span>Company</span>
                                 <span>Headquarters</span>
                                 <span>Phone</span>
                                 <span>Email</span>
+                                <span>Employees</span>
                                 <span>Contacts</span>
                                 <span className="text-right">Actions</span>
                             </li>
@@ -114,11 +118,13 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                                 const place = company.headquarters ?? company;
                                 const location = [place.city, place.state, place.country].filter(Boolean).join(', ');
                                 const phone = company.primary_phone;
+                                const isClient = Boolean(company.is_client || company.company_type === 'client');
+                                const employees = company.employees ?? [];
 
                                 return (
                                     <li
                                         key={company.id}
-                                        className="grid min-w-0 items-center gap-x-4 gap-y-2 px-4 py-3 [overflow-wrap:anywhere] hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,1.6fr)_6rem_7rem]"
+                                        className="grid min-w-0 items-start gap-x-4 gap-y-2 px-4 py-3 [overflow-wrap:anywhere] hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1.8fr)_6rem_7rem]"
                                     >
                                         <div className="min-w-0">
                                             <div className="flex flex-wrap items-center gap-2">
@@ -129,6 +135,9 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                                                     {company.name}
                                                 </Link>
                                                 {!company.is_active && <Badge variant="outline">Inactive</Badge>}
+                                                <Badge variant={company.is_client || company.company_type === 'client' ? 'default' : 'secondary'}>
+                                                    {company.is_client || company.company_type === 'client' ? 'Client' : 'Company'}
+                                                </Badge>
                                                 {company.is_nda ? <NdaBadge /> : null}
                                             </div>
                                             {company.website && (
@@ -155,6 +164,34 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                                                     <MailIcon className="size-3.5 shrink-0 text-violet-600 dark:text-violet-300 lg:hidden" aria-hidden="true" />
                                                     {company.primary_email.email_address}
                                                 </a>
+                                            ) : (
+                                                <span className="hidden text-muted-foreground lg:inline">—</span>
+                                            )}
+                                        </div>
+                                        <div className="min-w-0">
+                                            {isClient ? (
+                                                employees.length > 0 ? (
+                                                    <table className="w-full border-0 bg-transparent text-left text-xs">
+                                                        <thead>
+                                                            <tr className="border-0 bg-transparent text-[10px] uppercase tracking-wide text-muted-foreground">
+                                                                <th className="border-0 bg-transparent px-0 py-0.5 font-medium">Employee</th>
+                                                                <th className="border-0 bg-transparent px-0 py-0.5 font-medium">Level</th>
+                                                                <th className="border-0 bg-transparent px-0 py-0.5 font-medium">Username</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {employees.map((employee) => (
+                                                                <tr key={`${employee.email}-${employee.name}`} className="border-0 bg-transparent">
+                                                                    <td className="border-0 bg-transparent px-0 py-0.5 text-foreground">{employee.name}</td>
+                                                                    <td className="border-0 bg-transparent px-0 py-0.5 text-muted-foreground">{employee.level_name || '—'}</td>
+                                                                    <td className="border-0 bg-transparent px-0 py-0.5 break-all text-muted-foreground">{employee.email || '—'}</td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                ) : (
+                                                    <span className="text-sm text-muted-foreground">No employees</span>
+                                                )
                                             ) : (
                                                 <span className="hidden text-muted-foreground lg:inline">—</span>
                                             )}

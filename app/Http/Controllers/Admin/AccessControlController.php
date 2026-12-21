@@ -24,25 +24,30 @@ class AccessControlController extends Controller
 
         $records = UserViews::accessLevels()
             ?? UserLevel::query()->with('parent:id,name')->withCount('users')->get();
-        $levels = UserLevel::arrange($records->map(fn (UserLevel $level): array => [
-            'id' => $level->id,
-            'uuid' => $level->uuid,
-            'name' => $level->name,
-            'parent_id' => $level->parent_id ? (int) $level->parent_id : null,
-            'sort_order' => (int) ($level->sort_order ?? 0),
-            'parent_name' => $level->getAttribute('parent_name') ?: $level->parent?->name,
-            'kind' => $level->parent_id ? 'subcategory' : 'category',
-            'locked' => $level->isSuperAdminLevel(),
-            'users_count' => $level->users_count,
-            'permissions_count' => collect(config('access.permissions', []))
-                ->keys()
-                ->filter(fn (string $permission): bool => $level->hasPermission($permission))
-                ->count(),
-            'mobile_count' => collect(config('access.permissions', []))
-                ->keys()
-                ->filter(fn (string $permission): bool => $level->hasMobilePermission($permission))
-                ->count(),
-        ]));
+        $levels = UserLevel::arrange($records
+            ->reject(fn (UserLevel $level): bool => (bool) ($level->deprecated || $level->is_deprecated))
+            ->map(fn (UserLevel $level): array => [
+                'id' => $level->id,
+                'uuid' => $level->uuid,
+                'name' => $level->name,
+                'parent_id' => $level->parent_id ? (int) $level->parent_id : null,
+                'sort_order' => (int) ($level->sort_order ?? 0),
+                'parent_name' => $level->getAttribute('parent_name') ?: $level->parent?->name,
+                'kind' => $level->parent_id ? 'subcategory' : 'category',
+                'locked' => $level->isSuperAdminLevel(),
+                'client' => $level->isClientLevel(),
+                'scope' => $level->resolvedScope(),
+                'deprecated' => (bool) ($level->deprecated || $level->is_deprecated),
+                'users_count' => $level->users_count,
+                'permissions_count' => collect(config('access.permissions', []))
+                    ->keys()
+                    ->filter(fn (string $permission): bool => $level->hasPermission($permission))
+                    ->count(),
+                'mobile_count' => collect(config('access.permissions', []))
+                    ->keys()
+                    ->filter(fn (string $permission): bool => $level->hasMobilePermission($permission))
+                    ->count(),
+            ]));
 
         return Inertia::render('Admin/AccessControl/Index', [
             'levels' => $levels,
@@ -210,6 +215,7 @@ class AccessControlController extends Controller
         $records = UserViews::accessLevels()
             ?? UserLevel::query()->with('parent:id,name')->get();
         $levels = $records
+            ->reject(fn (UserLevel $level): bool => (bool) ($level->deprecated || $level->is_deprecated))
             ->map(fn (UserLevel $level): array => [
                 'id' => $level->id,
                 'uuid' => $level->uuid,
@@ -219,6 +225,9 @@ class AccessControlController extends Controller
                 'parent_name' => $level->getAttribute('parent_name') ?: $level->parent?->name,
                 'kind' => $level->parent_id ? 'subcategory' : 'category',
                 'locked' => $level->isSuperAdminLevel(),
+                'client' => $level->isClientLevel(),
+                'scope' => $level->resolvedScope(),
+                'deprecated' => (bool) ($level->deprecated || $level->is_deprecated),
                 'permissions' => collect(config('access.permissions', []))
                     ->keys()
                     ->mapWithKeys(fn (string $permission): array => [
@@ -238,6 +247,7 @@ class AccessControlController extends Controller
         return Inertia::render('Admin/AccessControl/Edit', [
             'permissions' => $permissions,
             'levels' => UserLevel::arrange($levels),
+            'clientDenied' => UserLevel::CLIENT_DENIED,
             'selectedLevelId' => $this->selectedLevelId($request) ?? (is_array($defaultLevel) ? $defaultLevel['id'] : null),
         ]);
     }
@@ -263,7 +273,10 @@ class AccessControlController extends Controller
             }
         }
 
-        $website = UserLevelAccess::normalize($validated['permissions'] ?? []);
+        $normalizeAs = ($parent && ($parent->isClientLevel() || $parent->name === UserLevel::CLIENT))
+            ? UserLevel::CLIENT
+            : $validated['name'];
+        $website = UserLevelAccess::normalize($validated['permissions'] ?? [], $normalizeAs);
         $grantMobile = filter_var($validated['grant_mobile'] ?? true, FILTER_VALIDATE_BOOLEAN);
         $mobile = $grantMobile
             ? $website
@@ -314,7 +327,8 @@ class AccessControlController extends Controller
 
                 $permissions = $permissionKeys
                     ->mapWithKeys(fn (string $permission): array => [
-                        $permission => $level->name === UserLevel::SUPER_SALES_MANAGER && in_array($permission, UserLevel::SALES_MANAGER_DENIED, true)
+                        $permission => ($level->name === UserLevel::SUPER_SALES_MANAGER && in_array($permission, UserLevel::SALES_MANAGER_DENIED, true))
+                            || ($level->isClientLevel() && in_array($permission, UserLevel::CLIENT_DENIED, true))
                             ? false
                             : filter_var(
                                 $submittedPermissions[$permission] ?? false,

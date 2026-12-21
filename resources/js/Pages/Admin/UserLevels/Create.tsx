@@ -11,9 +11,11 @@ type Permission = {
 export default function Create({
     categories,
     permissions,
+    clientDenied = [],
 }: {
     categories: Array<{ uuid: string; name: string }>;
     permissions: Permission[];
+    clientDenied?: string[];
 }) {
     return (
         <LevelForm
@@ -23,6 +25,7 @@ export default function Create({
             method="post"
             categories={categories}
             permissions={permissions}
+            clientDenied={clientDenied}
         />
     );
 }

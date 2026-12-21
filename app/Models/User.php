@@ -6,8 +6,11 @@ use App\Casts\SafeEncrypted;
 use App\Models\Concerns\HasUuidRouteKey;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Notifications\ResetPasswordNotification;
+use App\Support\AccessContext;
+use App\Support\AccessPermissionCache;
 use App\Support\AccountPhone;
 use App\Support\ClientPortalAccess;
+use App\Support\UserMemberships;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,7 +18,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -46,6 +48,12 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         static::restoring(function (User $user): void {
             $user->emails()->withTrashed()->restore();
             $user->phones()->withTrashed()->restore();
+        });
+
+        static::saved(function (User $user): void {
+            if ($user->wasRecentlyCreated || $user->wasChanged('level_id')) {
+                UserMemberships::ensureDefault($user);
+            }
         });
     }
 
@@ -80,6 +88,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         'role',
         'language_id',
         'level_id',
+        'employee_id',
         'password',
     ];
 
@@ -215,14 +224,34 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
         return $this->belongsTo(UserLevel::class);
     }
 
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(UserCompanyMembership::class);
+    }
+
+    public function activeLevel(): ?UserLevel
+    {
+        return AccessContext::level($this);
+    }
+
+    public function actingAsSuperAdmin(): bool
+    {
+        return AccessContext::actingAsSuperAdmin($this);
+    }
+
+    public function bypassesPermissionChecks(): bool
+    {
+        return $this->isSuperAdmin();
+    }
+
     public function designatedEmployees(): HasMany
     {
         return $this->hasMany(Employee::class, 'foreman_user_id');
     }
 
-    public function employee(): HasOne
+    public function employee(): BelongsTo
     {
-        return $this->hasOne(Employee::class);
+        return $this->belongsTo(Employee::class);
     }
 
     public function contactCompany(): BelongsTo
@@ -317,7 +346,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
     public function clientCompanies(): BelongsToMany
     {
         return $this->belongsToMany(ClientCompany::class, 'client_company_users')
-            ->withPivot(['is_master', 'all_projects', 'invited_by'])
+            ->withPivot(['is_master', 'all_projects', 'invited_by', 'can_view_progress', 'can_view_photos', 'can_view_videos'])
             ->withTimestamps();
     }
 
@@ -341,9 +370,10 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return false;
         }
 
+        $level = $this->activeLevel() ?? $this->level;
         $this->loadMissing('level');
 
-        return in_array($this->level?->name, $levels, true);
+        return in_array($level?->name, $levels, true);
     }
 
     public function isMaster(): bool
@@ -376,13 +406,20 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
 
     public function canManageDatabase(): bool
     {
-        return $this->isPrivateAccountOwner()
-            || ($this->isMaster() && $this->hasUserLevel(UserLevel::SUPER_ADMIN_ALIASES));
+        if ($this->isPrivateAccountOwner()) {
+            return true;
+        }
+
+        $this->loadMissing('level');
+
+        return $this->isMaster()
+            && $this->actingAsSuperAdmin()
+            && in_array($this->level?->name, UserLevel::SUPER_ADMIN_ALIASES, true);
     }
 
     public function managesMicrosoft365(): bool
     {
-        return $this->isSuperAdmin();
+        return $this->bypassesPermissionChecks();
     }
 
     public function canViewUserAccount(self $subject): bool
@@ -476,25 +513,51 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return true;
         }
 
-        return $this->hasUserLevel(UserLevel::SUPER_ADMIN_ALIASES);
-    }
-
-    public function isSuperSalesManager(): bool
-    {
         $this->loadMissing('level');
 
-        return $this->level?->name === UserLevel::SUPER_SALES_MANAGER;
+        return in_array($this->level?->name, UserLevel::SUPER_ADMIN_ALIASES, true);
     }
 
-    public function usesClientManagerMenu(): bool
+    public function isAdministrator(): bool
     {
         if ($this->isSuperAdmin()) {
             return false;
         }
 
-        $this->loadMissing('level.parent:id,name');
-        $names = [UserLevel::CLIENT_MANAGER, UserLevel::CLIENT_ADMINISTRATOR];
-        $level = $this->level;
+        $this->loadMissing('level');
+        $active = $this->activeLevel() ?? $this->level;
+        $administratorNames = [UserLevel::ADMINISTRATOR, UserLevel::ADMIN];
+
+        return in_array($this->level?->name, $administratorNames, true)
+            || in_array($active?->name, $administratorNames, true);
+    }
+
+    public function canManageClientUsers(): bool
+    {
+        return $this->isSuperAdmin() || $this->isAdministrator();
+    }
+
+    public function isSuperSalesManager(): bool
+    {
+        $level = $this->activeLevel() ?? $this->level;
+
+        return in_array($level?->name, [UserLevel::SUPER_SALES_MANAGER, UserLevel::SALES_MANAGER], true);
+    }
+
+    public function usesClientManagerMenu(): bool
+    {
+        if ($this->bypassesPermissionChecks()) {
+            return false;
+        }
+
+        $level = $this->activeLevel() ?? $this->level;
+        $level?->loadMissing('parent:id,name');
+        $names = [
+            UserLevel::CLIENT_MANAGER,
+            UserLevel::CLIENT_ADMINISTRATOR,
+            UserLevel::CLIENT_COORDINATOR,
+            UserLevel::CLIENT_APPROVER,
+        ];
 
         return in_array($level?->name, $names, true)
             || in_array($level?->parent?->name, $names, true);
@@ -502,7 +565,7 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
 
     public function hasFullAccess(): bool
     {
-        return $this->isSuperAdmin() || $this->isSuperSalesManager();
+        return $this->bypassesPermissionChecks() || $this->isSuperSalesManager();
     }
 
     public function canManageOwnAccount(): bool
@@ -512,7 +575,12 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
 
     public function hasPermission(string $permission): bool
     {
-        if ($this->isSuperAdmin()) {
+        return AccessPermissionCache::remember($this, $permission, fn (): bool => $this->evaluatePermission($permission));
+    }
+
+    public function evaluatePermission(string $permission): bool
+    {
+        if ($this->bypassesPermissionChecks()) {
             return true;
         }
 
@@ -528,6 +596,12 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return false;
         }
 
+        $active = $this->activeLevel() ?? $this->level;
+
+        if ($active?->isClientLevel() && in_array($permission, UserLevel::CLIENT_DENIED, true)) {
+            return false;
+        }
+
         if ($permission === 'view-mailbox' && ClientPortalAccess::companyMaster($this)) {
             return false;
         }
@@ -540,7 +614,9 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return true;
         }
 
-        return $this->level?->hasPermission($permission) ?? false;
+        $level = $this->activeLevel() ?? $this->level;
+
+        return $level?->hasPermission($permission) ?? false;
     }
 
     /**
@@ -559,19 +635,24 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
     {
         $this->loadMissing('level');
 
+        $active = $this->activeLevel();
+
         return sha1((string) json_encode([
             $this->level_id,
+            $active?->id,
             $this->permission_overrides,
             $this->mobile_permission_overrides,
             $this->level?->updated_at?->getTimestamp(),
             $this->level?->permissions,
             $this->level?->mobile_permissions,
+            AccessContext::companyId($this),
+            $active?->permissions,
         ]));
     }
 
     public function hasMobilePermission(string $permission): bool
     {
-        if ($this->isSuperAdmin()) {
+        if ($this->bypassesPermissionChecks()) {
             return true;
         }
 
@@ -595,7 +676,9 @@ class User extends Authenticatable implements WebAuthnAuthenticatable
             return (bool) $this->mobile_permission_overrides[$permission];
         }
 
-        return $this->level?->hasMobilePermission($permission) ?? false;
+        $level = $this->activeLevel() ?? $this->level;
+
+        return $level?->hasMobilePermission($permission) ?? false;
     }
 
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void

@@ -4,9 +4,13 @@ namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
 use App\Support\UserLevelAccess;
+use App\Support\UserLevelCatalog;
+use App\Support\UserLevelConsolidation;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class UserLevel extends Model
@@ -53,6 +57,150 @@ class UserLevel extends Model
 
     public const CLIENT_ADMINISTRATOR = 'Client Administrator';
 
+    public const CLIENT_PROJECT_MANAGER = 'Client Project Manager';
+
+    public const CLIENT_VIEWER = 'Client Viewer';
+
+    public const CLIENT_COORDINATOR = 'Client Coordinator';
+
+    public const CLIENT_APPROVER = 'Client Admin';
+
+    public const CLIENT_ADMIN = 'Client Admin';
+
+    public const CLIENT_COORDINATOR_LEGACY = 'Client Coordinator / PM';
+
+    public const CLIENT_APPROVER_LEGACY = 'Client Approver / Admin';
+
+    public const FIELD_TECHNICIAN = 'Field Technician / Installer';
+
+    public const JOURNEY_EMPLOYEE = 'Journey Employee';
+
+    public const ESTIMATOR = 'Estimator';
+
+    public const SALES_MANAGER = 'Sales Manager';
+
+    public const SALES_ACCOUNT_MANAGER = 'Sales / Account Manager';
+
+    public const OFFICE_ADMINISTRATOR = 'Office Administrator';
+
+    public const OPERATIONS_BRANCH_MANAGER = 'Operations / Branch Manager';
+
+    /** @var list<string> */
+    public const CLIENT_DENIED = [
+        'view-users',
+        'create-users',
+        'update-users',
+        'view-company',
+        'create-company',
+        'update-company',
+        'delete-company',
+        'manage-access',
+        'view-contacts-directory',
+        'manage-contacts-directory',
+        'manage-follow-ups',
+        'manage-price-requests',
+        'manage-email-templates',
+        'log-communications',
+        'manage-notifications',
+        'view-projects',
+        'create-projects',
+        'update-projects',
+        'delete-projects',
+        'view-project-companies',
+        'view-project-addendums',
+        'view-project-prices',
+        'view-project-revisions',
+        'view-leads',
+        'view-document-scanner',
+        'view-contract-signings',
+        'view-contracts',
+        'view-bids',
+        'create-bids',
+        'update-bids',
+        'delete-bids',
+        'view-bid-page',
+        'view-bid-stages',
+        'view-bid-revisions',
+        'view-quotations',
+        'create-quotations',
+        'update-quotations',
+        'delete-quotations',
+        'view-products',
+        'create-products',
+        'update-products',
+        'delete-products',
+        'view-services',
+        'create-services',
+        'update-services',
+        'delete-services',
+        'view-contractors',
+        'create-contractors',
+        'update-contractors',
+        'delete-contractors',
+        'view-employees',
+        'create-employees',
+        'update-employees',
+        'delete-employees',
+        'view-work-schedule',
+        'view-job-progress',
+        'send-quality-control-reports',
+        'view-daily-tasks',
+        'create-schedule-tasks',
+        'update-schedule-tasks',
+        'delete-schedule-tasks',
+        'view-attendance',
+        'view-osha-sections',
+        'manage-osha-sections',
+        'view-my-schedule',
+        'view-takeoffs',
+        'create-takeoffs',
+        'update-takeoffs',
+        'delete-takeoffs',
+        'approve-takeoffs',
+        'view-takeoff-pricing',
+        'export-takeoffs',
+        'convert-takeoffs',
+        'view-takeoff-list-openings',
+        'view-takeoff-list-selling',
+        'view-takeoff-drawings',
+        'view-takeoff-pricing-method',
+        'view-takeoff-openings',
+        'view-takeoff-opening-quotes',
+        'view-takeoff-opening-products',
+        'view-takeoff-summarization',
+        'view-takeoff-revisions',
+        'view-mailbox',
+        'use-internal-chat',
+        'view-project-control',
+        'view-government-opportunities',
+        'view-user-activity',
+        'manage-user-defaults',
+        'archive-users',
+        'review-registrations',
+        'unlock-accounts',
+        'view-presence',
+        'manage-daily-tasks',
+        'manage-expenses',
+        'manage-print-layouts',
+        'correct-records',
+        'view-system-updates',
+        'view-security-manual',
+        'manage-security-manual',
+    ];
+
+    public const SCOPE_INTERNAL = 'internal';
+
+    public const SCOPE_CLIENT = 'client';
+
+    public const SCOPE_SYSTEM = 'system';
+
+    /** @var array<string, bool> */
+    private static array $levelColumns = [];
+
+    private ?string $resolvedScopeMemo = null;
+
+    private ?bool $clientLevelMemo = null;
+
     /**
      * @return list<string>
      */
@@ -63,27 +211,133 @@ class UserLevel extends Model
             self::CLIENT_VIEW,
             self::CLIENT_MANAGER,
             self::CLIENT_ADMINISTRATOR,
+            self::CLIENT_PROJECT_MANAGER,
+            self::CLIENT_VIEWER,
+            self::CLIENT_COORDINATOR,
+            self::CLIENT_APPROVER,
+            self::CLIENT_ADMIN,
+            self::CLIENT_COORDINATOR_LEGACY,
+            self::CLIENT_APPROVER_LEGACY,
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function systemNames(): array
+    {
+        return [
+            self::SUPER_ADMIN,
+            'Super Administrator',
+            self::ADMINISTRATOR,
+            self::ADMIN,
+            self::SALES_MANAGER,
+            self::SUPER_SALES_MANAGER,
+            self::SALES_ACCOUNT_MANAGER,
+            self::OFFICE_ADMINISTRATOR,
+            self::OPERATIONS_BRANCH_MANAGER,
         ];
     }
 
     public function isClientLevel(): bool
     {
+        if ($this->clientLevelMemo !== null) {
+            return $this->clientLevelMemo;
+        }
+
+        if ($this->resolvedScope() === self::SCOPE_CLIENT) {
+            return $this->clientLevelMemo = true;
+        }
+
         if (in_array($this->name, self::clientNames(), true)) {
-            return true;
+            return $this->clientLevelMemo = true;
         }
 
         $parent = $this->relationLoaded('parent') ? $this->parent : $this->parent()->first();
 
-        return $parent !== null && in_array($parent->name, self::clientNames(), true);
+        return $this->clientLevelMemo = $parent !== null && in_array($parent->name, self::clientNames(), true);
+    }
+
+    public function resolvedScope(): string
+    {
+        if ($this->resolvedScopeMemo !== null) {
+            return $this->resolvedScopeMemo;
+        }
+
+        if (self::hasLevelColumn('scope')
+            && in_array($this->scope, [self::SCOPE_INTERNAL, self::SCOPE_CLIENT, self::SCOPE_SYSTEM], true)) {
+            return $this->resolvedScopeMemo = $this->scope;
+        }
+
+        $parent = $this->relationLoaded('parent') ? $this->parent : $this->parent()->first();
+
+        return $this->resolvedScopeMemo = UserLevelConsolidation::classifyName($this->name, $parent?->name);
+    }
+
+    public static function hasLevelColumn(string $column): bool
+    {
+        if ((self::$levelColumns[$column] ?? false) === true) {
+            return true;
+        }
+
+        if (Schema::hasColumn('user_levels', $column)) {
+            self::$levelColumns[$column] = true;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    public function scopeInternal($query)
+    {
+        return $query->where('scope', self::SCOPE_INTERNAL);
+    }
+
+    public function scopeClient($query)
+    {
+        return $query->where('scope', self::SCOPE_CLIENT);
+    }
+
+    public function scopeSystem($query)
+    {
+        return $query->where('scope', self::SCOPE_SYSTEM);
+    }
+
+    public function scopeForEmployees($query)
+    {
+        return $query->whereIn('scope', [self::SCOPE_INTERNAL, self::SCOPE_SYSTEM])
+            ->where(function ($query): void {
+                $query->where(function ($query): void {
+                    $query->where('deprecated', false)->orWhereNull('deprecated');
+                })->when(
+                    self::hasLevelColumn('is_deprecated'),
+                    fn ($query) => $query->where(function ($query): void {
+                        $query->where('is_deprecated', false)->orWhereNull('is_deprecated');
+                    }),
+                );
+            });
+    }
+
+    public function scopeForClientCompanies($query)
+    {
+        return $query->where('scope', self::SCOPE_CLIENT);
     }
 
     public static function managesClientTeam(?string $name): bool
     {
-        return in_array($name, [self::CLIENT_MANAGER, self::CLIENT_ADMINISTRATOR], true);
+        return in_array($name, [
+            self::CLIENT_MANAGER,
+            self::CLIENT_ADMINISTRATOR,
+            self::CLIENT_APPROVER,
+            self::CLIENT_ADMIN,
+            self::CLIENT_APPROVER_LEGACY,
+        ], true);
     }
 
     public static function clientLevel(string $name): self
     {
+        $name = UserLevelCatalog::clientAliases()[$name] ?? $name;
         $level = static::firstOrCreate(['name' => $name]);
 
         if ($level->permissions === null) {
@@ -96,6 +350,10 @@ class UserLevel extends Model
     protected $fillable = [
         'uuid',
         'name',
+        'scope',
+        'deprecated',
+        'is_deprecated',
+        'is_active',
         'parent_id',
         'sort_order',
         'permissions',
@@ -107,6 +365,9 @@ class UserLevel extends Model
         return [
             'permissions' => 'array',
             'mobile_permissions' => 'array',
+            'deprecated' => 'boolean',
+            'is_deprecated' => 'boolean',
+            'is_active' => 'boolean',
         ];
     }
 
@@ -114,6 +375,35 @@ class UserLevel extends Model
     {
         static::creating(function (UserLevel $userLevel): void {
             $userLevel->uuid ??= (string) Str::uuid();
+
+            if (self::hasLevelColumn('scope')) {
+                $userLevel->scope ??= $userLevel->resolvedScope();
+            }
+
+            if (self::hasLevelColumn('deprecated')) {
+                $userLevel->deprecated ??= false;
+            }
+
+            if (self::hasLevelColumn('is_deprecated')) {
+                $userLevel->is_deprecated ??= (bool) ($userLevel->deprecated ?? false);
+            }
+
+            if (self::hasLevelColumn('is_active')) {
+                $userLevel->is_active ??= true;
+            }
+        });
+
+        static::saving(function (UserLevel $userLevel): void {
+            if (self::hasLevelColumn('scope') && in_array($userLevel->name, self::systemNames(), true)) {
+                $userLevel->scope = self::SCOPE_SYSTEM;
+            }
+
+            if (self::hasLevelColumn('is_deprecated') && self::hasLevelColumn('deprecated')) {
+                $userLevel->is_deprecated = (bool) $userLevel->deprecated;
+            }
+
+            $userLevel->resolvedScopeMemo = null;
+            $userLevel->clientLevelMemo = null;
         });
     }
 
@@ -148,10 +438,10 @@ class UserLevel extends Model
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $levels
+     * @param  Collection<int, array<string, mixed>>  $levels
      * @return list<array<string, mixed>>
      */
-    public static function arrange(\Illuminate\Support\Collection $levels): array
+    public static function arrange(Collection $levels): array
     {
         $categories = self::siblingSort($levels->filter(
             fn (array $level): bool => ($level['parent_id'] ?? null) === null,
@@ -182,10 +472,10 @@ class UserLevel extends Model
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $levels
-     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     * @param  Collection<int, array<string, mixed>>  $levels
+     * @return Collection<int, array<string, mixed>>
      */
-    private static function siblingSort(\Illuminate\Support\Collection $levels): \Illuminate\Support\Collection
+    private static function siblingSort(Collection $levels): Collection
     {
         return $levels
             ->sort(function (array $left, array $right): int {
@@ -262,10 +552,32 @@ class UserLevel extends Model
     /**
      * @return list<array{id: int, uuid: string, name: string, parent_id: int|null, parent_name: string|null}>
      */
-    public static function dropdownChoices(bool $includeSuperAdministrators = true): array
+    public static function dropdownChoices(bool $includeSuperAdministrators = true, ?array $scopes = null): array
     {
         return self::query()
             ->with('parent:id,name')
+            ->when(
+                self::hasLevelColumn('deprecated'),
+                fn ($query) => $query->where(function ($query): void {
+                    $query->where('deprecated', false)->orWhereNull('deprecated');
+                }),
+            )
+            ->when(
+                self::hasLevelColumn('is_deprecated'),
+                fn ($query) => $query->where(function ($query): void {
+                    $query->where('is_deprecated', false)->orWhereNull('is_deprecated');
+                }),
+            )
+            ->when(
+                $scopes !== null && self::hasLevelColumn('scope'),
+                fn ($query) => $query->whereIn('scope', $scopes),
+            )
+            ->when(
+                self::hasLevelColumn('is_active'),
+                fn ($query) => $query->where(function ($query): void {
+                    $query->where('is_active', true)->orWhereNull('is_active');
+                }),
+            )
             ->orderBy('id')
             ->get()
             ->reject(fn (self $level): bool => ! $includeSuperAdministrators && $level->isSuperAdminLevel())
@@ -273,6 +585,7 @@ class UserLevel extends Model
                 'id' => $level->id,
                 'uuid' => $level->uuid,
                 'name' => $level->name,
+                'scope' => $level->resolvedScope(),
                 'parent_id' => $level->parent_id === null ? null : (int) $level->parent_id,
                 'parent_name' => $level->parent?->name,
                 'sort_order' => (int) ($level->sort_order ?? 0),
@@ -296,7 +609,11 @@ class UserLevel extends Model
             return false;
         }
 
-        if ($this->name === self::SUPER_SALES_MANAGER) {
+        if ($this->isClientLevel() && in_array($permission, self::CLIENT_DENIED, true)) {
+            return false;
+        }
+
+        if (in_array($this->name, [self::SUPER_SALES_MANAGER, self::SALES_MANAGER, self::SALES_ACCOUNT_MANAGER], true)) {
             if (in_array($permission, self::SALES_MANAGER_DENIED, true)) {
                 return false;
             }
@@ -348,7 +665,20 @@ class UserLevel extends Model
             return (bool) $this->permissions['manage-users'];
         }
 
-        return in_array($permission, config("access.defaults.{$this->name}", []), true);
+        return in_array($permission, config('access.defaults.'.$this->permissionSourceName(), []), true);
+    }
+
+    public function permissionSourceName(): string
+    {
+        return match ($this->name) {
+            self::FIELD_TECHNICIAN, self::JOURNEY_EMPLOYEE => self::EMPLOYEE,
+            self::ESTIMATOR => self::PROJECT_MANAGER,
+            self::SALES_MANAGER => self::SUPER_SALES_MANAGER,
+            self::OFFICE_ADMINISTRATOR, self::OPERATIONS_BRANCH_MANAGER => self::ADMINISTRATOR,
+            self::CLIENT_COORDINATOR_LEGACY => self::CLIENT_COORDINATOR,
+            self::CLIENT_APPROVER_LEGACY, self::CLIENT_ADMIN => self::CLIENT_APPROVER,
+            default => (string) $this->name,
+        };
     }
 
     public function hasMobilePermission(string $permission): bool
@@ -373,7 +703,7 @@ class UserLevel extends Model
      */
     public function defaultPermissions(): array
     {
-        if ($this->name === self::SUPER_SALES_MANAGER) {
+        if (in_array($this->name, [self::SUPER_SALES_MANAGER, self::SALES_MANAGER, self::SALES_ACCOUNT_MANAGER], true)) {
             return collect(config('access.permissions', []))
                 ->keys()
                 ->mapWithKeys(fn (string $permission): array => [
@@ -386,12 +716,13 @@ class UserLevel extends Model
                 ->all();
         }
 
-        $defaults = config("access.defaults.{$this->name}", []);
+        $defaults = config('access.defaults.'.$this->permissionSourceName(), []);
 
         return collect(config('access.permissions', []))
             ->keys()
             ->mapWithKeys(fn (string $permission): array => [
-                $permission => in_array($permission, $defaults, true),
+                $permission => in_array($permission, $defaults, true)
+                    && ! ($this->isClientLevel() && in_array($permission, self::CLIENT_DENIED, true)),
             ])
             ->all();
     }

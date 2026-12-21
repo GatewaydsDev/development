@@ -36,6 +36,8 @@ type LevelRow = {
     name: string;
     kind: 'category' | 'subcategory';
     locked: boolean;
+    scope?: 'internal' | 'client' | 'system';
+    deprecated?: boolean;
     parent_name: string | null;
     users_count: number;
     permission_mode: 'default' | 'override' | 'none';
@@ -46,17 +48,19 @@ type LevelRow = {
 };
 
 type PermissionFilter = 'all' | 'default' | 'override';
+type ScopeFilter = 'all' | 'internal' | 'client' | 'system';
 
 export default function Index({ levels }: { levels: LevelRow[] }) {
     const [deleting, setDeleting] = useState<LevelRow | null>(null);
     const [busy, setBusy] = useState(false);
     const [query, setQuery] = useState('');
     const [permissionFilter, setPermissionFilter] = useState<PermissionFilter>('all');
+    const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
     const term = query.trim().toLowerCase();
     const identity = levels.map((level) => `${level.uuid}:${level.children.map((child) => child.uuid).join(',')}`).join('|');
     const levelDrag = useLevelDrag(flattenDirectory(levels), identity);
     const ordered = useMemo(() => nestDirectory(levelDrag.rows), [levelDrag.rows]);
-    const dragEnabled = term === '' && permissionFilter === 'all';
+    const dragEnabled = term === '' && permissionFilter === 'all' && scopeFilter === 'all';
     const totals = useMemo(() => {
         const subcategories = ordered.reduce((count, level) => count + level.children.length, 0);
         const rows = ordered.flatMap((level) => [level, ...level.children]);
@@ -76,8 +80,8 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
     const visible = useMemo(
         () =>
             ordered.flatMap((level) => {
-                const children = level.children.filter((child) => matches(child, term, permissionFilter));
-                const self = matches(level, term, permissionFilter);
+                const children = level.children.filter((child) => matches(child, term, permissionFilter, scopeFilter));
+                const self = matches(level, term, permissionFilter, scopeFilter);
 
                 if (!self && children.length === 0) {
                     return [];
@@ -85,7 +89,7 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
 
                 return [{ ...level, children }];
             }),
-        [ordered, permissionFilter, term],
+        [ordered, permissionFilter, scopeFilter, term],
     );
 
     const confirmDelete = () => {
@@ -145,6 +149,13 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
                         ]}
                     />
 
+                    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                        <p className="text-sm font-medium text-foreground">Parent company staff and external users stay separate.</p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                            System levels belong to Gateway Door Systems. Company / Field levels belong to a specific company or crew. Client levels open only that client company’s portal projects.
+                        </p>
+                    </div>
+
                     <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
                         <label className="relative min-w-0 flex-1">
                             <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -179,6 +190,28 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
                                     {value === 'override' && <span className="tabular-nums">{totals.overrides.toLocaleString()}</span>}
                                 </button>
                             ))}
+                            {(
+                                [
+                                    ['all', 'All scopes'],
+                                    ['internal', 'Company / Field'],
+                                    ['client', 'Client'],
+                                    ['system', 'System / Parent'],
+                                ] as const
+                            ).map(([value, label]) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    onClick={() => setScopeFilter(value)}
+                                    className={cn(
+                                        'inline-flex h-10 items-center gap-2 rounded-full border px-3 text-sm font-medium',
+                                        scopeFilter === value
+                                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                                            : 'border-border bg-background text-foreground hover:bg-muted',
+                                    )}
+                                >
+                                    {label}
+                                </button>
+                            ))}
                         </div>
                     </div>
 
@@ -189,8 +222,25 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
                             No levels match that search.
                         </p>
                     ) : (
-                        <div className="flex flex-col gap-4">
-                            {visible.map((level) => {
+                        <div className="flex flex-col gap-6">
+                            {([
+                                ['system', 'System / Parent Company', 'Internal team members who manage the platform and operations globally.'],
+                                ['internal', 'Company / Field Team', 'Operational users assigned to a company or crew.'],
+                                ['client', 'Client Portal', 'External customer portal access, grouped under Client.'],
+                            ] as const).map(([scope, title, description]) => {
+                                const scoped = visible.filter((level) => (level.scope ?? 'internal') === scope);
+
+                                if (scoped.length === 0) {
+                                    return null;
+                                }
+
+                                return (
+                                    <section key={scope} className="flex flex-col gap-3">
+                                        <div>
+                                            <h2 className="text-base font-semibold text-foreground">{title}</h2>
+                                            <p className="text-sm text-muted-foreground">{description}</p>
+                                        </div>
+                                        {scoped.map((level) => {
                                 const nesting = dragEnabled && levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "nest";
                                 const before = dragEnabled && levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "before";
 
@@ -245,6 +295,9 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
                                 </article>
                                 );
                             })}
+                                    </section>
+                                );
+                            })}
                             <div
                                 {...(dragEnabled ? levelDrag.endProps : {})}
                                 className={cn(
@@ -277,10 +330,12 @@ export default function Index({ levels }: { levels: LevelRow[] }) {
     );
 }
 
-function matches(level: LevelRow, term: string, permissionFilter: PermissionFilter) {
+function matches(level: LevelRow, term: string, permissionFilter: PermissionFilter, scopeFilter: ScopeFilter) {
     const text = term === '' || level.name.toLowerCase().includes(term) || (level.parent_name ?? '').toLowerCase().includes(term);
 
-    return text && (permissionFilter === 'all' || level.permission_mode === permissionFilter);
+    return text
+        && (permissionFilter === 'all' || level.permission_mode === permissionFilter)
+        && (scopeFilter === 'all' || level.scope === scopeFilter);
 }
 
 function EmptyState() {
@@ -364,6 +419,12 @@ function LevelCard({
                                 <LockIcon className="size-3" />
                                 Locked
                             </Badge>
+                        )}
+                        {level.scope && (
+                            <Badge variant="outline">{level.scope}</Badge>
+                        )}
+                        {level.deprecated && (
+                            <Badge variant="secondary">Deprecated</Badge>
                         )}
                     </div>
                     <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">

@@ -23,7 +23,7 @@ test('super admins can create a user level and choose its access', function () {
 
     $this->actingAs($superAdmin)
         ->post(route('admin.access-control.levels.store'), [
-            'name' => 'Employee',
+            'name' => 'Shop Employee',
             'grant_mobile' => true,
             'permissions' => [
                 'view-dashboard' => true,
@@ -34,7 +34,7 @@ test('super admins can create a user level and choose its access', function () {
         ->assertSessionHasNoErrors()
         ->assertRedirect();
 
-    $level = UserLevel::query()->where('name', 'Employee')->firstOrFail();
+    $level = UserLevel::query()->where('name', 'Shop Employee')->firstOrFail();
 
     expect($level->hasPermission('view-dashboard'))->toBeTrue()
         ->and($level->hasPermission('manage-profile'))->toBeTrue()
@@ -98,7 +98,7 @@ test('a super admin can add a user level from the user form dropdown', function 
     $this->actingAs($superAdmin)
         ->from(route('admin.users.create'))
         ->post(route('admin.access-control.levels.store'), [
-            'name' => 'Employee',
+            'name' => 'Shop Employee',
             'grant_mobile' => true,
             'permissions' => [
                 'view-dashboard' => true,
@@ -107,7 +107,7 @@ test('a super admin can add a user level from the user form dropdown', function 
         ])
         ->assertRedirect(route('admin.users.create'));
 
-    $level = UserLevel::query()->where('name', 'Employee')->firstOrFail();
+    $level = UserLevel::query()->where('name', 'Shop Employee')->firstOrFail();
 
     expect($level->hasPermission('view-dashboard'))->toBeTrue()
         ->and($level->hasPermission('view-employees'))->toBeFalse();
@@ -115,14 +115,14 @@ test('a super admin can add a user level from the user form dropdown', function 
 
 test('an employee login can use a user level chosen from the dropdown', function () {
     $admin = accountSuperAdmin();
-    $level = UserLevel::query()->create([
-        'name' => 'Employee',
+    $level = UserLevel::query()->firstOrCreate(['name' => 'Employee']);
+    $level->forceFill([
         'permissions' => [
             'view-dashboard' => true,
             'manage-profile' => true,
             'view-employees' => false,
         ],
-    ]);
+    ])->save();
 
     $this->actingAs($admin)
         ->post(route('admin.employees.store'), [
@@ -231,13 +231,13 @@ test('a foreman employee login can see only the crew designated to them', functi
 
 test('updating an employee keeps the current email when a login already uses it', function () {
     $admin = accountSuperAdmin();
-    $level = UserLevel::query()->create([
-        'name' => 'Employee',
+    $level = UserLevel::query()->firstOrCreate(['name' => 'Employee']);
+    $level->forceFill([
         'permissions' => [
             'view-dashboard' => true,
             'manage-profile' => true,
         ],
-    ]);
+    ])->save();
     $login = User::factory()->create([
         'name' => 'Jose Nunes',
         'email' => 'jose@email.com',
@@ -271,13 +271,13 @@ test('updating an employee keeps the current email when a login already uses it'
 
 test('updating an employee rejects an email changed to one already in use', function () {
     $admin = accountSuperAdmin();
-    $level = UserLevel::query()->create([
-        'name' => 'Employee',
+    $level = UserLevel::query()->firstOrCreate(['name' => 'Employee']);
+    $level->forceFill([
         'permissions' => [
             'view-dashboard' => true,
             'manage-profile' => true,
         ],
-    ]);
+    ])->save();
     User::factory()->create([
         'email' => 'taken@email.com',
         'level_id' => $level->id,

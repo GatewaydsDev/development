@@ -29,6 +29,7 @@ export type AccessPermission = {
     name: string;
     group: string;
     description: string;
+    parent_key?: string | null;
     locked?: boolean;
 };
 
@@ -256,7 +257,14 @@ export default function UserLevelSelect({
         }
 
         if (exact) {
-            chooseLevel(exact);
+            const grouping = levels.some(
+                (candidate) => candidate.parent_id === exact.id,
+            );
+
+            if (!grouping) {
+                chooseLevel(exact);
+            }
+
             return;
         }
 
@@ -440,7 +448,31 @@ export default function UserLevelSelect({
                                     {emptyLabel}
                                 </button>
                             )}
-                            {menuEntries.map(({ item: level, nested, caption }) => (
+                            {menuEntries.map(({ item: level, nested, caption }) => {
+                                const grouping =
+                                    caption === "Category" &&
+                                    levels.some(
+                                        (candidate) =>
+                                            candidate.parent_id === level.id,
+                                    );
+
+                                if (grouping) {
+                                    return (
+                                        <div
+                                            key={level.id}
+                                            className="px-3 py-2 text-left text-sm text-muted-foreground"
+                                        >
+                                            <span className="block font-medium text-foreground">
+                                                {level.name}
+                                            </span>
+                                            <span className="block text-xs">
+                                                {caption}
+                                            </span>
+                                        </div>
+                                    );
+                                }
+
+                                return (
                                 <button
                                     key={level.id}
                                     type="button"
@@ -466,7 +498,8 @@ export default function UserLevelSelect({
                                         <span className="block text-xs text-muted-foreground">{caption}</span>
                                     )}
                                 </button>
-                            ))}
+                                );
+                            })}
                             {canAddTyped && (
                                 <button
                                     type="button"

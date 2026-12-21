@@ -98,27 +98,38 @@ class AppServiceProvider extends ServiceProvider
         $this->registerApiRateLimiter();
 
         Gate::before(function (User $user, string $ability): ?bool {
+            if ($user->bypassesPermissionChecks()) {
+                return true;
+            }
+
             if ($ability === 'view-government-opportunities') {
-                return $user->isSuperAdmin() ? true : false;
+                return false;
             }
 
             if ($ability === 'correct-records') {
                 return null;
             }
 
-            return $user->isSuperAdmin() ? true : null;
+            return null;
         });
 
-        Gate::define('view-government-opportunities', fn (User $user): bool => $user->isSuperAdmin());
+        Gate::define('view-government-opportunities', fn (User $user): bool => $user->bypassesPermissionChecks());
 
         foreach (array_keys(config('access.permissions', [])) as $permission) {
             Gate::define($permission, function (User $user) use ($permission): bool {
+                if (
+                    in_array($permission, ['view-users', 'create-users', 'update-users'], true)
+                    && $user->canManageClientUsers()
+                ) {
+                    return true;
+                }
+
                 return $user->hasPermission($permission);
             });
         }
 
         Gate::define('correct-records', fn (User $user): bool => $user->canCorrectRecords());
-        Gate::define('manage-user-levels', fn (User $user): bool => $user->isSuperAdmin());
+        Gate::define('manage-user-levels', fn (User $user): bool => $user->bypassesPermissionChecks());
 
         foreach ([
             'view-takeoffs' => 'canView',

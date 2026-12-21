@@ -348,14 +348,14 @@ test('the master adds viewers and managers and delegates project access', functi
     ])->assertSessionHasNoErrors();
 
     $pat = User::where('email', 'pat@example.com')->firstOrFail();
-    expect($pat->level->name)->toBe(UserLevel::CLIENT)
+    expect($pat->level->name)->toBe(UserLevel::CLIENT_VIEWER)
         ->and($company->users()->whereKey($pat->id)->exists())->toBeTrue()
         ->and($pat->clientProjects()->pluck('projects.id')->all())->toBe([$first->id]);
 
     $this->actingAs($master)->post(route('portal.team.store'), [
         'name' => 'Mia Manager', 'email' => 'mia@example.com', 'role' => 'manager',
     ])->assertSessionHasNoErrors();
-    expect(User::where('email', 'mia@example.com')->first()->level->name)->toBe(UserLevel::CLIENT_MANAGER);
+    expect(User::where('email', 'mia@example.com')->first()->level->name)->toBe(UserLevel::CLIENT_APPROVER);
 
     $this->actingAs($master)->patch(route('portal.team.update', $pat), [
         'role' => 'viewer', 'all_projects' => true,
@@ -377,7 +377,7 @@ test('managers manage viewers but cannot create managers or touch the master', f
     $this->actingAs($manager)->post(route('portal.team.store'), [
         'name' => 'Sneaky', 'email' => 'sneaky@example.com', 'role' => 'manager',
     ])->assertSessionHasNoErrors();
-    expect(User::where('email', 'sneaky@example.com')->first()->level->name)->toBe(UserLevel::CLIENT);
+    expect(User::where('email', 'sneaky@example.com')->first()->level->name)->toBe(UserLevel::CLIENT_VIEWER);
 
     $this->actingAs($manager)->delete(route('portal.team.destroy', $master))->assertForbidden();
     $this->actingAs($manager)->delete(route('portal.team.destroy', $manager))->assertForbidden();
@@ -437,7 +437,7 @@ test('administrators create a company with its master and unlink it', function (
     $project->refresh();
     $owner = User::where('email', 'owner@example.com')->firstOrFail();
     expect($project->clientCompany->name)->toBe('Acme Builders')
-        ->and($owner->level->name)->toBe(UserLevel::CLIENT_MANAGER)
+        ->and($owner->level->name)->toBe(UserLevel::CLIENT_APPROVER)
         ->and(ClientPortalAccess::isMaster($owner))->toBeTrue()
         ->and($owner->email_verified_at)->not->toBeNull();
 
@@ -550,15 +550,29 @@ test('administrators add and remove users under a company from the user screen',
     expect($company->users()->whereKey($sub->id)->exists())->toBeFalse();
 });
 
-test('directory companies are offered for client users and become client companies when chosen', function () {
+test('only companies marked as client are offered for client users', function () {
     Notification::fake();
     $admin = User::factory()->create(['level_id' => portalLevel(UserLevel::SUPER_ADMIN)->id]);
-    $directory = \App\Models\ContactDirectory\ContactCompany::create(['name' => 'Directory Co']);
+    $supplier = ContactCompany::create(['name' => 'Directory Supplier', 'is_client' => false, 'company_type' => 'internal']);
+    $directory = ContactCompany::create([
+        'name' => 'Directory Co',
+        'is_client' => true,
+        'company_type' => 'client',
+        'client_portal_enabled' => true,
+        'is_active' => true,
+    ]);
     $client = portalLevel(UserLevel::CLIENT);
 
     $this->actingAs($admin)->get(route('admin.users.create'))
-        ->assertInertia(fn (Assert $page) => $page->where('clientCompanies.0.name', 'Directory Co')
+        ->assertInertia(fn (Assert $page) => $page->has('clientCompanies', 1)
+            ->where('clientCompanies.0.name', 'Directory Co')
             ->where('clientCompanies.0.uuid', 'directory:'.$directory->uuid));
+
+    $this->actingAs($admin)->post(route('admin.users.store'), [
+        'name' => 'Supplier Client', 'email' => 'supplier-client@example.com', 'level_id' => $client->id,
+        'password' => 'Str0ng!Passw0rd#', 'password_confirmation' => 'Str0ng!Passw0rd#',
+        'client_company_uuid' => 'directory:'.$supplier->uuid,
+    ])->assertSessionHasErrors('client_company_uuid');
 
     $this->actingAs($admin)->post(route('admin.users.store'), [
         'name' => 'Dir Client', 'email' => 'dir@example.com', 'level_id' => $client->id,

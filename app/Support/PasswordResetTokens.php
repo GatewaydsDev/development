@@ -63,7 +63,7 @@ class PasswordResetTokens
 
         $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
 
-        if (! $user instanceof User) {
+        if (! $user instanceof User || ! app(PasswordResetGuard::class)->eligibleAccount($user)) {
             return null;
         }
 

@@ -16,6 +16,8 @@ import { FormEvent } from 'react';
 export type ClientCompanyData = {
     uuid: string;
     name: string;
+    company_type?: string | null;
+    portal_enabled?: boolean;
     members: {
         uuid: string;
         name: string;
@@ -138,11 +140,28 @@ export default function ClientCompanyCard({
                 ) : (
                     <>
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                            <p className="font-medium text-foreground">{company.name}</p>
+                            <div>
+                                <p className="font-medium text-foreground">{company.name}</p>
+                                <p className="text-xs text-muted-foreground">
+                                    Company type: {company.company_type || 'client'}
+                                </p>
+                            </div>
                             <Button type="button" variant="outline" size="sm" onClick={unlink}>
                                 Unlink from project
                             </Button>
                         </div>
+                        <label className="flex items-center gap-2 text-sm">
+                            <input
+                                type="checkbox"
+                                checked={company.portal_enabled ?? true}
+                                onChange={(event) => {
+                                    router.patch(route('admin.client-companies.update', company.uuid), {
+                                        portal_enabled: event.target.checked,
+                                    }, { preserveScroll: true });
+                                }}
+                            />
+                            Client portal / project access
+                        </label>
                         <ul className="flex flex-col gap-2">
                             {company.members.map((member) => (
                                 <li

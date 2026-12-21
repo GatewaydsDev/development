@@ -21,6 +21,7 @@ import {
 import LogoutConfirmDialog from '@/Components/LogoutConfirmDialog';
 import ThemeModeToggle from '@/Components/ThemeModeToggle';
 import UnreadMailButton from '@/Components/UnreadMailButton';
+import AccessContextSwitcher from '@/Components/AccessContextSwitcher';
 import UserAvatar from '@/Components/UserAvatar';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -772,6 +773,7 @@ export default function Authenticated({
 
                         <div className="hidden gap-2 lg:ms-6 lg:flex lg:items-center lg:gap-4">
                             <QuickSearchButton />
+                            <AccessContextSwitcher />
                             <ThemeModeToggle />
                             <div className="flex items-center gap-1.5">
                             {systemUpdatesUnread > 0 && (
@@ -905,6 +907,7 @@ export default function Authenticated({
 
                         <div className="flex shrink-0 items-center gap-1 lg:hidden">
                             <QuickSearchButton compact />
+                            <AccessContextSwitcher compact />
                             <div id="mobile-ai-nav-slot" className="contents" />
                             <div id="mobile-chat-nav-slot" className="contents" />
                             {auth.companyMaster ? null : <UnreadMailButton />}

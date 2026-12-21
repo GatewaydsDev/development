@@ -403,13 +403,30 @@ test('mobile users can request a password reset email', function () {
     Notification::assertSentTo($user, ResetPasswordNotification::class);
 });
 
-test('mobile password reset uses the same response when the email is unknown', function () {
+test('mobile password reset refuses an email that does not belong to an account', function () {
     Notification::fake();
 
     $this->postJson('/api/auth/forgot-password', [
         'email' => 'missing@example.com',
-    ])->assertOk()
-        ->assertJsonPath('message', PasswordResetGuard::GENERIC_STATUS);
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['email']);
+
+    Notification::assertNothingSent();
+});
+
+test('mobile password reset requires the robot check', function () {
+    Notification::fake();
+    config(['services.robot_challenge' => true]);
+    $user = User::factory()->create();
+
+    $this->getJson('/api/auth/forgot-password/challenge')
+        ->assertOk()
+        ->assertJsonPath('robot_challenge.question', fn ($question) => is_string($question) && $question !== '');
+
+    $this->postJson('/api/auth/forgot-password', [
+        'email' => $user->email,
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['captcha']);
 
     Notification::assertNothingSent();
 });

@@ -138,7 +138,7 @@ class DailyOshaMeetingViews
             $query->where('foreman_id', $user->id);
         } elseif (ClientPortalAccess::canOpen($user)) {
             $query->whereIn('project_id', ClientPortalAccess::projects($user)->select('projects.id'));
-        } elseif (! $user->isSuperAdmin()) {
+        } elseif (! $user->bypassesPermissionChecks()) {
             $query->where(function (Builder $query) use ($user): void {
                 $query->whereNull('project_id')
                     ->orWhereNotExists(function (Builder $access): void {

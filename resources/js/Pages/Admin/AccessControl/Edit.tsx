@@ -45,6 +45,8 @@ type Level = {
     parent_id?: number | null;
     kind?: "category" | "subcategory";
     locked: boolean;
+    client?: boolean;
+    scope?: "system" | "internal" | "client";
     permissions: Record<string, boolean>;
     mobile_permissions: Record<string, boolean>;
 };
@@ -52,6 +54,7 @@ type Level = {
 type AccessControlProps = {
     permissions: Permission[];
     levels: Level[];
+    clientDenied?: string[];
     selectedLevelId?: number | null;
 };
 
@@ -117,6 +120,7 @@ function Switch({
 export default function Edit({
     permissions,
     levels,
+    clientDenied = [],
     selectedLevelId,
 }: AccessControlProps) {
     const { data, setData, patch, processing } = useForm<AccessControlForm>({
@@ -265,10 +269,12 @@ export default function Edit({
         }, 1400);
     };
 
+    const deniedFor = (level: Level, key: string) =>
+        Boolean(level.client && clientDenied.includes(key));
     const website = (level: Level, key: string) => {
         const permission = permissions.find((item) => item.key === key);
 
-        if (permission?.locked && !level.locked) {
+        if ((permission?.locked || deniedFor(level, key)) && !level.locked) {
             return false;
         }
 
@@ -277,7 +283,7 @@ export default function Edit({
     const mobile = (level: Level, key: string) => {
         const permission = permissions.find((item) => item.key === key);
 
-        if (permission?.locked && !level.locked) {
+        if ((permission?.locked || deniedFor(level, key)) && !level.locked) {
             return false;
         }
 
@@ -297,12 +303,14 @@ export default function Edit({
         ).length;
 
     const setWebsite = (level: Level, keys: string[], checked: boolean) => {
+        const allowed = keys.filter((key) => !deniedFor(level, key));
+
         setData({
             levels: {
                 ...data.levels,
                 [level.id]: {
                     ...data.levels[level.id],
-                    ...Object.fromEntries(keys.map((key) => [key, checked])),
+                    ...Object.fromEntries(allowed.map((key) => [key, checked])),
                 },
             },
             mobile_levels: checked
@@ -312,7 +320,7 @@ export default function Edit({
                       [level.id]: {
                           ...data.mobile_levels[level.id],
                           ...Object.fromEntries(
-                              keys.map((key) => [key, false]),
+                              allowed.map((key) => [key, false]),
                           ),
                       },
                   },
@@ -388,6 +396,12 @@ export default function Edit({
                     saveLabel="Save permissions"
                     disabled={processing}
                 />
+                <div className="mb-6 rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <p className="text-sm font-medium text-foreground">Super Admin bypasses all permission checks.</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        The locked Super Admin column stays fully granted. Client Portal levels can receive project progress, photos, videos, and portal settings only.
+                    </p>
+                </div>
                 <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
                     <aside className="flex max-h-[70vh] flex-col gap-2 lg:sticky lg:top-24 lg:max-h-[calc(100vh-8rem)] lg:self-start">
                         <p className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -404,10 +418,25 @@ export default function Edit({
                                 const next = levelDrag.rows[index + 1];
                                 const first = nested && previous?.kind !== "subcategory";
                                 const last = nested && next?.parent_id !== level.parent_id;
+                                const scope = level.scope ?? (level.client ? "client" : "internal");
+                                const previousScope = previous
+                                    ? (previous.scope ?? (previous.client ? "client" : "internal"))
+                                    : null;
+                                const scopeLabel = scope === "system"
+                                    ? "System / Parent Company"
+                                    : scope === "client"
+                                        ? "Client Portal"
+                                        : "Company / Field Team";
                                 const nesting = levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "nest";
                                 const before = levelDrag.over?.uuid === level.uuid && levelDrag.over.mode === "before";
 
                                 return (
+                                <div key={`${level.id}-scope`} className="contents">
+                                {previousScope !== scope && (
+                                    <p className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                        {scopeLabel}
+                                    </p>
+                                )}
                                 <div key={level.id} className="group relative shrink-0 lg:shrink" {...levelDrag.rowProps(level.uuid)}>
                                     {before && (
                                         <span className="absolute inset-x-2 top-0 z-10 h-0.5 rounded-full bg-emerald-600" />
@@ -460,6 +489,7 @@ export default function Edit({
                                         </button>
                                     )}
                                     </div>
+                                </div>
                                 </div>
                                 );
                             })}
@@ -554,19 +584,30 @@ export default function Edit({
                                         !item.parent_key ||
                                         !itemKeys.has(item.parent_key),
                                 );
-                                const orderedItems = roots.flatMap((root) => [
-                                    root,
-                                    ...items.filter(
-                                        (item) =>
-                                            item.parent_key === root.key,
-                                    ),
-                                ]);
-                                const allWeb = keys.every((key) =>
-                                    website(active, key),
+                                const childrenOf = (key: string) =>
+                                    items.filter(
+                                        (item) => item.parent_key === key,
+                                    );
+                                const flatten = (
+                                    item: Permission,
+                                ): Permission[] => [
+                                    item,
+                                    ...childrenOf(item.key).flatMap(flatten),
+                                ];
+                                const orderedItems = roots.flatMap(flatten);
+                                const allowedKeys = keys.filter(
+                                    (key) => !deniedFor(active, key),
                                 );
-                                const allMobile = keys.every((key) =>
-                                    mobile(active, key),
-                                );
+                                const allWeb =
+                                    allowedKeys.length > 0 &&
+                                    allowedKeys.every((key) =>
+                                        website(active, key),
+                                    );
+                                const allMobile =
+                                    allowedKeys.length > 0 &&
+                                    allowedKeys.every((key) =>
+                                        mobile(active, key),
+                                    );
 
                                 return (
                                     <div
@@ -592,7 +633,11 @@ export default function Edit({
                                                     <Switch
                                                         label={`Toggle all ${group} on the website`}
                                                         checked={allWeb}
-                                                        disabled={active.locked}
+                                                        disabled={
+                                                            active.locked ||
+                                                            allowedKeys.length ===
+                                                                0
+                                                        }
                                                         onChange={(checked) =>
                                                             setWebsite(
                                                                 active,
@@ -609,7 +654,11 @@ export default function Edit({
                                                     <Switch
                                                         label={`Toggle all ${group} on mobile`}
                                                         checked={allMobile}
-                                                        disabled={active.locked}
+                                                        disabled={
+                                                            active.locked ||
+                                                            allowedKeys.length ===
+                                                                0
+                                                        }
                                                         onChange={(checked) =>
                                                             setMobile(
                                                                 active,
@@ -697,9 +746,12 @@ export default function Edit({
                                                             {permission.name}
                                                         </p>
                                                         <p className="text-sm text-muted-foreground">
-                                                            {
-                                                                permission.description
-                                                            }
+                                                            {deniedFor(
+                                                                active,
+                                                                permission.key,
+                                                            )
+                                                                ? "Internal staff only. Client levels use See my project, Project pictures, and Job progression."
+                                                                : permission.description}
                                                         </p>
                                                         </div>
                                                         <div className="grid shrink-0 grid-cols-2 gap-5">
@@ -712,7 +764,11 @@ export default function Edit({
                                                             )}
                                                             disabled={
                                                                 active.locked ||
-                                                                permission.locked
+                                                                permission.locked ||
+                                                                deniedFor(
+                                                                    active,
+                                                                    permission.key,
+                                                                )
                                                             }
                                                             onChange={(
                                                                 checked,
@@ -736,6 +792,10 @@ export default function Edit({
                                                             )}
                                                             disabled={
                                                                 active.locked ||
+                                                                deniedFor(
+                                                                    active,
+                                                                    permission.key,
+                                                                ) ||
                                                                 !website(
                                                                     active,
                                                                     permission.key,

@@ -18,19 +18,21 @@ class RobotChallenge
         return config('services.robot_challenge', true) && ! Turnstile::enabled();
     }
 
-    /** @return array{question: string, token: string} */
+    /** @return array{question: string, token: string, id: string} */
     public static function make(): array
     {
         $a = random_int(2, 9);
         $b = random_int(2, 9);
+        $id = bin2hex(random_bytes(8));
 
         return [
             'question' => "What is {$a} + {$b}?",
-            'token' => Crypt::encryptString(json_encode(['answer' => $a + $b, 'at' => time(), 'id' => bin2hex(random_bytes(8))])),
+            'token' => Crypt::encryptString(json_encode(['answer' => $a + $b, 'at' => time(), 'id' => $id])),
+            'id' => $id,
         ];
     }
 
-    public static function passes(?string $token, mixed $answer): bool
+    public static function passes(?string $token, mixed $answer, ?string $expectedId = null): bool
     {
         if (! self::enabled()) {
             return true;
@@ -47,12 +49,17 @@ class RobotChallenge
         }
 
         $age = time() - (int) ($data['at'] ?? 0);
+        $id = (string) ($data['id'] ?? '');
 
-        if ($age < self::MIN_SECONDS || $age > self::MAX_SECONDS || (int) $answer !== (int) $data['answer']) {
+        if ($age < self::MIN_SECONDS || $age > self::MAX_SECONDS || (int) $answer !== (int) $data['answer'] || $id === '') {
+            return false;
+        }
+
+        if (is_string($expectedId) && $expectedId !== '' && ! hash_equals($expectedId, $id)) {
             return false;
         }
 
         // Each challenge can be used once.
-        return Cache::add('robot-challenge:'.$data['id'], 1, self::MAX_SECONDS);
+        return Cache::add('robot-challenge:'.$id, 1, self::MAX_SECONDS);
     }
 }

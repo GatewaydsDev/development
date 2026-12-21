@@ -63,7 +63,7 @@ test('reset password link can be requested', function () {
     Notification::assertSentTo($user, ResetPasswordNotification::class);
 });
 
-test('reset password requests use the same response when the email is unknown', function () {
+test('reset password requests refuse an email that does not belong to an account', function () {
     Notification::fake();
 
     $known = User::factory()->create();
@@ -73,11 +73,40 @@ test('reset password requests use the same response when the email is unknown', 
         ->assertSessionHas('status', PasswordResetGuard::GENERIC_STATUS);
 
     $this->post('/forgot-password', ['email' => 'missing@example.com'])
-        ->assertSessionHasNoErrors()
-        ->assertSessionHas('status', PasswordResetGuard::GENERIC_STATUS);
+        ->assertSessionHasErrors(['email' => PasswordResetGuard::UNKNOWN_ACCOUNT]);
 
     Notification::assertSentTo($known, ResetPasswordNotification::class);
     Notification::assertCount(1);
+});
+
+test('reset password requests refuse a blocked or deactivated account', function () {
+    Notification::fake();
+
+    $blocked = User::factory()->create();
+    $deactivated = User::factory()->create();
+    $blocked->forceFill(['account_status' => 'blocked'])->save();
+    $deactivated->forceFill(['account_status' => 'deactivated'])->save();
+
+    $this->post('/forgot-password', ['email' => $blocked->email])
+        ->assertSessionHasErrors(['email' => PasswordResetGuard::INELIGIBLE_ACCOUNT]);
+    $this->post('/forgot-password', ['email' => $deactivated->email])
+        ->assertSessionHasErrors(['email' => PasswordResetGuard::INELIGIBLE_ACCOUNT]);
+
+    Notification::assertNothingSent();
+});
+
+test('reset password requests require the robot check', function () {
+    Notification::fake();
+    config(['services.robot_challenge' => true]);
+
+    $user = User::factory()->create();
+
+    $this->get('/forgot-password')->assertOk();
+
+    $this->post('/forgot-password', ['email' => $user->email])
+        ->assertSessionHasErrors('captcha');
+
+    Notification::assertNothingSent();
 });
 
 test('an account with a phone number still receives the reset email without asking for the phone first', function () {

@@ -7,10 +7,14 @@ use App\Models\DailyTaskPhoto;
 use App\Models\EmployeeAttendanceDay;
 use App\Models\EmployeeWorkSchedule;
 use App\Models\Project;
+use App\Models\ProjectClientInquiry;
+use App\Models\ProjectClientPhoto;
 use App\Models\QualityControlReport;
+use App\Models\Quotation;
 use App\Models\User;
 use App\Services\UserActivityLogger;
 use App\Support\ClientPortalAccess;
+use App\Support\NdaAccess;
 use App\Support\ProjectProgress;
 use App\Support\QualityControlAssignments;
 use Illuminate\Http\JsonResponse;
@@ -26,18 +30,19 @@ class ClientPortalController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $this->client($request);
+        abort_unless(ClientPortalAccess::canViewProjects($user, true), 403);
 
         $projects = ClientPortalAccess::projects($user)
             ->with('status:id,name,slug')
             ->orderBy('name')
             ->get()
-            ->map(function (Project $project): array {
-                $progress = ProjectProgress::for($project);
+            ->map(function (Project $project) use ($user): array {
+                $progress = ProjectProgress::for($project, true);
 
                 return [
                     ...$this->summary($project),
-                    'overall_progress' => $progress['overall_progress'],
-                    'is_working_today' => $progress['is_working_today'],
+                    'overall_progress' => ClientPortalAccess::canViewProgress($user, true) ? $progress['overall_progress'] : null,
+                    'is_working_today' => ClientPortalAccess::canViewProgress($user, true) && $progress['is_working_today'],
                 ];
             })
             ->values();
@@ -57,9 +62,18 @@ class ClientPortalController extends Controller
     {
         $user = $this->client($request);
         abort_unless(ClientPortalAccess::canViewProject($user, $project), 404);
+        abort_unless(ClientPortalAccess::canViewProgress($user, true), 403);
 
         $project->load('status:id,name,slug');
-        $progress = ProjectProgress::for($project);
+        $progress = ProjectProgress::for($project, true);
+
+        if (! ClientPortalAccess::canViewPhotos($user, true)) {
+            $progress['photos'] = [];
+        }
+
+        if (! ClientPortalAccess::canViewVideos($user, true)) {
+            $progress['videos'] = [];
+        }
         $progress['schedules'] = $this->withToday($progress['schedules']);
 
         $progress['attendance_summary'] = $this->attendanceSummary($progress['schedules']);
@@ -169,18 +183,93 @@ class ClientPortalController extends Controller
         ];
     }
 
-    public function photo(Request $request, DailyTaskPhoto $photo): StreamedResponse
+    public function photo(Request $request, string $photo): StreamedResponse
     {
         $user = $this->client($request);
-        $project = $photo->completion?->schedule?->project;
+        abort_unless(ClientPortalAccess::canViewPhotos($user, true), 403);
+
+        $jobPhoto = DailyTaskPhoto::query()->where('uuid', $photo)->first();
+        $clientPhoto = $jobPhoto ? null : ProjectClientPhoto::query()->where('uuid', $photo)->first();
+        $record = $jobPhoto ?? $clientPhoto;
+        abort_unless($record, 404);
+
+        $project = $jobPhoto
+            ? $jobPhoto->completion?->schedule?->project
+            : $clientPhoto?->project;
 
         abort_unless($project && ClientPortalAccess::canViewProject($user, $project), 404);
-        abort_unless(Storage::disk('local')->exists($photo->path), 404);
-        app(UserActivityLogger::class)->logFileAccess($user, $request, 'preview', $photo);
+        abort_unless(NdaAccess::allows($user, $project), 404);
+        abort_if(
+            (array_key_exists('client_visible', $record->getAttributes()) && ! $record->client_visible)
+            || (array_key_exists('is_draft', $record->getAttributes()) && (bool) $record->is_draft),
+            404,
+        );
+        abort_unless(Storage::disk('local')->exists($record->path), 404);
+        app(UserActivityLogger::class)->logFileAccess($user, $request, 'preview', $record);
 
-        return Storage::disk('local')->response($photo->path, $photo->original_name, [
+        return Storage::disk('local')->response($record->path, $record->original_name, [
             'Cache-Control' => 'private, max-age=86400',
         ]);
+    }
+
+    public function storePhoto(Request $request, Project $project): JsonResponse
+    {
+        $user = $this->client($request);
+        abort_unless(ClientPortalAccess::canUploadPhotos($user, true), 403);
+        abort_unless(ClientPortalAccess::canViewProject($user, $project), 404);
+
+        $validated = $request->validate([
+            'photo' => ['required', 'file', 'image', 'max:8192'],
+            'caption' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $path = $validated['photo']->store('client-project-photos', 'local');
+        $stored = ProjectClientPhoto::query()->create([
+            'project_id' => $project->id,
+            'user_id' => $user->id,
+            'path' => $path,
+            'original_name' => $validated['photo']->getClientOriginalName(),
+            'mime_type' => $validated['photo']->getClientMimeType(),
+            'size' => $validated['photo']->getSize() ?: 0,
+            'caption' => $validated['caption'] ?? null,
+            'client_visible' => true,
+            'is_draft' => false,
+        ]);
+
+        return response()->json(['uuid' => $stored->uuid], 201);
+    }
+
+    public function storeInquiry(Request $request, Project $project): JsonResponse
+    {
+        $user = $this->client($request);
+        abort_unless(ClientPortalAccess::canPostInquiry($user, true), 403);
+        abort_unless(ClientPortalAccess::canViewProject($user, $project), 404);
+
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $inquiry = ProjectClientInquiry::query()->create([
+            'project_id' => $project->id,
+            'user_id' => $user->id,
+            'body' => $validated['body'],
+        ]);
+
+        return response()->json(['uuid' => $inquiry->uuid], 201);
+    }
+
+    public function approveQuotation(Request $request, Quotation $quotation): JsonResponse
+    {
+        $user = $this->client($request);
+        abort_unless(ClientPortalAccess::canApproveQuotations($user, true), 403);
+
+        $project = $quotation->project;
+        abort_unless($project && ClientPortalAccess::canViewProject($user, $project), 404);
+        abort_unless($quotation->status === 'sent', 403);
+
+        $quotation->forceFill(['status' => 'accepted'])->save();
+
+        return response()->json(['status' => 'accepted']);
     }
 
     public function qualityReport(Request $request, QualityControlReport $report): JsonResponse
@@ -196,7 +285,7 @@ class ClientPortalController extends Controller
     private function client(Request $request): User
     {
         $user = $request->user();
-        abort_unless($user instanceof User && ClientPortalAccess::canOpen($user), 403);
+        abort_unless($user instanceof User && ClientPortalAccess::canOpen($user, true), 403);
 
         return $user;
     }

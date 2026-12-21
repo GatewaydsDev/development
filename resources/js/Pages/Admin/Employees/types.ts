@@ -25,6 +25,7 @@ export type EmployeePayload = {
     job_title_id: number | null;
     is_quality_control?: boolean;
     department: string | null;
+    contact_company_id?: number | null;
     employment_status: string;
     hire_date: string | null;
     date_of_birth: string | null;
@@ -119,6 +120,7 @@ export type EmployeeFormData = {
     job_title_id: string;
     is_quality_control: boolean;
     department: string;
+    contact_company_id: string;
     account_level_id: string;
     account_password: string;
     account_password_confirmation: string;
@@ -256,6 +258,7 @@ export function employeeToFormData(
         job_title_id: employee?.job_title_id ? String(employee.job_title_id) : '',
         is_quality_control: employee?.is_quality_control ?? false,
         department: employee?.department ?? '',
+        contact_company_id: employee?.contact_company_id ? String(employee.contact_company_id) : '',
         account_level_id: employee?.user?.level
             ? String(employee.user.level.id)
             : '',

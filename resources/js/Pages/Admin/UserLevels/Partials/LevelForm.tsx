@@ -22,6 +22,7 @@ type LevelInput = {
     name: string;
     kind: 'category' | 'subcategory';
     parent_uuid: string;
+    scope: 'internal' | 'client' | 'system';
     permission_mode: 'default' | 'override';
     grant_mobile: boolean;
     permissions: Record<string, boolean>;
@@ -45,6 +46,7 @@ type LevelFormProps = {
     level?: LevelInput;
     categories: Array<{ uuid: string; name: string }>;
     permissions: Permission[];
+    clientDenied?: string[];
     children?: ChildLevel[];
 };
 
@@ -56,12 +58,14 @@ export default function LevelForm({
     level,
     categories,
     permissions,
+    clientDenied = [],
     children = [],
 }: LevelFormProps) {
     const form = useForm<LevelInput>({
         name: level?.name ?? '',
         kind: level?.kind ?? 'category',
         parent_uuid: level?.parent_uuid ?? '',
+        scope: level?.scope ?? 'internal',
         permission_mode: level?.permission_mode ?? 'default',
         grant_mobile: level?.grant_mobile ?? true,
         permissions: level?.permissions ?? {},
@@ -129,6 +133,20 @@ export default function LevelForm({
                             />
                             <InputError message={form.errors.name} />
                         </label>
+                        <label className="flex max-w-xl flex-col gap-1.5 text-sm font-medium text-foreground">
+                            Scope
+                            <select
+                                value={form.data.scope}
+                                onChange={(event) => form.setData('scope', event.target.value as LevelInput['scope'])}
+                                className="h-11 rounded-md border border-border bg-background px-3 text-sm font-normal"
+                                disabled={form.data.scope === 'system'}
+                            >
+                                <option value="system">System / Parent Company</option>
+                                <option value="internal">Company / Field Team</option>
+                                <option value="client">Client Portal</option>
+                            </select>
+                            <InputError message={form.errors.scope} />
+                        </label>
                         <div className="grid gap-3 md:grid-cols-2">
                             <ChoiceCard
                                 selected={form.data.kind === 'category'}
@@ -176,6 +194,8 @@ export default function LevelForm({
                             children={children}
                             adding={form.data.kind === 'category'}
                             permissions={permissions}
+                            clientDenied={clientDenied}
+                            clientScope={form.data.scope === 'client'}
                         />
                     )}
                     <FormSection
@@ -194,6 +214,8 @@ export default function LevelForm({
                             mode={form.data.permission_mode}
                             values={form.data.permissions}
                             grantMobile={form.data.grant_mobile}
+                            clientDenied={clientDenied}
+                            clientScope={form.data.scope === 'client'}
                             modeError={form.errors.permission_mode}
                             onMode={(mode) => form.setData('permission_mode', mode)}
                             onToggle={setPermission}
@@ -216,11 +238,15 @@ function SubcategorySection({
     children,
     adding,
     permissions,
+    clientDenied = [],
+    clientScope = false,
 }: {
     parentUuid: string;
     children: ChildLevel[];
     adding: boolean;
     permissions: Permission[];
+    clientDenied?: string[];
+    clientScope?: boolean;
 }) {
     const child = useForm({
         name: '',
@@ -299,6 +325,8 @@ function SubcategorySection({
                         mode={child.data.permission_mode}
                         values={child.data.permissions}
                         grantMobile={child.data.grant_mobile}
+                        clientDenied={clientDenied}
+                        clientScope={clientScope}
                         modeError={child.errors.permission_mode}
                         onMode={(mode) => child.setData('permission_mode', mode)}
                         onToggle={(key, checked) =>
@@ -364,6 +392,8 @@ function PermissionEditor({
     mode,
     values,
     grantMobile,
+    clientDenied = [],
+    clientScope = false,
     modeError,
     onMode,
     onToggle,
@@ -377,6 +407,8 @@ function PermissionEditor({
     mode: 'default' | 'override';
     values: Record<string, boolean>;
     grantMobile: boolean;
+    clientDenied?: string[];
+    clientScope?: boolean;
     modeError?: string;
     onMode: (mode: 'default' | 'override') => void;
     onToggle: (key: string, checked: boolean) => void;
@@ -500,7 +532,9 @@ function PermissionEditor({
                     </div>
                     <div className={cn('grid gap-3 md:grid-cols-2', scrollPermissions && 'max-h-[min(28rem,55vh)] overflow-y-auto pr-1')}>
                         {groups.map(([group, groupPermissions]) => {
-                            const choosable = groupPermissions.filter((permission) => !permission.locked);
+                            const choosable = groupPermissions.filter(
+                                (permission) => !permission.locked && !(clientScope && clientDenied.includes(permission.key)),
+                            );
                             const chosen = choosable.filter((permission) => values[permission.key]).length;
 
                             return (
@@ -528,29 +562,37 @@ function PermissionEditor({
                                         </span>
                                     </legend>
                                     <div className="flex flex-col gap-2">
-                                        {groupPermissions.map((permission) => (
+                                        {groupPermissions.map((permission) => {
+                                            const denied = Boolean(permission.locked) || (clientScope && clientDenied.includes(permission.key));
+
+                                            return (
                                             <label
                                                 key={permission.key}
                                                 className={cn(
                                                     'flex items-start gap-2 rounded-md px-1 py-1 text-sm',
-                                                    permission.locked ? 'text-muted-foreground' : 'cursor-pointer text-foreground hover:bg-muted/60',
+                                                    denied ? 'text-muted-foreground' : 'cursor-pointer text-foreground hover:bg-muted/60',
                                                 )}
                                             >
                                                 <input
                                                     type="checkbox"
                                                     className="mt-1"
-                                                    disabled={permission.locked}
-                                                    checked={!permission.locked && Boolean(values[permission.key])}
+                                                    disabled={denied}
+                                                    checked={!denied && Boolean(values[permission.key])}
                                                     onChange={(event) => onToggle(permission.key, event.target.checked)}
                                                 />
                                                 <span>
                                                     <span className="block">{permission.name}</span>
                                                     <span className="block text-xs text-muted-foreground">
-                                                        {permission.locked ? 'Only Super Admin can use this.' : permission.description}
+                                                        {permission.locked
+                                                            ? 'Only Super Admin can use this.'
+                                                            : denied
+                                                              ? 'Internal staff only. Client levels use See my project, Project pictures, and Job progression.'
+                                                              : permission.description}
                                                     </span>
                                                 </span>
                                             </label>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 </fieldset>
                             );

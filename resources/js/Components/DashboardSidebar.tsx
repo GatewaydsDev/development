@@ -1060,7 +1060,7 @@ export default function DashboardSidebar({
         return () => window.cancelAnimationFrame(frame);
     }, [page.url, collapsed, openGroups]);
 
-    const displayLevel = user.level?.name ?? 'Standard Access';
+    const displayLevel = page.props.auth.accessContext?.levelName ?? user.level?.name ?? 'Standard Access';
 
     return (
         <aside

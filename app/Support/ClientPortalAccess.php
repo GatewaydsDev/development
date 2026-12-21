@@ -10,19 +10,83 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ClientPortalAccess
 {
-    public static function canOpen(User $user): bool
+    public static function canOpen(User $user, bool $mobile = false): bool
     {
-        return $user->hasPermission('view-client-portal') && ! $user->hasFullAccess();
+        if (! self::allows($user, 'view-client-portal', $mobile) || $user->hasFullAccess()) {
+            return false;
+        }
+
+        $company = self::company($user);
+
+        return $company === null || $company->portalEnabled();
+    }
+
+    public static function canViewProjects(User $user, bool $mobile = false): bool
+    {
+        return self::canOpen($user, $mobile) && self::allows($user, 'view-assigned-projects', $mobile);
+    }
+
+    public static function canViewProgress(User $user, bool $mobile = false): bool
+    {
+        return self::canViewProjects($user, $mobile)
+            && self::allows($user, 'view-client-job-progress', $mobile);
+    }
+
+    public static function canViewPhotos(User $user, bool $mobile = false): bool
+    {
+        return self::canViewProjects($user, $mobile)
+            && self::allows($user, 'view-project-photos', $mobile);
+    }
+
+    public static function canViewVideos(User $user, bool $mobile = false): bool
+    {
+        return self::canViewProjects($user, $mobile)
+            && self::allows($user, 'view-project-videos', $mobile);
+    }
+
+    public static function canUploadPhotos(User $user, bool $mobile = false): bool
+    {
+        return self::canViewPhotos($user, $mobile) && self::allows($user, 'upload-project-photos', $mobile);
+    }
+
+    public static function canPostInquiry(User $user, bool $mobile = false): bool
+    {
+        return self::canViewProjects($user, $mobile) && self::allows($user, 'post-project-inquiries', $mobile);
+    }
+
+    public static function canViewQuotations(User $user, bool $mobile = false): bool
+    {
+        return self::canOpen($user, $mobile) && self::allows($user, 'view-client-quotations', $mobile);
+    }
+
+    public static function canApproveQuotations(User $user, bool $mobile = false): bool
+    {
+        return self::canViewQuotations($user, $mobile) && self::allows($user, 'approve-client-quotations', $mobile);
+    }
+
+    public static function allows(User $user, string $permission, bool $mobile = false): bool
+    {
+        return $mobile ? $user->hasMobilePermission($permission) : $user->hasPermission($permission);
     }
 
     public static function company(User $user): ?ClientCompany
     {
+        $activeId = AccessContext::stateClientCompanyId($user);
+
+        if ($activeId) {
+            $active = $user->clientCompanies()->whereKey($activeId)->first();
+
+            if ($active) {
+                return $active;
+            }
+        }
+
         return $user->clientCompanies()->first();
     }
 
     public static function isMaster(User $user): bool
     {
-        return (bool) $user->clientCompanies()->first()?->pivot->is_master;
+        return (bool) self::company($user)?->pivot->is_master;
     }
 
     /**
@@ -33,10 +97,10 @@ class ClientPortalAccess
         return self::canOpen($user) && self::isMaster($user);
     }
 
-    public static function canManageTeam(User $user): bool
+    public static function canManageTeam(User $user, bool $mobile = false): bool
     {
-        return self::canOpen($user)
-            && $user->hasPermission('manage-client-team')
+        return self::canOpen($user, $mobile)
+            && self::allows($user, 'manage-client-team', $mobile)
             && self::company($user) !== null;
     }
 
@@ -70,7 +134,7 @@ class ClientPortalAccess
     public static function canViewProject(User $user, Project $project): bool
     {
         return NdaAccess::allows($user, $project)
-            && self::canOpen($user)
+            && self::canViewProjects($user)
             && self::projects($user)->whereKey($project->id)->exists();
     }
 
@@ -93,9 +157,26 @@ class ClientPortalAccess
         return self::isMaster($actor) || ! $target->hasPermission('manage-client-team');
     }
 
+    public static function memberAllows(User $user, string $flag): bool
+    {
+        $company = self::company($user);
+
+        if (! $company) {
+            return true;
+        }
+
+        if ((bool) $company->pivot->is_master) {
+            return true;
+        }
+
+        $value = $company->pivot->{$flag} ?? true;
+
+        return (bool) $value;
+    }
+
     public static function levelFor(bool $manager): UserLevel
     {
-        $level = UserLevel::firstOrCreate(['name' => $manager ? UserLevel::CLIENT_MANAGER : UserLevel::CLIENT]);
+        $level = UserLevel::firstOrCreate(['name' => $manager ? UserLevel::CLIENT_APPROVER : UserLevel::CLIENT_VIEWER]);
 
         if ($level->wasRecentlyCreated) {
             $level->forceFill(['permissions' => $level->defaultPermissions()])->save();

@@ -21,6 +21,8 @@ use App\Support\PasswordResetRules;
 use App\Support\PasswordResetTokens;
 use App\Support\PhoneNumber;
 use App\Support\RegistrationAccess;
+use App\Support\RobotChallenge;
+use App\Support\Turnstile;
 use App\Support\UserPrivileges;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Events\Login;
@@ -298,11 +300,26 @@ class AuthController extends Controller
         ]);
     }
 
+    public function forgotPasswordChallenge(): JsonResponse
+    {
+        $challenge = RobotChallenge::enabled() ? RobotChallenge::make() : null;
+
+        return response()->json([
+            'robot_challenge' => $challenge ? [
+                'question' => $challenge['question'],
+                'token' => $challenge['token'],
+            ] : null,
+            'turnstile_required' => Turnstile::enabled(),
+        ]);
+    }
+
     public function forgotPassword(Request $request, PasswordResetGuard $guard, PasswordResetAudit $audit): JsonResponse
     {
         $request->merge([
             'email' => strtolower(trim((string) $request->input('email'))),
         ]);
+
+        $guard->assertHuman($request, false);
 
         $validated = $request->validate([
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255'],
@@ -312,6 +329,13 @@ class AuthController extends Controller
         $generic = response()->json([
             'message' => PasswordResetGuard::GENERIC_STATUS,
         ]);
+
+        if ($guard->honeypotTriggered($request)) {
+            $guard->dummyWork();
+            $audit->record(null, $request, 'requested password reset', 'ignored', ['email' => $email]);
+
+            return $generic;
+        }
 
         if ($guard->tooManyRequests($email, $request->ip())) {
             $guard->dummyWork();
@@ -325,10 +349,20 @@ class AuthController extends Controller
 
         if (! $user instanceof User) {
             $guard->dummyWork();
-            $guard->dispatchSend(null);
-            $audit->record(null, $request, 'requested password reset', 'accepted', ['email' => $email]);
+            $audit->record(null, $request, 'requested password reset', 'rejected', ['email' => $email, 'reason' => 'unknown account']);
 
-            return $generic;
+            throw ValidationException::withMessages([
+                'email' => [PasswordResetGuard::UNKNOWN_ACCOUNT],
+            ]);
+        }
+
+        if (! $guard->eligibleAccount($user)) {
+            $guard->dummyWork();
+            $audit->record($user, $request, 'requested password reset', 'rejected', ['email' => $email, 'reason' => 'ineligible account']);
+
+            throw ValidationException::withMessages([
+                'email' => [PasswordResetGuard::INELIGIBLE_ACCOUNT],
+            ]);
         }
 
         $audit->record($user, $request, 'requested password reset', 'accepted', ['email' => $email]);

@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\ContactDirectory;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ContactDirectory\PreviewEmailTemplateRequest;
 use App\Http\Requests\ContactDirectory\StoreEmailTemplateRequest;
 use App\Http\Requests\ContactDirectory\UpdateEmailTemplateRequest;
-use App\Http\Requests\ContactDirectory\PreviewEmailTemplateRequest;
 use App\Models\ContactDirectory\EmailTemplate;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Support\BidApplicationText;
@@ -49,7 +49,7 @@ class EmailTemplateController extends Controller
             'templates' => $templates,
             'categories' => EmailTemplate::categoryChoices(),
             'placeholders' => EmailTemplate::placeholders(),
-            'fieldTables' => $request->user()?->isSuperAdmin() ? EmailTemplate::fieldTables() : [],
+            'fieldTables' => $request->user()?->bypassesPermissionChecks() ? EmailTemplate::fieldTables() : [],
             'visibilityOptions' => collect(EmailTemplate::VISIBILITY_LABELS)
                 ->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])
                 ->values()

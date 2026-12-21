@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Company;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Project;
+use App\Models\ProjectOverview;
 use App\Models\SupplierQuotation;
 use App\Models\Takeoff;
 use App\Models\User;
@@ -133,7 +134,7 @@ class NdaAccess
             return false;
         }
 
-        if ($user->isSuperAdmin()) {
+        if ($user->bypassesPermissionChecks()) {
             return true;
         }
 
@@ -141,11 +142,11 @@ class NdaAccess
     }
 
     /**
-     * @param  Builder<Project>|Builder<\App\Models\ProjectOverview>  $query
+     * @param  Builder<Project>|Builder<ProjectOverview>  $query
      */
     public static function constrainProjects(Builder $query, ?User $user, string $projectColumn = 'projects.id'): Builder
     {
-        if ($user?->isSuperAdmin()) {
+        if ($user?->bypassesPermissionChecks()) {
             return $query;
         }
 
@@ -208,7 +209,7 @@ class NdaAccess
      */
     public static function constrainTakeoffs(Builder $query, ?User $user): void
     {
-        if ($user?->isSuperAdmin()) {
+        if ($user?->bypassesPermissionChecks()) {
             return;
         }
 
@@ -287,7 +288,7 @@ class NdaAccess
      */
     public static function constrainContactCompanies(Builder $query, ?User $user): void
     {
-        if ($user?->isSuperAdmin()) {
+        if ($user?->bypassesPermissionChecks()) {
             return;
         }
 
@@ -430,7 +431,7 @@ class NdaAccess
     }
 
     /**
-     * @param  Builder<Project>|Builder<\App\Models\ProjectOverview>  $query
+     * @param  Builder<Project>|Builder<ProjectOverview>  $query
      */
     public static function orProjectGrant(Builder $query, User $user, string $projectColumn = 'projects.id'): void
     {
@@ -468,7 +469,7 @@ class NdaAccess
     {
         return User::query()
             ->whereDoesntHave('level', function (Builder $query): void {
-                $query->whereIn('name', [UserLevel::CLIENT, UserLevel::CLIENT_MANAGER]);
+                $query->whereIn('name', UserLevel::clientNames());
             })
             ->orderBy('name')
             ->get(['id', 'name'])

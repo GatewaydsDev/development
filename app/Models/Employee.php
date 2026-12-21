@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Models\ContactDirectory\ContactCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -34,6 +35,7 @@ class Employee extends Model
         'department',
         'foreman_user_id',
         'user_id',
+        'contact_company_id',
         'employment_status',
         'hire_date',
         'date_of_birth',
@@ -53,6 +55,28 @@ class Employee extends Model
     {
         static::creating(function (Employee $employee): void {
             $employee->uuid ??= (string) Str::uuid();
+        });
+
+        static::saved(function (Employee $employee): void {
+            if (! $employee->wasChanged('user_id') && ! $employee->wasRecentlyCreated) {
+                return;
+            }
+
+            if ($employee->user_id) {
+                User::query()
+                    ->where('employee_id', $employee->id)
+                    ->whereKeyNot($employee->user_id)
+                    ->update(['employee_id' => null]);
+                User::query()
+                    ->whereKey($employee->user_id)
+                    ->update(['employee_id' => $employee->id]);
+
+                return;
+            }
+
+            User::query()
+                ->where('employee_id', $employee->id)
+                ->update(['employee_id' => null]);
         });
 
         // `job_title` stays as a plain-text copy of the related title for existing views and exports.
@@ -91,6 +115,11 @@ class Employee extends Model
     public function jobTitle(): BelongsTo
     {
         return $this->belongsTo(JobTitle::class);
+    }
+
+    public function contactCompany(): BelongsTo
+    {
+        return $this->belongsTo(ContactCompany::class, 'contact_company_id');
     }
 
     public function payRates(): HasMany
@@ -149,8 +178,8 @@ class Employee extends Model
         return $this->belongsTo(User::class, 'foreman_user_id');
     }
 
-    public function user(): BelongsTo
+    public function user(): HasOne
     {
-        return $this->belongsTo(User::class);
+        return $this->hasOne(User::class, 'employee_id');
     }
 }

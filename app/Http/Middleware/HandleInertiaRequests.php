@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\SystemUpdate;
 use App\Models\User;
 use App\Services\SecurityQuizService;
+use App\Support\AccessContext;
 use App\Support\ApplicationDatabase;
 use App\Support\BidAccess;
 use App\Support\ClientPortalAccess;
@@ -153,6 +154,9 @@ class HandleInertiaRequests extends Middleware
                 'user' => $request->user(),
                 'clientManagerNav' => $request->user() instanceof User && $request->user()->usesClientManagerMenu(),
                 'companyMaster' => $request->user() instanceof User && ClientPortalAccess::companyMaster($request->user()),
+                'accessContext' => $request->user() instanceof User
+                    ? AccessContext::payload($request->user())
+                    : null,
                 'permissionsRevision' => $request->user() instanceof User
                     ? $request->user()->permissionsRevision()
                     : null,
@@ -216,7 +220,9 @@ class HandleInertiaRequests extends Middleware
                     'manageAccess' => $request->user()
                         ? Gate::forUser($request->user())->allows('manage-access')
                         : false,
-                    'manageUserLevels' => $request->user()?->isSuperAdmin() ?? false,
+                    'manageClientUsers' => $request->user() instanceof User
+                        && $request->user()->canManageClientUsers(),
+                    'manageUserLevels' => $request->user()?->bypassesPermissionChecks() ?? false,
                     'viewContactsDirectory' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-contacts-directory')
                         : false,

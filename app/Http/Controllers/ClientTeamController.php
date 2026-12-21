@@ -59,6 +59,7 @@ class ClientTeamController extends Controller
                 'name' => $project->name,
             ])->all(),
             'fieldWork' => $isMaster ? ClientCompanyFieldWork::forCompany($company) : null,
+            'clientLevels' => UserLevel::dropdownChoices(false, [UserLevel::SCOPE_CLIENT]),
         ]);
     }
 
@@ -70,6 +71,8 @@ class ClientTeamController extends Controller
         // Only the master can delegate the right to manage the team.
         $manager = $data['role'] === 'manager' && ClientPortalAccess::isMaster($user);
 
+        $level = isset($data['level_id']) ? UserLevel::query()->find((int) $data['level_id']) : null;
+
         $result = ClientCompanyTeam::add(
             $company,
             $data['name'],
@@ -79,6 +82,7 @@ class ClientTeamController extends Controller
             (bool) ($data['all_projects'] ?? true),
             $this->projectIds($company, $data),
             $user,
+            $level,
         );
 
         return back()->with('success', $result['created'] && ! $result['mailed']
@@ -136,6 +140,7 @@ class ClientTeamController extends Controller
             'name' => [$requireIdentity ? 'required' : 'sometimes', 'string', 'max:255'],
             'email' => [$requireIdentity ? 'required' : 'sometimes', 'string', 'email', 'max:255'],
             'role' => ['required', Rule::in(['viewer', 'manager'])],
+            'level_id' => ['nullable', 'integer', Rule::exists(UserLevel::class, 'id')],
             'all_projects' => ['sometimes', 'boolean'],
             'project_uuids' => ['sometimes', 'array'],
             'project_uuids.*' => ['string', function (string $attribute, mixed $value, Closure $fail) use ($company): void {

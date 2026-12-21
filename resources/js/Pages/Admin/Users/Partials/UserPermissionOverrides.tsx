@@ -46,7 +46,7 @@ const initialOverrides = (
         ]),
     ) as Record<string, OverrideValue>;
 
-function OverrideSwitch({
+export function OverrideSwitch({
     value,
     inherited,
     label,

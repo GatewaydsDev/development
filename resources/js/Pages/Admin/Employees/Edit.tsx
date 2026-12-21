@@ -28,6 +28,7 @@ type EditProps = {
     userLevels?: UserLevelOption[];
     accessPermissions?: AccessPermission[];
     canCreateUserLevel?: boolean;
+    companies?: { id: number; name: string; company_type?: string | null; is_client?: boolean }[];
     employeesVersion?: string | null;
 };
 
@@ -43,6 +44,7 @@ export default function Edit({
     userLevels = [],
     accessPermissions = [],
     canCreateUserLevel = false,
+    companies = [],
     employeesVersion = null,
 }: EditProps) {
     const previousEmployee = useRef(employee);
@@ -125,6 +127,7 @@ export default function Edit({
                         userLevels={userLevels}
                         accessPermissions={accessPermissions}
                         canCreateUserLevel={canCreateUserLevel}
+                        companies={companies}
                     />
                 </div>
             </div>

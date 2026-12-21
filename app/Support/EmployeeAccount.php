@@ -24,6 +24,14 @@ class EmployeeAccount
                 'account_level_id' => 'Choose a level other than Super Admin.',
             ]);
         }
+
+        if ($level->isClientLevel() || $level->resolvedScope() === UserLevel::SCOPE_CLIENT) {
+            throw ValidationException::withMessages([
+                'account_level_id' => 'Employee access can use an internal level only.',
+            ]);
+        }
+
+        UserMemberships::assertStaffLevel($level);
         $email = strtolower(trim((string) $employee->email));
         $emailChanged = $originalEmail === null
             || strtolower(trim($originalEmail)) !== $email;
@@ -44,7 +52,9 @@ class EmployeeAccount
                 ]);
             }
 
-            return $employee->user;
+            UserEmployeeLink::sync($existing, $employee);
+
+            return $existing->fresh();
         }
 
         if ($emailChanged) {
@@ -75,12 +85,9 @@ class EmployeeAccount
 
         if ($existing) {
             $existing->update($attributes);
+            UserEmployeeLink::sync($existing, $employee);
 
-            if ($employee->user_id !== $existing->id) {
-                $employee->forceFill(['user_id' => $existing->id])->save();
-            }
-
-            return $existing;
+            return $existing->fresh();
         }
 
         if ($password === null || $password === '') {
@@ -90,9 +97,9 @@ class EmployeeAccount
         }
 
         $user = User::query()->create($attributes);
-        $employee->forceFill(['user_id' => $user->id])->save();
+        UserEmployeeLink::sync($user, $employee);
 
-        return $user;
+        return $user->fresh();
     }
 
     public static function levelFor(string $role): UserLevel

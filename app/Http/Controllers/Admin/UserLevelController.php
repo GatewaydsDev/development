@@ -7,9 +7,12 @@ use App\Models\User;
 use App\Models\UserLevel;
 use App\Support\PermissionRealtime;
 use App\Support\UserLevelAccess;
+use App\Support\UserLevelConsolidation;
 use App\Support\UserViews;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -22,7 +25,7 @@ class UserLevelController extends Controller
         $this->authorizeSuperAdmin($request);
 
         return Inertia::render('Admin/UserLevels/Index', [
-            'levels' => $this->sortDirectory($this->applyModes(UserViews::levelDirectory() ?? $this->eloquentDirectory())),
+            'levels' => $this->withScopes($this->sortDirectory($this->applyModes(UserViews::levelDirectory() ?? $this->eloquentDirectory()))),
         ]);
     }
 
@@ -62,6 +65,9 @@ class UserLevelController extends Controller
         return Inertia::render('Admin/UserLevels/Show', [
             'level' => $this->applyMode([
                 ...$card,
+                'scope' => $level->resolvedScope(),
+                'deprecated' => (bool) $level->deprecated,
+                'locked' => $level->isSuperAdminLevel() || (bool) $level->deprecated,
                 'users' => $row ? $card['users'] : $this->usersPayload($level),
                 'permission_groups' => $this->permissionGroups($source),
             ], $this->permissionFacts()),
@@ -71,7 +77,7 @@ class UserLevelController extends Controller
     public function edit(Request $request, UserLevel $level): Response
     {
         $this->authorizeSuperAdmin($request);
-        abort_if($level->isSuperAdminLevel(), 403);
+        abort_if($level->isSuperAdminLevel() || $level->deprecated, 403);
 
         $row = UserViews::levelRecord($level->uuid);
         $source = $row ? $this->modelFromView($row) : $level->loadMissing('parent:id,uuid,name');
@@ -92,6 +98,7 @@ class UserLevelController extends Controller
                 'name' => $source->name,
                 'kind' => $source->parent_id ? 'subcategory' : 'category',
                 'parent_uuid' => $row?->parent_uuid ?? $level->parent?->uuid ?? '',
+                'scope' => $level->resolvedScope(),
                 'permission_mode' => $source->permissionMode() === 'default' ? 'default' : 'override',
                 'grant_mobile' => $website === $mobile,
                 'permissions' => $website,
@@ -104,7 +111,7 @@ class UserLevelController extends Controller
     public function update(Request $request, UserLevel $level): RedirectResponse
     {
         $this->authorizeSuperAdmin($request);
-        abort_if($level->isSuperAdminLevel(), 403);
+        abort_if($level->isSuperAdminLevel() || $level->deprecated, 403);
 
         $previousParent = $level->parent_id;
         $level->fill($this->validatedLevel($request, $level));
@@ -128,8 +135,8 @@ class UserLevelController extends Controller
     {
         $this->authorizeSuperAdmin($request);
 
-        if ($level->isSuperAdminLevel()) {
-            return back()->with('error', 'Super Admin cannot be deleted.');
+        if ($level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_SYSTEM) {
+            return back()->with('error', 'A locked system level cannot be deleted.');
         }
 
         if ($level->children()->exists()) {
@@ -149,13 +156,13 @@ class UserLevelController extends Controller
 
     private function authorizeSuperAdmin(Request $request): void
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->bypassesPermissionChecks(), 403);
     }
 
     /**
-     * @return \Illuminate\Support\Collection<string, array{mode: string, granted: int}>
+     * @return Collection<string, array{mode: string, granted: int}>
      */
-    private function permissionFacts(): \Illuminate\Support\Collection
+    private function permissionFacts(): Collection
     {
         return UserLevel::query()->get()->mapWithKeys(
             fn (UserLevel $level): array => [$level->uuid => [
@@ -169,6 +176,36 @@ class UserLevelController extends Controller
      * @param  list<array<string, mixed>>  $levels
      * @return list<array<string, mixed>>
      */
+    /**
+     * @param  list<array<string, mixed>>  $levels
+     * @return list<array<string, mixed>>
+     */
+    private function withScopes(array $levels): array
+    {
+        $columns = ['uuid', 'name', 'scope', 'deprecated', 'parent_id'];
+
+        if (Schema::hasColumn('user_levels', 'is_active')) {
+            $columns[] = 'is_active';
+        }
+
+        $facts = UserLevel::query()->get($columns)->keyBy('uuid');
+
+        $decorate = function (array $level) use ($facts, &$decorate): array {
+            $model = $facts->get($level['uuid'] ?? '');
+            $level['scope'] = $model?->resolvedScope() ?? ($level['scope'] ?? UserLevel::SCOPE_INTERNAL);
+            $level['deprecated'] = (bool) ($model?->deprecated ?? false);
+            $level['is_active'] = $model?->is_active !== false;
+            $level['locked'] = (bool) ($level['locked'] ?? false) || $level['deprecated'] || UserLevel::isSuperAdminName($level['name'] ?? null);
+            $level['children'] = collect($level['children'] ?? [])
+                ->map(fn (array $child): array => $decorate($child))
+                ->all();
+
+            return $level;
+        };
+
+        return collect($levels)->map(fn (array $level): array => $decorate($level))->all();
+    }
+
     private function applyModes(array $levels): array
     {
         $facts = $this->permissionFacts();
@@ -180,10 +217,10 @@ class UserLevelController extends Controller
 
     /**
      * @param  array<string, mixed>  $level
-     * @param  \Illuminate\Support\Collection<string, array{mode: string, granted: int}>  $facts
+     * @param  Collection<string, array{mode: string, granted: int}>  $facts
      * @return array<string, mixed>
      */
-    private function applyMode(array $level, \Illuminate\Support\Collection $facts): array
+    private function applyMode(array $level, Collection $facts): array
     {
         $level['permission_mode'] = $facts[$level['uuid']]['mode'] ?? $level['permission_mode'];
         $level['granted_count'] = $facts[$level['uuid']]['granted'] ?? 0;
@@ -218,6 +255,7 @@ class UserLevelController extends Controller
                 ->values()
                 ->all(),
             'permissions' => UserLevelAccess::catalog(),
+            'clientDenied' => UserLevel::CLIENT_DENIED,
         ];
     }
 
@@ -228,6 +266,7 @@ class UserLevelController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'scope' => ['nullable', Rule::in([UserLevel::SCOPE_SYSTEM, UserLevel::SCOPE_INTERNAL, UserLevel::SCOPE_CLIENT])],
             'kind' => ['required', 'in:category,subcategory'],
             'parent_uuid' => ['nullable', 'string', Rule::exists(UserLevel::class, 'uuid')],
             'permission_mode' => ['required', 'in:default,override'],
@@ -256,9 +295,24 @@ class UserLevelController extends Controller
             }
         }
 
+        $scope = $validated['scope'] ?? UserLevelConsolidation::classifyName($name, $parent?->name);
+
+        if ($parent && $parent->resolvedScope() !== $scope) {
+            throw ValidationException::withMessages([
+                'scope' => 'A subcategory must use the same scope as its category.',
+            ]);
+        }
+
+        if ($level->exists && $level->resolvedScope() === UserLevel::SCOPE_SYSTEM && $scope !== UserLevel::SCOPE_SYSTEM) {
+            throw ValidationException::withMessages([
+                'scope' => 'A locked system level keeps the system scope.',
+            ]);
+        }
+
         $attributes = [
             'name' => $name,
             'parent_id' => $parent?->id,
+            'scope' => $scope,
         ];
 
         if ($validated['permission_mode'] === 'default') {
@@ -276,7 +330,10 @@ class UserLevelController extends Controller
             return $attributes;
         }
 
-        $website = UserLevelAccess::normalize($validated['permissions'] ?? []);
+        $website = UserLevelAccess::normalize(
+            $validated['permissions'] ?? [],
+            $scope === UserLevel::SCOPE_CLIENT ? UserLevel::CLIENT : $name,
+        );
 
         if (! collect($website)->contains(true)) {
             throw ValidationException::withMessages([
@@ -338,7 +395,9 @@ class UserLevelController extends Controller
             'uuid' => $level->uuid,
             'name' => $level->name,
             'kind' => $level->parent_id ? 'subcategory' : 'category',
-            'locked' => $level->isSuperAdminLevel(),
+            'locked' => $level->isSuperAdminLevel() || (bool) $level->deprecated,
+            'scope' => $level->resolvedScope(),
+            'deprecated' => (bool) $level->deprecated,
             'parent_name' => $level->parent?->name,
             'users_count' => (int) ($level->users_count ?? $level->users()->count()),
             'children_count' => (int) ($level->children_count ?? $level->children()->count()),
@@ -459,4 +518,4 @@ class UserLevelController extends Controller
 
         return UserViews::json($value);
     }
-};
+}

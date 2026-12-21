@@ -183,7 +183,7 @@ class ClientCompanyFieldWork
             ->filter(fn ($project): bool => $project instanceof Project)
             ->unique('id')
             ->map(function (Project $project): array {
-                $progress = ProjectProgress::for($project);
+                $progress = ProjectProgress::for($project, true);
 
                 return [
                     'project' => $project->name,

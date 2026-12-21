@@ -43,6 +43,9 @@ type ManagedUser = {
     language_id: number | null;
     preferred_language: Language | null;
     level_id: number | null;
+    user_scope?: 'system' | 'internal' | 'client';
+    client_all_projects?: boolean;
+    client_project_uuids?: string[];
     status?: string;
     can_change_status?: boolean;
     level: Level | null;
@@ -63,13 +66,15 @@ type EditProps = {
     languages: Language[];
     accessPermissions?: UserAccessPermission[];
     canCreateUserLevel?: boolean;
+    canManageClientUsers?: boolean;
     canManageIndividualPermissions?: boolean;
     canAssignMailbox?: boolean;
     superAdminLevelNames?: string[];
     positions?: CreatableOption[];
     userDefaults?: UserDefaultsData | null;
-    clientCompanies?: { uuid: string; name: string }[];
-    companies?: { id: number; name: string }[];
+    clientCompanies?: { uuid: string; name: string; projects?: { uuid: string; name: string }[] }[];
+    companies?: { id: number; name: string; company_type?: string | null; is_client?: boolean; client_portal_enabled?: boolean }[];
+    parentCompany?: { id: number; name: string; company_type: string; contact_company_id?: number | null } | null;
     employees?: {
         uuid: string;
         name: string;
@@ -77,6 +82,7 @@ type EditProps = {
         job_title?: string | null;
         status_label: string;
     }[];
+    additionalLevelIds?: number[];
     clientCompany?: ClientCompanyTeamData | null;
     managedUser: ManagedUser;
     timezones?: { id: string; country: string; city: string; label: string }[];
@@ -87,6 +93,7 @@ export default function Edit({
     languages,
     accessPermissions = [],
     canCreateUserLevel = false,
+    canManageClientUsers = false,
     canManageIndividualPermissions = false,
     canAssignMailbox = false,
     superAdminLevelNames,
@@ -94,7 +101,9 @@ export default function Edit({
     userDefaults = null,
     clientCompanies = [],
     companies = [],
+    parentCompany = null,
     employees = [],
+    additionalLevelIds = [],
     clientCompany = null,
     managedUser,
     timezones = [],
@@ -121,6 +130,8 @@ export default function Edit({
                         languages={languages}
                         accessPermissions={accessPermissions}
                         canCreateUserLevel={canCreateUserLevel}
+                        canManageClientUsers={canManageClientUsers}
+                        canManageIndividualPermissions={canManageIndividualPermissions}
                         canAssignMailbox={canAssignMailbox}
                         superAdminLevelNames={superAdminLevelNames}
                         canChangeStatus={managedUser.can_change_status ?? false}
@@ -129,12 +140,14 @@ export default function Edit({
                         userDefaults={userDefaults}
                         clientCompanies={clientCompanies}
                         companies={companies}
+                        parentCompany={parentCompany}
                         employees={employees}
+                        additionalLevelIds={additionalLevelIds}
                         microsoftSecretSaved={
                             managedUser.microsoft_client_secret_saved ?? false
                         }
                         title={`Update ${managedUser.name}`}
-                        description="Review profile details, contact emails and phone numbers, access level, and password settings for this user."
+                        description="Review profile details, then update user scope, company, user level, contact emails, phone numbers, and password settings for this user."
                         action={route('admin.users.update', managedUser.uuid)}
                         method="patch"
                         submitLabel="Save changes"
@@ -162,8 +175,13 @@ export default function Edit({
                             level_id: managedUser.level_id
                                 ? String(managedUser.level_id)
                                 : '',
+                            user_scope: managedUser.user_scope,
                             client_company_uuid: clientCompany?.uuid ?? '',
                             client_company_master: clientCompany?.is_master ?? false,
+                            client_all_projects: managedUser.client_all_projects ?? true,
+                            client_project_uuids: managedUser.client_project_uuids ?? [],
+                            permission_overrides: managedUser.permission_overrides ?? {},
+                            mobile_permission_overrides: managedUser.mobile_permission_overrides ?? {},
                             company_id: managedUser.company_id
                                 ? String(managedUser.company_id)
                                 : '',
@@ -172,7 +190,7 @@ export default function Edit({
                             phones: managedUser.phones ?? [],
                         }}
                     />
-                    {canManageIndividualPermissions && managedUser.level && (
+                    {canManageIndividualPermissions && managedUser.level && managedUser.user_scope !== 'client' && (
                         <UserPermissionOverrides
                             userUuid={managedUser.uuid}
                             userName={managedUser.name}

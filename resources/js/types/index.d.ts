@@ -70,6 +70,26 @@ export type PageProps<
         clientManagerNav?: boolean;
         companyMaster?: boolean;
         permissionsRevision?: string | null;
+        accessContext?: {
+            levelId?: number | null;
+            levelName?: string | null;
+            scope?: string | null;
+            companyId?: number | null;
+            companyName?: string | null;
+            companyKind?: string | null;
+            actingAsSuperAdmin?: boolean;
+            holdsSuperAdmin?: boolean;
+            canSwitch?: boolean;
+            choices?: Array<{
+                user_level_id: number;
+                level_name?: string | null;
+                scope?: string | null;
+                company_id?: number | null;
+                client_company_id?: number | null;
+                company_name?: string | null;
+                is_default?: boolean;
+            }>;
+        } | null;
         can: {
             manageUsers: boolean;
             impersonateUsers?: boolean;
@@ -93,6 +113,7 @@ export type PageProps<
             updateCompany?: boolean;
             deleteCompany?: boolean;
             manageAccess: boolean;
+            manageClientUsers?: boolean;
             manageUserLevels?: boolean;
             manageNotifications: boolean;
             viewContactsDirectory: boolean;

@@ -46,6 +46,9 @@ type Company = {
     id: number;
     uuid: string;
     name: string;
+    company_type?: string | null;
+    is_client?: boolean;
+    client_portal_enabled?: boolean;
     speciality: string | null;
     legal_name: string | null;
     logo_url: string | null;
@@ -232,9 +235,15 @@ export default function Show({ company, ndaUsers = [] }: ShowProps) {
                                     : 'Add company data'}
                             </CardTitle>
                             <CardDescription>
-                                This is the single company record used across
-                                the application.
+                                This is the parent company record used across
+                                the application. Client companies keep a separate portal type.
                             </CardDescription>
+                            {company?.company_type ? (
+                                <p className="text-sm text-muted-foreground">
+                                    Company type: <span className="font-medium text-foreground">{company.company_type}</span>
+                                    {company.is_client ? ' · Client portal company' : ''}
+                                </p>
+                            ) : null}
                         </CardHeader>
                         <CardContent>
                             <form

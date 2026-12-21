@@ -60,6 +60,7 @@ type EmployeeFormProps = {
     userLevels?: UserLevelOption[];
     accessPermissions?: AccessPermission[];
     canCreateUserLevel?: boolean;
+    companies?: { id: number; name: string; company_type?: string | null; is_client?: boolean }[];
     employee?: EmployeePayload;
 };
 
@@ -121,6 +122,7 @@ function employeeSchema(
         job_title_id: z.string(),
         is_quality_control: z.boolean(),
         department: z.string().trim().max(255),
+        contact_company_id: z.string(),
         account_level_id: z.string(),
         account_password: z.string(),
         account_password_confirmation: z.string(),
@@ -346,6 +348,7 @@ export default function EmployeeForm({
     userLevels = [],
     accessPermissions = [],
     canCreateUserLevel = false,
+    companies = [],
     employee,
 }: EmployeeFormProps) {
     const [processing, setProcessing] = useState(false);
@@ -580,6 +583,7 @@ export default function EmployeeForm({
             ...employeeValues,
             language_id: values.language_id || null,
             job_title_id: values.job_title_id || null,
+            contact_company_id: values.contact_company_id || null,
             account_level_id: values.account_level_id || null,
             account_password: values.account_password,
             account_password_confirmation:
@@ -852,6 +856,33 @@ export default function EmployeeForm({
 
                         <div className="flex flex-col gap-2">
                             <InputLabel
+                                htmlFor="employee-company"
+                                value="Company"
+                                className={labelClassName}
+                            />
+                            <select
+                                id="employee-company"
+                                value={data.contact_company_id}
+                                className={inputClassName}
+                                onChange={(event) =>
+                                    setData('contact_company_id', event.target.value)
+                                }
+                            >
+                                <option value="">No company</option>
+                                {companies.map((company) => (
+                                    <option key={company.id} value={company.id}>
+                                        {company.name} · {company.is_client || company.company_type === 'client' ? 'Client' : 'Company'}
+                                    </option>
+                                ))}
+                            </select>
+                            <p className="text-xs text-muted-foreground">
+                                Keep this as No company if the employee will be added from the company screen.
+                            </p>
+                            <InputError message={errors.contact_company_id} />
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                            <InputLabel
                                 htmlFor="employee-department"
                                 value="Department"
                                 className={labelClassName}
@@ -916,7 +947,7 @@ export default function EmployeeForm({
 
                     <FormSection
                         title="App login"
-                        description="Choose Employee, Foreman, or another existing level. A new name asks before it is added."
+                        description="Choose an internal staff level such as Employee or Foreman. Client levels stay on company memberships."
                     >
                         <div className="grid gap-5 md:grid-cols-2">
                         <div className="md:col-span-2">

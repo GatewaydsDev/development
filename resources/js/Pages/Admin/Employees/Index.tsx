@@ -492,10 +492,9 @@ export default function Index({
                                                 {employee.department ||
                                                     'Not added'}
                                                 <span className="block">
-                                                    App login:{' '}
-                                                    {employee.user?.level
-                                                        ?.name ||
-                                                        'No login yet'}
+                                                    {employee.user
+                                                        ? `Linked login: ${employee.user.name}${employee.user.level?.name ? ` · ${employee.user.level.name}` : ''}`
+                                                        : 'No login linked'}
                                                 </span>
                                                 {employee.hire_date && (
                                                     <span className="block">

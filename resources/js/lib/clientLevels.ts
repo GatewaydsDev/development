@@ -1,7 +1,12 @@
 export const clientLevelOrder = [
+    { name: 'Client', nested: false },
+    { name: 'Client Admin', nested: true },
+    { name: 'Client Coordinator', nested: true },
+    { name: 'Client Viewer', nested: true },
+    { name: 'Client Coordinator / PM', nested: true },
+    { name: 'Client Approver / Admin', nested: true },
     { name: 'Client Manager', nested: false },
     { name: 'Client Administrator', nested: false },
-    { name: 'Client', nested: false },
     { name: 'Client View', nested: true },
 ] as const;
 

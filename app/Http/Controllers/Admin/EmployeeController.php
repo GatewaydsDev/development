@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Certification;
+use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Employee;
 use App\Models\EmployeeCertification;
 use App\Models\EmployeePayRate;
@@ -392,6 +393,7 @@ class EmployeeController extends Controller
             'job_title_id' => ['nullable', 'integer', Rule::exists(JobTitle::class, 'id')],
             'is_quality_control' => ['sometimes', 'boolean'],
             'department' => ['nullable', 'string', 'max:255'],
+            'contact_company_id' => ['nullable', 'integer', Rule::exists(ContactCompany::class, 'id')->whereNull('deleted_at')],
             'employment_status' => ['required', Rule::in(array_keys($this->statusOptions()))],
             'hire_date' => ['nullable', 'date'],
             'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
@@ -645,6 +647,17 @@ class EmployeeController extends Controller
             'userLevels' => $this->assignableUserLevels(),
             'accessPermissions' => UserLevelAccess::catalog(),
             'canCreateUserLevel' => (bool) auth()->user()?->hasPermission('manage-access'),
+            'companies' => ContactCompany::query()
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'company_type', 'is_client'])
+                ->map(fn (ContactCompany $company): array => [
+                    'id' => $company->id,
+                    'name' => $company->name,
+                    'company_type' => $company->company_type,
+                    'is_client' => (bool) $company->is_client,
+                ])
+                ->all(),
         ];
     }
 
@@ -653,7 +666,10 @@ class EmployeeController extends Controller
      */
     public function assignableUserLevels(): array
     {
-        return UserLevel::dropdownChoices(includeSuperAdministrators: false);
+        return UserLevel::dropdownChoices(
+            includeSuperAdministrators: false,
+            scopes: [UserLevel::SCOPE_INTERNAL, UserLevel::SCOPE_SYSTEM],
+        );
     }
 
     /**
@@ -789,6 +805,7 @@ class EmployeeController extends Controller
             'job_title_id' => $employee->job_title_id,
             'is_quality_control' => (bool) $employee->is_quality_control,
             'department' => $employee->department,
+            'contact_company_id' => $employee->contact_company_id,
             'employment_status' => $employee->employment_status,
             'hire_date' => $employee->hire_date?->toDateString(),
             'date_of_birth' => $employee->date_of_birth?->toDateString(),
