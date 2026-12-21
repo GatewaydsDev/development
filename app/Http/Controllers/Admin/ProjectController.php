@@ -65,6 +65,7 @@ class ProjectController extends Controller
         $manager = (int) $request->query('project_manager', 0);
         $highlight = (string) $request->query('highlight', '');
         $user = $request->user();
+        $perPage = $this->projectsPerPage($request);
 
         return Inertia::render('Admin/Projects/Index', [
             'filters' => [
@@ -72,6 +73,7 @@ class ProjectController extends Controller
                 'status' => $status > 0 ? (string) $status : '',
                 'project_manager' => $manager > 0 ? (string) $manager : '',
                 'highlight' => $highlight !== '' ? $highlight : null,
+                'per_page' => $perPage,
             ],
             'options' => $this->options($user),
             'summary' => $this->projectListSummary($request),
@@ -80,11 +82,18 @@ class ProjectController extends Controller
                     $query->orderByRaw('CASE WHEN uuid = ? THEN 0 ELSE 1 END', [$highlight]);
                 })
                 ->latest()
-                ->paginate(10)
+                ->paginate($perPage)
                 ->withQueryString()
                 ->through(fn (Project $project): array => $this->projectPayload($project, $user, summary: true)),
             'listVersion' => ProjectListVersion::current(),
         ]);
+    }
+
+    private function projectsPerPage(Request $request): int
+    {
+        $perPage = (int) $request->query('per_page', 10);
+
+        return in_array($perPage, [5, 10, 25, 50], true) ? $perPage : 10;
     }
 
     public function version(Request $request): JsonResponse
@@ -115,6 +124,13 @@ class ProjectController extends Controller
         $this->authorizeProjectView($request);
 
         return $this->listDocument($request)->wordResponse();
+    }
+
+    public function exportCsv(Request $request): StreamedResponse
+    {
+        $this->authorizeProjectView($request);
+
+        return $this->listDocument($request)->csvResponse();
     }
 
     public function printProject(Request $request, Project $project): HttpResponse

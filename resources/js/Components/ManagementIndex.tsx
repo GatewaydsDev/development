@@ -1,6 +1,18 @@
+import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
 import { cn } from '@/lib/utils';
-import { type ReactNode } from 'react';
+import { ChevronDownIcon } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+
+const summaryOpenKey = 'gateway-management-summary-open';
+
+function readSummaryOpen(): boolean {
+    if (typeof window === 'undefined') {
+        return true;
+    }
+
+    return window.localStorage.getItem(summaryOpenKey) !== '0';
+}
 
 const avatarTones = [
     'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
@@ -60,36 +72,85 @@ export type SummaryGroup = {
 };
 
 export function ManagementStats({ groups, footer }: { groups: SummaryGroup[]; footer?: string }) {
+    const [open, setOpen] = useState(readSummaryOpen);
+
     if (groups.length === 0) {
         return null;
     }
 
     const columns = groups.length >= 3 ? 'lg:grid-cols-3' : groups.length === 2 ? 'lg:grid-cols-2' : '';
 
+    const toggle = () => {
+        setOpen((current) => {
+            const next = !current;
+            window.localStorage.setItem(summaryOpenKey, next ? '1' : '0');
+
+            return next;
+        });
+    };
+
     return (
         <section className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
-            <div className={cn('grid grid-cols-1 divide-y lg:divide-x lg:divide-y-0', columns)}>
-                {groups.map((group) => (
-                    <div key={group.title} className="min-w-0 px-4 py-3">
-                        <div className="flex items-baseline justify-between gap-3">
-                            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.title}</h3>
-                            <p className="text-xs text-muted-foreground">{group.hint}</p>
-                        </div>
-                        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 lg:grid-cols-3">
-                            {group.items.map((item) => (
-                                <div key={item.label} className="min-w-0">
-                                    <dt className="truncate text-[11px] text-muted-foreground">{item.label}</dt>
-                                    <dd className="text-lg font-semibold tabular-nums text-foreground">
-                                        {typeof item.value === 'number' ? item.value.toLocaleString() : item.value}
-                                    </dd>
-                                    {item.note ? <p className="truncate text-xs text-muted-foreground">{item.note}</p> : null}
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Summary</h2>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-expanded={open}
+                    aria-controls="management-summary-panel"
+                    onClick={toggle}
+                >
+                    <ChevronDownIcon
+                        className={cn(
+                            'size-3.5 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out',
+                            open ? 'rotate-0' : '-rotate-90',
+                        )}
+                    />
+                    {open ? 'Hide summary' : 'Show summary'}
+                </Button>
+            </div>
+            <div
+                id="management-summary-panel"
+                inert={!open}
+                aria-hidden={!open}
+                className={cn(
+                    'grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-300 motion-safe:ease-out',
+                    open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+                )}
+            >
+                <div className="overflow-hidden">
+                    <div
+                        className={cn(
+                            'border-t border-border motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out',
+                            open ? 'translate-y-0' : '-translate-y-1',
+                        )}
+                    >
+                        <div className={cn('grid grid-cols-1 divide-y lg:divide-x lg:divide-y-0', columns)}>
+                            {groups.map((group) => (
+                                <div key={group.title} className="min-w-0 px-4 py-3">
+                                    <div className="flex items-baseline justify-between gap-3">
+                                        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.title}</h3>
+                                        <p className="text-xs text-muted-foreground">{group.hint}</p>
+                                    </div>
+                                    <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 lg:grid-cols-3">
+                                        {group.items.map((item) => (
+                                            <div key={item.label} className="min-w-0">
+                                                <dt className="truncate text-[11px] text-muted-foreground">{item.label}</dt>
+                                                <dd className="text-lg font-semibold tabular-nums text-foreground">
+                                                    {typeof item.value === 'number' ? item.value.toLocaleString() : item.value}
+                                                </dd>
+                                                {item.note ? <p className="truncate text-xs text-muted-foreground">{item.note}</p> : null}
+                                            </div>
+                                        ))}
+                                    </dl>
                                 </div>
                             ))}
-                        </dl>
+                        </div>
+                        {footer ? <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">{footer}</p> : null}
                     </div>
-                ))}
+                </div>
             </div>
-            {footer ? <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">{footer}</p> : null}
         </section>
     );
 }

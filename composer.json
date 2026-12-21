@@ -11,7 +11,7 @@
         "inertiajs/inertia-laravel": "^2.0",
         "laragear/webauthn": "^4.1",
         "laravel/framework": "^11.31",
-        "laravel/reverb": "^1.0",
+        "laravel/reverb": "1.15.0",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^2.9",
         "minishlink/web-push": "^11.0",
@@ -98,6 +98,15 @@
             }
         }
     },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "packages/laravel-reverb",
+            "options": {
+                "symlink": true
+            }
+        }
+    ],
     "minimum-stability": "stable",
     "prefer-stable": true
 }

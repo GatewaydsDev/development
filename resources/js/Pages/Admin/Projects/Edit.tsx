@@ -13,6 +13,7 @@ export default function Edit({ project, options }: EditProps) {
     return (
         <AuthenticatedLayout
             fullWidth
+            collapseSidebar
             stickyTitle={`Edit project — ${project.name}`}
             header={
                 <FormPageHeader
@@ -36,6 +37,7 @@ export default function Edit({ project, options }: EditProps) {
                         description="Update the project name, address, contractors, scopes, text, status, revisions, bid dates, and addendums."
                         options={options}
                         project={project}
+                        showCreateSteps
                     />
                 </div>
             </div>

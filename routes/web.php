@@ -1539,6 +1539,9 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/projects/export/word', [ProjectController::class, 'exportWord'])
             ->middleware('can:view-projects')
             ->name('projects.export.word');
+        Route::get('/projects/export/csv', [ProjectController::class, 'exportCsv'])
+            ->middleware('can:view-projects')
+            ->name('projects.export.csv');
         Route::get('/projects/create', [ProjectController::class, 'create'])
             ->middleware('can:create-projects')
             ->name('projects.create');

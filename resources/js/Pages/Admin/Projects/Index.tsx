@@ -23,6 +23,7 @@ import {
     BriefcaseIcon,
     EditIcon,
     EyeIcon,
+    FileSpreadsheetIcon,
     FileTextIcon,
     FileTypeIcon,
     PlusIcon,
@@ -44,6 +45,7 @@ type IndexProps = {
         status?: string;
         project_manager?: string;
         highlight?: string | null;
+        per_page?: number;
     };
     options: ProjectOptions;
     projects: ProjectsPaginator;
@@ -106,6 +108,15 @@ export default function Index({
         filters.project_manager ?? '',
     );
     const highlightedProjectUuid = filters.highlight ?? null;
+    const pageSize = [5, 10, 25, 50].includes(Number(projects.per_page ?? filters.per_page))
+        ? Number(projects.per_page ?? filters.per_page)
+        : 10;
+    const listQuery = {
+        search,
+        status,
+        project_manager: projectManager,
+        ...(pageSize === 10 ? {} : { per_page: pageSize }),
+    };
     const tableFrameRef = useRef<HTMLDivElement>(null);
     const tableBodyRef = useRef<HTMLDivElement>(null);
     const tableHeaderRef = useRef<HTMLDivElement>(null);
@@ -202,7 +213,7 @@ export default function Index({
 
         router.get(
             route('admin.projects.index'),
-            { search, status, project_manager: projectManager },
+            listQuery,
             {
                 preserveState: true,
                 replace: true,
@@ -223,8 +234,8 @@ export default function Index({
         <AuthenticatedLayout
             fullWidth
             header={
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
+                <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+                    <div className="min-w-0">
                         <nav className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                             <span>Administration</span>
                             <span>/</span>
@@ -235,14 +246,65 @@ export default function Index({
                         </h2>
                     </div>
 
-                    {options.can.create && (
-                        <Button asChild variant="create" className="w-full sm:w-auto">
-                            <Link href={route('admin.projects.create')}>
-                                <PlusIcon className="size-4" />
-                                Add project
-                            </Link>
-                        </Button>
-                    )}
+                    <div className="flex w-full min-w-0 flex-col gap-2 lg:w-auto lg:max-w-full lg:flex-row lg:flex-wrap lg:items-center lg:justify-end">
+                        <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-4 lg:flex lg:w-auto lg:flex-wrap">
+                            <Button variant="outline" className="h-11 w-full min-w-0 whitespace-nowrap border-slate-200 px-2 text-slate-700 hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900/50 sm:px-3 lg:h-9 lg:w-auto" asChild>
+                                <a
+                                    href={route(
+                                        'admin.projects.print',
+                                        exportQuery,
+                                    )}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    <PrinterIcon className="size-4 shrink-0" />
+                                    Print
+                                </a>
+                            </Button>
+                            <Button variant="outline" className="h-11 w-full min-w-0 whitespace-nowrap border-rose-200 px-2 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-800/60 dark:text-rose-400 dark:hover:bg-rose-950/40 sm:px-3 lg:h-9 lg:w-auto" asChild>
+                                <a
+                                    href={route(
+                                        'admin.projects.export.pdf',
+                                        exportQuery,
+                                    )}
+                                >
+                                    <FileTextIcon className="size-4 shrink-0" />
+                                    PDF
+                                </a>
+                            </Button>
+                            <Button variant="outline" className="h-11 w-full min-w-0 whitespace-nowrap border-blue-200 px-2 text-blue-600 hover:bg-blue-50 hover:text-blue-700 dark:border-blue-800/60 dark:text-blue-400 dark:hover:bg-blue-950/40 sm:px-3 lg:h-9 lg:w-auto" asChild>
+                                <a
+                                    href={route(
+                                        'admin.projects.export.word',
+                                        exportQuery,
+                                    )}
+                                >
+                                    <FileTypeIcon className="size-4 shrink-0" />
+                                    Word
+                                </a>
+                            </Button>
+                            <Button variant="outline" className="h-11 w-full min-w-0 whitespace-nowrap border-emerald-200 px-2 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-800/60 dark:text-emerald-300 dark:hover:bg-emerald-950/40 sm:px-3 lg:h-9 lg:w-auto" asChild>
+                                <a
+                                    href={route(
+                                        'admin.projects.export.csv',
+                                        exportQuery,
+                                    )}
+                                >
+                                    <FileSpreadsheetIcon className="size-4 shrink-0" />
+                                    CSV
+                                </a>
+                            </Button>
+                        </div>
+
+                        {options.can.create && (
+                            <Button asChild variant="create" className="h-11 w-full shrink-0 lg:h-9 lg:w-auto">
+                                <Link href={route('admin.projects.create')}>
+                                    <PlusIcon className="size-4" />
+                                    Add project
+                                </Link>
+                            </Button>
+                        )}
+                    </div>
                 </div>
             }
         >
@@ -296,6 +358,7 @@ export default function Index({
                                                 {
                                                     status,
                                                     project_manager: projectManager,
+                                                    ...(pageSize === 10 ? {} : { per_page: pageSize }),
                                                 },
                                                 { preserveState: true, replace: true },
                                             )
@@ -339,43 +402,6 @@ export default function Index({
                                         Search
                                     </Button>
                                 </form>
-                                <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:justify-end">
-                                    <Button variant="outline" className="min-w-0 px-2" asChild>
-                                        <a
-                                            href={route(
-                                                'admin.projects.print',
-                                                exportQuery,
-                                            )}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                        >
-                                            <PrinterIcon className="size-4" />
-                                            Print
-                                        </a>
-                                    </Button>
-                                    <Button variant="outline" className="min-w-0 px-2" asChild>
-                                        <a
-                                            href={route(
-                                                'admin.projects.export.pdf',
-                                                exportQuery,
-                                            )}
-                                        >
-                                            <FileTextIcon className="size-4" />
-                                            PDF
-                                        </a>
-                                    </Button>
-                                    <Button variant="outline" className="min-w-0 px-2 text-xs sm:text-sm" asChild>
-                                        <a
-                                            href={route(
-                                                'admin.projects.export.word',
-                                                exportQuery,
-                                            )}
-                                        >
-                                            <FileTextIcon className="size-4" />
-                                            Word 2026
-                                        </a>
-                                    </Button>
-                                </div>
                             </div>
                         </CardHeader>
 
@@ -840,6 +866,24 @@ export default function Index({
                             <PaginationNav
                                 paginator={projects}
                                 itemLabel="projects"
+                                pageSize={{
+                                    value: projects.per_page ?? pageSize,
+                                    options: [5, 10, 25, 50],
+                                    onChange: (value) => {
+                                        router.get(
+                                            route('admin.projects.index'),
+                                            {
+                                                ...listQuery,
+                                                per_page: value === 10 ? undefined : value,
+                                            },
+                                            {
+                                                preserveState: true,
+                                                preserveScroll: true,
+                                                replace: true,
+                                            },
+                                        );
+                                    },
+                                }}
                             />
                         </CardContent>
                     </Card>

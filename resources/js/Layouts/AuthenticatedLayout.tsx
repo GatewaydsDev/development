@@ -216,6 +216,7 @@ export default function Authenticated({
     pinnedAction,
     // Kept for API compatibility; all app pages now use the full width after the sidebar.
     fullWidth: _fullWidth = false,
+    collapseSidebar = false,
     children,
 }: PropsWithChildren<{
     header?: ReactNode;
@@ -223,6 +224,7 @@ export default function Authenticated({
     stickyActions?: ReactNode;
     pinnedAction?: ReactNode;
     fullWidth?: boolean;
+    collapseSidebar?: boolean;
 }>) {
     const page = usePage<PageProps>();
     const { auth, session, flash, impersonation } = page.props;
@@ -346,6 +348,20 @@ export default function Authenticated({
             ? '1'
             : '0';
     }, [sidebarCollapsed]);
+
+    useLayoutEffect(() => {
+        if (!collapseSidebar || typeof window === 'undefined') {
+            return;
+        }
+
+        const wasCollapsed = window.localStorage.getItem('sidebarCollapsed') === '1';
+        setSidebarCollapsed(true);
+        setShowingNavigationDropdown(false);
+
+        return () => {
+            setSidebarCollapsed(wasCollapsed);
+        };
+    }, [collapseSidebar]);
 
     const navRef = useRef<HTMLElement>(null);
     const headerRef = useRef<HTMLElement>(null);

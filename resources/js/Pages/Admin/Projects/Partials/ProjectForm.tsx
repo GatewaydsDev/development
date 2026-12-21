@@ -80,6 +80,7 @@ import {
     type ProjectScopeFormData,
 } from '../types';
 import ProjectTrackerFields from './ProjectTrackerFields';
+import { ProjectFormStepLayout, stepsForSection } from './ProjectCreateSteps';
 
 type ProjectFormProps = {
     action: string;
@@ -89,6 +90,7 @@ type ProjectFormProps = {
     description: string;
     options: ProjectOptions;
     project?: ProjectPayload;
+    showCreateSteps?: boolean;
 };
 
 const optionalDateSchema = z
@@ -698,6 +700,7 @@ export default function ProjectForm({
     description,
     options,
     project,
+    showCreateSteps = false,
 }: ProjectFormProps) {
     const { auth } = usePage<PageProps>().props;
     const currentUserId = auth.user?.id ? String(auth.user.id) : '';
@@ -1295,6 +1298,16 @@ export default function ProjectForm({
                         saveLabel={submitLabel}
                         disabled={processing || nameTaken || checkingName}
                     />
+                    <ProjectFormStepLayout
+                        section="details"
+                        enabled={showCreateSteps}
+                        extraSteps={[
+                            ...(!canEditCoreFields ? stepsForSection('bid-dates') : []),
+                            ...(!canEditCoreFields || !canViewAddendums ? stepsForSection('addendums') : []),
+                            ...(!canViewPrices ? stepsForSection('prices') : []),
+                            ...(!canEditCoreFields || !canViewRevisions ? stepsForSection('revisions') : []),
+                        ]}
+                    >
                     <section className="flex flex-col gap-5 rounded-xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
                         <FormSectionHeading icon={BriefcaseIcon} title="Project details" description="Name, schedule, and who is responsible for this job." />
                         {canEditCoreFields && (
@@ -1660,8 +1673,10 @@ export default function ProjectForm({
                             </div>
                         </div>
                     </section>
+                    </ProjectFormStepLayout>
 
                         {canEditCoreFields && (
+                            <ProjectFormStepLayout section="bid-dates" enabled={showCreateSteps}>
                             <section data-add-scope className="flex flex-col gap-4 rounded-xl border border-orange-200 bg-orange-50/70 p-5 dark:border-orange-900 dark:bg-orange-950/30">
                                 <div>
                                     <FormSectionHeading icon={CalendarDaysIcon} title="Bid dates" description="Keep every bid date. When the date changes, add the new date here. The latest date stays the current bid date, and the days left update as you type the date. Opens at is the time the bid opens." />
@@ -1815,9 +1830,11 @@ export default function ProjectForm({
                                     Add bid date
                                 </FormAddButton>
                             </section>
+                            </ProjectFormStepLayout>
                         )}
 
                         {canEditCoreFields && canViewAddendums && (
+                            <ProjectFormStepLayout section="addendums" enabled={showCreateSteps}>
                             <section data-add-scope className="flex flex-col gap-4 rounded-xl border border-violet-200 bg-violet-50/70 p-5 dark:border-violet-900 dark:bg-violet-950/30">
                                 <div>
                                     <FormSectionHeading icon={FilePlus2Icon} title="Addendums" description="Choose the addendum file first. The number, issued date, and notes are filled from the document, and a revised bid date is added when the file states one." />
@@ -2100,6 +2117,7 @@ export default function ProjectForm({
                                     Add addendum
                                 </FormAddButton>
                             </section>
+                            </ProjectFormStepLayout>
                         )}
 
                         {canEditCoreFields && canViewCompanies && (
@@ -2448,6 +2466,7 @@ export default function ProjectForm({
                         )}
 
                         {canViewPrices && (
+                            <ProjectFormStepLayout section="prices" enabled={showCreateSteps}>
                             <div data-add-scope className="flex flex-col gap-4 rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30 p-4">
                                 <FormSectionHeading icon={TagsIcon} title="Prices" description="Add a price for each option, such as one for 2 windows and another for 3 windows. Quotes and bids can use these prices." />
                                 <div data-add-list className="flex flex-col gap-3">
@@ -2526,6 +2545,7 @@ export default function ProjectForm({
                                     Add price
                                 </FormAddButton>
                             </div>
+                            </ProjectFormStepLayout>
                         )}
 
                         {project?.id ? (
@@ -2641,6 +2661,7 @@ export default function ProjectForm({
                         )}
 
                         {canEditCoreFields && canViewRevisions && (
+                            <ProjectFormStepLayout section="revisions" enabled={showCreateSteps}>
                             <div data-add-scope className="flex flex-col gap-4 rounded-lg border border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30 p-4">
                                 <FormSectionHeading icon={GitBranchIcon} title="Revisions" description="Track drawing or document revisions for this project." />
 
@@ -2806,6 +2827,7 @@ export default function ProjectForm({
                                     Add revision
                                 </FormAddButton>
                             </div>
+                            </ProjectFormStepLayout>
                         )}
 
                     <NdaFields
@@ -2834,6 +2856,7 @@ export default function ProjectForm({
                             setData('nda_user_ids', next.nda_user_ids);
                         }}
                     />
+                    <ProjectFormStepLayout section="notes" enabled={showCreateSteps}>
                     <section className="flex flex-col gap-5 rounded-xl border p-5 border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
                         <FormSectionHeading icon={NotebookPenIcon} title="Notes" description="Notes that stay with this project." />
                         <div className="flex flex-col gap-2">
@@ -2876,6 +2899,7 @@ export default function ProjectForm({
                             </div>
                         )}
                     </section>
+                    </ProjectFormStepLayout>
                 </form>
             </CardContent>
         </Card>

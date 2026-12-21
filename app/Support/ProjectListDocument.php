@@ -13,6 +13,7 @@ use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\SimpleType\Jc;
 use PhpOffice\PhpWord\Style\Language;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProjectListDocument
 {
@@ -91,6 +92,44 @@ class ProjectListDocument
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             ])
             ->deleteFileAfterSend();
+    }
+
+    public function csvResponse(): StreamedResponse
+    {
+        $projects = $this->projects->sortBy('name')->values();
+
+        return response()->streamDownload(function () use ($projects): void {
+            $handle = fopen('php://output', 'w');
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, [
+                'Project',
+                'Project number',
+                'Status',
+                'Project manager',
+                'Bid date',
+                'Addendums',
+                'Contractors',
+                'Bid scope',
+            ]);
+
+            foreach ($projects as $project) {
+                $row = $this->row($project);
+                fputcsv($handle, [
+                    $row['name'],
+                    $project->project_number ?: '',
+                    $row['status'],
+                    $project->projectManager?->name ?: '',
+                    $row['bid_date'],
+                    $row['addendums'],
+                    $row['contractors'] === '—' ? '' : $row['contractors'],
+                    $row['bid_scope'] === '—' ? '' : $row['bid_scope'],
+                ]);
+            }
+
+            fclose($handle);
+        }, $this->fileName('csv'), [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 
     private function writeWordDocument(): string
