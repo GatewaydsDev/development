@@ -20,6 +20,7 @@ import { createPortal } from "react-dom";
 export type UserLevelOption = {
     id: number;
     name: string;
+    description?: string | null;
     parent_id?: number | null;
     parent_name?: string | null;
 };
@@ -184,7 +185,7 @@ export default function UserLevelSelect({
             const openUp = below < 224 && above > below;
             const maxHeight = Math.max(
                 120,
-                Math.min(320, openUp ? above : below),
+                Math.min(380, openUp ? above : below),
             );
 
             setMenuStyle({
@@ -466,7 +467,7 @@ export default function UserLevelSelect({
                                                 {level.name}
                                             </span>
                                             <span className="block text-xs">
-                                                {caption}
+                                                {level.description || caption}
                                             </span>
                                         </div>
                                     );
@@ -494,8 +495,8 @@ export default function UserLevelSelect({
                                         </>
                                     )}
                                     <span className="block">{level.name}</span>
-                                    {caption && (
-                                        <span className="block text-xs text-muted-foreground">{caption}</span>
+                                    {(level.description || caption) && (
+                                        <span className="block text-xs text-muted-foreground">{level.description || caption}</span>
                                     )}
                                 </button>
                                 );
@@ -514,6 +515,9 @@ export default function UserLevelSelect({
                         document.body,
                     )}
             </div>
+            {selected?.description ? (
+                <p className="text-xs text-muted-foreground">{selected.description}</p>
+            ) : null}
             <InputError message={error ?? nameError} />
             <AlertDialog
                 open={dialogOpen}

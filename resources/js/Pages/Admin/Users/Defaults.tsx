@@ -22,6 +22,7 @@ import { FormEventHandler, ReactNode, useState } from "react";
 type Option = {
     id: number;
     name: string;
+    description?: string | null;
     parent_id?: number | null;
     kind?: "category" | "subcategory";
 };
@@ -222,8 +223,15 @@ export default function Defaults({
                                                 <span className="absolute -left-5 top-1/2 h-px w-3 bg-emerald-600/80" />
                                             </>
                                         )}
-                                        <span className="truncate">
-                                            {level.name}
+                                        <span className="min-w-0">
+                                            <span className="block truncate">
+                                                {level.name}
+                                            </span>
+                                            {level.description ? (
+                                                <span className="block text-xs text-muted-foreground">
+                                                    {level.description}
+                                                </span>
+                                            ) : null}
                                         </span>
                                     </DropdownMenuItem>
                                 );

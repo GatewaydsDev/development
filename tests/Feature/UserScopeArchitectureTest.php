@@ -107,7 +107,11 @@ test('add user create offers the three scopes and parent company', function () {
                     && collect($levels)->contains(fn ($level): bool => ($level['name'] ?? null) === UserLevel::CLIENT_VIEWER
                         && ($level['permissions']['view-assigned-projects'] ?? false) === true
                         && ($level['permissions']['view-project-photos'] ?? false) === true
-                        && ($level['permissions']['view-client-job-progress'] ?? false) === true);
+                        && ($level['permissions']['view-client-job-progress'] ?? false) === true)
+                    && collect($levels)->contains(fn ($level): bool => ($level['name'] ?? null) === UserLevel::SUPER_ADMIN
+                        && ($level['description'] ?? null) === 'Super administrator of the system. Full access to every company, user, and setting.')
+                    && collect($levels)->contains(fn ($level): bool => ($level['name'] ?? null) === UserLevel::CLIENT_VIEWER
+                        && filled($level['description'] ?? null));
             }));
 });
 

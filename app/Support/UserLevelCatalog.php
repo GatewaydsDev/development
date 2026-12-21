@@ -29,6 +29,47 @@ class UserLevelCatalog
         ];
     }
 
+    public static function descriptionFor(?string $name): string
+    {
+        $name = trim((string) $name);
+
+        if ($name === '') {
+            return 'Custom level. Permissions are set in Access Control.';
+        }
+
+        $descriptions = [
+            UserLevel::SUPER_ADMIN => 'Super administrator of the system. Full access to every company, user, and setting.',
+            'Super Administrator' => 'Super administrator of the system. Full access to every company, user, and setting.',
+            UserLevel::ADMINISTRATOR => 'Administers users, companies, and day-to-day system settings.',
+            UserLevel::ADMIN => 'Administers users, companies, and day-to-day system settings.',
+            UserLevel::OFFICE_ADMINISTRATOR => 'Administers users, companies, and day-to-day system settings.',
+            UserLevel::OPERATIONS_BRANCH_MANAGER => 'Administers users, companies, and day-to-day system settings.',
+            UserLevel::SALES_MANAGER => 'Leads sales work, bids, and account follow-up for the company.',
+            UserLevel::SUPER_SALES_MANAGER => 'Leads sales work, bids, and account follow-up for the company.',
+            UserLevel::SALES_ACCOUNT_MANAGER => 'Handles assigned accounts, bids, and customer follow-up.',
+            UserLevel::PROJECT_MANAGER => 'Manages assigned projects, takeoffs, and job coordination.',
+            UserLevel::ESTIMATOR => 'Manages assigned projects, takeoffs, and job coordination.',
+            UserLevel::FOREMAN => 'Leads field crews, schedules, and job progress on assigned work.',
+            UserLevel::JOURNEY_EMPLOYEE => 'Works assigned jobs, schedules, and daily tasks.',
+            UserLevel::EMPLOYEE => 'Works assigned jobs, schedules, and daily tasks.',
+            UserLevel::FIELD_TECHNICIAN => 'Works assigned jobs, schedules, and daily tasks.',
+            UserLevel::USER => 'Standard staff login for assigned workspace tasks.',
+            UserLevel::VISITOR => 'Limited visitor access to the workspace.',
+            UserLevel::CLIENT => 'Groups the client portal levels for a customer company.',
+            UserLevel::CLIENT_ADMIN => 'Administers that client company’s portal users and approvals.',
+            UserLevel::CLIENT_ADMINISTRATOR => 'Administers that client company’s portal users and approvals.',
+            UserLevel::CLIENT_APPROVER_LEGACY => 'Administers that client company’s portal users and approvals.',
+            UserLevel::CLIENT_COORDINATOR => 'Coordinates that client company’s projects and portal activity.',
+            UserLevel::CLIENT_MANAGER => 'Coordinates that client company’s projects and portal activity.',
+            UserLevel::CLIENT_PROJECT_MANAGER => 'Coordinates that client company’s projects and portal activity.',
+            UserLevel::CLIENT_COORDINATOR_LEGACY => 'Coordinates that client company’s projects and portal activity.',
+            UserLevel::CLIENT_VIEWER => 'Views that client company’s assigned projects, pictures, and job progression.',
+            UserLevel::CLIENT_VIEW => 'Views that client company’s assigned projects, pictures, and job progression.',
+        ];
+
+        return $descriptions[$name] ?? 'Custom level. Permissions are set in Access Control.';
+    }
+
     /**
      * @return array<string, string>
      */

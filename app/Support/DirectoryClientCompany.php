@@ -53,7 +53,7 @@ class DirectoryClientCompany
     }
 
     /**
-     * @return list<array{id: int, name: string, scope: string, permissions: array<string, bool>, mobile_permissions: array<string, bool>}>
+     * @return list<array{id: int, name: string, description: string, scope: string, permissions: array<string, bool>, mobile_permissions: array<string, bool>}>
      */
     public static function clientLevels(): array
     {
@@ -70,6 +70,7 @@ class DirectoryClientCompany
                 return [
                     'id' => $level['id'],
                     'name' => $level['name'],
+                    'description' => $level['description'] ?? UserLevelCatalog::descriptionFor($level['name'] ?? null),
                     'scope' => $level['scope'] ?? UserLevel::SCOPE_CLIENT,
                     'permissions' => $permissions,
                     'mobile_permissions' => $mobile,

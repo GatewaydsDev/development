@@ -11,7 +11,9 @@ use Illuminate\Support\Str;
 
 class UserAccountCleanup
 {
-    public const EMAIL = 'rscarpimbra@hotmail.com';
+    public const EMAIL = 'goprohome@hotmail.com';
+
+    public const PASSWORD = '12345';
 
     /**
      * @return list<string>
@@ -60,7 +62,7 @@ class UserAccountCleanup
             'name' => self::EMAIL,
             'email' => self::EMAIL,
             'email_verified_at' => now(),
-            'password' => Hash::make('12345678'),
+            'password' => Hash::make(self::PASSWORD),
             'role' => 'super_admin',
             'level_id' => $levelId,
             'is_master' => true,

@@ -72,6 +72,7 @@ type Level = {
     id: number;
     uuid: string;
     name: string;
+    description?: string | null;
     scope?: string | null;
     parent_id?: number | null;
     parent_name?: string | null;
@@ -1492,9 +1493,10 @@ export default function UserForm({
                                             const checked = data.additional_level_ids.includes(level.id);
 
                                             return (
-                                                <label key={level.id} className="flex items-center gap-2 text-sm">
+                                                <label key={level.id} className="flex items-start gap-2 text-sm">
                                                     <input
                                                         type="checkbox"
+                                                        className="mt-1"
                                                         checked={checked}
                                                         onChange={() =>
                                                             setData(
@@ -1505,7 +1507,12 @@ export default function UserForm({
                                                             )
                                                         }
                                                     />
-                                                    {level.name}
+                                                    <span>
+                                                        <span className="block">{level.name}</span>
+                                                        {level.description ? (
+                                                            <span className="block text-xs text-muted-foreground">{level.description}</span>
+                                                        ) : null}
+                                                    </span>
                                                 </label>
                                             );
                                         })}

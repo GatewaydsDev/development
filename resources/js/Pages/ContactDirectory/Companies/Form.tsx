@@ -51,7 +51,7 @@ type Company = {
     nda_users?: { id: number }[];
 };
 
-type ClientLevel = { id: number; name: string; scope?: string; permissions?: Record<string, boolean>; mobile_permissions?: Record<string, boolean> };
+type ClientLevel = { id: number; name: string; description?: string | null; scope?: string; permissions?: Record<string, boolean>; mobile_permissions?: Record<string, boolean> };
 type ClientPermission = { key: string; name: string; description: string };
 type OverrideValue = boolean | null;
 type PortalUserRow = {
@@ -310,7 +310,7 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
                                                     <option value="">Select an employee level</option>
                                                     {clientLevels.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
                                                 </select>
-                                                <p className="text-xs text-muted-foreground">Client Viewer, Client Coordinator, or Client Admin controls this employee’s portal access.</p>
+                                                <p className="text-xs text-muted-foreground">{clientLevels.find((level) => String(level.id) === user.level_id)?.description || 'Client Viewer, Client Coordinator, or Client Admin controls this employee’s portal access.'}</p>
                                                 <InputError message={errors[`portal_users.${index}.level_id`]} />
                                             </div>
                                             {['Client Admin', 'Client Administrator'].includes(clientLevels.find((level) => String(level.id) === user.level_id)?.name ?? '') ? (

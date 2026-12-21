@@ -155,7 +155,13 @@ class UserViews
             return null;
         }
 
-        $row = DB::table('user_management_form')->where('id', $userId)->first();
+        $source = UserProcedure::viewAvailable() ? 'v_user_information' : 'user_management_form';
+
+        if ($source === 'v_user_information') {
+            UserProcedure::prepareKey();
+        }
+
+        $row = DB::table($source)->where('id', $userId)->whereNull('deleted_at')->first();
 
         if ($row === null) {
             return null;

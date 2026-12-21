@@ -22,12 +22,14 @@ use App\Support\DirectoryClientCompany;
 use App\Support\LoginLockout;
 use App\Support\PermissionRealtime;
 use App\Support\RegistrationApproval;
+use App\Support\SessionControl;
 use App\Support\UserContacts;
 use App\Support\UserDefaults;
 use App\Support\UserEmployeeLink;
 use App\Support\UserLevelAccess;
 use App\Support\UserLevelCatalog;
 use App\Support\UserMemberships;
+use App\Support\UserProcedure;
 use App\Support\UserScopeGuard;
 use App\Support\UserTimezones;
 use App\Support\UserViews;
@@ -839,30 +841,42 @@ class UserController extends Controller
         $companyName = $this->defaultParentCompanyName($level, $companyName);
 
         DB::transaction(function () use ($request, $validated, $level, $emails, $phones, $companyId, $companyName): void {
-            $user = User::create([
-                'name' => $validated['name'],
-                'company_name' => $companyName,
-                'contact_company_id' => $companyId,
-                'job_title' => $this->position($validated['job_title'] ?? null),
-                'email' => $validated['email'],
-                'avatar' => $request->hasFile('avatar')
-                    ? $request->file('avatar')->store('avatars', 'public')
-                    : null,
-                'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
-                'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
-                'language_id' => $validated['language_id'] ?? null,
-                'level_id' => $level->id,
-                'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
-                'password' => Hash::make($validated['password']),
-            ]);
+            $avatar = $request->hasFile('avatar')
+                ? $request->file('avatar')->store('avatars', 'public')
+                : null;
 
-            UserContacts::sync($user, $emails, $phones);
+            if (UserProcedure::available()) {
+                $userId = UserProcedure::call(
+                    UserProcedure::INSERT,
+                    null,
+                    $this->userProcedurePayload($request, $validated, $level, $emails, $phones, $companyId, $companyName, $avatar, Hash::make($validated['password'])),
+                );
+                $user = User::query()->findOrFail($userId);
+            } else {
+                $user = User::create([
+                    'name' => $validated['name'],
+                    'company_name' => $companyName,
+                    'contact_company_id' => $companyId,
+                    'job_title' => $this->position($validated['job_title'] ?? null),
+                    'email' => $validated['email'],
+                    'avatar' => $avatar,
+                    'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
+                    'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
+                    'language_id' => $validated['language_id'] ?? null,
+                    'level_id' => $level->id,
+                    'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
+                    'password' => Hash::make($validated['password']),
+                ]);
+
+                UserContacts::sync($user, $emails, $phones);
+                $this->assignMailbox($request, $user, $validated);
+                $this->assignMicrosoftCredentials($request, $user, $validated, $level);
+                UserMemberships::syncAdditional($user, $level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL ? [] : ($validated['additional_level_ids'] ?? []));
+            }
+
             $this->rememberPosition($user->job_title);
-            $this->assignMailbox($request, $user, $validated);
-            $this->assignMicrosoftCredentials($request, $user, $validated, $level);
             $this->syncClientCompany($request, $user, $level, $validated);
             $this->syncEmployeeLink($request, $user, $validated);
-            UserMemberships::syncAdditional($user, $level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL ? [] : ($validated['additional_level_ids'] ?? []));
             $this->syncClientPermissionOverrides($request, $user->fresh() ?? $user, $level, $validated);
         });
 
@@ -1066,19 +1080,6 @@ class UserController extends Controller
         [$companyId, $companyName] = $this->linkedCompany($validated['company_id'] ?? null, $validated['company_name'] ?? null);
         $companyName = $this->defaultParentCompanyName($level, $companyName);
 
-        $user->fill([
-            'name' => $validated['name'],
-            'company_name' => $companyName,
-            'contact_company_id' => $companyId,
-            'job_title' => $this->position($validated['job_title'] ?? null),
-            'email' => $validated['email'],
-            'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
-            'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
-            'language_id' => $validated['language_id'] ?? null,
-            'level_id' => $level->id,
-            'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
-        ]);
-
         if (isset($validated['status']) && ! $level->isSuperAdminLevel() && $this->canChangeStatus($request->user(), $user)) {
             if ($validated['status'] !== $user->account_status && blank($validated['status_reason'] ?? null)) {
                 throw ValidationException::withMessages(['status_reason' => 'Enter the reason for changing the status.']);
@@ -1087,29 +1088,67 @@ class UserController extends Controller
             app(LoginLockout::class)->setStatus($user, $validated['status'], 'user_management', $request->user(), $validated['status_reason'] ?? null);
         }
 
+        $avatar = $user->avatar;
         if ($request->hasFile('avatar')) {
             if ($user->avatar) {
                 Storage::disk('public')->delete($user->avatar);
             }
 
-            $user->avatar = $request->file('avatar')->store('avatars', 'public');
+            $avatar = $request->file('avatar')->store('avatars', 'public');
         }
 
-        if (! empty($validated['password'])) {
-            $user->password = Hash::make($validated['password']);
+        $password = ! empty($validated['password']) ? Hash::make($validated['password']) : null;
+        $passwordChanged = $password !== null;
+        $statusChanged = isset($validated['status']) && $validated['status'] !== $user->getOriginal('account_status') && $validated['status'] !== LoginLockout::ACTIVE;
+
+        if (! UserProcedure::available()) {
+            $user->fill([
+                'name' => $validated['name'],
+                'company_name' => $companyName,
+                'contact_company_id' => $companyId,
+                'job_title' => $this->position($validated['job_title'] ?? null),
+                'email' => $validated['email'],
+                'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
+                'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
+                'language_id' => $validated['language_id'] ?? null,
+                'level_id' => $level->id,
+                'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
+                'avatar' => $avatar,
+            ]);
+
+            if ($passwordChanged) {
+                $user->password = $password;
+            }
         }
 
-        DB::transaction(function () use ($request, $user, $emails, $phones, $validated, $level): void {
-            $user->save();
-            UserContacts::sync($user, $emails, $phones);
+        DB::transaction(function () use ($request, $user, $emails, $phones, $validated, $level, $companyId, $companyName, $avatar, $password): void {
+            if (UserProcedure::available()) {
+                UserProcedure::call(
+                    UserProcedure::UPDATE,
+                    $user->id,
+                    $this->userProcedurePayload($request, $validated, $level, $emails, $phones, $companyId, $companyName, $avatar, $password, $user),
+                );
+                $user->refresh();
+            } else {
+                $user->save();
+                UserContacts::sync($user, $emails, $phones);
+                $this->assignMailbox($request, $user, $validated);
+                $this->assignMicrosoftCredentials($request, $user, $validated, $level);
+                UserMemberships::syncAdditional($user->fresh(), $level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL ? [] : ($validated['additional_level_ids'] ?? []));
+            }
+
             $this->rememberPosition($user->job_title);
-            $this->assignMailbox($request, $user, $validated);
-            $this->assignMicrosoftCredentials($request, $user, $validated, $level);
             $this->syncClientCompany($request, $user, $level, $validated);
             $this->syncEmployeeLink($request, $user, $validated);
-            UserMemberships::syncAdditional($user->fresh(), $level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL ? [] : ($validated['additional_level_ids'] ?? []));
             $this->syncClientPermissionOverrides($request, $user->fresh() ?? $user, $level, $validated);
         });
+
+        if (UserProcedure::available() && ($levelChanged || $passwordChanged || $statusChanged)) {
+            SessionControl::invalidate(
+                $user->fresh() ?? $user,
+                keepCurrent: ! $statusChanged && (int) $request->user()?->id === (int) $user->id,
+            );
+        }
 
         if ($levelChanged) {
             PermissionRealtime::publish($user);
@@ -1223,7 +1262,12 @@ class UserController extends Controller
         abort_unless($this->canArchive($request->user(), $user), 403);
 
         $name = $user->name;
-        $user->delete();
+
+        if (UserProcedure::available()) {
+            UserProcedure::call(UserProcedure::ARCHIVE, $user->id);
+        } else {
+            $user->delete();
+        }
 
         return redirect()
             ->route('admin.users.index')
@@ -1824,5 +1868,130 @@ class UserController extends Controller
 
         return CarbonImmutable::createFromFormat('m/d/Y', $dateOfBirth)
             ->toDateString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @param  list<array{email: string, is_primary: bool}>  $emails
+     * @param  list<array{country: string, phone: string, is_primary: bool}>  $phones
+     * @return array<string, mixed>
+     */
+    private function userProcedurePayload(
+        Request $request,
+        array $validated,
+        UserLevel $level,
+        array $emails,
+        array $phones,
+        ?int $companyId,
+        ?string $companyName,
+        ?string $avatar,
+        ?string $password,
+        ?User $user = null,
+    ): array {
+        $employee = $this->requestedEmployee($validated);
+        $clientCompanyId = null;
+        $clearClientCompany = ! $this->isClientLevel($level);
+
+        if (! $clearClientCompany) {
+            $clientCompanyId = $this->resolvedClientCompanyId($validated);
+        }
+
+        $payload = [
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
+            'level_id' => $level->id,
+            'language_id' => $validated['language_id'] ?? null,
+            'job_title' => $this->position($validated['job_title'] ?? null),
+            'company_name' => $companyName,
+            'contact_company_id' => $companyId,
+            'date_of_birth' => $validated['date_of_birth'] ?? null,
+            'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
+            'avatar' => $avatar,
+            'employee_id' => $employee?->id,
+            'emails' => $emails,
+            'phones' => $phones,
+            'additional_level_ids' => $level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL
+                ? []
+                : array_values($validated['additional_level_ids'] ?? []),
+            'client_company_id' => $clientCompanyId,
+            'clear_client_company' => $clearClientCompany,
+            'client_company_master' => (bool) ($validated['client_company_master'] ?? false),
+            'client_all_projects' => (bool) ($validated['client_all_projects'] ?? true),
+            'can_view_progress' => $level->hasPermission('view-client-job-progress'),
+            'can_view_photos' => $level->hasPermission('view-project-photos'),
+            'can_view_videos' => $level->hasPermission('view-project-videos'),
+            'invited_by' => $request->user()?->id,
+        ];
+
+        if ($password !== null) {
+            $payload['password'] = $password;
+        }
+
+        if (isset($validated['status'])) {
+            $payload['account_status'] = $validated['status'];
+        }
+
+        if (array_key_exists('permission_overrides', $validated) || array_key_exists('mobile_permission_overrides', $validated)) {
+            $payload['permission_overrides'] = $validated['permission_overrides'] ?? [];
+            $payload['mobile_permission_overrides'] = $validated['mobile_permission_overrides'] ?? [];
+        }
+
+        if ($request->user()?->managesMicrosoft365()) {
+            if ($request->exists('microsoft_mailbox')) {
+                $payload['microsoft_mailbox'] = $validated['microsoft_mailbox'] ?? null;
+            }
+
+            if (! $level->isSuperAdminLevel()) {
+                $payload['microsoft_tenant_id'] = null;
+                $payload['microsoft_client_id'] = null;
+                $payload['microsoft_client_secret'] = null;
+                $payload['microsoft_client_secret_id'] = null;
+            } else {
+                foreach (['microsoft_tenant_id', 'microsoft_client_id', 'microsoft_client_secret_id'] as $field) {
+                    if ($request->exists($field)) {
+                        $payload[$field] = $validated[$field] ?? null;
+                    }
+                }
+
+                if ($request->boolean('remove_microsoft_client_secret')) {
+                    $payload['microsoft_client_secret'] = null;
+                } elseif (filled($validated['microsoft_client_secret'] ?? null)) {
+                    $payload['microsoft_client_secret'] = UserProcedure::encryptSecret((string) $validated['microsoft_client_secret']);
+                }
+            }
+        }
+
+        if ($user !== null && ! array_key_exists('account_status', $payload)) {
+            $payload['account_status'] = $user->account_status;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function resolvedClientCompanyId(array $validated): ?int
+    {
+        $uuid = $validated['client_company_uuid'] ?? null;
+
+        if (blank($uuid)) {
+            $name = trim((string) ($validated['client_company_name'] ?? ''));
+
+            return $name === '' ? null : ClientCompany::query()->firstOrCreate(['name' => $name])->id;
+        }
+
+        if (str_starts_with((string) $uuid, self::DIRECTORY_PREFIX)) {
+            $directory = ContactCompany::where('uuid', substr((string) $uuid, strlen(self::DIRECTORY_PREFIX)))->firstOrFail();
+            $company = DirectoryClientCompany::sync($directory) ?? ClientCompany::firstOrCreate(
+                ['contact_company_id' => $directory->id],
+                ['name' => $directory->name],
+            );
+
+            return $company->id;
+        }
+
+        return ClientCompany::where('uuid', $uuid)->firstOrFail()->id;
     }
 }

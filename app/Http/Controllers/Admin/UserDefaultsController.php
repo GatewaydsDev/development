@@ -56,6 +56,7 @@ class UserDefaultsController extends Controller
             return [
                 'id' => (int) $level['id'],
                 'name' => $level['name'],
+                'description' => $level['description'] ?? null,
                 'parent_id' => $parentId,
                 'sort_order' => (int) ($level['sort_order'] ?? 0),
                 'parent_name' => $level['parent_name'] ?? null,

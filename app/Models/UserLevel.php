@@ -550,7 +550,7 @@ class UserLevel extends Model
     }
 
     /**
-     * @return list<array{id: int, uuid: string, name: string, parent_id: int|null, parent_name: string|null}>
+     * @return list<array{id: int, uuid: string, name: string, description: string, parent_id: int|null, parent_name: string|null}>
      */
     public static function dropdownChoices(bool $includeSuperAdministrators = true, ?array $scopes = null): array
     {
@@ -585,6 +585,7 @@ class UserLevel extends Model
                 'id' => $level->id,
                 'uuid' => $level->uuid,
                 'name' => $level->name,
+                'description' => UserLevelCatalog::descriptionFor($level->name),
                 'scope' => $level->resolvedScope(),
                 'parent_id' => $level->parent_id === null ? null : (int) $level->parent_id,
                 'parent_name' => $level->parent?->name,
