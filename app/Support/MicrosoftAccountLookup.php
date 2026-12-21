@@ -57,7 +57,7 @@ class MicrosoftAccountLookup
                 ->first();
 
             if ($account instanceof MicrosoftAccount) {
-                $secret = trim((string) $account->client_secret);
+                $secret = self::usableSecret($account->client_secret);
 
                 return [
                     'username' => $username,
@@ -98,7 +98,7 @@ class MicrosoftAccountLookup
     {
         if ($userId) {
             $user = User::query()->find($userId);
-            $secret = trim((string) ($user?->microsoft_client_secret ?? ''));
+            $secret = self::usableSecret($user?->microsoft_client_secret);
 
             if ($secret !== '') {
                 return $secret;
@@ -106,8 +106,25 @@ class MicrosoftAccountLookup
         }
 
         $found = $username !== '' ? self::credentials($username) : null;
+        $secret = self::usableSecret($found['client_secret'] ?? null);
 
-        return trim((string) ($found['client_secret'] ?? config('services.microsoft.client_secret')));
+        return $secret !== '' ? $secret : self::usableSecret(config('services.microsoft.client_secret'));
+    }
+
+    public static function usableSecret(mixed $secret): string
+    {
+        $secret = trim((string) $secret);
+
+        if ($secret === '' || self::looksLikeSecretId($secret)) {
+            return '';
+        }
+
+        return $secret;
+    }
+
+    public static function looksLikeSecretId(mixed $secret): bool
+    {
+        return preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', trim((string) $secret)) === 1;
     }
 
     private static function userFor(string $username): ?User

@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Exceptions\MicrosoftGraphException;
+use App\Models\MicrosoftAccount;
 use App\Models\User;
 use App\Support\EmailPlainText;
 use App\Support\MailBounceFilter;
+use App\Support\MicrosoftAccountLookup;
 use App\Support\OutboundMailHtml;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
@@ -14,6 +16,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 class MicrosoftGraphMailService
 {
@@ -1525,9 +1528,13 @@ class MicrosoftGraphMailService
         }
 
         if ($response->failed()) {
-            throw new MicrosoftGraphException(
-                'Microsoft authentication failed: HTTP '.$response->status().' '.$this->safeDetail($response)
-            );
+            $fallback = $this->serverCredentials();
+
+            if ($response->status() === 401 && $fallback !== null && $fallback !== [$tenantId, $clientId, $clientSecret]) {
+                return $this->requestAccessToken($fallback[0], $fallback[1], $fallback[2], $sending);
+            }
+
+            throw new MicrosoftGraphException($this->authenticationFailedMessage($response));
         }
 
         $token = trim((string) $response->json('access_token'));
@@ -1600,13 +1607,20 @@ class MicrosoftGraphMailService
      */
     private function credentials(): array
     {
-        $tenantId = trim((string) config('services.microsoft.tenant_id'));
-        $clientId = trim((string) config('services.microsoft.client_id'));
-        $clientSecret = trim((string) config('services.microsoft.client_secret'));
+        $server = $this->serverCredentials();
+        $tenantId = $server[0] ?? trim((string) config('services.microsoft.tenant_id'));
+        $clientId = $server[1] ?? trim((string) config('services.microsoft.client_id'));
+        $clientSecret = $server[2] ?? '';
+        $catalog = $this->catalogCredentials();
+
+        if ($catalog !== null) {
+            return $catalog;
+        }
+
         $credentialUser = $this->credentialUser();
 
         if ($credentialUser?->isSuperAdmin()) {
-            $ownSecret = trim((string) $credentialUser->microsoft_client_secret);
+            $ownSecret = MicrosoftAccountLookup::usableSecret($credentialUser->microsoft_client_secret);
 
             if ($ownSecret !== '') {
                 $tenantId = trim((string) ($credentialUser->microsoft_tenant_id ?: $tenantId));
@@ -1621,13 +1635,125 @@ class MicrosoftGraphMailService
             );
         }
 
-        if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $clientSecret) === 1) {
+        if (MicrosoftAccountLookup::looksLikeSecretId($clientSecret)) {
             throw new MicrosoftGraphException(
                 'MICROSOFT_CLIENT_SECRET is the Secret ID. Use the Secret Value from Azure (it usually contains ~).'
             );
         }
 
         return [$tenantId, $clientId, $clientSecret];
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string}|null
+     */
+    private function catalogCredentials(): ?array
+    {
+        if (! Schema::hasTable('microsoft_accounts')) {
+            return null;
+        }
+
+        $mailbox = strtolower(trim((string) ($this->credentialUser()?->microsoft_mailbox ?: $this->actor?->microsoft_mailbox ?: '')));
+
+        if ($mailbox === '') {
+            return null;
+        }
+
+        $account = MicrosoftAccount::query()
+            ->where(function ($query) use ($mailbox): void {
+                $query->whereRaw('LOWER(username) = ?', [$mailbox])
+                    ->orWhereRaw('LOWER(COALESCE(mailbox, \'\')) = ?', [$mailbox]);
+            })
+            ->first();
+
+        if (! $account instanceof MicrosoftAccount) {
+            return null;
+        }
+
+        $tenantId = trim((string) $account->tenant_id);
+        $clientId = trim((string) $account->client_id);
+        $clientSecret = MicrosoftAccountLookup::usableSecret($account->client_secret);
+
+        if ($tenantId === '' || $clientId === '' || $clientSecret === '') {
+            return null;
+        }
+
+        return [$tenantId, $clientId, $clientSecret];
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string}|null
+     */
+    private function serverCredentials(): ?array
+    {
+        $tenantId = trim((string) config('services.microsoft.tenant_id'));
+        $clientId = trim((string) config('services.microsoft.client_id'));
+        $clientSecret = MicrosoftAccountLookup::usableSecret(config('services.microsoft.client_secret'));
+
+        if ($tenantId === '' || $clientId === '' || $clientSecret === '') {
+            return null;
+        }
+
+        return [$tenantId, $clientId, $clientSecret];
+    }
+
+    private function requestAccessToken(string $tenantId, string $clientId, string $clientSecret, bool $sending): string
+    {
+        try {
+            $response = Http::asForm()
+                ->acceptJson()
+                ->timeout($this->requestTimeout())
+                ->connectTimeout($this->connectTimeout())
+                ->post(
+                    "https://login.microsoftonline.com/{$tenantId}/oauth2/v2.0/token",
+                    [
+                        'client_id' => $clientId,
+                        'client_secret' => $clientSecret,
+                        'scope' => 'https://graph.microsoft.com/.default',
+                        'grant_type' => 'client_credentials',
+                    ]
+                );
+        } catch (ConnectionException) {
+            $this->openCircuit();
+
+            throw new MicrosoftGraphException($this->unavailableMessage($sending));
+        }
+
+        if (in_array($response->status(), [502, 503, 504], true)) {
+            $this->openCircuit();
+
+            throw new MicrosoftGraphException($this->unavailableMessage($sending));
+        }
+
+        if ($response->failed()) {
+            throw new MicrosoftGraphException($this->authenticationFailedMessage($response));
+        }
+
+        $token = trim((string) $response->json('access_token'));
+
+        if ($token === '') {
+            throw new MicrosoftGraphException('Microsoft authentication failed: no access token was returned.');
+        }
+
+        $expiresIn = (int) $response->json('expires_in', 3600);
+        $ttl = $expiresIn - 120;
+
+        if ($ttl < 30) {
+            $ttl = max(1, $expiresIn - 15);
+        }
+
+        Cache::put('microsoft-graph:token:'.hash('sha256', $tenantId.'|'.$clientId.'|'.$clientSecret), $token, $ttl);
+
+        return $token;
+    }
+
+    private function authenticationFailedMessage(Response $response): string
+    {
+        if ($response->status() === 401) {
+            return 'Microsoft 365 rejected the application secret. Save the Secret Value from Azure, not the Secret ID.';
+        }
+
+        return 'Microsoft authentication failed: HTTP '.$response->status().' '.$this->safeDetail($response);
     }
 
     /**
@@ -1717,7 +1843,7 @@ class MicrosoftGraphMailService
 
     private function hasSavedSecret(?User $user): bool
     {
-        return trim((string) $user?->microsoft_client_secret) !== '';
+        return MicrosoftAccountLookup::usableSecret($user?->microsoft_client_secret) !== '';
     }
 
     private function tokenCacheKey(): string
