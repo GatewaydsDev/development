@@ -118,6 +118,7 @@ const eventLabels: Record<string, string> = {
     permission_changed: 'Access change',
     email_sent: 'Email sent',
     file_access: 'File access',
+    password_reset: 'Password reset',
 };
 
 const activityColumns =

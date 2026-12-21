@@ -20,7 +20,7 @@ class ProtectedTables
     public static function groups(): array
     {
         return [
-            'Accounts' => ['users', 'user_emails', 'user_phones', 'password_reset_tokens'],
+            'Accounts' => ['users', 'user_emails', 'user_phones', 'password_reset_tokens', 'password_histories', 'password_reset_challenges'],
             'User defaults' => ['app_settings', 'languages'],
             'Access control' => ['user_levels'],
             'Activity log' => ['user_activities', 'user_activity_archives', 'user_login_logs'],

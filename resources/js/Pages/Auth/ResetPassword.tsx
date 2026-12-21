@@ -4,31 +4,71 @@ import TextInput from '@/Components/TextInput';
 import { Button } from '@/Components/ui/button';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { Eye, EyeOff } from 'lucide-react';
-import { FormEventHandler, useState } from 'react';
+import { Check, Eye, EyeOff } from 'lucide-react';
+import { FormEventHandler, useEffect, useState } from 'react';
+
+const passwordRules = (password: string, confirmation: string) => [
+    { label: '12 characters', ok: password.length >= 12 },
+    { label: 'Uppercase letter', ok: /[A-Z]/.test(password) },
+    { label: 'Lowercase letter', ok: /[a-z]/.test(password) },
+    { label: 'A number', ok: /\d/.test(password) },
+    { label: 'A symbol', ok: /[^A-Za-z0-9]/.test(password) },
+    {
+        label: 'Passwords match',
+        ok: password.length > 0 && password === confirmation,
+    },
+];
 
 export default function ResetPassword({
     token,
     email,
+    phoneChallenge = null,
+    status,
+    codeError,
 }: {
     token: string;
     email: string;
+    phoneChallenge?: { masked: string; resendIn: number } | null;
+    status?: string;
+    codeError?: string;
 }) {
     const [showPassword, setShowPassword] = useState(false);
     const [showPasswordConfirmation, setShowPasswordConfirmation] =
         useState(false);
+    const [wait, setWait] = useState(phoneChallenge?.resendIn ?? 0);
     const { data, setData, post, processing, errors, reset } = useForm({
         token: token,
         email: email,
+        code: '',
         password: '',
         password_confirmation: '',
     });
+    const resend = useForm({
+        token: token,
+        email: email,
+    });
+    const rules = passwordRules(data.password, data.password_confirmation);
+    const done = rules.filter((rule) => rule.ok).length;
+
+    useEffect(() => {
+        setWait(phoneChallenge?.resendIn ?? 0);
+    }, [phoneChallenge?.resendIn]);
+
+    useEffect(() => {
+        if (wait <= 0) {
+            return;
+        }
+
+        const timer = window.setTimeout(() => setWait((current) => current - 1), 1000);
+
+        return () => window.clearTimeout(timer);
+    }, [wait]);
 
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
 
         post(route('password.store'), {
-            onFinish: () => reset('password', 'password_confirmation'),
+            onFinish: () => reset('password', 'password_confirmation', 'code'),
         });
     };
 
@@ -56,10 +96,65 @@ export default function ResetPassword({
                                 </p>
                             </div>
 
+                            {phoneChallenge && (
+                                <p className="mt-4 text-sm leading-6 text-muted-foreground">
+                                    Enter the verification code sent to{' '}
+                                    {phoneChallenge.masked}.
+                                </p>
+                            )}
+
+                            {status && (
+                                <p className="mt-4 text-sm font-medium text-primary">
+                                    {status}
+                                </p>
+                            )}
+
                             <form
                                 onSubmit={submit}
                                 className="mt-8 flex flex-col gap-5"
                             >
+                                {phoneChallenge && (
+                                    <div className="flex flex-col gap-2">
+                                        <InputLabel
+                                            htmlFor="code"
+                                            value="Verification code"
+                                            className="text-foreground"
+                                        />
+                                        <TextInput
+                                            id="code"
+                                            name="code"
+                                            inputMode="numeric"
+                                            autoComplete="one-time-code"
+                                            value={data.code}
+                                            className="block h-10 w-full border-border bg-background px-3 text-foreground"
+                                            onChange={(e) =>
+                                                setData('code', e.target.value)
+                                            }
+                                        />
+                                        <InputError
+                                            message={errors.code || codeError}
+                                            className="text-destructive"
+                                        />
+                                        <button
+                                            type="button"
+                                            className="self-start text-sm font-medium text-foreground underline-offset-4 hover:underline disabled:text-muted-foreground"
+                                            disabled={
+                                                wait > 0 || resend.processing
+                                            }
+                                            onClick={() =>
+                                                resend.post(
+                                                    route('password.code'),
+                                                    { preserveScroll: true },
+                                                )
+                                            }
+                                        >
+                                            {wait > 0
+                                                ? `Resend code in ${wait}s`
+                                                : 'Resend code'}
+                                        </button>
+                                    </div>
+                                )}
+
                                 <div className="flex flex-col gap-2">
                                     <InputLabel
                                         htmlFor="password"
@@ -75,7 +170,7 @@ export default function ResetPassword({
                                             value={data.password}
                                             className="block h-10 w-full border-border bg-background px-3 pe-10 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
                                             autoComplete="new-password"
-                                            isFocused={true}
+                                            isFocused={!phoneChallenge}
                                             onChange={(e) =>
                                                 setData('password', e.target.value)
                                             }
@@ -104,6 +199,51 @@ export default function ResetPassword({
                                         message={errors.password}
                                         className="text-destructive"
                                     />
+                                </div>
+
+                                <div
+                                    role="status"
+                                    aria-live="polite"
+                                    className={`rounded-xl border px-3 py-2.5 shadow-sm ${
+                                        done === rules.length
+                                            ? 'border-emerald-600/40 bg-emerald-600/10'
+                                            : 'border-border bg-card'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-3">
+                                        <p className="text-xs font-semibold text-foreground">
+                                            Password rules
+                                        </p>
+                                        <p className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                                            {done} of {rules.length}
+                                        </p>
+                                    </div>
+                                    <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
+                                        {rules.map((rule) => (
+                                            <li
+                                                key={rule.label}
+                                                className={`flex items-center gap-1.5 text-xs ${
+                                                    rule.ok
+                                                        ? 'text-emerald-700 dark:text-emerald-300'
+                                                        : 'text-muted-foreground'
+                                                }`}
+                                            >
+                                                <span
+                                                    className={`flex size-4 shrink-0 items-center justify-center rounded-full border ${
+                                                        rule.ok
+                                                            ? 'border-emerald-600 bg-emerald-600/15 text-emerald-600 dark:text-emerald-400'
+                                                            : 'border-border bg-background text-transparent'
+                                                    }`}
+                                                >
+                                                    <Check
+                                                        className="size-3"
+                                                        strokeWidth={3}
+                                                    />
+                                                </span>
+                                                {rule.label}
+                                            </li>
+                                        ))}
+                                    </ul>
                                 </div>
 
                                 <div className="flex flex-col gap-2">

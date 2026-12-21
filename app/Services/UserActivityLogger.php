@@ -59,6 +59,30 @@ class UserActivityLogger
     }
 
     /**
+     * @param  array<string, mixed>  $metadata
+     */
+    public function logAnonymous(
+        ?User $user,
+        string $eventType,
+        string $action,
+        ?string $description = null,
+        ?Request $request = null,
+        array $metadata = [],
+        ?string $pageName = null,
+    ): ?UserActivity {
+        return $this->write(
+            $user,
+            $eventType,
+            $action,
+            $description,
+            $request ?? request(),
+            null,
+            $metadata,
+            $pageName,
+        );
+    }
+
+    /**
      * @param  list<string>  $recipients
      * @param  array<string, mixed>  $metadata
      */

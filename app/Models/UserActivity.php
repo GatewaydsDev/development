@@ -29,6 +29,8 @@ class UserActivity extends Model
 
     public const TYPE_SMS = 'sms';
 
+    public const TYPE_PASSWORD_RESET = 'password_reset';
+
     /**
      * The retention job sets this while it copies old rows into the archive.
      */

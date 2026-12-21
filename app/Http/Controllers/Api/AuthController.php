@@ -13,18 +13,21 @@ use App\Services\UserActivityLogger;
 use App\Support\LoginAudit;
 use App\Support\LoginDevice;
 use App\Support\LoginLockout;
-use App\Support\PasswordResetLink;
+use App\Support\PasswordResetAudit;
+use App\Support\PasswordResetCompletion;
+use App\Support\PasswordResetGuard;
+use App\Support\PasswordResetPhone;
+use App\Support\PasswordResetRules;
+use App\Support\PasswordResetTokens;
 use App\Support\PhoneNumber;
 use App\Support\RegistrationAccess;
 use App\Support\UserPrivileges;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Events\Login;
-use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -295,67 +298,97 @@ class AuthController extends Controller
         ]);
     }
 
-    public function forgotPassword(Request $request): JsonResponse
+    public function forgotPassword(Request $request, PasswordResetGuard $guard, PasswordResetAudit $audit): JsonResponse
     {
         $request->merge([
             'email' => strtolower(trim((string) $request->input('email'))),
         ]);
 
         $validated = $request->validate([
-            'email' => [
-                'required',
-                'string',
-                'lowercase',
-                'email',
-                'max:255',
-                Rule::exists(User::class, 'email'),
-            ],
-            'phone' => ['nullable', 'string', 'max:40'],
-        ], [
-            'email.exists' => 'We could not find an account with that email address.',
+            'email' => ['required', 'string', 'lowercase', 'email', 'max:255'],
         ]);
 
-        $user = User::query()->whereRaw('LOWER(email) = ?', [$validated['email']])->firstOrFail();
-        $result = app(PasswordResetLink::class)->send($user, $validated['phone'] ?? null);
+        $email = $validated['email'];
+        $generic = response()->json([
+            'message' => PasswordResetGuard::GENERIC_STATUS,
+        ]);
 
-        if ($result === PasswordResetLink::PHONE_REQUIRED) {
+        if ($guard->tooManyRequests($email, $request->ip())) {
+            $guard->dummyWork();
+            $audit->record(null, $request, 'requested password reset', 'rate limited', ['email' => $email]);
+
+            return $generic;
+        }
+
+        $guard->hitRequest($email, $request->ip());
+        $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if (! $user instanceof User) {
+            $guard->dummyWork();
+            $guard->dispatchSend(null);
+            $audit->record(null, $request, 'requested password reset', 'accepted', ['email' => $email]);
+
+            return $generic;
+        }
+
+        $audit->record($user, $request, 'requested password reset', 'accepted', ['email' => $email]);
+        $guard->dispatchSend((int) $user->id);
+
+        return $generic;
+    }
+
+    public function resetPassword(
+        Request $request,
+        PasswordResetTokens $tokens,
+        PasswordResetPhone $phone,
+        PasswordResetGuard $guard,
+        PasswordResetAudit $audit,
+        PasswordResetCompletion $completion,
+    ): JsonResponse {
+        $email = strtolower(trim((string) $request->input('email')));
+        $token = (string) $request->input('token');
+
+        if ($guard->tooManyTokenAttempts($request->ip())) {
             throw ValidationException::withMessages([
-                'phone' => 'Enter the phone number saved on this account.',
+                'email' => ['This password reset link is invalid or has expired.'],
             ]);
         }
 
-        return response()->json([
-            'message' => 'The password reset email has been sent. Please check your inbox and spam folder. The link expires in 10 minutes.',
-        ]);
-    }
+        $guard->hitTokenAttempt($request->ip());
+        $user = $tokens->userFor($email, $token);
 
-    public function resetPassword(Request $request): JsonResponse
-    {
+        if (! $user instanceof User) {
+            $audit->record(null, $request, 'submitted password reset', 'rejected', ['email' => $email]);
+
+            throw ValidationException::withMessages([
+                'email' => ['This password reset link is invalid or has expired.'],
+            ]);
+        }
+
+        if ($phone->required($user) && ! filled($request->input('code'))) {
+            $phone->begin($user, $token, $request);
+            $audit->record($user, $request, 'sent password reset code', 'sent', ['email' => $user->email]);
+
+            throw ValidationException::withMessages([
+                'code' => 'Enter the verification code sent to your phone.',
+            ]);
+        }
+
+        try {
+            $phone->verify($user, $token, (string) $request->input('code'), $request);
+        } catch (ValidationException $exception) {
+            $audit->record($user, $request, 'verified password reset code', 'failed', ['email' => $user->email]);
+
+            throw $exception;
+        }
+
         $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'email'],
-            'password' => ['required', 'confirmed', Rules\Password::defaults()],
+            'password' => PasswordResetRules::for($user),
         ]);
 
-        $status = Password::reset(
-            $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user) use ($request): void {
-                $user->forceFill([
-                    'password' => Hash::make($request->password),
-                    'remember_token' => Str::random(60),
-                ])->save();
-
-                $user->tokens()->delete();
-
-                event(new PasswordReset($user));
-            }
-        );
-
-        if ($status !== Password::PASSWORD_RESET) {
-            throw ValidationException::withMessages([
-                'email' => [trans($status)],
-            ]);
-        }
+        $completion->finish($user, (string) $request->input('password'), $request);
 
         return response()->json([
             'message' => 'Your password has been reset. Sign in with the new password.',

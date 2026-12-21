@@ -8,10 +8,11 @@ use App\Models\UserActivity;
 use App\Models\UserLevel;
 use App\Models\UserProfileOverview;
 use App\Notifications\ResetPasswordNotification;
+use App\Support\PasswordResetGuard;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
 
 test('the user access api payload includes individual and effective permissions', function () {
@@ -397,12 +398,23 @@ test('mobile users can request a password reset email', function () {
     $this->postJson('/api/auth/forgot-password', [
         'email' => $user->email,
     ])->assertOk()
-        ->assertJsonPath('message', 'The password reset email has been sent. Please check your inbox and spam folder. The link expires in 10 minutes.');
+        ->assertJsonPath('message', PasswordResetGuard::GENERIC_STATUS);
 
     Notification::assertSentTo($user, ResetPasswordNotification::class);
 });
 
-test('mobile password reset asks for a saved phone number first', function () {
+test('mobile password reset uses the same response when the email is unknown', function () {
+    Notification::fake();
+
+    $this->postJson('/api/auth/forgot-password', [
+        'email' => 'missing@example.com',
+    ])->assertOk()
+        ->assertJsonPath('message', PasswordResetGuard::GENERIC_STATUS);
+
+    Notification::assertNothingSent();
+});
+
+test('mobile password reset emails the link even when a phone is on file', function () {
     Notification::fake();
     $user = User::factory()->create();
     $user->phones()->create([
@@ -413,23 +425,30 @@ test('mobile password reset asks for a saved phone number first', function () {
 
     $this->postJson('/api/auth/forgot-password', [
         'email' => $user->email,
-    ])->assertStatus(422)
-        ->assertJsonValidationErrors('phone');
-
-    Notification::assertNothingSent();
-
-    $this->postJson('/api/auth/forgot-password', [
-        'email' => $user->email,
-        'phone' => '(201) 555-0100',
-    ])->assertOk();
+    ])->assertOk()
+        ->assertJsonPath('message', PasswordResetGuard::GENERIC_STATUS);
 
     Notification::assertSentTo($user, ResetPasswordNotification::class);
 });
 
 test('mobile users can reset a password with the emailed token', function () {
+    Notification::fake();
+    Http::fake([
+        'https://api.pwnedpasswords.com/*' => Http::response('', 200),
+    ]);
     $user = User::factory()->create();
-    $token = Password::createToken($user);
     $user->createToken('old-phone');
+
+    $this->postJson('/api/auth/forgot-password', [
+        'email' => $user->email,
+    ])->assertOk();
+
+    $token = null;
+    Notification::assertSentTo($user, ResetPasswordNotification::class, function ($notification) use (&$token) {
+        $token = $notification->token;
+
+        return true;
+    });
 
     $this->postJson('/api/auth/reset-password', [
         'email' => $user->email,

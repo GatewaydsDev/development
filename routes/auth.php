@@ -41,12 +41,19 @@ Route::middleware(['guest', 'prevent-back-history'])->group(function () {
         ->name('password.request');
 
     Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
+        ->middleware('throttle:10,1')
         ->name('password.email');
 
     Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
+        ->middleware('throttle:20,1')
         ->name('password.reset');
 
+    Route::post('reset-password/code', [NewPasswordController::class, 'sendCode'])
+        ->middleware('throttle:6,1')
+        ->name('password.code');
+
     Route::post('reset-password', [NewPasswordController::class, 'store'])
+        ->middleware('throttle:10,1')
         ->name('password.store');
 });
 

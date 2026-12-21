@@ -1,38 +1,52 @@
+import FieldAlert from '@/Components/FieldAlert';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
+import TurnstileWidget from '@/Components/TurnstileWidget';
 import { Button } from '@/Components/ui/button';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { CheckCircleIcon, XCircleIcon } from 'lucide-react';
+import { CheckCircleIcon } from 'lucide-react';
 import { FormEventHandler, useEffect, useState } from 'react';
 
-type ToastState = {
-    type: 'success' | 'error';
-    message: string;
-};
+const GENERIC_STATUS =
+    'If an account matches that email address, we have sent further password reset instructions.';
 
 export default function ForgotPassword({
     status,
-    phoneRequired = false,
-    email = '',
+    turnstileSiteKey,
+    robotChallenge,
 }: {
     status?: string;
-    phoneRequired?: boolean;
-    email?: string;
+    turnstileSiteKey?: string | null;
+    robotChallenge?: { question: string; token: string } | null;
 }) {
-    const [toast, setToast] = useState<ToastState | null>(null);
-    const { data, setData, post, processing, errors } = useForm({
-        email: email ?? '',
-        phone: '',
+    const [toast, setToast] = useState<string | null>(null);
+    const [captchaReset, setCaptchaReset] = useState(0);
+    const form = useForm({
+        email: '',
+        website: '',
+        'cf-turnstile-response': '',
+        challenge_token: robotChallenge?.token ?? '',
+        challenge_answer: '',
     });
+    const captchaMissing =
+        (Boolean(turnstileSiteKey) && !form.data['cf-turnstile-response']) ||
+        (Boolean(robotChallenge) && !form.data.challenge_answer);
+
+    useEffect(() => {
+        if (robotChallenge) {
+            form.setData((data) => ({
+                ...data,
+                challenge_token: robotChallenge.token,
+                challenge_answer: '',
+            }));
+        }
+    }, [robotChallenge?.token]);
 
     useEffect(() => {
         if (status) {
-            setToast({
-                type: 'success',
-                message: status,
-            });
+            setToast(status);
         }
     }, [status]);
 
@@ -49,27 +63,14 @@ export default function ForgotPassword({
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
 
-        post(route('password.email'), {
+        form.post(route('password.email'), {
             onSuccess: (page) => {
                 const nextStatus = page.props.status;
+                setCaptchaReset((current) => current + 1);
 
-                if (typeof nextStatus !== 'string' || nextStatus === '') {
-                    return;
+                if (typeof nextStatus === 'string' && nextStatus !== '') {
+                    setToast(nextStatus);
                 }
-
-                setToast({
-                    type: 'success',
-                    message: nextStatus,
-                });
-            },
-            onError: (formErrors) => {
-                setToast({
-                    type: 'error',
-                    message:
-                        formErrors.phone ||
-                        formErrors.email ||
-                        'There was an error sending the email. Please try again in a moment.',
-                });
             },
         });
     };
@@ -93,9 +94,9 @@ export default function ForgotPassword({
                                     Reset your password
                                 </h1>
                                 <p className="text-sm leading-6 text-muted-foreground">
-                                    {phoneRequired
-                                        ? 'This account has a phone number. Enter it, then we will email a reset link that expires in 10 minutes.'
-                                        : 'Enter your email address. If the account has a phone number, we will ask for it before emailing a reset link that expires in 10 minutes.'}
+                                    Enter your email address. If an account
+                                    matches, we will send further password reset
+                                    instructions.
                                 </p>
                             </div>
 
@@ -103,8 +104,8 @@ export default function ForgotPassword({
                                 <div className="mt-6 rounded-lg border border-primary/20 bg-primary/10 px-3 py-2 text-sm font-medium text-primary">
                                     {status}
                                     <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                                        If you do not see it soon, check your
-                                        spam folder.
+                                        If you do not see a message soon, check
+                                        your spam folder.
                                     </span>
                                 </div>
                             )}
@@ -124,59 +125,110 @@ export default function ForgotPassword({
                                         id="email"
                                         type="email"
                                         name="email"
-                                        value={data.email}
+                                        value={form.data.email}
                                         className="block h-10 w-full border-border bg-background px-3 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
                                         autoComplete="username"
-                                        isFocused={!phoneRequired}
+                                        isFocused={true}
                                         onChange={(e) =>
-                                            setData('email', e.target.value)
+                                            form.setData('email', e.target.value)
                                         }
                                     />
 
                                     <InputError
-                                        message={errors.email}
+                                        message={form.errors.email}
                                         className="text-destructive"
                                     />
                                 </div>
 
-                                {phoneRequired ? (
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="phone"
-                                            value="Phone number"
-                                            className="text-foreground"
-                                        />
+                                <div
+                                    className="absolute -left-[9999px] h-0 w-0 overflow-hidden"
+                                    aria-hidden="true"
+                                >
+                                    <label htmlFor="website">
+                                        Leave this field empty
+                                    </label>
+                                    <input
+                                        id="website"
+                                        type="text"
+                                        tabIndex={-1}
+                                        autoComplete="off"
+                                        value={form.data.website}
+                                        onChange={(event) =>
+                                            form.setData(
+                                                'website',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+                                </div>
 
-                                        <TextInput
-                                            id="phone"
-                                            type="tel"
-                                            name="phone"
-                                            value={data.phone}
-                                            className="block h-10 w-full border-border bg-background px-3 text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
-                                            autoComplete="tel"
-                                            isFocused={true}
-                                            placeholder="(201) 555-0100"
-                                            onChange={(e) =>
-                                                setData('phone', e.target.value)
+                                {turnstileSiteKey && (
+                                    <div className="flex flex-col gap-2">
+                                        <TurnstileWidget
+                                            siteKey={turnstileSiteKey}
+                                            resetKey={captchaReset}
+                                            onToken={(token) =>
+                                                form.setData(
+                                                    'cf-turnstile-response',
+                                                    token,
+                                                )
                                             }
                                         />
-
-                                        <InputError
-                                            message={errors.phone}
-                                            className="text-destructive"
+                                        <FieldAlert
+                                            title="Robot check"
+                                            message={
+                                                (
+                                                    form.errors as Record<
+                                                        string,
+                                                        string
+                                                    >
+                                                ).captcha
+                                            }
                                         />
                                     </div>
-                                ) : null}
+                                )}
+
+                                {robotChallenge && (
+                                    <div className="flex flex-col gap-2">
+                                        <InputLabel
+                                            htmlFor="challenge_answer"
+                                            value={`Robot check: ${robotChallenge.question}`}
+                                            className="text-foreground"
+                                        />
+                                        <TextInput
+                                            id="challenge_answer"
+                                            className="block h-10 w-full border-border bg-background px-3 text-foreground"
+                                            inputMode="numeric"
+                                            autoComplete="off"
+                                            value={form.data.challenge_answer}
+                                            onChange={(event) =>
+                                                form.setData(
+                                                    'challenge_answer',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                        <FieldAlert
+                                            title="Robot check"
+                                            message={
+                                                (
+                                                    form.errors as Record<
+                                                        string,
+                                                        string
+                                                    >
+                                                ).captcha
+                                            }
+                                        />
+                                    </div>
+                                )}
 
                                 <Button
                                     type="submit"
                                     size="lg"
                                     className="w-full"
-                                    disabled={processing}
+                                    disabled={form.processing || captchaMissing}
                                 >
-                                    {phoneRequired
-                                        ? 'Send reset link'
-                                        : 'Continue'}
+                                    Continue
                                 </Button>
                             </form>
 
@@ -213,19 +265,11 @@ export default function ForgotPassword({
             {toast && (
                 <div className="fixed bottom-6 right-4 z-50 max-w-sm rounded-xl border border-border bg-background p-4 text-sm text-foreground shadow-xl">
                     <div className="flex gap-3">
-                        {toast.type === 'success' ? (
-                            <CheckCircleIcon className="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-300" />
-                        ) : (
-                            <XCircleIcon className="mt-0.5 size-5 shrink-0 text-destructive" />
-                        )}
+                        <CheckCircleIcon className="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-300" />
                         <div>
-                            <p className="font-medium">
-                                {toast.type === 'success'
-                                    ? 'Email sent'
-                                    : 'Email not sent'}
-                            </p>
+                            <p className="font-medium">Request received</p>
                             <p className="mt-1 text-muted-foreground">
-                                {toast.message}
+                                {toast || GENERIC_STATUS}
                             </p>
                         </div>
                     </div>
