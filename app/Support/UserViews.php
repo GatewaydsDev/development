@@ -234,6 +234,7 @@ class UserViews
                 'emails' => array_map(fn (array $email): array => [
                     'email' => $email['email'] ?? '',
                     'is_primary' => (bool) ($email['is_primary'] ?? false),
+                    'is_two_factor' => (bool) ($email['is_two_factor'] ?? false),
                 ], self::json($row->contact_emails)),
                 'phones' => array_map(fn (array $phone): array => [
                     'country' => $phone['country'] ?: 'US',

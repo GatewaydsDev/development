@@ -30,6 +30,7 @@ import {
     FolderKanbanIcon,
     LayoutGridIcon,
     MailIcon,
+    PlugIcon,
     SettingsIcon,
     SparklesIcon,
     CalendarDaysIcon,
@@ -274,6 +275,7 @@ export default function DashboardSidebar({
     const canViewDashboard = Boolean(can.viewDashboard);
     const isClientOnly = canViewClientPortal && !canViewDashboard;
     const canViewUsers = Boolean(can.viewUsers);
+    const canManageMicrosoft365 = Boolean(can.manageMicrosoft365);
     const canManageAccess = Boolean(can.manageAccess);
     const canManageUserLevels = Boolean(can.manageUserLevels);
     const canViewUserActivity = Boolean(can.viewUserActivity);
@@ -751,6 +753,16 @@ export default function DashboardSidebar({
                           },
                       ]
                     : []),
+                ...(canManageMicrosoft365
+                    ? [
+                          {
+                              title: 'Microsoft 365 accounts',
+                              href: route('admin.microsoft-accounts.index'),
+                              icon: PlugIcon,
+                              active: isRouteActive('admin.microsoft-accounts.*'),
+                          },
+                      ]
+                    : []),
                 ...(Boolean(can.manageUserDefaults)
                     ? [
                           {
@@ -794,6 +806,22 @@ export default function DashboardSidebar({
             ],
         },
         {
+            label: 'Expenses',
+            icon: ReceiptIcon,
+            items: [
+                ...(canManageExpenses
+                    ? [
+                          {
+                              title: 'Expenses',
+                              href: route('admin.expenses.index'),
+                              icon: ReceiptIcon,
+                              active: isRouteActive('admin.expenses.*'),
+                          },
+                      ]
+                    : []),
+            ],
+        },
+        {
             label: 'Administration',
             icon: SettingsIcon,
             items: [
@@ -804,16 +832,6 @@ export default function DashboardSidebar({
                               href: route('admin.database.edit'),
                               icon: DatabaseIcon,
                               active: isRouteActive('admin.database.*'),
-                          },
-                      ]
-                    : []),
-                ...(canManageExpenses
-                    ? [
-                          {
-                              title: 'Expenses',
-                              href: route('admin.expenses.index'),
-                              icon: ReceiptIcon,
-                              active: isRouteActive('admin.expenses.*'),
                           },
                       ]
                     : []),

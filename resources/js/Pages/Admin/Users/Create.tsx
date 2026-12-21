@@ -33,6 +33,7 @@ type CreateProps = {
     canManageClientUsers?: boolean;
     canManageIndividualPermissions?: boolean;
     canAssignMailbox?: boolean;
+    microsoftUsernames?: string[];
     superAdminLevelNames?: string[];
     positions?: CreatableOption[];
     userDefaults?: UserDefaultsData | null;
@@ -62,6 +63,7 @@ export default function Create({
     canManageClientUsers = false,
     canManageIndividualPermissions = false,
     canAssignMailbox = false,
+    microsoftUsernames = [],
     superAdminLevelNames,
     positions = [],
     userDefaults = null,
@@ -96,6 +98,7 @@ export default function Create({
                         canManageClientUsers={canManageClientUsers}
                         canManageIndividualPermissions={canManageIndividualPermissions}
                         canAssignMailbox={canAssignMailbox}
+                        microsoftUsernames={microsoftUsernames}
                         superAdminLevelNames={superAdminLevelNames}
                         positions={positions}
                         timezones={timezones}

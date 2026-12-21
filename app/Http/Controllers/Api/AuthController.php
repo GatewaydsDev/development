@@ -491,13 +491,29 @@ class AuthController extends Controller
                 'count' => $user->webAuthnCredentials()->count(),
             ],
             'email_verified_at' => $user->email_verified_at,
-            'two_factor' => app(TwoFactorAuthentication::class)->ready() ? [
-                'enabled' => (bool) $user->two_factor_enabled,
-                'channel' => $user->two_factor_channel,
-                'phone_verified' => $user->phone_verified_at !== null,
-                'phone_masked' => $user->phone_verified_at ? PhoneNumber::mask($user->two_factor_phone) : null,
-                'email_masked' => filter_var($user->email, FILTER_VALIDATE_EMAIL) ? PhoneNumber::maskEmail($user->email) : null,
-            ] : null,
+            'two_factor' => $this->twoFactorPayload($user),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function twoFactorPayload(User $user): ?array
+    {
+        $twoFactor = app(TwoFactorAuthentication::class);
+
+        if (! $twoFactor->ready()) {
+            return null;
+        }
+
+        $twoFactorEmail = $twoFactor->emailAddress($user);
+
+        return [
+            'enabled' => (bool) $user->two_factor_enabled,
+            'channel' => $user->two_factor_channel,
+            'phone_verified' => $user->phone_verified_at !== null,
+            'phone_masked' => $user->phone_verified_at ? PhoneNumber::mask($user->two_factor_phone) : null,
+            'email_masked' => filter_var($twoFactorEmail, FILTER_VALIDATE_EMAIL) ? PhoneNumber::maskEmail($twoFactorEmail) : null,
         ];
     }
 

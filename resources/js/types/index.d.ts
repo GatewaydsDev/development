@@ -107,6 +107,7 @@ export type PageProps<
             manageDocumentColors: boolean;
             viewMailbox?: boolean;
             manageUserDefaults?: boolean;
+            manageMicrosoft365?: boolean;
             useInternalChat?: boolean;
             viewCompany: boolean;
             createCompany?: boolean;

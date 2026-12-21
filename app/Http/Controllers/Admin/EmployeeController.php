@@ -17,6 +17,7 @@ use App\Models\Project;
 use App\Models\Skill;
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Support\DirectoryClientCompany;
 use App\Support\EmployeeAccess;
 use App\Support\EmployeeAccount;
 use App\Support\EmployeeListVersion;
@@ -645,6 +646,7 @@ class EmployeeController extends Controller
             'shiftTypeOptions' => $this->shiftTypeOptions(),
             'payBasisOptions' => $this->payBasisOptions(),
             'userLevels' => $this->assignableUserLevels(),
+            'clientLevels' => DirectoryClientCompany::clientLevels(),
             'accessPermissions' => UserLevelAccess::catalog(),
             'canCreateUserLevel' => (bool) auth()->user()?->hasPermission('manage-access'),
             'companies' => ContactCompany::query()

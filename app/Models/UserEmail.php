@@ -14,12 +14,14 @@ class UserEmail extends Model
         'user_id',
         'email',
         'is_primary',
+        'is_two_factor',
     ];
 
     protected function casts(): array
     {
         return [
             'is_primary' => 'boolean',
+            'is_two_factor' => 'boolean',
         ];
     }
 

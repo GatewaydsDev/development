@@ -284,3 +284,35 @@ test('the phone api returns a challenge instead of a token', function () {
         'device_name' => 'phone',
     ])->assertOk()->assertJsonStructure(['token', 'user']);
 });
+
+test('the sign-in code goes to the selected contact email', function () {
+    Mail::fake();
+    $user = User::factory()->create([
+        'email' => 'username.login@example.com',
+        'two_factor_enabled' => true,
+        'two_factor_channel' => 'email',
+    ]);
+    $user->emails()->create([
+        'email' => 'codes@example.com',
+        'is_primary' => true,
+        'is_two_factor' => true,
+    ]);
+
+    $this->post('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertRedirect(route('two-factor.login'));
+
+    $this->get(route('two-factor.login'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Auth/TwoFactor')
+            ->where('channel', 'email')
+            ->where('masked', PhoneNumber::maskEmail('codes@example.com')));
+
+    Mail::assertSent(TwoFactorCodeMail::class, fn (TwoFactorCodeMail $mail): bool => $mail->hasTo('codes@example.com'));
+    Mail::assertNotSent(TwoFactorCodeMail::class, fn (TwoFactorCodeMail $mail): bool => $mail->hasTo($user->email));
+
+    $this->post('/two-factor', ['code' => mailedCode()]);
+    $this->assertAuthenticatedAs($user);
+});

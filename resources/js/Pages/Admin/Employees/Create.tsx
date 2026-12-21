@@ -17,6 +17,7 @@ type CreateProps = {
     rateTypeOptions: EmployeeRateTypeOptions;
     statusOptions: EmployeeStatusOptions;
     userLevels?: UserLevelOption[];
+    clientLevels?: UserLevelOption[];
     accessPermissions?: AccessPermission[];
     canCreateUserLevel?: boolean;
     companies?: { id: number; name: string; company_type?: string | null; is_client?: boolean }[];
@@ -31,6 +32,7 @@ export default function Create({
     rateTypeOptions,
     statusOptions,
     userLevels = [],
+    clientLevels = [],
     accessPermissions = [],
     canCreateUserLevel = false,
     companies = [],
@@ -77,6 +79,7 @@ export default function Create({
                         rateTypeOptions={rateTypeOptions}
                         statusOptions={statusOptions}
                         userLevels={userLevels}
+                        clientLevels={clientLevels}
                         accessPermissions={accessPermissions}
                         canCreateUserLevel={canCreateUserLevel}
                         companies={companies}

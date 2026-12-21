@@ -1,9 +1,11 @@
 <?php
 
+use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Employee;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Support\EmployeeAccess;
+use App\Support\UserLevelCatalog;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -352,4 +354,45 @@ test('employee email availability is reported when the field is checked', functi
         ]))
         ->assertOk()
         ->assertJsonPath('available', true);
+});
+
+test('a new employee who belongs to a client company can sign in as Client Viewer', function () {
+    UserLevelCatalog::seed();
+    $admin = accountSuperAdmin();
+    $viewer = UserLevel::query()->where('name', UserLevel::CLIENT_VIEWER)->firstOrFail();
+    $company = ContactCompany::query()->create([
+        'name' => 'Harbor Client Co',
+        'company_type' => 'client',
+        'is_client' => true,
+        'client_portal_enabled' => true,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.employees.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Employees/Create')
+            ->has('clientLevels')
+            ->where('clientLevels', fn ($levels) => collect($levels)->contains(fn ($level) => ($level['name'] ?? null) === UserLevel::CLIENT_VIEWER)));
+
+    $this->actingAs($admin)
+        ->post(route('admin.employees.store'), [
+            'first_name' => 'Casey',
+            'last_name' => 'Viewer',
+            'email' => 'casey.viewer@example.com',
+            'employment_status' => Employee::STATUS_ACTIVE,
+            'contact_company_id' => $company->id,
+            'account_level_id' => $viewer->id,
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('admin.employees.index'));
+
+    $employee = Employee::query()->where('email', 'casey.viewer@example.com')->firstOrFail();
+
+    expect($employee->contact_company_id)->toBe($company->id)
+        ->and($employee->user?->level_id)->toBe($viewer->id)
+        ->and($employee->user?->contact_company_id)->toBe($company->id);
 });

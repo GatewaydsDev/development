@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Employee;
 use App\Models\User;
 use App\Models\UserLevel;
@@ -25,13 +26,14 @@ class EmployeeAccount
             ]);
         }
 
-        if ($level->isClientLevel() || $level->resolvedScope() === UserLevel::SCOPE_CLIENT) {
-            throw ValidationException::withMessages([
-                'account_level_id' => 'Employee access can use an internal level only.',
-            ]);
+        $clientLevel = $level->isClientLevel() || $level->resolvedScope() === UserLevel::SCOPE_CLIENT;
+
+        if ($clientLevel) {
+            self::assertClientCompanyLevel($employee, $level);
+        } else {
+            UserMemberships::assertStaffLevel($level);
         }
 
-        UserMemberships::assertStaffLevel($level);
         $email = strtolower(trim((string) $employee->email));
         $emailChanged = $originalEmail === null
             || strtolower(trim($originalEmail)) !== $email;
@@ -79,6 +81,10 @@ class EmployeeAccount
                 : str($level->name)->lower()->replace(' ', '_')->toString(),
         ];
 
+        if ($clientLevel && $employee->contact_company_id) {
+            $attributes['contact_company_id'] = $employee->contact_company_id;
+        }
+
         if ($password !== null && $password !== '') {
             $attributes['password'] = $password;
         }
@@ -86,20 +92,24 @@ class EmployeeAccount
         if ($existing) {
             $existing->update($attributes);
             UserEmployeeLink::sync($existing, $employee);
+            $user = $existing->fresh();
+        } else {
+            if ($password === null || $password === '') {
+                throw ValidationException::withMessages([
+                    'account_password' => 'Enter a password for the app login.',
+                ]);
+            }
 
-            return $existing->fresh();
+            $user = User::query()->create($attributes);
+            UserEmployeeLink::sync($user, $employee);
+            $user = $user->fresh();
         }
 
-        if ($password === null || $password === '') {
-            throw ValidationException::withMessages([
-                'account_password' => 'Enter a password for the app login.',
-            ]);
+        if ($clientLevel && $user) {
+            self::placeOnClientCompany($employee, $user);
         }
 
-        $user = User::query()->create($attributes);
-        UserEmployeeLink::sync($user, $employee);
-
-        return $user->fresh();
+        return $user?->fresh();
     }
 
     public static function levelFor(string $role): UserLevel
@@ -116,5 +126,54 @@ class EmployeeAccount
         }
 
         return $level;
+    }
+
+    private static function assertClientCompanyLevel(Employee $employee, UserLevel $level): void
+    {
+        if ($level->name === UserLevel::CLIENT || ! $level->isClientLevel()) {
+            throw ValidationException::withMessages([
+                'account_level_id' => 'Company employees can use Client Admin, Client Coordinator, or Client Viewer only.',
+            ]);
+        }
+
+        $company = $employee->contact_company_id
+            ? ContactCompany::query()->find($employee->contact_company_id)
+            : null;
+
+        if (! $company || ! UserScopeGuard::contactCompanyIsClient($company)) {
+            throw ValidationException::withMessages([
+                'contact_company_id' => 'Choose a client company before using Client Viewer.',
+                'account_level_id' => 'Client Viewer needs a client company on this employee.',
+            ]);
+        }
+
+        $client = DirectoryClientCompany::sync($company);
+
+        if (! $client || ! $client->portalEnabled()) {
+            throw ValidationException::withMessages([
+                'contact_company_id' => 'Turn on client portal access for this company before adding a Client Viewer login.',
+            ]);
+        }
+    }
+
+    private static function placeOnClientCompany(Employee $employee, User $user): void
+    {
+        $company = $employee->contact_company_id
+            ? ContactCompany::query()->find($employee->contact_company_id)
+            : null;
+
+        if (! $company) {
+            return;
+        }
+
+        $client = DirectoryClientCompany::sync($company);
+
+        if (! $client) {
+            return;
+        }
+
+        $user->forceFill(['contact_company_id' => $company->id])->save();
+        ClientCompanyTeam::place($client, $user->fresh() ?? $user, false, auth()->user(), ['all_projects' => true]);
+        UserMemberships::ensureDefault($user->fresh() ?? $user);
     }
 }

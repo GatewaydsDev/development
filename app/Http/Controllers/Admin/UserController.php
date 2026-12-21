@@ -9,6 +9,7 @@ use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Employee;
 use App\Models\Language;
 use App\Models\LoginBlockLog;
+use App\Models\MicrosoftAccount;
 use App\Models\Profession;
 use App\Models\RegistrationRequest;
 use App\Models\User;
@@ -20,6 +21,9 @@ use App\Support\ClientCompanyTeam;
 use App\Support\ClientPortalAccess;
 use App\Support\DirectoryClientCompany;
 use App\Support\LoginLockout;
+use App\Support\MicrosoftAccountCatalog;
+use App\Support\MicrosoftAccountLookup;
+use App\Support\MicrosoftConnectionTest;
 use App\Support\PermissionRealtime;
 use App\Support\RegistrationApproval;
 use App\Support\SessionControl;
@@ -239,6 +243,7 @@ class UserController extends Controller
             'canManageClientUsers' => (bool) $request->user()?->canManageClientUsers(),
             'canManageIndividualPermissions' => (bool) $request->user()?->canManageClientUsers(),
             'canAssignMailbox' => (bool) $request->user()?->managesMicrosoft365(),
+            'microsoftUsernames' => $this->microsoftUsernames($request),
             'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
             'positions' => $this->positions(),
             'timezones' => UserTimezones::choices(),
@@ -249,6 +254,16 @@ class UserController extends Controller
             'employees' => $this->employeeChoices(),
             'additionalLevelIds' => [],
         ]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function microsoftUsernames(Request $request): array
+    {
+        return $request->user()?->managesMicrosoft365()
+            ? MicrosoftAccountLookup::usernames()
+            : [];
     }
 
     /**
@@ -790,6 +805,62 @@ class UserController extends Controller
         ]);
     }
 
+    public function microsoftCredentials(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->managesMicrosoft365(), 403);
+
+        $validated = $request->validate([
+            'username' => ['required', 'string', 'email', 'max:255'],
+        ]);
+
+        $credentials = MicrosoftAccountLookup::credentials($validated['username']);
+
+        if ($credentials === null) {
+            return response()->json([
+                'found' => false,
+            ]);
+        }
+
+        return response()->json([
+            'found' => true,
+            ...$credentials,
+        ]);
+    }
+
+    public function testMicrosoftConnection(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->managesMicrosoft365(), 403);
+
+        $validated = $request->validate([
+            'username' => ['nullable', 'string', 'email', 'max:255'],
+            'mailbox' => ['nullable', 'string', 'email', 'max:255'],
+            'tenant_id' => ['nullable', 'uuid'],
+            'client_id' => ['nullable', 'uuid'],
+            'client_secret' => ['nullable', 'string', 'max:255'],
+            'user_id' => ['nullable', 'integer', Rule::exists(User::class, 'id')],
+        ]);
+
+        $username = strtolower(trim((string) ($validated['username'] ?? $validated['mailbox'] ?? '')));
+        $found = $username !== '' ? MicrosoftAccountLookup::credentials($username) : null;
+        $secret = trim((string) ($validated['client_secret'] ?? ''));
+
+        if ($secret === '') {
+            $secret = MicrosoftAccountLookup::savedSecret(
+                isset($validated['user_id']) ? (int) $validated['user_id'] : null,
+                $username,
+            );
+        }
+
+        $result = MicrosoftConnectionTest::run(
+            trim((string) ($validated['tenant_id'] ?? $found['tenant_id'] ?? config('services.microsoft.tenant_id'))),
+            trim((string) ($validated['client_id'] ?? $found['client_id'] ?? config('services.microsoft.client_id'))),
+            $secret,
+            trim((string) ($validated['mailbox'] ?? $found['mailbox'] ?? $username)),
+        );
+
+        return response()->json($result, $result['ok'] ? 200 : 422);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $this->prepareMailbox($request);
@@ -852,6 +923,9 @@ class UserController extends Controller
                     $this->userProcedurePayload($request, $validated, $level, $emails, $phones, $companyId, $companyName, $avatar, Hash::make($validated['password'])),
                 );
                 $user = User::query()->findOrFail($userId);
+                if ($request->user()?->managesMicrosoft365()) {
+                    MicrosoftAccountCatalog::applyToUser($user);
+                }
             } else {
                 $user = User::create([
                     'name' => $validated['name'],
@@ -893,6 +967,7 @@ class UserController extends Controller
         if ($fromView = UserViews::editForm($user->id, request()->user())) {
             $canManageMicrosoft = (bool) request()->user()?->managesMicrosoft365();
             $company = $this->companyFields($user);
+            $user->load('emails');
 
             return Inertia::render('Admin/Users/Edit', [
                 'userDefaults' => $this->userDefaults(request()),
@@ -903,6 +978,7 @@ class UserController extends Controller
                 'canManageClientUsers' => (bool) request()->user()?->canManageClientUsers(),
                 'canManageIndividualPermissions' => $this->canOverrideUserPermissions(request()->user(), $user),
                 'canAssignMailbox' => $canManageMicrosoft,
+                'microsoftUsernames' => $this->microsoftUsernames(request()),
                 'positions' => $this->positions(),
                 'timezones' => UserTimezones::choices(),
                 'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
@@ -916,6 +992,7 @@ class UserController extends Controller
                     ...$fromView['managedUser'],
                     ...$company,
                     ...$this->clientAccessFields($user),
+                    'emails' => $this->contactEmailPayload($user),
                 ],
             ]);
         }
@@ -933,6 +1010,7 @@ class UserController extends Controller
             'canManageClientUsers' => (bool) request()->user()?->canManageClientUsers(),
             'canManageIndividualPermissions' => $this->canOverrideUserPermissions(request()->user(), $user),
             'canAssignMailbox' => $canManageMicrosoft,
+            'microsoftUsernames' => $this->microsoftUsernames(request()),
             'positions' => $this->positions(),
             'timezones' => UserTimezones::choices(),
             'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
@@ -1000,12 +1078,7 @@ class UserController extends Controller
                     ->mapWithKeys(fn (string $permission): array => [
                         $permission => $user->level?->hasMobilePermission($permission) ?? false,
                     ]),
-                'emails' => $user->emails
-                    ->map(fn (UserEmail $email): array => [
-                        'email' => $email->email,
-                        'is_primary' => $email->is_primary,
-                    ])
-                    ->values(),
+                'emails' => $this->contactEmailPayload($user),
                 'phones' => $user->phones
                     ->map(fn (UserPhone $phone): array => [
                         'country' => $phone->country ?: 'US',
@@ -1129,6 +1202,9 @@ class UserController extends Controller
                     $this->userProcedurePayload($request, $validated, $level, $emails, $phones, $companyId, $companyName, $avatar, $password, $user),
                 );
                 $user->refresh();
+                if ($request->user()?->managesMicrosoft365()) {
+                    MicrosoftAccountCatalog::applyToUser($user);
+                }
             } else {
                 $user->save();
                 UserContacts::sync($user, $emails, $phones);
@@ -1409,41 +1485,7 @@ class UserController extends Controller
             return;
         }
 
-        if (! $level->isSuperAdminLevel()) {
-            $user->forceFill([
-                'microsoft_tenant_id' => null,
-                'microsoft_client_id' => null,
-                'microsoft_client_secret' => null,
-                'microsoft_client_secret_id' => null,
-            ])->save();
-
-            return;
-        }
-
-        $posted = $request->exists('microsoft_tenant_id')
-            || $request->exists('microsoft_client_id')
-            || $request->exists('microsoft_client_secret_id')
-            || $request->exists('microsoft_client_secret')
-            || $request->boolean('remove_microsoft_client_secret');
-
-        if (! $posted) {
-            return;
-        }
-
-        $fill = [
-            'microsoft_tenant_id' => $validated['microsoft_tenant_id'] ?? null,
-            'microsoft_client_id' => $validated['microsoft_client_id'] ?? null,
-            'microsoft_client_secret_id' => $validated['microsoft_client_secret_id'] ?? null,
-        ];
-        $secret = $validated['microsoft_client_secret'] ?? null;
-
-        if (is_string($secret) && $secret !== '') {
-            $fill['microsoft_client_secret'] = $secret;
-        } elseif ($request->boolean('remove_microsoft_client_secret')) {
-            $fill['microsoft_client_secret'] = null;
-        }
-
-        $user->forceFill($fill)->save();
+        MicrosoftAccountCatalog::applyToUser($user->fresh() ?? $user);
     }
 
     private function assertActorCanAssignLevel(?User $actor, UserLevel $level): void
@@ -1649,6 +1691,21 @@ class UserController extends Controller
         $request->merge([
             'company_id' => $request->filled('company_id') ? $request->integer('company_id') : null,
         ]);
+    }
+
+    /**
+     * @return list<array{email: string, is_primary: bool, is_two_factor: bool}>
+     */
+    private function contactEmailPayload(User $user): array
+    {
+        return $user->emails
+            ->map(fn (UserEmail $email): array => [
+                'email' => $email->email,
+                'is_primary' => (bool) $email->is_primary,
+                'is_two_factor' => (bool) $email->is_two_factor,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -1872,7 +1929,7 @@ class UserController extends Controller
 
     /**
      * @param  array<string, mixed>  $validated
-     * @param  list<array{email: string, is_primary: bool}>  $emails
+     * @param  list<array{email: string, is_primary: bool, is_two_factor: bool}>  $emails
      * @param  list<array{country: string, phone: string, is_primary: bool}>  $phones
      * @return array<string, mixed>
      */
@@ -1942,22 +1999,28 @@ class UserController extends Controller
                 $payload['microsoft_mailbox'] = $validated['microsoft_mailbox'] ?? null;
             }
 
-            if (! $level->isSuperAdminLevel()) {
+            $mailbox = strtolower(trim((string) ($payload['microsoft_mailbox'] ?? $user?->microsoft_mailbox ?? '')));
+            $account = $mailbox !== ''
+                ? MicrosoftAccount::query()
+                    ->where(function ($query) use ($mailbox): void {
+                        $query->whereRaw('LOWER(username) = ?', [$mailbox])
+                            ->orWhereRaw('LOWER(COALESCE(mailbox, \'\')) = ?', [$mailbox]);
+                    })
+                    ->first()
+                : null;
+
+            if (! $level->isSuperAdminLevel() || $account === null) {
                 $payload['microsoft_tenant_id'] = null;
                 $payload['microsoft_client_id'] = null;
                 $payload['microsoft_client_secret'] = null;
                 $payload['microsoft_client_secret_id'] = null;
             } else {
-                foreach (['microsoft_tenant_id', 'microsoft_client_id', 'microsoft_client_secret_id'] as $field) {
-                    if ($request->exists($field)) {
-                        $payload[$field] = $validated[$field] ?? null;
-                    }
-                }
+                $payload['microsoft_tenant_id'] = $account->tenant_id;
+                $payload['microsoft_client_id'] = $account->client_id;
+                $payload['microsoft_client_secret_id'] = $account->client_secret_id;
 
-                if ($request->boolean('remove_microsoft_client_secret')) {
-                    $payload['microsoft_client_secret'] = null;
-                } elseif (filled($validated['microsoft_client_secret'] ?? null)) {
-                    $payload['microsoft_client_secret'] = UserProcedure::encryptSecret((string) $validated['microsoft_client_secret']);
+                if (filled($account->client_secret)) {
+                    $payload['microsoft_client_secret'] = UserProcedure::encryptSecret((string) $account->client_secret);
                 }
             }
         }

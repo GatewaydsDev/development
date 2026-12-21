@@ -43,6 +43,26 @@ it('opens standard company add and edit pages with loaded methods', function () 
             ->where('company.id', $company->id)->has('company.phone_numbers')->has('company.email_addresses'));
 });
 
+it('can deactivate a company from the status field', function () {
+    actingAs($this->admin)->post(route('contact-directory.companies.store'), [
+        ...$this->payload,
+        'name' => 'Paused Supplier Co',
+        'is_active' => false,
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $company = ContactCompany::query()->where('name', 'Paused Supplier Co')->firstOrFail();
+
+    expect($company->is_active)->toBeFalse();
+
+    actingAs($this->admin)->patch(route('contact-directory.companies.update', $company), [
+        ...$this->payload,
+        'name' => 'Paused Supplier Co',
+        'is_active' => true,
+    ])->assertSessionHasNoErrors();
+
+    expect($company->fresh()->is_active)->toBeTrue();
+});
+
 it('marks a directory company as a client', function () {
     actingAs($this->admin)->post(route('contact-directory.companies.store'), [
         ...$this->payload,

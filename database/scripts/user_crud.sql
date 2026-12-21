@@ -197,6 +197,7 @@ BEGIN
                 'id', ue.id,
                 'email', ue.email,
                 'is_primary', ue.is_primary,
+                'is_two_factor', ue.is_two_factor,
                 'created_on', user_format_timestamp(ue.created_at)
             ) ORDER BY ue.is_primary DESC, ue.id)
             FROM user_emails ue
@@ -525,8 +526,8 @@ BEGIN
                 CONTINUE;
             END IF;
 
-            INSERT INTO user_emails (user_id, email, is_primary, created_at, updated_at)
-            VALUES ("pId", v_email_value, user_json_bool(v_item -> 'is_primary'), v_now, v_now);
+            INSERT INTO user_emails (user_id, email, is_primary, is_two_factor, created_at, updated_at)
+            VALUES ("pId", v_email_value, user_json_bool(v_item -> 'is_primary'), user_json_bool(v_item -> 'is_two_factor'), v_now, v_now);
         END LOOP;
     END IF;
 

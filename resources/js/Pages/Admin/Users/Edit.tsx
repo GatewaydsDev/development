@@ -49,7 +49,7 @@ type ManagedUser = {
     status?: string;
     can_change_status?: boolean;
     level: Level | null;
-    emails?: Array<{ email: string; is_primary: boolean }>;
+    emails?: Array<{ email: string; is_primary: boolean; is_two_factor?: boolean }>;
     phones?: Array<{
         phone: string;
         country?: string;
@@ -69,6 +69,7 @@ type EditProps = {
     canManageClientUsers?: boolean;
     canManageIndividualPermissions?: boolean;
     canAssignMailbox?: boolean;
+    microsoftUsernames?: string[];
     superAdminLevelNames?: string[];
     positions?: CreatableOption[];
     userDefaults?: UserDefaultsData | null;
@@ -96,6 +97,7 @@ export default function Edit({
     canManageClientUsers = false,
     canManageIndividualPermissions = false,
     canAssignMailbox = false,
+    microsoftUsernames = [],
     superAdminLevelNames,
     positions = [],
     userDefaults = null,
@@ -133,6 +135,7 @@ export default function Edit({
                         canManageClientUsers={canManageClientUsers}
                         canManageIndividualPermissions={canManageIndividualPermissions}
                         canAssignMailbox={canAssignMailbox}
+                        microsoftUsernames={microsoftUsernames}
                         superAdminLevelNames={superAdminLevelNames}
                         canChangeStatus={managedUser.can_change_status ?? false}
                         positions={positions}

@@ -1,6 +1,7 @@
 import ContactMethodFields, { contactMethodsPayload, emailRows, phoneRow, withPrimary, type PhoneRecord, type EmailRecord } from '@/Components/ContactDirectory/ContactMethodFields';
 import FormActionFab from '@/Components/FormActionFab';
 import AddressAutocomplete from '@/Components/AddressAutocomplete';
+import { formatAddress, houseNumberFirst } from '@/lib/addressFormatting';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import CreatableSelect from '@/Components/CreatableSelect';
@@ -11,7 +12,7 @@ import { notesToHtml } from '@/lib/notesHtml';
 import NdaFields, { emptyNda, ndaDate, type NdaUserOption } from '@/Components/NdaFields';
 import { OverrideSwitch } from '@/Pages/Admin/Users/Partials/UserPermissionOverrides';
 import { Switch } from '@/Components/ui/switch';
-import { Building2Icon, Eye, EyeOff, HandshakeIcon, KeyRoundIcon, MapPinIcon, NotebookPenIcon, UsersIcon } from 'lucide-react';
+import { Building2Icon, ChevronDownIcon, Eye, EyeOff, HandshakeIcon, KeyRoundIcon, MapPinIcon, NotebookPenIcon, UsersIcon } from 'lucide-react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { PageProps } from '@/types';
 import { Head, Link, useForm } from '@inertiajs/react';
@@ -119,6 +120,7 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
     const [emailStatus, setEmailStatus] = useState<Record<number, 'checking' | 'taken' | 'available' | ''>>({});
     const [showPasswords, setShowPasswords] = useState<Record<number, boolean>>({});
     const [showPasswordConfirmations, setShowPasswordConfirmations] = useState<Record<number, boolean>>({});
+    const [employeesOpen, setEmployeesOpen] = useState(false);
     const errors = form.errors as Record<string, string | undefined>;
     const inputClass = 'h-11 w-full min-w-0 border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring';
     const labelClass = 'text-foreground';
@@ -130,13 +132,30 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
     const updatePortalUser = (index: number, changes: Partial<PortalUserRow>) => form.setData('portal_users', form.data.portal_users.map((row, i) => (i === index ? { ...row, ...changes } : row)));
     const addPortalUser = () => form.setData('portal_users', [...form.data.portal_users, blankPortalUser(defaultClientLevelId, defaultPassword)]);
     const removePortalUser = (index: number) => form.setData('portal_users', form.data.portal_users.filter((_, i) => i !== index));
-    const chooseCompanyType = (client: boolean) => form.setData({
-        ...form.data,
-        is_client: client,
-        client_portal_enabled: client ? form.data.client_portal_enabled || true : false,
-    });
+    const chooseCompanyType = (client: boolean) => {
+        form.setData({
+            ...form.data,
+            is_client: client,
+            client_portal_enabled: client ? form.data.client_portal_enabled || true : false,
+        });
+
+        if (client) {
+            setEmployeesOpen(false);
+        }
+    };
     const selectedEmployeeUuids = form.data.portal_users.map((user) => user.employee_uuid).filter(Boolean);
     const employeesForRow = (index: number) => selectableEmployees.filter((employee) => employee.uuid === form.data.portal_users[index]?.employee_uuid || !selectedEmployeeUuids.includes(employee.uuid));
+    const assignedEmployees = form.data.portal_users.filter((user) => user.employee_uuid !== '' || user.uuid !== '');
+    const employeeSummary = {
+        total: assignedEmployees.length,
+        withLogin: assignedEmployees.filter((user) => user.uuid !== '' || user.email.trim() !== '').length,
+        masters: assignedEmployees.filter((user) => user.is_master).length,
+        available: selectableEmployees.filter((employee) => !selectedEmployeeUuids.includes(employee.uuid)).length,
+        levels: clientLevels.map((level) => ({
+            name: level.name,
+            count: assignedEmployees.filter((user) => user.level_id === String(level.id)).length,
+        })).filter((level) => level.count > 0),
+    };
     const chooseEmployee = (index: number, employeeUuid: string) => {
         const employee = selectableEmployees.find((row) => row.uuid === employeeUuid);
         updatePortalUser(index, {
@@ -189,6 +208,11 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
 
         return () => timers.forEach((timer) => window.clearTimeout(timer));
     }, [form.data.portal_users.map((user) => `${user.email}|${user.uuid}|${user.employee_uuid}`).join(',')]);
+    useEffect(() => {
+        if (Object.keys(form.errors).some((key) => key === 'portal_users' || key.startsWith('portal_users.'))) {
+            setEmployeesOpen(true);
+        }
+    }, [form.errors]);
     const submit = (event: FormEvent) => {
         event.preventDefault();
         form.transform(({ phones, emails, portal_users, ...data }) => ({
@@ -224,9 +248,21 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
                             <FormActionFab form="directory-company-form" cancelHref={cancelHref} saveLabel={editing ? 'Save changes' : 'Create company'} disabled={form.processing} />
                             {Object.keys(errors).length > 0 && <div role="alert" className="rounded-lg border border-destructive/50 bg-destructive/5 p-4 text-sm text-destructive">Please correct the highlighted fields before saving.</div>}
                             <FormSection title="Company information" description="Save the company’s details, then add its phone numbers and email addresses below." icon={Building2Icon}>
-                            <div className="-mt-2 mb-3 flex justify-end">
-                                <label className="flex items-center gap-2 text-sm font-medium text-foreground"><input type="checkbox" className="accent-emerald-600" checked={form.data.is_active} onChange={(event) => form.setData('is_active', event.target.checked)} />Active company</label>
-                                <InputError message={errors.is_active} />
+                            <div className="mb-4 grid gap-3 md:grid-cols-2">
+                                <div className="space-y-2">
+                                    <InputLabel htmlFor="company-status" value="Status" className={labelClass} />
+                                    <select
+                                        id="company-status"
+                                        value={form.data.is_active ? '1' : '0'}
+                                        onChange={(event) => form.setData('is_active', event.target.value === '1')}
+                                        className="h-11 w-full min-w-0 rounded-md border border-border bg-background px-3 text-foreground focus:border-ring focus:ring-ring"
+                                    >
+                                        <option value="1">Active</option>
+                                        <option value="0">Deactivate</option>
+                                    </select>
+                                    <p className="text-xs text-muted-foreground">Active companies stay available in lists and employee selection. Deactivate hides the company from those pickers.</p>
+                                    <InputError message={errors.is_active} />
+                                </div>
                             </div>
                             <div className="grid min-w-0 gap-5 md:grid-cols-2">
                                 <div className="space-y-2"><InputLabel htmlFor="company-name" value="Company name" className={labelClass} />
@@ -284,8 +320,125 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
                                     <InputError message={errors.client_portal_enabled} />
                                 </FormSection>
                             )}
+                            <NdaFields
+                                value={{
+                                    is_nda: form.data.is_nda,
+                                    nda_signed_at: form.data.nda_signed_at,
+                                    nda_expires_at: form.data.nda_expires_at,
+                                    nda_notes: form.data.nda_notes,
+                                    nda_user_ids: form.data.nda_user_ids,
+                                }}
+                                users={ndaUsers}
+                                currentUserId={auth.user?.id ?? null}
+                                errors={errors}
+                                onChange={(next) => form.setData({ ...form.data, ...next })}
+                            />
+                            <ContactMethodFields phones={form.data.phones} emails={form.data.emails} setRows={(field, rows) => form.setData(field, rows)} errors={errors} />
+                            <FormSection title="Company addresses" description="Add every office or location. Mark one location as the main office." icon={MapPinIcon} tone="violet" addScope>
+                            <div data-add-list className="space-y-4">
+                                {form.data.addresses.map((address, index) => <div key={index} data-add-row className="min-w-0 rounded-md border border-violet-200 bg-background p-4 dark:border-violet-900">
+                                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                                        <div className="flex flex-wrap items-center gap-3">
+                                            <div className="w-56"><CreatableSelect id={`company-address-${index}-type`} label="Office type" value={address.address_type_id} options={addressTypes} optionsProp="addressTypes" createRoute={route('contact-directory.address-types.store')} entityLabel="office type" placeholder="Select or add a type" compact error={errors[`addresses.${index}.address_type_id`]} onChange={(typeId) => updateAddress(index, { address_type_id: typeId })} /></div>
+                                            <label className="flex items-center gap-2 text-sm font-medium text-foreground"><input type="checkbox" className="accent-violet-600" checked={address.is_headquarters} onChange={(event) => setMainOffice(index, event.target.checked)} />Main office</label>
+                                        </div>
+                                        <FormRemoveButton label={`Remove address ${index + 1}`} onClick={() => removeAddress(index)} />
+                                    </div>
+                                    <div className="mb-4 space-y-2"><InputLabel htmlFor={`company-address-${index}-name`} value="Office name" className={labelClass} /><TextInput id={`company-address-${index}-name`} maxLength={255} placeholder="e.g. East Coast Headquarters" value={address.name} className={inputClass} onChange={(event) => updateAddress(index, { name: event.target.value })} /><InputError message={errors[`addresses.${index}.name`]} /></div>
+                                    <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                                        {ADDRESS_FIELDS.map(([field, label, autoComplete]) => <div key={field} className={field === 'postal_code' ? 'space-y-2 md:col-span-1 md:max-w-40' : 'space-y-2'}>
+                                            <InputLabel htmlFor={`company-address-${index}-${field}`} value={label} className={labelClass} />
+                                            {field === 'address_line_1' ? (
+                                                <AddressAutocomplete
+                                                    id={`company-address-${index}-address_line_1`}
+                                                    value={address.address_line_1}
+                                                    className={inputClass}
+                                                    autofill={{
+                                                        street: `company-address-${index}-address_line_1`,
+                                                        city: `company-address-${index}-city`,
+                                                        state: `company-address-${index}-state`,
+                                                        postcode: `company-address-${index}-postal_code`,
+                                                        country: `company-address-${index}-country`,
+                                                    }}
+                                                    onChange={(value) => updateAddress(index, { address_line_1: value })}
+                                                    onSelect={(suggestion) => updateAddress(index, {
+                                                        address_line_1: houseNumberFirst(suggestion.address_line1 || suggestion.label),
+                                                        city: suggestion.city || address.city,
+                                                        state: suggestion.state || address.state,
+                                                        postal_code: suggestion.postcode ? suggestion.postcode.replace(/[^0-9-]/g, '') : address.postal_code,
+                                                        country: suggestion.country || address.country,
+                                                    })}
+                                                />
+                                            ) : (
+                                                <TextInput id={`company-address-${index}-${field}`} maxLength={255} autoComplete={autoComplete} value={address[field]} className={field === 'postal_code' ? `${inputClass} max-w-32` : inputClass} inputMode={field === 'postal_code' ? 'numeric' : undefined} onChange={(event) => updateAddress(index, { [field]: field === 'postal_code' ? event.target.value.replace(/[^0-9-]/g, '') : event.target.value })} />
+                                            )}
+                                            <InputError message={errors[`addresses.${index}.${field}`]} />
+                                        </div>)}
+                                    </div>
+                                    {formatAddress(address) !== '' && <p className="mt-3 text-sm text-muted-foreground">{formatAddress(address)}</p>}
+                                </div>)}
+                                <FormAddButton onClick={addAddress}>Add address</FormAddButton>
+                            </div>
+                            </FormSection>
                             {form.data.is_client ? (
-                            <FormSection title="Employees" description="Select employees who do not have a company yet, set each employee level, and add system access for the client portal." icon={UsersIcon} tone="sky" addScope>
+                            <FormSection
+                                title="Employees"
+                                description="Select employees who do not have a company yet, set each employee level, and add system access for the client portal."
+                                icon={UsersIcon}
+                                tone="sky"
+                                addScope
+                                action={(
+                                    <button
+                                        type="button"
+                                        aria-expanded={employeesOpen}
+                                        aria-controls="company-employees-panel"
+                                        onClick={() => setEmployeesOpen((open) => !open)}
+                                        className="inline-flex h-9 items-center gap-2 rounded-md border border-sky-300 bg-background px-3 text-sm font-medium text-sky-800 transition hover:bg-sky-50 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40"
+                                    >
+                                        <ChevronDownIcon
+                                            className={`size-4 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out ${employeesOpen ? 'rotate-180' : ''}`}
+                                            aria-hidden="true"
+                                        />
+                                        {employeesOpen ? 'Close' : 'Open'}
+                                    </button>
+                                )}
+                            >
+                            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                                <div className="rounded-md border border-sky-200 bg-background px-3 py-2 dark:border-sky-900">
+                                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Employees</p>
+                                    <p className="mt-0.5 text-lg font-semibold text-foreground">{employeeSummary.total}</p>
+                                </div>
+                                <div className="rounded-md border border-sky-200 bg-background px-3 py-2 dark:border-sky-900">
+                                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">With login</p>
+                                    <p className="mt-0.5 text-lg font-semibold text-foreground">{employeeSummary.withLogin}</p>
+                                </div>
+                                <div className="rounded-md border border-sky-200 bg-background px-3 py-2 dark:border-sky-900">
+                                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Master accounts</p>
+                                    <p className="mt-0.5 text-lg font-semibold text-foreground">{employeeSummary.masters}</p>
+                                </div>
+                                <div className="rounded-md border border-sky-200 bg-background px-3 py-2 dark:border-sky-900">
+                                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Available to add</p>
+                                    <p className="mt-0.5 text-lg font-semibold text-foreground">{employeeSummary.available}</p>
+                                </div>
+                            </div>
+                            {employeeSummary.levels.length > 0 ? (
+                                <div className="flex flex-wrap gap-2">
+                                    {employeeSummary.levels.map((level) => (
+                                        <span key={level.name} className="inline-flex items-center rounded-full border border-sky-200 bg-background px-2.5 py-1 text-xs font-medium text-sky-800 dark:border-sky-800 dark:text-sky-200">
+                                            {level.name}: {level.count}
+                                        </span>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">No employees are assigned to this company yet.</p>
+                            )}
+                            <div
+                                id="company-employees-panel"
+                                inert={!employeesOpen}
+                                aria-hidden={!employeesOpen}
+                                className={`grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-300 motion-safe:ease-out ${employeesOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+                            >
+                            <div className="overflow-hidden">
                             <div data-add-list className="space-y-4">
                                 {selectableEmployees.length === 0 && form.data.portal_users.length === 0 ? (
                                     <p className="text-sm text-muted-foreground">No unassigned employees are available. Add the employee first and keep Company as No company.</p>
@@ -298,7 +451,7 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
                                         </div>
                                         <div className="grid min-w-0 gap-4 md:grid-cols-2">
                                             <div className="space-y-2 md:col-span-2"><InputLabel htmlFor={`company-user-${index}-employee`} value="Employee" className={labelClass} />
-                                                <select id={`company-user-${index}-employee`} required value={user.employee_uuid} className={`${inputClass} rounded-md px-3`} onChange={(event) => chooseEmployee(index, event.target.value)}>
+                                                <select id={`company-user-${index}-employee`} required={employeesOpen} value={user.employee_uuid} className={`${inputClass} rounded-md px-3`} onChange={(event) => chooseEmployee(index, event.target.value)}>
                                                     <option value="">Select an employee</option>
                                                     {employeesForRow(index).map((employee) => <option key={employee.uuid} value={employee.uuid}>{employee.name}{employee.email ? ` · ${employee.email}` : ''}</option>)}
                                                 </select>
@@ -306,7 +459,7 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
                                                 <InputError message={errors[`portal_users.${index}.employee_uuid`]} />
                                             </div>
                                             <div className="space-y-2"><InputLabel htmlFor={`company-user-${index}-level`} value="Employee level" className={labelClass} />
-                                                <select id={`company-user-${index}-level`} required value={user.level_id} className={`${inputClass} rounded-md px-3`} onChange={(event) => updatePortalUser(index, { level_id: event.target.value, is_master: ['Client Admin', 'Client Administrator'].includes(clientLevels.find((level) => String(level.id) === event.target.value)?.name ?? '') ? user.is_master : false })}>
+                                                <select id={`company-user-${index}-level`} required={employeesOpen} value={user.level_id} className={`${inputClass} rounded-md px-3`} onChange={(event) => updatePortalUser(index, { level_id: event.target.value, is_master: ['Client Admin', 'Client Administrator'].includes(clientLevels.find((level) => String(level.id) === event.target.value)?.name ?? '') ? user.is_master : false })}>
                                                     <option value="">Select an employee level</option>
                                                     {clientLevels.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
                                                 </select>
@@ -321,7 +474,7 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
                                             <p className="text-sm font-medium text-foreground">System access</p>
                                             <p className="mt-1 text-xs text-muted-foreground">Enter the username and password this employee will use to sign in.</p>
                                             <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">
-                                                <div className="space-y-2 md:col-span-2"><InputLabel htmlFor={`company-user-${index}-email`} value="Username (email)" className={labelClass} /><TextInput id={`company-user-${index}-email`} type="email" required maxLength={255} value={user.email} className={inputClass} onChange={(event) => updatePortalUser(index, { email: event.target.value })} /><InputError message={errors[`portal_users.${index}.email`]} />
+                                                <div className="space-y-2 md:col-span-2"><InputLabel htmlFor={`company-user-${index}-email`} value="Username (email)" className={labelClass} /><TextInput id={`company-user-${index}-email`} type="email" required={employeesOpen} maxLength={255} value={user.email} className={inputClass} onChange={(event) => updatePortalUser(index, { email: event.target.value })} /><InputError message={errors[`portal_users.${index}.email`]} />
                                                     {emailStatus[index] === 'checking' ? <p className="text-sm text-muted-foreground">Checking username availability...</p> : null}
                                                     {emailStatus[index] === 'taken' ? <p className="text-sm text-destructive">This username is already in use.</p> : null}
                                                     {emailStatus[index] === 'available' ? <p className="text-sm text-emerald-700 dark:text-emerald-300">This username is available.</p> : null}
@@ -336,7 +489,7 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
                                                 ) : null}
                                                 <div className="space-y-2"><InputLabel htmlFor={`company-user-${index}-password`} value={user.uuid ? 'New password (optional)' : 'Password'} className={labelClass} />
                                                     <div className="relative">
-                                                        <TextInput id={`company-user-${index}-password`} type={showPasswords[index] ? 'text' : 'password'} autoComplete="new-password" required={user.uuid === ''} value={user.password} className={`${inputClass} pe-11`} onChange={(event) => updatePortalUser(index, { password: event.target.value })} />
+                                                        <TextInput id={`company-user-${index}-password`} type={showPasswords[index] ? 'text' : 'password'} autoComplete="new-password" required={employeesOpen && user.uuid === ''} value={user.password} className={`${inputClass} pe-11`} onChange={(event) => updatePortalUser(index, { password: event.target.value })} />
                                                         <button type="button" onClick={() => setShowPasswords((current) => ({ ...current, [index]: !current[index] }))} className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground transition hover:text-foreground" aria-label={showPasswords[index] ? 'Hide password' : 'Show password'}>
                                                             {showPasswords[index] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                                                         </button>
@@ -346,7 +499,7 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
                                                 </div>
                                                 <div className="space-y-2"><InputLabel htmlFor={`company-user-${index}-password-confirmation`} value="Confirm password" className={labelClass} />
                                                     <div className="relative">
-                                                        <TextInput id={`company-user-${index}-password-confirmation`} type={showPasswordConfirmations[index] ? 'text' : 'password'} autoComplete="new-password" required={user.uuid === '' || user.password !== ''} value={user.password_confirmation} className={`${inputClass} pe-11`} onChange={(event) => updatePortalUser(index, { password_confirmation: event.target.value })} />
+                                                        <TextInput id={`company-user-${index}-password-confirmation`} type={showPasswordConfirmations[index] ? 'text' : 'password'} autoComplete="new-password" required={employeesOpen && (user.uuid === '' || user.password !== '')} value={user.password_confirmation} className={`${inputClass} pe-11`} onChange={(event) => updatePortalUser(index, { password_confirmation: event.target.value })} />
                                                         <button type="button" onClick={() => setShowPasswordConfirmations((current) => ({ ...current, [index]: !current[index] }))} className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground transition hover:text-foreground" aria-label={showPasswordConfirmations[index] ? 'Hide password confirmation' : 'Show password confirmation'}>
                                                             {showPasswordConfirmations[index] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                                                         </button>
@@ -392,70 +545,16 @@ export default function CompanyForm({ company, addressTypes, ndaUsers = [], clie
                                         ) : null}
                                     </div>
                                 ))}
-                                <FormAddButton onClick={addPortalUser}>Add employee</FormAddButton>
+                                <FormAddButton onClick={() => {
+                                    setEmployeesOpen(true);
+                                    addPortalUser();
+                                }}>Add employee</FormAddButton>
                                 <InputError message={errors.portal_users} />
+                            </div>
+                            </div>
                             </div>
                             </FormSection>
                             ) : null}
-                            <NdaFields
-                                value={{
-                                    is_nda: form.data.is_nda,
-                                    nda_signed_at: form.data.nda_signed_at,
-                                    nda_expires_at: form.data.nda_expires_at,
-                                    nda_notes: form.data.nda_notes,
-                                    nda_user_ids: form.data.nda_user_ids,
-                                }}
-                                users={ndaUsers}
-                                currentUserId={auth.user?.id ?? null}
-                                errors={errors}
-                                onChange={(next) => form.setData({ ...form.data, ...next })}
-                            />
-                            <ContactMethodFields phones={form.data.phones} emails={form.data.emails} setRows={(field, rows) => form.setData(field, rows)} errors={errors} />
-                            <FormSection title="Company addresses" description="Add every office or location. Mark one location as the main office." icon={MapPinIcon} tone="violet" addScope>
-                            <div data-add-list className="space-y-4">
-                                {form.data.addresses.map((address, index) => <div key={index} data-add-row className="min-w-0 rounded-md border border-violet-200 bg-background p-4 dark:border-violet-900">
-                                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                                        <div className="flex flex-wrap items-center gap-3">
-                                            <div className="w-56"><CreatableSelect id={`company-address-${index}-type`} label="Office type" value={address.address_type_id} options={addressTypes} optionsProp="addressTypes" createRoute={route('contact-directory.address-types.store')} entityLabel="office type" placeholder="Select or add a type" compact error={errors[`addresses.${index}.address_type_id`]} onChange={(typeId) => updateAddress(index, { address_type_id: typeId })} /></div>
-                                            <label className="flex items-center gap-2 text-sm font-medium text-foreground"><input type="checkbox" className="accent-violet-600" checked={address.is_headquarters} onChange={(event) => setMainOffice(index, event.target.checked)} />Main office</label>
-                                        </div>
-                                        <FormRemoveButton label={`Remove address ${index + 1}`} onClick={() => removeAddress(index)} />
-                                    </div>
-                                    <div className="mb-4 space-y-2"><InputLabel htmlFor={`company-address-${index}-name`} value="Office name" className={labelClass} /><TextInput id={`company-address-${index}-name`} maxLength={255} placeholder="e.g. East Coast Headquarters" value={address.name} className={inputClass} onChange={(event) => updateAddress(index, { name: event.target.value })} /><InputError message={errors[`addresses.${index}.name`]} /></div>
-                                    <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                                        {ADDRESS_FIELDS.map(([field, label, autoComplete]) => <div key={field} className={field === 'postal_code' ? 'space-y-2 md:col-span-1 md:max-w-40' : 'space-y-2'}>
-                                            <InputLabel htmlFor={`company-address-${index}-${field}`} value={label} className={labelClass} />
-                                            {field === 'address_line_1' ? (
-                                                <AddressAutocomplete
-                                                    id={`company-address-${index}-address_line_1`}
-                                                    value={address.address_line_1}
-                                                    className={inputClass}
-                                                    autofill={{
-                                                        street: `company-address-${index}-address_line_1`,
-                                                        city: `company-address-${index}-city`,
-                                                        state: `company-address-${index}-state`,
-                                                        postcode: `company-address-${index}-postal_code`,
-                                                        country: `company-address-${index}-country`,
-                                                    }}
-                                                    onChange={(value) => updateAddress(index, { address_line_1: value })}
-                                                    onSelect={(suggestion) => updateAddress(index, {
-                                                        address_line_1: suggestion.address_line1 || suggestion.label,
-                                                        city: suggestion.city || address.city,
-                                                        state: suggestion.state || address.state,
-                                                        postal_code: suggestion.postcode ? suggestion.postcode.replace(/[^0-9-]/g, '') : address.postal_code,
-                                                        country: suggestion.country || address.country,
-                                                    })}
-                                                />
-                                            ) : (
-                                                <TextInput id={`company-address-${index}-${field}`} maxLength={255} autoComplete={autoComplete} value={address[field]} className={field === 'postal_code' ? `${inputClass} max-w-32` : inputClass} inputMode={field === 'postal_code' ? 'numeric' : undefined} onChange={(event) => updateAddress(index, { [field]: field === 'postal_code' ? event.target.value.replace(/[^0-9-]/g, '') : event.target.value })} />
-                                            )}
-                                            <InputError message={errors[`addresses.${index}.${field}`]} />
-                                        </div>)}
-                                    </div>
-                                </div>)}
-                                <FormAddButton onClick={addAddress}>Add address</FormAddButton>
-                            </div>
-                            </FormSection>
                             <FormSection title="Notes" icon={NotebookPenIcon}>
                             <div className="space-y-2"><InputLabel htmlFor="company-notes" value="Notes (optional)" className={labelClass} />
                                 <RichTextEditor id="company-notes" compact showPlaceholders={false} value={notesToHtml(form.data.notes)} onChange={(html) => form.setData('notes', html)} error={errors.notes} /><InputError message={errors.notes} />

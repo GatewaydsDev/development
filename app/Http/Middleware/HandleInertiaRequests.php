@@ -205,6 +205,8 @@ class HandleInertiaRequests extends Middleware
                     'manageUserDefaults' => $request->user()
                         ? Gate::forUser($request->user())->allows('manage-user-defaults')
                         : false,
+                    'manageMicrosoft365' => $request->user() instanceof User
+                        && $request->user()->managesMicrosoft365(),
                     'viewCompany' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-company')
                         : false,

@@ -58,6 +58,7 @@ type EmployeeFormProps = {
     rateTypeOptions: EmployeeRateTypeOptions;
     statusOptions: EmployeeStatusOptions;
     userLevels?: UserLevelOption[];
+    clientLevels?: UserLevelOption[];
     accessPermissions?: AccessPermission[];
     canCreateUserLevel?: boolean;
     companies?: { id: number; name: string; company_type?: string | null; is_client?: boolean }[];
@@ -346,6 +347,7 @@ export default function EmployeeForm({
     rateTypeOptions,
     statusOptions,
     userLevels = [],
+    clientLevels = [],
     accessPermissions = [],
     canCreateUserLevel = false,
     companies = [],
@@ -419,6 +421,22 @@ export default function EmployeeForm({
             name: 'certifications',
         });
     const data = watch();
+    const selectedCompany = companies.find(
+        (company) => String(company.id) === data.contact_company_id,
+    );
+    const companyIsClient = Boolean(
+        selectedCompany &&
+            (selectedCompany.is_client || selectedCompany.company_type === 'client'),
+    );
+    const availableLevels = companyIsClient
+        ? [...userLevels, ...clientLevels]
+        : userLevels;
+    const clientViewerLevelId = String(
+        clientLevels.find((level) => level.name === 'Client Viewer')?.id ?? '',
+    );
+    const employeeLevelId = String(
+        userLevels.find((level) => level.name === 'Employee')?.id ?? '',
+    );
     const errors = new Proxy({} as Record<string, string | undefined>, {
         get: (_target, property) =>
             errorMessage(validationErrors, String(property)),
@@ -864,9 +882,29 @@ export default function EmployeeForm({
                                 id="employee-company"
                                 value={data.contact_company_id}
                                 className={inputClassName}
-                                onChange={(event) =>
-                                    setData('contact_company_id', event.target.value)
-                                }
+                                onChange={(event) => {
+                                    const companyId = event.target.value;
+                                    const company = companies.find(
+                                        (row) => String(row.id) === companyId,
+                                    );
+                                    const isClient = Boolean(
+                                        company &&
+                                            (company.is_client ||
+                                                company.company_type === 'client'),
+                                    );
+
+                                    setData('contact_company_id', companyId);
+
+                                    if (employee) {
+                                        return;
+                                    }
+
+                                    if (isClient && clientViewerLevelId !== '') {
+                                        selectAccountLevel(clientViewerLevelId);
+                                    } else if (companyId === '' && employeeLevelId !== '') {
+                                        selectAccountLevel(employeeLevelId);
+                                    }
+                                }}
                             >
                                 <option value="">No company</option>
                                 {companies.map((company) => (
@@ -947,7 +985,11 @@ export default function EmployeeForm({
 
                     <FormSection
                         title="App login"
-                        description="Choose an internal staff level such as Employee or Foreman. Client levels stay on company memberships."
+                        description={
+                            companyIsClient
+                                ? 'This employee belongs to a client company. The default login is Client Viewer.'
+                                : 'Choose an internal staff level such as Employee or Foreman. Client levels are used when the employee belongs to a client company.'
+                        }
                     >
                         <div className="grid gap-5 md:grid-cols-2">
                         <div className="md:col-span-2">
@@ -955,7 +997,7 @@ export default function EmployeeForm({
                                 id="employee-account-level"
                                 label="User level"
                                 value={data.account_level_id}
-                                levels={userLevels}
+                                levels={availableLevels}
                                 permissions={accessPermissions}
                                 canCreate={canCreateUserLevel}
                                 reloadOnly="userLevels"

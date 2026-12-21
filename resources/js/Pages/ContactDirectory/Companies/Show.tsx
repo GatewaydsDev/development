@@ -11,6 +11,7 @@ import RecordActionLink from '@/Components/ContactDirectory/RecordActionLink';
 import { formSectionColors } from '@/Components/ContactDirectory/FormSection';
 import { notesToHtml } from '@/lib/notesHtml';
 import { formatPhoneDisplay } from '@/lib/phoneFormatting';
+import { formatAddress } from '@/lib/addressFormatting';
 import { NdaBadge, NdaBanner } from '@/Components/NdaFields';
 
 type Contact = {
@@ -120,10 +121,7 @@ export default function CompaniesShow({ company, contacts, projects = [], auth }
                                 <Badge variant="secondary">{address.type?.name ?? 'Address'}</Badge>
                                 {address.is_headquarters && <Badge>Headquarters</Badge>}
                             </div>
-                            {address.address_line_1 && <p>{address.address_line_1}</p>}
-                            {address.address_line_2 && <p>{address.address_line_2}</p>}
-                            <p className="text-muted-foreground">{[address.city, [address.state, address.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</p>
-                            {address.country && <p className="text-muted-foreground">{address.country}</p>}
+                            <p>{formatAddress(address) || '—'}</p>
                         </div>)}
                     </CardContent>
                 </Card>

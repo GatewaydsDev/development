@@ -77,11 +77,13 @@ class TwoFactorAuthentication
             ];
         }
 
-        if (filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
+        $email = $this->emailAddress($user);
+
+        if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $channels[] = [
                 'id' => 'email',
                 'label' => 'Email',
-                'masked' => PhoneNumber::maskEmail($user->email),
+                'masked' => PhoneNumber::maskEmail($email),
             ];
         }
 
@@ -331,6 +333,20 @@ class TwoFactorAuthentication
         ])->save();
     }
 
+    public function emailAddress(User $user): string
+    {
+        $user->loadMissing('emails');
+
+        $selected = $user->emails
+            ->first(fn ($email): bool => (bool) $email->is_two_factor && filter_var($email->email, FILTER_VALIDATE_EMAIL));
+
+        if ($selected !== null) {
+            return strtolower(trim((string) $selected->email));
+        }
+
+        return strtolower(trim((string) $user->email));
+    }
+
     private function defaultChannel(User $user): string
     {
         $ids = array_column($this->channels($user), 'id');
@@ -384,7 +400,7 @@ class TwoFactorAuthentication
         }
 
         try {
-            Mail::to($user->email)->send(new TwoFactorCodeMail($code));
+            Mail::to($this->emailAddress($user))->send(new TwoFactorCodeMail($code));
         } catch (TwoFactorDeliveryException $exception) {
             throw $exception;
         } catch (\Throwable) {

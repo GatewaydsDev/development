@@ -155,12 +155,13 @@ class ProfileController extends Controller
         }
 
         $channels = $twoFactor->channels($user);
+        $twoFactorEmail = $twoFactor->emailAddress($user);
 
         return [
             'enabled' => (bool) $user->two_factor_enabled,
             'channel' => $user->two_factor_channel,
             'phoneMasked' => $user->phone_verified_at ? PhoneNumber::mask($user->two_factor_phone) : null,
-            'emailMasked' => filter_var($user->email, FILTER_VALIDATE_EMAIL) ? PhoneNumber::maskEmail($user->email) : null,
+            'emailMasked' => filter_var($twoFactorEmail, FILTER_VALIDATE_EMAIL) ? PhoneNumber::maskEmail($twoFactorEmail) : null,
             'emailAvailable' => collect($channels)->contains('id', 'email'),
             'phoneVerified' => $user->phone_verified_at !== null,
             'required' => $twoFactor->enrollmentRequired($user),

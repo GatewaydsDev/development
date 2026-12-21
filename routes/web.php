@@ -34,6 +34,7 @@ use App\Http\Controllers\Admin\JobTitleController;
 use App\Http\Controllers\Admin\LanguageController;
 use App\Http\Controllers\Admin\LeadController;
 use App\Http\Controllers\Admin\ManufacturerRfqController;
+use App\Http\Controllers\Admin\MicrosoftAccountController;
 use App\Http\Controllers\Admin\MyScheduleController;
 use App\Http\Controllers\Admin\OshaSectionController;
 use App\Http\Controllers\Admin\PresenceController;
@@ -551,6 +552,27 @@ Route::middleware(['auth', 'prevent-back-history'])
             ->name('users.store');
         Route::get('/users/email-availability', [UserController::class, 'emailAvailability'])
             ->name('users.email-availability');
+        Route::post('/users/microsoft-credentials', [UserController::class, 'microsoftCredentials'])
+            ->middleware('throttle:30,1,users-microsoft-credentials')
+            ->name('users.microsoft-credentials');
+        Route::post('/users/microsoft-connection-test', [UserController::class, 'testMicrosoftConnection'])
+            ->middleware('throttle:10,1,users-microsoft-connection-test')
+            ->name('users.microsoft-connection-test');
+        Route::get('/microsoft-accounts', [MicrosoftAccountController::class, 'index'])
+            ->name('microsoft-accounts.index');
+        Route::get('/microsoft-accounts/create', [MicrosoftAccountController::class, 'create'])
+            ->name('microsoft-accounts.create');
+        Route::post('/microsoft-accounts', [MicrosoftAccountController::class, 'store'])
+            ->name('microsoft-accounts.store');
+        Route::get('/microsoft-accounts/{microsoftAccount}/edit', [MicrosoftAccountController::class, 'edit'])
+            ->name('microsoft-accounts.edit');
+        Route::patch('/microsoft-accounts/{microsoftAccount}', [MicrosoftAccountController::class, 'update'])
+            ->name('microsoft-accounts.update');
+        Route::delete('/microsoft-accounts/{microsoftAccount}', [MicrosoftAccountController::class, 'destroy'])
+            ->name('microsoft-accounts.destroy');
+        Route::post('/microsoft-accounts/{microsoftAccount}/test', [MicrosoftAccountController::class, 'test'])
+            ->middleware('throttle:10,1,microsoft-accounts-test')
+            ->name('microsoft-accounts.test');
         Route::get('/users/{user}/edit', [UserController::class, 'edit'])
             ->middleware('can:update-users')
             ->name('users.edit');

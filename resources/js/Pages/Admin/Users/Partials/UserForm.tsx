@@ -106,6 +106,7 @@ type ContactValue = {
     phone?: string;
     country?: string;
     is_primary: boolean;
+    is_two_factor?: boolean;
 };
 
 type UserFormData = {
@@ -152,6 +153,7 @@ type UserFormProps = {
     canManageClientUsers?: boolean;
     canManageIndividualPermissions?: boolean;
     canAssignMailbox?: boolean;
+    microsoftUsernames?: string[];
     superAdminLevelNames?: string[];
     canChangeStatus?: boolean;
     positions?: CreatableOption[];
@@ -332,68 +334,6 @@ const getAgeInYears = (dateOfBirth: Date) => {
     return age;
 };
 
-function CopyableIdInput({
-                             id,
-                             label,
-                             value,
-                             placeholder,
-                             error,
-                             onChange,
-                         }: {
-    id: string;
-    label: string;
-    value: string;
-    placeholder: string;
-    error?: string;
-    onChange: (value: string) => void;
-}) {
-    const [copied, setCopied] = useState(false);
-    const canCopy = value.trim() !== '';
-
-    const copyValue = async () => {
-        if (!canCopy) {
-            return;
-        }
-
-        await navigator.clipboard.writeText(value.trim());
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1500);
-    };
-
-    return (
-        <div className="flex flex-col gap-2">
-            <InputLabel
-                htmlFor={id}
-                value={label}
-                className="text-emerald-700 dark:text-emerald-300"
-            />
-            <div className="relative">
-                <TextInput
-                    id={id}
-                    value={value}
-                    className="h-9 w-full border-border bg-background pe-11 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
-                    placeholder={placeholder}
-                    onChange={(event) => onChange(event.target.value)}
-                />
-                <button
-                    type="button"
-                    onClick={() => void copyValue()}
-                    disabled={!canCopy}
-                    className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground transition hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background disabled:cursor-not-allowed disabled:opacity-40"
-                    aria-label={copied ? `${label} copied` : `Copy ${label}`}
-                >
-                    {copied ? (
-                        <Check className="size-4"/>
-                    ) : (
-                        <Copy className="size-4"/>
-                    )}
-                </button>
-            </div>
-            <InputError message={error}/>
-        </div>
-    );
-}
-
 export default function UserForm({
                                      userId,
                                      levels,
@@ -403,6 +343,7 @@ export default function UserForm({
                                      canManageClientUsers = false,
                                      canManageIndividualPermissions = false,
                                      canAssignMailbox = false,
+                                     microsoftUsernames = [],
                                      superAdminLevelNames = ['Super Admin', 'Super Administrator'],
                                      canChangeStatus = false,
                                      positions = [],
@@ -428,7 +369,6 @@ export default function UserForm({
     const applyDefaults = !passwordOptional && userDefaults !== null;
     const [addedPositions, setAddedPositions] = useState<CreatableOption[]>([]);
     const [showPassword, setShowPassword] = useState(false);
-    const [showMicrosoftSecret, setShowMicrosoftSecret] = useState(false);
     const [showPasswordConfirmation, setShowPasswordConfirmation] =
         useState(false);
     const [checkingEmail, setCheckingEmail] = useState(false);
@@ -747,8 +687,50 @@ export default function UserForm({
     const [hasMicrosoft, setHasMicrosoft] = useState(
         Boolean(initialValues.microsoft_mailbox),
     );
-    const showMicrosoftCredentials =
-        canAssignMailbox && editingSuperAdmin && hasMicrosoft;
+    const [microsoftUsername, setMicrosoftUsername] = useState(
+        initialValues.microsoft_mailbox || initialValues.email || '',
+    );
+    const [fillingMicrosoft, setFillingMicrosoft] = useState(false);
+    const csrfToken = () =>
+        decodeURIComponent(
+            document.cookie
+                .split('; ')
+                .find((row) => row.startsWith('XSRF-TOKEN='))
+                ?.slice('XSRF-TOKEN='.length) ?? '',
+        );
+    const fillMicrosoftFromUsername = async (username: string) => {
+        const selected = username.trim().toLowerCase();
+
+        if (!canAssignMailbox || selected === '' || !selected.includes('@')) {
+            return;
+        }
+
+        setMicrosoftUsername(selected);
+        setHasMicrosoft(true);
+        setFillingMicrosoft(true);
+
+        try {
+            const response = await fetch(route('admin.users.microsoft-credentials'), {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-XSRF-TOKEN': csrfToken(),
+                },
+                body: JSON.stringify({ username: selected }),
+            });
+
+            const result = response.ok
+                ? ((await response.json()) as { mailbox?: string })
+                : {};
+
+            setData('microsoft_mailbox', result.mailbox || selected);
+        } finally {
+            setFillingMicrosoft(false);
+        }
+    };
 
     transform((formData) => {
         const payload = method === 'patch'
@@ -806,16 +788,11 @@ export default function UserForm({
             rest.microsoft_mailbox = '';
         }
 
-        if (
-            !canAssignMailbox ||
-            !superAdminLevelNames.includes(levelName)
-        ) {
-            delete rest.microsoft_tenant_id;
-            delete rest.microsoft_client_id;
-            delete rest.microsoft_client_secret_id;
-            delete rest.microsoft_client_secret;
-            delete rest.remove_microsoft_client_secret;
-        }
+        delete rest.microsoft_tenant_id;
+        delete rest.microsoft_client_id;
+        delete rest.microsoft_client_secret_id;
+        delete rest.microsoft_client_secret;
+        delete rest.remove_microsoft_client_secret;
 
         return rest;
     });
@@ -2036,15 +2013,17 @@ export default function UserForm({
                                  description="All email addresses and phone numbers for this person.">
                         <UserContactFields
                             legend="Email addresses"
-                            description="Add every email for this person. One address is the primary email."
+                            description="Add every email for this person. One address is the primary email. One address can be the 2 step verification email."
                             addLabel="Add email"
                             addAtBottom
                             placeholder="name@example.com"
                             inputType="email"
                             field="emails"
+                            showTwoFactor
                             rows={data.emails.map((row) => ({
                                 value: row.email ?? '',
                                 is_primary: row.is_primary,
+                                is_two_factor: Boolean(row.is_two_factor),
                             }))}
                             errors={errors}
                             onChange={(rows: UserContactRow[]) =>
@@ -2053,6 +2032,7 @@ export default function UserForm({
                                     rows.map((row) => ({
                                         email: row.value,
                                         is_primary: row.is_primary,
+                                        is_two_factor: Boolean(row.is_two_factor),
                                     })),
                                 )
                             }
@@ -2091,169 +2071,65 @@ export default function UserForm({
 
                     {canAssignMailbox ? (
                         <FormSection icon={PlugIcon} tone="violet" title="Microsoft 365"
-                                     description="Mailbox and application settings. Super administrators only.">
-                            {canAssignMailbox ? (
-                                <label className="flex items-center gap-2 text-sm font-medium">
-                                    <input
-                                        type="checkbox"
-                                        checked={hasMicrosoft}
-                                        onChange={(event) =>
-                                            setHasMicrosoft(event.target.checked)
+                                     description="Select the Microsoft 365 user name. Application settings are saved on the Microsoft 365 accounts page.">
+                            <label className="flex items-center gap-2 text-sm font-medium">
+                                <input
+                                    type="checkbox"
+                                    checked={hasMicrosoft}
+                                    onChange={(event) => {
+                                        const checked = event.target.checked;
+                                        setHasMicrosoft(checked);
+                                        if (!checked) {
+                                            setMicrosoftUsername('');
+                                            setData('microsoft_mailbox', '');
                                         }
-                                        className="rounded border-border text-emerald-700 focus:ring-ring"
-                                    />
-                                    This user has a Microsoft 365 account
-                                </label>
-                            ) : null}
+                                    }}
+                                    className="rounded border-border text-emerald-700 focus:ring-ring"
+                                />
+                                This user has a Microsoft 365 account
+                            </label>
 
-                            {canAssignMailbox && hasMicrosoft ? (
+                            {hasMicrosoft ? (
                                 <div className="flex max-w-md flex-col gap-2">
                                     <InputLabel
-                                        htmlFor="microsoft-mailbox"
-                                        value="Microsoft 365 mailbox"
+                                        htmlFor="microsoft-username"
+                                        value="Microsoft 365 user name"
                                         className="text-emerald-700 dark:text-emerald-300"
                                     />
-                                    <EmailAddressInput
-                                        id="microsoft-mailbox"
-                                        value={data.microsoft_mailbox}
-                                        placeholder="name@gateway-ds.com"
-                                        className="h-9 w-full border-border bg-background text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring"
-                                        onChange={(mailbox) =>
-                                            setData('microsoft_mailbox', mailbox)
-                                        }
+                                    <SearchableSelect
+                                        id="microsoft-username"
+                                        value={microsoftUsername}
+                                        options={[
+                                            ...microsoftUsernames.map((username) => ({
+                                                value: username,
+                                                label: username,
+                                            })),
+                                            ...(microsoftUsername !== '' &&
+                                            !microsoftUsernames.includes(microsoftUsername)
+                                                ? [{
+                                                    value: microsoftUsername,
+                                                    label: microsoftUsername,
+                                                }]
+                                                : []),
+                                        ]}
+                                        placeholder="Select a Microsoft 365 user name"
+                                        onChange={(username) => {
+                                            void fillMicrosoftFromUsername(username);
+                                        }}
                                     />
                                     <p className="text-xs text-muted-foreground">
-                                        Mail in the app is sent and read from this
-                                        address. Leave it blank when this person
-                                        has no mailbox. It does not change the
-                                        sign-in email.
+                                        Select a user name to save that Microsoft 365
+                                        account on this user.
                                     </p>
+                                    {fillingMicrosoft ? (
+                                        <p className="text-xs text-muted-foreground">
+                                            Loading Microsoft 365 account...
+                                        </p>
+                                    ) : null}
                                     <InputError
                                         message={errors.microsoft_mailbox}
                                     />
                                 </div>
-                            ) : null}
-                            {showMicrosoftCredentials ? (
-                                <>
-                            <div className="grid gap-5 md:grid-cols-2 max-md:overflow-x-auto max-md:overscroll-x-contain">
-                                <div className="md:col-span-2">
-                                    <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-                                        Microsoft 365 application
-                                    </h3>
-                                    <p className="mt-1 text-xs text-muted-foreground">
-                                        These credentials are used when this super
-                                        administrator sends or reads mail. Leave
-                                        the secret value blank to keep the saved
-                                        one. The Secret ID is not the secret value.
-                                    </p>
-                                </div>
-                                <CopyableIdInput
-                                    id="microsoft-tenant-id"
-                                    label="Tenant ID"
-                                    value={data.microsoft_tenant_id}
-                                    placeholder="Leave blank to use the server tenant"
-                                    error={errors.microsoft_tenant_id}
-                                    onChange={(tenantId) =>
-                                        setData('microsoft_tenant_id', tenantId)
-                                    }
-                                />
-                                <CopyableIdInput
-                                    id="microsoft-client-id"
-                                    label="Application (client) ID"
-                                    value={data.microsoft_client_id}
-                                    placeholder="Leave blank to use the server application"
-                                    error={errors.microsoft_client_id}
-                                    onChange={(clientId) =>
-                                        setData('microsoft_client_id', clientId)
-                                    }
-                                />
-                                <CopyableIdInput
-                                    id="microsoft-client-secret-id"
-                                    label="Secret ID"
-                                    value={data.microsoft_client_secret_id}
-                                    placeholder="Secret ID from Azure"
-                                    error={errors.microsoft_client_secret_id}
-                                    onChange={(secretId) =>
-                                        setData(
-                                            'microsoft_client_secret_id',
-                                            secretId,
-                                        )
-                                    }
-                                />
-                                <div className="flex flex-col gap-2">
-                                    <InputLabel
-                                        htmlFor="microsoft-client-secret"
-                                        value="Secret value"
-                                        className="text-emerald-700 dark:text-emerald-300"
-                                    />
-                                    <div className="relative">
-                                        <TextInput
-                                            id="microsoft-client-secret"
-                                            type="text"
-                                            name="mailbox-secret"
-                                            value={data.microsoft_client_secret}
-                                            className={`h-9 w-full border-border bg-background pe-11 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring ${showMicrosoftSecret ? '' : '[-webkit-text-security:disc]'}`}
-                                            autoComplete="off"
-                                            data-1p-ignore="true"
-                                            data-lpignore="true"
-                                            data-bwignore="true"
-                                            placeholder={
-                                                microsoftSecretSaved
-                                                    ? 'Saved. Leave blank to keep it'
-                                                    : 'Paste the secret value'
-                                            }
-                                            onChange={(event) =>
-                                                setData(
-                                                    'microsoft_client_secret',
-                                                    event.target.value,
-                                                )
-                                            }
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setShowMicrosoftSecret(
-                                                    (current) => !current,
-                                                )
-                                            }
-                                            className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground transition hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
-                                            aria-label={
-                                                showMicrosoftSecret
-                                                    ? 'Hide Microsoft secret'
-                                                    : 'Show Microsoft secret'
-                                            }
-                                        >
-                                            {showMicrosoftSecret ? (
-                                                <EyeOff className="size-4"/>
-                                            ) : (
-                                                <Eye className="size-4"/>
-                                            )}
-                                        </button>
-                                    </div>
-                                    <InputError
-                                        message={errors.microsoft_client_secret}
-                                    />
-                                    {microsoftSecretSaved ? (
-                                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                                            <input
-                                                type="checkbox"
-                                                checked={
-                                                    data.remove_microsoft_client_secret
-                                                }
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'remove_microsoft_client_secret',
-                                                        event.target.checked,
-                                                    )
-                                                }
-                                                className="rounded border-border text-emerald-700 focus:ring-ring"
-                                            />
-                                            Remove the saved secret value
-                                        </label>
-                                    ) : null}
-                                </div>
-                            </div>
-                                </>
                             ) : null}
                         </FormSection>
                     ) : null}

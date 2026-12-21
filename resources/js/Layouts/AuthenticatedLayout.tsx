@@ -80,6 +80,7 @@ function SessionLockScreen({
     const [password, setPassword] = useState('');
     const [visible, setVisible] = useState(false);
     const [processing, setProcessing] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
     const [error, setError] = useState('');
 
     const submit = async (event: FormEvent) => {
@@ -187,10 +188,24 @@ function SessionLockScreen({
                 {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
                 <button
                     type="submit"
-                    disabled={processing || password === ''}
+                    disabled={processing || loggingOut || password === ''}
                     className="mt-5 inline-flex h-11 w-full items-center justify-center rounded-md bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
                     {processing ? 'Checking…' : 'Continue'}
+                </button>
+                <button
+                    type="button"
+                    disabled={processing || loggingOut}
+                    onClick={() => {
+                        setLoggingOut(true);
+                        router.post(route('logout'), undefined, {
+                            onFinish: () => setLoggingOut(false),
+                        });
+                    }}
+                    className="mt-3 inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border border-red-500/50 bg-background px-4 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                >
+                    <LogOutIcon className="size-4" aria-hidden="true" />
+                    {loggingOut ? 'Signing out…' : 'Log out'}
                 </button>
             </form>
         </div>

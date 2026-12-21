@@ -13,6 +13,7 @@ export type UserContactRow = {
     value: string;
     country?: string;
     is_primary: boolean;
+    is_two_factor?: boolean;
     id?: number;
     label?: string;
     extension?: string;
@@ -31,6 +32,7 @@ type UserContactFieldsProps = {
     maxRows?: number;
     renderDetails?: (row: UserContactRow, index: number) => ReactNode;
     renderAfterPrimary?: (row: UserContactRow, index: number) => ReactNode;
+    showTwoFactor?: boolean;
     preserveLegacyPhone?: boolean;
     stackPhonesOnMobile?: boolean;
     sectionClassName?: string;
@@ -47,6 +49,12 @@ const withPrimary = (rows: UserContactRow[], index: number): UserContactRow[] =>
         is_primary: rowIndex === index,
     }));
 
+const withTwoFactor = (rows: UserContactRow[], index: number): UserContactRow[] =>
+    rows.map((row, rowIndex) => ({
+        ...row,
+        is_two_factor: rowIndex === index ? !row.is_two_factor : false,
+    }));
+
 export default function UserContactFields({
     legend,
     description,
@@ -60,6 +68,7 @@ export default function UserContactFields({
     maxRows = 20,
     renderDetails,
     renderAfterPrimary,
+    showTwoFactor = false,
     preserveLegacyPhone = false,
     stackPhonesOnMobile = false,
     sectionClassName,
@@ -80,6 +89,7 @@ export default function UserContactFields({
             {
                 value: '',
                 is_primary: rows.length === 0,
+                ...(showTwoFactor ? { is_two_factor: false } : {}),
                 ...(field === 'phones' ? { country: 'US' } : {}),
             },
         ]);
@@ -139,7 +149,81 @@ export default function UserContactFields({
 
             {rows.length > 0 && (
                 <div data-add-list className="flex flex-col gap-3">
-                    {rows.map((row, index) => (
+                    {rows.map((row, index) => {
+                        const emailError =
+                            errors[`${field}.${index}.value`] ||
+                            errors[
+                                field === 'emails'
+                                    ? `emails.${index}.email`
+                                    : `phones.${index}.phone`
+                            ];
+                        const removeButton = (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                title={`Remove ${legend} ${index + 1}`}
+                                className={formRemoveButtonClassName}
+                                aria-label={`Remove ${legend} ${index + 1}`}
+                                onClick={() => removeRow(index)}
+                            >
+                                <Trash2Icon className="size-4" />
+                            </Button>
+                        );
+
+                        if (showTwoFactor && field === 'emails') {
+                            return (
+                                <div
+                                    key={`${field}-${index}`}
+                                    data-add-row
+                                    className="flex flex-col gap-2"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <div className="min-w-0 flex-1">
+                                            <EmailAddressInput
+                                                id={`${field}-${index}`}
+                                                value={row.value}
+                                                placeholder={placeholder}
+                                                className={inputClassName}
+                                                aria-label={`${legend} ${index + 1}`}
+                                                onChange={(value) =>
+                                                    updateValue(index, value)
+                                                }
+                                            />
+                                        </div>
+                                        {removeButton}
+                                    </div>
+                                    <div className="flex flex-col gap-2">
+                                        <label className="flex items-center gap-2 text-sm text-foreground">
+                                            <input
+                                                type="checkbox"
+                                                className={sectionClassName ? 'accent-emerald-600' : undefined}
+                                                aria-label={`Primary ${legend} ${index + 1}`}
+                                                checked={row.is_primary}
+                                                onChange={() =>
+                                                    onChange(withPrimary(rows, index))
+                                                }
+                                            />
+                                            Primary
+                                        </label>
+                                        <label className="flex items-center gap-2 text-sm text-foreground">
+                                            <input
+                                                type="checkbox"
+                                                className={sectionClassName ? 'accent-emerald-600' : undefined}
+                                                aria-label={`This is the 2 step verification email ${index + 1}`}
+                                                checked={Boolean(row.is_two_factor)}
+                                                onChange={() =>
+                                                    onChange(withTwoFactor(rows, index))
+                                                }
+                                            />
+                                            This is the 2 step verification email
+                                        </label>
+                                    </div>
+                                    <InputError message={emailError} />
+                                </div>
+                            );
+                        }
+
+                        return (
                         <div
                             key={`${field}-${index}`}
                             data-add-row
@@ -205,34 +289,19 @@ export default function UserContactFields({
                                 Primary
                             </label>
                             {renderAfterPrimary?.(row, index)}
-                            <Button
-                                type="button"
-                                variant="outline"
-                                title={`Remove ${legend} ${index + 1}`}
-                                className={formRemoveButtonClassName}
-                                aria-label={`Remove ${legend} ${index + 1}`}
-                                onClick={() => removeRow(index)}
-                            >
-                                <Trash2Icon className="size-4" />
-                            </Button>
+                            {removeButton}
                             <InputError
                                 className={
                                     field === 'phones'
                                         ? 'basis-full'
                                         : 'sm:col-span-3'
                                 }
-                                message={
-                                    errors[`${field}.${index}.value`] ||
-                                    errors[
-                                        field === 'emails'
-                                            ? `emails.${index}.email`
-                                            : `phones.${index}.phone`
-                                    ]
-                                }
+                                message={emailError}
                             />
                             {renderDetails && <div className="basis-full sm:col-span-3">{renderDetails(row, index)}</div>}
                         </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
             <InputError message={errors[field]} />

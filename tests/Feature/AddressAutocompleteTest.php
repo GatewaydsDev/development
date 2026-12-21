@@ -44,7 +44,7 @@ test('address autocomplete returns normalized geoapify suggestions', function ()
     $this->actingAs(addressUser())
         ->getJson('/api/address/autocomplete?q=100 Secure Way')
         ->assertOk()
-        ->assertJsonPath('items.0.label', '100 Secure Way, Newark, NJ 07102, United States')
+        ->assertJsonPath('items.0.label', '100 Secure Way, Newark, NJ 07102')
         ->assertJsonPath('items.0.address_line1', '100 Secure Way')
         ->assertJsonPath('items.0.city', 'Newark')
         ->assertJsonPath('items.0.state', 'NJ')
@@ -61,6 +61,38 @@ test('address autocomplete returns normalized geoapify suggestions', function ()
         ->assertJsonPath('items.0.city', 'Newark');
 
     Http::assertSentCount(1);
+});
+
+test('address autocomplete puts the house number before the street', function () {
+    config(['services.geoapify.key' => 'test-geoapify-key']);
+    Cache::flush();
+
+    Http::fake([
+        'api.geoapify.com/*' => Http::response([
+            'results' => [
+                [
+                    'formatted' => 'Harvard Avenue, 366, Hillside, NJ 07205, United States of America',
+                    'address_line1' => 'Harvard Avenue, 366',
+                    'housenumber' => '366',
+                    'street' => 'Harvard Avenue',
+                    'city' => 'Hillside',
+                    'state_code' => 'NJ',
+                    'postcode' => '07205',
+                    'country' => 'United States of America',
+                    'lat' => 40.69758,
+                    'lon' => -74.23514,
+                ],
+            ],
+        ]),
+    ]);
+
+    $this->actingAs(addressUser())
+        ->getJson('/api/address/autocomplete?q=366 Harvard Hillside')
+        ->assertOk()
+        ->assertJsonPath('items.0.label', '366 Harvard Avenue, Hillside, NJ 07205')
+        ->assertJsonPath('items.0.address_line1', '366 Harvard Avenue')
+        ->assertJsonPath('items.0.city', 'Hillside')
+        ->assertJsonPath('items.0.state', 'NJ');
 });
 
 test('address autocomplete falls back to an empty list when geoapify fails', function () {

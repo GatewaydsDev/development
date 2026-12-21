@@ -1,4 +1,5 @@
 import TextInput from '@/Components/TextInput';
+import { houseNumberFirst } from '@/lib/addressFormatting';
 import { cn } from '@/lib/utils';
 import { KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 
@@ -176,7 +177,7 @@ export default function AddressAutocomplete({
     }, []);
 
     const choose = (suggestion: AddressSuggestion) => {
-        const street = suggestion.address_line1 || suggestion.label;
+        const street = houseNumberFirst(suggestion.address_line1 || suggestion.label);
         const selected = valueMode === 'label' ? suggestion.label : street;
         skipSearchRef.current = true;
         onChange(selected);
