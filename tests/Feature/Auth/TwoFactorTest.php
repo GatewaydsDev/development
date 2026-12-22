@@ -1,18 +1,18 @@
 <?php
 
-use App\Mail\TwoFactorCodeMail;
 use App\Models\TwoFactorChallenge;
 use App\Models\User;
 use App\Models\UserActivity;
+use App\Services\MicrosoftGraphMailService;
 use App\Services\Sms\SmsSender;
 use App\Support\PhoneNumber;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Tests\Support\ArraySmsSender;
 
 beforeEach(function () {
     RateLimiter::clear('two-factor-send-ip:127.0.0.1');
     RateLimiter::clear('two-factor-send-phone:+15705550199');
+    fakeTwoFactorMail();
 });
 
 function twoFactorSms(): ArraySmsSender
@@ -23,11 +23,88 @@ function twoFactorSms(): ArraySmsSender
     return $sender;
 }
 
+function fakeTwoFactorMail(): object
+{
+    $sent = new class
+    {
+        /** @var list<array{from: string, to: string, subject: string, html: string}> */
+        public array $messages = [];
+
+        public function latestCode(): string
+        {
+            $html = $this->messages[array_key_last($this->messages)]['html'] ?? '';
+            preg_match('/sign-in code is (?:<strong>)?(\d{6})/', $html, $matches);
+
+            return $matches[1] ?? '';
+        }
+    };
+
+    app()->instance(MicrosoftGraphMailService::class, new class($sent) extends MicrosoftGraphMailService
+    {
+        private ?User $actor = null;
+
+        public function __construct(private object $sent) {}
+
+        public function actingAs(?User $user): self
+        {
+            $copy = clone $this;
+            $copy->actor = $user;
+
+            return $copy;
+        }
+
+        public function sendFromMailbox(
+            string $mailbox,
+            string $to,
+            string $subject,
+            string $html,
+            string $fromName = 'Gateway Door Systems',
+        ): void {
+            $this->record($mailbox, $to, $subject, $html);
+        }
+
+        public function sendComposed(
+            string $mailbox,
+            array $to,
+            string $subject,
+            string $content,
+            string $contentType = 'Text',
+            array $cc = [],
+            array $bcc = [],
+            string $importance = 'normal',
+            array $attachments = [],
+            ?string $fromName = null,
+        ): void {
+            $from = strtolower(trim((string) ($this->actor?->microsoft_mailbox ?: $mailbox)));
+            $this->record($from, (string) ($to[0] ?? ''), $subject, $content);
+        }
+
+        private function record(string $from, string $to, string $subject, string $html): void
+        {
+            $this->sent->messages[] = [
+                'from' => $from,
+                'to' => $to,
+                'subject' => $subject,
+                'html' => $html,
+            ];
+        }
+    });
+
+    return $sent;
+}
+
 function mailedCode(): string
 {
-    $mail = Mail::sent(TwoFactorCodeMail::class)->last();
+    return app(MicrosoftGraphMailService::class) instanceof MicrosoftGraphMailService
+        ? twoFactorSent()->latestCode()
+        : '';
+}
 
-    return $mail->code;
+function twoFactorSent(): object
+{
+    $graph = app(MicrosoftGraphMailService::class);
+
+    return (new ReflectionClass($graph))->getProperty('sent')->getValue($graph);
 }
 
 test('phone numbers are stored in e164 and masked', function () {
@@ -83,9 +160,10 @@ test('a mobile number is verified before it can be used', function () {
 });
 
 test('the master account uses a sign-in code when it is turned on', function () {
-    Mail::fake();
+    $sent = twoFactorSent();
     $user = User::factory()->create([
         'is_master' => true,
+        'microsoft_mailbox' => 'ricardo@gateway-ds.com',
         'two_factor_enabled' => true,
         'two_factor_channel' => 'email',
     ]);
@@ -96,14 +174,17 @@ test('the master account uses a sign-in code when it is turned on', function () 
     ])->assertRedirect(route('two-factor.login'));
 
     $this->assertGuest();
-    Mail::assertSent(TwoFactorCodeMail::class, fn (TwoFactorCodeMail $mail): bool => $mail->hasTo($user->email));
+    expect($sent->messages)->toHaveCount(1)
+        ->and($sent->messages[0]['from'])->toBe('ricardo@gateway-ds.com')
+        ->and($sent->messages[0]['to'])->toBe($user->email)
+        ->and($sent->messages[0]['subject'])->toBe('2-factor');
 
     $this->post('/two-factor', ['code' => mailedCode()]);
     $this->assertAuthenticatedAs($user);
 });
 
 test('the master account signs in without a code when sign-in codes are off', function () {
-    Mail::fake();
+    $sent = twoFactorSent();
     $user = User::factory()->create([
         'is_master' => true,
         'two_factor_enabled' => false,
@@ -115,11 +196,10 @@ test('the master account signs in without a code when sign-in codes are off', fu
     ]);
 
     $this->assertAuthenticatedAs($user);
-    Mail::assertNothingSent();
+    expect($sent->messages)->toBeEmpty();
 });
 
 test('an unverified email still receives the sign-in code', function () {
-    Mail::fake();
     $user = User::factory()->unverified()->create([
         'two_factor_enabled' => true,
         'two_factor_channel' => 'email',
@@ -143,7 +223,6 @@ test('an unverified email still receives the sign-in code', function () {
 });
 
 test('password login stays pending until the code is confirmed', function () {
-    Mail::fake();
     $user = User::factory()->create([
         'two_factor_enabled' => true,
         'two_factor_channel' => 'email',
@@ -176,7 +255,6 @@ test('password login stays pending until the code is confirmed', function () {
 });
 
 test('the sign-in code can switch between text and email', function () {
-    Mail::fake();
     $sender = twoFactorSms();
     $user = User::factory()->create([
         'two_factor_enabled' => true,
@@ -207,7 +285,6 @@ test('the sign-in code can switch between text and email', function () {
 });
 
 test('wrong expired and repeated codes are rejected', function () {
-    Mail::fake();
     $user = User::factory()->create([
         'two_factor_enabled' => true,
         'two_factor_channel' => 'email',
@@ -231,7 +308,6 @@ test('wrong expired and repeated codes are rejected', function () {
 });
 
 test('five wrong codes lock the challenge', function () {
-    Mail::fake();
     $user = User::factory()->create([
         'two_factor_enabled' => true,
         'two_factor_channel' => 'email',
@@ -252,7 +328,6 @@ test('five wrong codes lock the challenge', function () {
 });
 
 test('resend waits and then stops after too many sends', function () {
-    Mail::fake();
     $user = User::factory()->create([
         'two_factor_enabled' => true,
         'two_factor_channel' => 'email',
@@ -277,7 +352,6 @@ test('resend waits and then stops after too many sends', function () {
 });
 
 test('the phone api returns a challenge instead of a token', function () {
-    Mail::fake();
     $user = User::factory()->create([
         'two_factor_enabled' => true,
         'two_factor_channel' => 'email',
@@ -305,7 +379,7 @@ test('the phone api returns a challenge instead of a token', function () {
 });
 
 test('the sign-in code goes to the selected contact email', function () {
-    Mail::fake();
+    $sent = twoFactorSent();
     $user = User::factory()->create([
         'email' => 'username.login@example.com',
         'two_factor_enabled' => true,
@@ -329,9 +403,34 @@ test('the sign-in code goes to the selected contact email', function () {
             ->where('channel', 'email')
             ->where('masked', PhoneNumber::maskEmail('codes@example.com')));
 
-    Mail::assertSent(TwoFactorCodeMail::class, fn (TwoFactorCodeMail $mail): bool => $mail->hasTo('codes@example.com'));
-    Mail::assertNotSent(TwoFactorCodeMail::class, fn (TwoFactorCodeMail $mail): bool => $mail->hasTo($user->email));
+    expect($sent->messages)->toHaveCount(1)
+        ->and($sent->messages[0]['from'])->toBe((string) config('services.microsoft.mail_from'))
+        ->and($sent->messages[0]['to'])->toBe('codes@example.com')
+        ->and($sent->messages[0]['subject'])->toBe('2-factor')
+        ->and(collect($sent->messages)->pluck('to'))->not->toContain($user->email);
 
     $this->post('/two-factor', ['code' => mailedCode()]);
     $this->assertAuthenticatedAs($user);
+});
+
+test('the sign-in code uses the machine microsoft 365 mailbox when the account has none', function () {
+    $sent = twoFactorSent();
+    User::factory()->create([
+        'is_master' => true,
+        'microsoft_mailbox' => 'ricardo@gateway-ds.com',
+    ]);
+    $user = User::factory()->create([
+        'two_factor_enabled' => true,
+        'two_factor_channel' => 'email',
+    ]);
+
+    $this->post('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertRedirect(route('two-factor.login'));
+
+    expect($sent->messages)->toHaveCount(1)
+        ->and($sent->messages[0]['from'])->toBe('ricardo@gateway-ds.com')
+        ->and($sent->messages[0]['to'])->toBe($user->email)
+        ->and($sent->messages[0]['subject'])->toBe('2-factor');
 });

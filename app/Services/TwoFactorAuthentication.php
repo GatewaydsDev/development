@@ -9,9 +9,9 @@ use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
 use App\Services\Sms\SmsSender;
+use App\Support\MicrosoftAccountMail;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
@@ -396,7 +396,15 @@ class TwoFactorAuthentication
         }
 
         try {
-            Mail::to($this->emailAddress($user))->send(new TwoFactorCodeMail($code));
+            $sender = MicrosoftAccountMail::sender($user);
+            $mail = new TwoFactorCodeMail($code, $sender['mailbox']);
+
+            MicrosoftAccountMail::sendHtml(
+                $this->emailAddress($user),
+                $mail->envelope()->subject,
+                $mail->render(),
+                $user,
+            );
         } catch (TwoFactorDeliveryException $exception) {
             throw $exception;
         } catch (\Throwable) {

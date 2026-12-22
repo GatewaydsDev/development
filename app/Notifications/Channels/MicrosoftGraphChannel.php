@@ -2,13 +2,12 @@
 
 namespace App\Notifications\Channels;
 
-use App\Services\MicrosoftGraphMailService;
+use App\Models\User;
+use App\Support\MicrosoftAccountMail;
 use Illuminate\Notifications\Notification;
 
 class MicrosoftGraphChannel
 {
-    public function __construct(private MicrosoftGraphMailService $graph) {}
-
     public function send(mixed $notifiable, Notification $notification): void
     {
         if (! method_exists($notification, 'toMicrosoftGraph')) {
@@ -16,13 +15,15 @@ class MicrosoftGraphChannel
         }
 
         $message = $notification->toMicrosoftGraph($notifiable);
+        $account = ($message['user'] ?? null) instanceof User
+            ? $message['user']
+            : ($notifiable instanceof User ? $notifiable : null);
 
-        $this->graph->sendFromMailbox(
-            (string) ($message['mailbox'] ?? ''),
+        MicrosoftAccountMail::sendHtml(
             (string) ($message['to'] ?? ''),
             (string) ($message['subject'] ?? ''),
             (string) ($message['html'] ?? ''),
-            (string) ($message['fromName'] ?? 'Gateway Door Systems'),
+            $account,
         );
     }
 }

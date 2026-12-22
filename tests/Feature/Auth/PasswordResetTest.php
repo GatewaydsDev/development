@@ -254,7 +254,7 @@ test('reset password email uses custom html and text views', function () {
         $envelope = $mail->envelope();
         $content = $mail->content();
 
-        expect($envelope->subject)->toBe('Reset your Gateway Door Systems password');
+        expect($envelope->subject)->toBe('password retrieve');
         expect($envelope->tags)->toBe(['password-reset']);
         expect($envelope->metadata)->toHaveKey('email_type', 'password-reset');
         expect($mail->hasTo($user->email))->toBeTrue();
@@ -324,12 +324,11 @@ test('a new reset request invalidates the previous token', function () {
         ->assertInertia(fn (Assert $page) => $page->component('Auth/ResetLinkInvalid'));
 });
 
-test('the reset email is sent from the notifications mailbox', function () {
+test('the reset email is sent from the account microsoft 365 mailbox', function () {
     config([
         'services.microsoft.tenant_id' => 'tenant-id',
         'services.microsoft.client_id' => 'client-id',
         'services.microsoft.client_secret' => 'client-secret',
-        'services.microsoft.notification_from' => 'notifications@gateway-ds.com',
     ]);
 
     Http::fake([
@@ -341,6 +340,51 @@ test('the reset email is sent from the notifications mailbox', function () {
         'https://graph.microsoft.com/*' => Http::response('', 202),
     ]);
 
+    $user = User::factory()->create([
+        'microsoft_mailbox' => 'larryd@gateway-ds.com',
+    ]);
+
+    $this->post('/forgot-password', ['email' => $user->email])
+        ->assertSessionHas('status', PasswordResetGuard::GENERIC_STATUS);
+
+    Http::assertSent(function ($request) use ($user) {
+        $path = rawurldecode((string) (parse_url($request->url(), PHP_URL_PATH) ?? ''));
+
+        if ($request->method() !== 'POST' || ! str_ends_with($path, '/users/larryd@gateway-ds.com/sendMail')) {
+            return false;
+        }
+
+        $message = $request->data()['message'];
+
+        return $message['toRecipients'][0]['emailAddress']['address'] === $user->email
+            && $message['from']['emailAddress']['address'] === 'larryd@gateway-ds.com'
+            && $message['subject'] === 'password retrieve'
+            && str_contains($message['body']['content'], '/reset-password/')
+            && str_contains($message['body']['content'], '10 minutes')
+            && str_contains($message['body']['content'], 'larryd@gateway-ds.com');
+    });
+});
+
+test('the reset email uses the machine microsoft 365 mailbox when the account has none', function () {
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake([
+        'https://api.pwnedpasswords.com/*' => Http::response('', 200),
+        'https://login.microsoftonline.com/*' => Http::response([
+            'access_token' => 'graph-token',
+            'expires_in' => 3600,
+        ]),
+        'https://graph.microsoft.com/*' => Http::response('', 202),
+    ]);
+
+    User::factory()->create([
+        'is_master' => true,
+        'microsoft_mailbox' => 'ricardo@gateway-ds.com',
+    ]);
     $user = User::factory()->create();
 
     $this->post('/forgot-password', ['email' => $user->email])
@@ -349,16 +393,15 @@ test('the reset email is sent from the notifications mailbox', function () {
     Http::assertSent(function ($request) use ($user) {
         $path = rawurldecode((string) (parse_url($request->url(), PHP_URL_PATH) ?? ''));
 
-        if ($request->method() !== 'POST' || ! str_ends_with($path, '/users/notifications@gateway-ds.com/sendMail')) {
+        if ($request->method() !== 'POST' || ! str_ends_with($path, '/users/ricardo@gateway-ds.com/sendMail')) {
             return false;
         }
 
         $message = $request->data()['message'];
 
         return $message['toRecipients'][0]['emailAddress']['address'] === $user->email
-            && $message['from']['emailAddress']['address'] === 'notifications@gateway-ds.com'
-            && str_contains($message['body']['content'], '/reset-password/')
-            && str_contains($message['body']['content'], '10 minutes');
+            && $message['from']['emailAddress']['address'] === 'ricardo@gateway-ds.com'
+            && $message['subject'] === 'password retrieve';
     });
 });
 

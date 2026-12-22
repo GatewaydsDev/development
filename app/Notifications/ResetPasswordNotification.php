@@ -3,7 +3,9 @@
 namespace App\Notifications;
 
 use App\Mail\PasswordResetMail;
+use App\Models\User;
 use App\Notifications\Channels\MicrosoftGraphChannel;
+use App\Support\MicrosoftAccountMail;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Contracts\Mail\Mailable;
 
@@ -24,6 +26,7 @@ class ResetPasswordNotification extends ResetPassword
             expiresInMinutes: config('auth.passwords.'.config('auth.defaults.passwords').'.expire'),
             userEmail: $notifiable->getEmailForPasswordReset(),
             appName: config('app.name'),
+            fromEmail: MicrosoftAccountMail::sender($notifiable instanceof User ? $notifiable : null)['mailbox'],
         ))->to($notifiable->routeNotificationFor('mail', $this));
     }
 
@@ -33,13 +36,15 @@ class ResetPasswordNotification extends ResetPassword
     public function toMicrosoftGraph(mixed $notifiable): array
     {
         $mail = $this->toMail($notifiable);
+        $sender = MicrosoftAccountMail::sender($notifiable instanceof User ? $notifiable : null);
 
         return [
-            'mailbox' => (string) config('services.microsoft.notification_from'),
+            'mailbox' => $sender['mailbox'],
             'to' => $notifiable->getEmailForPasswordReset(),
             'subject' => $mail->envelope()->subject,
             'html' => $mail->render(),
-            'fromName' => 'Gateway Door Systems',
+            'fromName' => $sender['fromName'],
+            'user' => $sender['user'],
         ];
     }
 }

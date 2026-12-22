@@ -3,7 +3,9 @@
 namespace App\Notifications;
 
 use App\Mail\PasswordChangedMail;
+use App\Models\User;
 use App\Notifications\Channels\MicrosoftGraphChannel;
+use App\Support\MicrosoftAccountMail;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Mail\Mailable;
 use Illuminate\Notifications\Notification;
@@ -25,7 +27,7 @@ class PasswordChangedNotification extends Notification
         return (new PasswordChangedMail(
             userEmail: $notifiable->getEmailForPasswordReset(),
             appName: config('app.name'),
-            supportEmail: (string) config('services.microsoft.notification_from', 'notifications@gateway-ds.com'),
+            supportEmail: MicrosoftAccountMail::sender($notifiable instanceof User ? $notifiable : null)['mailbox'],
         ))->to($notifiable->routeNotificationFor('mail', $this));
     }
 
@@ -35,13 +37,15 @@ class PasswordChangedNotification extends Notification
     public function toMicrosoftGraph(mixed $notifiable): array
     {
         $mail = $this->toMail($notifiable);
+        $sender = MicrosoftAccountMail::sender($notifiable instanceof User ? $notifiable : null);
 
         return [
-            'mailbox' => (string) config('services.microsoft.notification_from'),
+            'mailbox' => $sender['mailbox'],
             'to' => $notifiable->getEmailForPasswordReset(),
             'subject' => $mail->envelope()->subject,
             'html' => $mail->render(),
-            'fromName' => 'Gateway Door Systems',
+            'fromName' => $sender['fromName'],
+            'user' => $sender['user'],
         ];
     }
 }

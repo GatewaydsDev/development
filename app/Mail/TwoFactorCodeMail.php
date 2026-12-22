@@ -13,11 +13,11 @@ class TwoFactorCodeMail extends Mailable
 {
     use Queueable, SerializesModels;
 
-    public function __construct(public string $code) {}
+    public function __construct(public string $code, public string $fromEmail = '') {}
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Your Gateway sign-in code');
+        return new Envelope(subject: '2-factor');
     }
 
     public function headers(): Headers
@@ -30,6 +30,7 @@ class TwoFactorCodeMail extends Mailable
     public function content(): Content
     {
         return new Content(
+            view: 'mail.two-factor-code-html',
             text: 'mail.two-factor-code',
         );
     }
