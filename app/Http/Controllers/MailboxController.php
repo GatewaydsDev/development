@@ -122,6 +122,14 @@ class MailboxController extends Controller
 
         $messages = $states->applyToList($user, $mailbox, $folder, $page['messages']);
 
+        if ($folder === 'inbox' && in_array($status, ['read', 'unread'], true)) {
+            $wantRead = $status === 'read';
+            $messages = array_values(array_filter(
+                $messages,
+                fn (mixed $message): bool => is_array($message) && ((bool) ($message['is_read'] ?? false)) === $wantRead,
+            ));
+        }
+
         if ($folder === 'inbox') {
             Cache::forget($this->unreadCacheKey($user, $mailbox));
         }

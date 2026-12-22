@@ -314,20 +314,14 @@ class MicrosoftGraphMailService
             app(MicrosoftGraphPageCursor::class)->assertLink($nextUrl, $mailbox, $folder);
         }
 
-        if ($filtering && ($nextUrl === null || ! $this->urlFiltersReadState($nextUrl))) {
-            if ($nextUrl === null) {
-                $response = $this->graph('GET', $url, null, false);
-
-                if ($response->failed()) {
-                    if (! $this->readFilterRejected($response)) {
-                        throw new MicrosoftGraphException($this->failureMessage($response, false));
-                    }
-                } elseif (! $this->pageIgnoredReadFilter($response, $status)) {
-                    return $this->pageMessages($response, $folder);
-                }
-            }
-
-            return $this->listByReadState($mailbox, $folder, $status, $nextUrl ?? $this->folderUrl($mailbox, $folder));
+        if ($filtering) {
+            return $this->listByReadState(
+                $mailbox,
+                $folder,
+                $status,
+                $url,
+                $nextUrl === null || $this->urlFiltersReadState($url),
+            );
         }
 
         $response = $this->graph('GET', $url, null, false);
@@ -359,31 +353,69 @@ class MicrosoftGraphMailService
      *
      * @return array{messages: list<array<string, mixed>>, nextLink: ?string}
      */
-    private function listByReadState(string $mailbox, string $folder, string $status, string $url): array
-    {
+    private function listByReadState(
+        string $mailbox,
+        string $folder,
+        string $status,
+        string $url,
+        bool $graphFiltered = false,
+    ): array {
         $wantRead = $status === 'read';
         $messages = [];
         $pages = 0;
         $next = null;
+        $seen = [];
 
         while ($url !== '' && count($messages) < 25 && $pages < 40) {
+            if (isset($seen[$url])) {
+                break;
+            }
+
+            $seen[$url] = true;
             $pages++;
             app(MicrosoftGraphPageCursor::class)->assertLink($url, $mailbox, $folder);
             $response = $this->graph('GET', $url, null, false);
 
             if ($response->failed()) {
+                if ($graphFiltered && $pages === 1 && $messages === [] && $this->readFilterRejected($response)) {
+                    $graphFiltered = false;
+                    $url = $this->folderUrl($mailbox, $folder);
+                    $seen = [];
+                    $pages = 0;
+                    continue;
+                }
+
                 throw new MicrosoftGraphException($this->failureMessage($response, false));
+            }
+
+            if ($graphFiltered && $this->pageIgnoredReadFilter($response, $status)) {
+                $graphFiltered = false;
+                $url = $this->folderUrl($mailbox, $folder);
+                $messages = [];
+                $seen = [];
+                $pages = 0;
+                continue;
             }
 
             foreach ($this->visibleMessages($response->json('value') ?? [], $folder, $wantRead) as $message) {
                 $messages[] = $message;
+
+                if (count($messages) >= 25) {
+                    break;
+                }
             }
 
             $payload = $response->json();
             $candidate = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
-            $next = is_string($candidate) && $candidate !== '' && $candidate !== $url ? $candidate : null;
+            $next = is_string($candidate) && $candidate !== '' && $candidate !== $url && ! isset($seen[$candidate])
+                ? $candidate
+                : null;
             $url = $next ?? '';
         }
+
+        usort($messages, function (array $left, array $right): int {
+            return strcmp((string) ($right['received_at'] ?? ''), (string) ($left['received_at'] ?? ''));
+        });
 
         return [
             'messages' => $messages,
@@ -717,14 +749,13 @@ class MicrosoftGraphMailService
         $select = 'id,subject,from,receivedDateTime,bodyPreview,isRead';
 
         try {
-            return $this->unreadMessagePage($mailbox, [
+            return $this->collectUnreadMessages($mailbox, [
                 '$select' => $select,
                 '$filter' => 'isRead eq false',
-                '$orderby' => 'receivedDateTime desc',
                 '$top' => 25,
             ], true);
         } catch (MicrosoftGraphException) {
-            return $this->unreadMessagePage($mailbox, [
+            return $this->collectUnreadMessages($mailbox, [
                 '$select' => $select,
                 '$orderby' => 'receivedDateTime desc',
                 '$top' => 25,
@@ -736,45 +767,74 @@ class MicrosoftGraphMailService
      * @param  array<string, scalar>  $params
      * @return list<array{id: string, subject: string, from: string, preview: string}>
      */
-    private function unreadMessagePage(string $mailbox, array $params, bool $requireUnread): array
+    private function collectUnreadMessages(string $mailbox, array $params, bool $requireUnread): array
     {
         $url = $this->userUrl($mailbox).'/mailFolders/inbox/messages?'.http_build_query($params);
-        $response = $this->graph('GET', $url, null, false);
-
-        if ($response->failed()) {
-            throw new MicrosoftGraphException($this->failureMessage($response, false));
-        }
-
         $messages = [];
+        $pages = 0;
+        $seen = [];
 
-        foreach ($response->json('value') ?? [] as $item) {
-            if (! is_array($item)) {
-                continue;
+        while (is_string($url) && $url !== '' && count($messages) < 25 && $pages < 8) {
+            if (isset($seen[$url])) {
+                break;
             }
 
-            if ($requireUnread && ($item['isRead'] ?? false) === true) {
-                throw new MicrosoftGraphException('Microsoft 365 did not apply the unread filter.');
+            $seen[$url] = true;
+            $pages++;
+            $response = $this->graph('GET', $url, null, false);
+
+            if ($response->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($response, false));
             }
 
-            if (($item['isRead'] ?? false) === true) {
-                continue;
+            foreach ($response->json('value') ?? [] as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                if ($requireUnread && ($item['isRead'] ?? false) === true) {
+                    throw new MicrosoftGraphException('Microsoft 365 did not apply the unread filter.');
+                }
+
+                if (($item['isRead'] ?? false) === true) {
+                    continue;
+                }
+
+                $summary = $this->summary($item, 'inbox');
+
+                if (MailBounceFilter::isBounce((string) $summary['from'], (string) $summary['subject'])) {
+                    continue;
+                }
+
+                $messages[] = [
+                    'id' => (string) $summary['id'],
+                    'subject' => (string) $summary['subject'],
+                    'from' => (string) $summary['from'],
+                    'preview' => (string) $summary['preview'],
+                    'received_at' => $summary['received_at'],
+                ];
+
+                if (count($messages) >= 25) {
+                    break;
+                }
             }
 
-            $summary = $this->summary($item, 'inbox');
-
-            if (MailBounceFilter::isBounce((string) $summary['from'], (string) $summary['subject'])) {
-                continue;
-            }
-
-            $messages[] = [
-                'id' => (string) $summary['id'],
-                'subject' => (string) $summary['subject'],
-                'from' => (string) $summary['from'],
-                'preview' => (string) $summary['preview'],
-            ];
+            $payload = $response->json();
+            $next = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+            $url = is_string($next) && str_starts_with($next, 'https://graph.microsoft.com/') && ! isset($seen[$next])
+                ? $next
+                : null;
         }
 
-        return $messages;
+        usort($messages, function (array $left, array $right): int {
+            return strcmp((string) ($right['received_at'] ?? ''), (string) ($left['received_at'] ?? ''));
+        });
+
+        return array_map(static function (array $message): array {
+            unset($message['received_at']);
+
+            return $message;
+        }, $messages);
     }
 
     /**

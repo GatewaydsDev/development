@@ -772,7 +772,41 @@ test('incoming mail is shown as plain text and pagination stays on the graph mai
 test('inbox status filters use graph and stay bound to their pagination cursor', function () {
     $user = mailboxUser();
     $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('ricardo@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=unread-page-2';
-    fakeMailboxGraph(['nextLink' => $next]);
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) use ($next) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 26]);
+        }
+
+        $message = [
+            'id' => 'msg-1',
+            'subject' => 'Hello',
+            'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+            'toRecipients' => [],
+            'bodyPreview' => 'Preview text',
+            'receivedDateTime' => '2026-10-15T15:00:00Z',
+            'isRead' => false,
+        ];
+
+        if ($request->url() === $next) {
+            return Http::response(['value' => [$message]]);
+        }
+
+        return Http::response([
+            'value' => array_fill(0, 25, $message),
+            '@odata.nextLink' => $next,
+        ]);
+    });
 
     $cursor = null;
 
@@ -875,6 +909,77 @@ test('unread mail stays open when microsoft rejects the unread filter', function
             ->has('messages', 1)
             ->where('messages.0.subject', 'Needs a reply')
             ->where('messages.0.is_read', false)
+        );
+});
+
+test('unread inbox keeps reading until the real unread messages are found', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('ricardo@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=unread-real';
+
+    Http::fake(function ($request) use ($next) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 2]);
+        }
+
+        if (str_contains($request->url(), 'unread-real')) {
+            return Http::response(['value' => [
+                [
+                    'id' => 'msg-old',
+                    'subject' => 'Older unread quote',
+                    'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                    'bodyPreview' => 'Please send pricing',
+                    'receivedDateTime' => '2026-12-20T15:00:00Z',
+                    'isRead' => false,
+                ],
+                [
+                    'id' => 'msg-new',
+                    'subject' => 'Newest unread drawing',
+                    'from' => ['emailAddress' => ['name' => 'Architect', 'address' => 'architect@example.com']],
+                    'bodyPreview' => 'See the attached opening',
+                    'receivedDateTime' => '2026-12-22T15:00:00Z',
+                    'isRead' => false,
+                ],
+            ]]);
+        }
+
+        if (str_contains($request->url(), 'isRead+eq+false') || str_contains($request->url(), 'isRead%20eq%20false') || str_contains($request->url(), 'isRead eq false')) {
+            return Http::response([
+                'value' => [[
+                    'id' => 'msg-bounce',
+                    'subject' => 'Undeliverable: notice',
+                    'from' => ['emailAddress' => ['address' => 'postmaster@outlook.com']],
+                    'bodyPreview' => 'Delivery failed',
+                    'receivedDateTime' => '2026-12-21T15:00:00Z',
+                    'isRead' => false,
+                ]],
+                '@odata.nextLink' => $next,
+            ]);
+        }
+
+        return Http::response(['value' => []]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['status' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('status', 'unread')
+            ->where('graphError', null)
+            ->has('messages', 2)
+            ->where('messages.0.subject', 'Newest unread drawing')
+            ->where('messages.0.from', 'Architect <architect@example.com>')
+            ->where('messages.1.subject', 'Older unread quote')
         );
 });
 

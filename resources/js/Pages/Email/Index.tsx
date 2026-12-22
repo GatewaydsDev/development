@@ -1171,6 +1171,11 @@ export default function Index({
                                                             <PaperclipIcon className="mt-0.5 size-3.5 shrink-0" aria-label={t('attachments')} />
                                                         ) : null}
                                                     </p>
+                                                    {item.from ? (
+                                                        <p className="mt-0.5 truncate ps-6 text-xs font-medium text-muted-foreground">
+                                                            {item.from}
+                                                        </p>
+                                                    ) : null}
                                                     {item.preview ? (
                                                         <p className="mt-1 line-clamp-4 text-sm leading-snug text-foreground/80">
                                                             {item.preview}

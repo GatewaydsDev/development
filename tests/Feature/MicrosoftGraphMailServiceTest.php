@@ -490,6 +490,50 @@ test('a microsoft outage opens the circuit so later requests fail immediately', 
     Http::assertSentCount(2);
 });
 
+test('recent unread mail keeps the real messages after bounce notices', function () {
+    $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('sales@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=unread-real';
+
+    Http::fake(function ($request) use ($next) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response([
+                'access_token' => 'graph-token',
+                'expires_in' => 3600,
+            ]);
+        }
+
+        if (str_contains($request->url(), 'unread-real')) {
+            return Http::response(['value' => [[
+                'id' => 'msg-real',
+                'subject' => 'Need a quote',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Please price the opening',
+                'receivedDateTime' => '2026-12-22T12:00:00Z',
+                'isRead' => false,
+            ]]]);
+        }
+
+        return Http::response([
+            'value' => [[
+                'id' => 'msg-bounce',
+                'subject' => 'Undeliverable: notice',
+                'from' => ['emailAddress' => ['address' => 'postmaster@outlook.com']],
+                'bodyPreview' => 'Delivery failed',
+                'receivedDateTime' => '2026-12-21T12:00:00Z',
+                'isRead' => false,
+            ]],
+            '@odata.nextLink' => $next,
+        ]);
+    });
+
+    expect(app(MicrosoftGraphMailService::class)->recentUnread('sales@gateway-ds.com'))
+        ->toBe([[
+            'id' => App\Support\EmailPlainText::encodeMessageId('msg-real'),
+            'subject' => 'Need a quote',
+            'from' => 'Buyer <buyer@example.com>',
+            'preview' => 'Please price the opening',
+        ]]);
+});
+
 test('microsoft 365 mail is not read outside production', function () {
     config(['services.microsoft.read_mail' => false]);
     Http::fake();
