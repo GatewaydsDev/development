@@ -5,7 +5,9 @@ namespace App\Support;
 use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserActivityArchive;
+use App\Support\AuthAttemptDetails;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -19,12 +21,27 @@ class AuthAttemptLog
 
     public const KIND_PASSWORD_RESET = 'password_reset';
 
+    public const VIEW = 'user_auth_attempt_listing';
+
     /**
      * @return array{authAttempts: LengthAwarePaginator, authStats: array<string, int>, authFilters: array{kind: string}}
      */
     public static function page(Request $request): array
     {
         $kind = self::kind($request);
+
+        if (self::viewAvailable()) {
+            $query = self::viewQuery($request, $kind);
+
+            return [
+                'authAttempts' => self::viewGroups($request, $query),
+                'authStats' => self::viewStats($query),
+                'authFilters' => [
+                    'kind' => $kind,
+                ],
+            ];
+        }
+
         $query = self::query($request, $kind);
 
         return [
@@ -43,6 +60,162 @@ class AuthAttemptLog
         return in_array($kind, [self::KIND_LOGIN, self::KIND_PASSWORD_RESET], true)
             ? $kind
             : self::KIND_ALL;
+    }
+
+    public static function viewAvailable(): bool
+    {
+        if (DB::getDriverName() !== 'pgsql') {
+            return false;
+        }
+
+        $found = DB::select(
+            'select table_name from information_schema.views where table_schema = ? and table_name = ? limit 1',
+            ['public', self::VIEW],
+        );
+
+        return $found !== [];
+    }
+
+    private static function viewQuery(Request $request, string $kind): QueryBuilder
+    {
+        $search = (string) $request->query('search', '');
+        $viewingArchive = $request->boolean('archive');
+        $period = UserViews::activityPeriod($request);
+        $types = match ($kind) {
+            self::KIND_LOGIN => [UserActivity::TYPE_LOGIN],
+            self::KIND_PASSWORD_RESET => [UserActivity::TYPE_PASSWORD_RESET],
+            default => [UserActivity::TYPE_LOGIN, UserActivity::TYPE_PASSWORD_RESET],
+        };
+
+        $query = DB::table(self::VIEW)
+            ->where('source', $viewingArchive ? 'archive' : 'live')
+            ->whereIn('event_type', $types);
+
+        UserViews::constrainActivityPeriod($query, $period['days'], true);
+
+        if ($search !== '') {
+            $query->where(function (QueryBuilder $query) use ($search): void {
+                $query
+                    ->where('event_type', 'like', "%{$search}%")
+                    ->orWhere('action', 'like', "%{$search}%")
+                    ->orWhere('page_name', 'like', "%{$search}%")
+                    ->orWhere('description', 'like', "%{$search}%")
+                    ->orWhere('ip_address', 'like', "%{$search}%")
+                    ->orWhere('user_name', 'like', "%{$search}%")
+                    ->orWhere('user_email', 'like', "%{$search}%")
+                    ->orWhere('identifier', 'like', "%{$search}%")
+                    ->orWhereRaw('metadata::text like ?', ["%{$search}%"]);
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private static function viewStats(QueryBuilder $query): array
+    {
+        $today = now()->startOfDay();
+        $row = (clone $query)->reorder()->selectRaw(
+            'COUNT(*) as total,
+            SUM(CASE WHEN event_type = ? THEN 1 ELSE 0 END) as logins,
+            SUM(CASE WHEN event_type = ? THEN 1 ELSE 0 END) as password_resets,
+            SUM(CASE WHEN action = ? THEN 1 ELSE 0 END) as signed_in,
+            SUM(CASE WHEN action = ? THEN 1 ELSE 0 END) as failed_sign_ins,
+            SUM(CASE WHEN occurred_at >= ? THEN 1 ELSE 0 END) as today',
+            [
+                UserActivity::TYPE_LOGIN,
+                UserActivity::TYPE_PASSWORD_RESET,
+                'logged in',
+                'failed sign-in',
+                $today,
+            ],
+        )->first();
+
+        return [
+            'total' => (int) ($row->total ?? 0),
+            'logins' => (int) ($row->logins ?? 0),
+            'password_resets' => (int) ($row->password_resets ?? 0),
+            'signed_in' => (int) ($row->signed_in ?? 0),
+            'failed_sign_ins' => (int) ($row->failed_sign_ins ?? 0),
+            'today' => (int) ($row->today ?? 0),
+        ];
+    }
+
+    private static function viewGroups(Request $request, QueryBuilder $query): LengthAwarePaginator
+    {
+        $perPage = 10;
+        $page = max(1, (int) $request->query('auth_page', 1));
+        $events = (clone $query)
+            ->orderByDesc('occurred_at')
+            ->get();
+
+        $grouped = $events
+            ->groupBy(fn (object $activity): string => (string) ($activity->group_key ?: 'unknown'))
+            ->map(function (Collection $rows, string $key): array {
+                $latest = $rows->first();
+                $identifier = strtolower(trim((string) ($latest->identifier ?? '')));
+                $userId = $latest->user_id ? (int) $latest->user_id : 0;
+
+                return [
+                    'key' => $key,
+                    'user' => $userId > 0 ? [
+                        'id' => $userId,
+                        'name' => $latest->user_name,
+                        'email' => $latest->user_email,
+                        'last_login_at' => $latest->user_last_login_on,
+                    ] : ($identifier !== '' ? [
+                        'id' => 0,
+                        'name' => $identifier,
+                        'email' => $identifier,
+                        'last_login_at' => null,
+                    ] : null),
+                    'events_count' => $rows->count(),
+                    'latest_at' => $latest->occurred_on,
+                    'latest_action' => $latest->action,
+                    'latest_page' => $latest->page_name,
+                    'latest_sort' => strtotime((string) $latest->occurred_at) ?: 0,
+                    'activities' => $rows->take(40)->map(fn (object $activity): array => [
+                        'id' => (int) $activity->id,
+                        'event_type' => $activity->event_type,
+                        'action' => $activity->action,
+                        'page_name' => $activity->page_name,
+                        'description' => $activity->description,
+                        'route_name' => $activity->route_name,
+                        'method' => $activity->method,
+                        'path' => $activity->path,
+                        'url' => $activity->url,
+                        'ip_address' => $activity->ip_address,
+                        'user_agent' => $activity->user_agent,
+                        'subject_type' => $activity->subject_name ?: null,
+                        'subject_id' => $activity->subject_id ? (int) $activity->subject_id : null,
+                        'occurred_at' => $activity->occurred_on,
+                        'metadata' => UserViews::json($activity->metadata) ?: null,
+                        'details' => UserViews::json($activity->details ?? null) ?: null,
+                    ])->values()->all(),
+                ];
+            })
+            ->sortByDesc('latest_sort')
+            ->values();
+
+        $pageRows = $grouped->forPage($page, $perPage)->values()->map(function (array $group): array {
+            unset($group['latest_sort']);
+
+            return $group;
+        });
+
+        return new LengthAwarePaginator(
+            $pageRows->all(),
+            $grouped->count(),
+            $perPage,
+            $page,
+            [
+                'path' => $request->url(),
+                'query' => $request->query(),
+                'pageName' => 'auth_page',
+            ],
+        );
     }
 
     /**
@@ -177,6 +350,7 @@ class AuthAttemptLog
                         'subject_id' => $activity->subject_id,
                         'occurred_at' => $activity->occurred_at?->format('m/d/Y g:i A'),
                         'metadata' => $activity->metadata,
+                        'details' => AuthAttemptDetails::fromActivity($activity),
                     ])->values()->all(),
                 ];
             })

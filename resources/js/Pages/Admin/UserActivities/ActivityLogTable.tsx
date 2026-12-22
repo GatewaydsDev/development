@@ -1,7 +1,12 @@
 import PaginationNav from '@/Components/PaginationNav';
 import { Badge } from '@/Components/ui/badge';
 import { createPortal } from 'react-dom';
-import { ActivityIcon, ChevronRightIcon } from 'lucide-react';
+import {
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+} from '@/Components/ui/collapsible';
+import { ActivityIcon, ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 export type ActivityUser = {
@@ -27,6 +32,7 @@ export type UserActivityRow = {
     subject_id: number | null;
     occurred_at: string | null;
     metadata: Record<string, unknown> | null;
+    details?: Record<string, unknown> | null;
 };
 
 export type ActivityGroup = {
@@ -151,6 +157,81 @@ const impersonatorName = (metadata: Record<string, unknown> | null) => {
     return typeof name === 'string' && name.trim() !== '' ? name.trim() : null;
 };
 
+const detailLabels: Record<string, string> = {
+    ip_address: 'IP address',
+    operating_system: 'Operating system',
+    browser: 'Browser',
+    device_type: 'Device',
+    user_agent: 'User agent',
+    email: 'Email',
+    outcome: 'Outcome',
+    reason: 'Reason',
+    channel: 'Channel',
+    attempts: 'Attempts',
+    guard: 'Guard',
+    country: 'Country',
+    region: 'Region',
+    city: 'City',
+    latitude: 'Latitude',
+    longitude: 'Longitude',
+    method: 'Method',
+    path: 'Path',
+    url: 'URL',
+    route_name: 'Route',
+    page_name: 'Page',
+    action: 'Action',
+    event_type: 'Event',
+    description: 'Description',
+    occurred_at: 'Time',
+};
+
+function detailEntries(details: Record<string, unknown> | null | undefined) {
+    if (!details) {
+        return [];
+    }
+
+    return Object.entries(detailLabels)
+        .map(([key, label]) => {
+            const value = details[key];
+
+            if (value === null || value === undefined || value === '') {
+                return null;
+            }
+
+            return { key, label, value: String(value) };
+        })
+        .filter((entry): entry is { key: string; label: string; value: string } => entry !== null);
+}
+
+function AttemptDetailsDropdown({ details }: { details: Record<string, unknown> | null | undefined }) {
+    const entries = detailEntries(details);
+
+    return (
+        <Collapsible className="min-w-0">
+            <CollapsibleTrigger className="group inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground hover:bg-muted">
+                Details
+                <ChevronDownIcon className="size-3.5 transition-transform group-data-[state=open]:rotate-180" />
+            </CollapsibleTrigger>
+            <CollapsibleContent className="mt-2 rounded-md border border-border bg-background p-3">
+                {entries.length > 0 ? (
+                    <dl className="grid gap-2 sm:grid-cols-2">
+                        {entries.map((entry) => (
+                            <div key={entry.key} className="min-w-0">
+                                <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                    {entry.label}
+                                </dt>
+                                <dd className="break-all text-xs text-foreground">{entry.value}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                ) : (
+                    <p className="text-xs text-muted-foreground">No extra details recorded.</p>
+                )}
+            </CollapsibleContent>
+        </Collapsible>
+    );
+}
+
 export default function ActivityLogTable({
     tableId,
     activities,
@@ -158,6 +239,7 @@ export default function ActivityLogTable({
     itemLabel = 'users',
     emptyTitle = 'No activity found',
     emptyDescription = 'Try another search or wait for new user activity.',
+    attemptDetails = false,
 }: {
     tableId: string;
     activities: UserActivitiesPaginator;
@@ -165,6 +247,7 @@ export default function ActivityLogTable({
     itemLabel?: string;
     emptyTitle?: string;
     emptyDescription?: string;
+    attemptDetails?: boolean;
 }) {
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
     const tableFrameRef = useRef<HTMLDivElement>(null);
@@ -513,12 +596,30 @@ export default function ActivityLogTable({
                                                         <p className="truncate text-xs">{activity.url ?? 'No URL'}</p>
                                                     </div>
                                                     <div className="min-w-0 space-y-1 text-sm text-muted-foreground">
-                                                        <p>{activity.ip_address ?? 'Unknown IP'}</p>
-                                                        <p className="text-xs">{browserLabel(activity.user_agent)}</p>
-                                                        <p className="truncate text-xs">
-                                                            {activity.subject_type ? `${activity.subject_type} #${activity.subject_id}` : 'No record linked'}
-                                                        </p>
-                                                        <p className="text-xs">{metadataSummary(activity.metadata) ?? 'No changes'}</p>
+                                                        {attemptDetails ? (
+                                                            <>
+                                                                <p>{activity.ip_address ?? (typeof activity.details?.ip_address === 'string' ? activity.details.ip_address : 'Unknown IP')}</p>
+                                                                <p className="text-xs">
+                                                                    {typeof activity.details?.operating_system === 'string'
+                                                                        ? activity.details.operating_system
+                                                                        : 'Unknown system'}
+                                                                    {' · '}
+                                                                    {typeof activity.details?.browser === 'string'
+                                                                        ? activity.details.browser
+                                                                        : browserLabel(activity.user_agent)}
+                                                                </p>
+                                                                <AttemptDetailsDropdown details={activity.details} />
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <p>{activity.ip_address ?? 'Unknown IP'}</p>
+                                                                <p className="text-xs">{browserLabel(activity.user_agent)}</p>
+                                                                <p className="truncate text-xs">
+                                                                    {activity.subject_type ? `${activity.subject_type} #${activity.subject_id}` : 'No record linked'}
+                                                                </p>
+                                                                <p className="text-xs">{metadataSummary(activity.metadata) ?? 'No changes'}</p>
+                                                            </>
+                                                        )}
                                                     </div>
                                                 </div>
                                             ))}

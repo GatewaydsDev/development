@@ -272,9 +272,15 @@ test('the activity audit shows live sign-in and password-reset tables separately
                 $memberGroup = $rows->firstWhere('user.email', $member->email);
                 $unknownGroup = $rows->firstWhere('user.email', 'missing-person@example.com');
 
+                $failed = collect($memberGroup['activities'] ?? [])->firstWhere('action', 'failed sign-in');
+
                 return $memberGroup !== null
                     && collect($memberGroup['activities'])->pluck('action')->contains('failed sign-in')
                     && collect($memberGroup['activities'])->pluck('event_type')->contains(UserActivity::TYPE_PASSWORD_RESET)
+                    && is_array($failed['details'] ?? null)
+                    && filled($failed['details']['ip_address'] ?? null)
+                    && filled($failed['details']['operating_system'] ?? null)
+                    && filled($failed['details']['email'] ?? null)
                     && $unknownGroup !== null
                     && collect($unknownGroup['activities'])->pluck('action')->contains('failed sign-in');
             })

@@ -9,6 +9,7 @@ import {
     CardHeader,
     CardTitle,
 } from '@/Components/ui/card';
+import { Tabs, TabsList, TabsTrigger } from '@/Components/ui/tabs';
 import { Head, router } from '@inertiajs/react';
 import {
     ArchiveIcon,
@@ -141,6 +142,28 @@ export default function Index({
             {
                 preserveState: true,
                 replace: true,
+            },
+        );
+    };
+
+    const visitKind = (kind: string) => {
+        const days = (customDays.trim() || periodChoice).trim();
+        const period = /^\d+$/.test(days) || days === 'all' ? days : '10';
+
+        router.get(
+            route('admin.user-activities.index'),
+            {
+                search,
+                period,
+                ...(viewingArchive ? { archive: 1 } : {}),
+                ...(kind !== 'all' ? { auth_kind: kind } : {}),
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                showProgress: false,
+                only: ['authAttempts', 'authStats', 'authFilters'],
             },
         );
     };
@@ -344,18 +367,19 @@ export default function Index({
                                     </p>
                                 ) : null}
                             </div>
-                            <div className="flex min-w-0 w-full flex-wrap items-center gap-2">
-                                {authKinds.map((kind) => (
-                                    <Button
-                                        key={kind.value}
-                                        type="button"
-                                        variant={selectedKind === kind.value ? 'default' : 'outline'}
-                                        className="h-11"
-                                        onClick={() => visit(viewingArchive, search, customDays.trim() || periodChoice, kind.value)}
-                                    >
-                                        {kind.label}
-                                    </Button>
-                                ))}
+                            <div className="flex min-w-0 w-full flex-wrap items-center gap-3">
+                                <Tabs
+                                    value={selectedKind}
+                                    onValueChange={visitKind}
+                                >
+                                    <TabsList aria-label="Sign-in and password reset">
+                                        {authKinds.map((kind) => (
+                                            <TabsTrigger key={kind.value} value={kind.value}>
+                                                {kind.label}
+                                            </TabsTrigger>
+                                        ))}
+                                    </TabsList>
+                                </Tabs>
                                 <p className="text-sm text-muted-foreground">
                                     {authStats.total.toLocaleString()} events · {authStats.signed_in.toLocaleString()} signed in · {authStats.failed_sign_ins.toLocaleString()} failed sign-in · {authStats.password_resets.toLocaleString()} password reset · {authStats.today.toLocaleString()} today
                                 </p>
@@ -368,6 +392,7 @@ export default function Index({
                                 activities={authAttempts}
                                 pageName="auth_page"
                                 itemLabel="people"
+                                attemptDetails
                                 emptyTitle="No sign-in or password-reset activity found"
                                 emptyDescription={
                                     viewingArchive
