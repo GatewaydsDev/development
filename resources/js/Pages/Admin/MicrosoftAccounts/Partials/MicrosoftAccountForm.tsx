@@ -11,8 +11,8 @@ import {
     CardTitle,
 } from '@/Components/ui/card';
 import { useForm } from '@inertiajs/react';
-import { PlugIcon } from 'lucide-react';
-import { FormEventHandler } from 'react';
+import { EyeIcon, EyeOffIcon, PlugIcon } from 'lucide-react';
+import { FormEventHandler, useState } from 'react';
 
 export type MicrosoftAccountPayload = {
     uuid: string;
@@ -48,6 +48,7 @@ export default function MicrosoftAccountForm({
         client_secret: '',
         remove_client_secret: false,
     });
+    const [showSecret, setShowSecret] = useState(false);
 
     const submit: FormEventHandler = (event) => {
         event.preventDefault();
@@ -170,21 +171,45 @@ export default function MicrosoftAccountForm({
                                 value="Secret value"
                                 className="text-emerald-700 dark:text-emerald-300"
                             />
-                            <TextInput
-                                id="microsoft-account-secret"
-                                type="password"
-                                value={data.client_secret}
-                                autoComplete="new-password"
-                                placeholder={
-                                    account?.secret_saved
-                                        ? 'Leave blank to keep the saved secret'
-                                        : 'Enter the Microsoft secret value'
-                                }
-                                className="h-11 w-full border-border bg-background text-foreground"
-                                onChange={(event) =>
-                                    setData('client_secret', event.target.value)
-                                }
-                            />
+                            <div className="relative">
+                                <TextInput
+                                    id="microsoft-account-secret"
+                                    type={showSecret ? 'text' : 'password'}
+                                    value={data.client_secret}
+                                    autoComplete="new-password"
+                                    placeholder={
+                                        account?.secret_saved
+                                            ? 'Leave blank to keep the saved secret'
+                                            : 'Enter the Microsoft secret value'
+                                    }
+                                    className="h-11 w-full border-border bg-background pe-11 text-foreground"
+                                    onChange={(event) =>
+                                        setData(
+                                            'client_secret',
+                                            event.target.value,
+                                        )
+                                    }
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setShowSecret((current) => !current)
+                                    }
+                                    className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground transition hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
+                                    aria-label={
+                                        showSecret
+                                            ? 'Hide secret value'
+                                            : 'Show secret value'
+                                    }
+                                    aria-pressed={showSecret}
+                                >
+                                    {showSecret ? (
+                                        <EyeOffIcon className="size-4" />
+                                    ) : (
+                                        <EyeIcon className="size-4" />
+                                    )}
+                                </button>
+                            </div>
                             <InputError message={errors.client_secret} />
                             {account?.secret_saved ? (
                                 <label className="flex items-center gap-2 text-sm text-foreground">
