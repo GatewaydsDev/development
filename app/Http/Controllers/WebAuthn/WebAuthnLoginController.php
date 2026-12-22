@@ -42,7 +42,7 @@ class WebAuthnLoginController
 
         $twoFactor = app(TwoFactorAuthentication::class);
 
-        if ($user instanceof User && ! $twoFactor->skipped($user) && $user->two_factor_enabled && $twoFactor->ready()) {
+        if ($user instanceof User && $user->two_factor_enabled && $twoFactor->ready()) {
             Auth::guard('web')->logout();
 
             if (! $twoFactor->requires($user)) {

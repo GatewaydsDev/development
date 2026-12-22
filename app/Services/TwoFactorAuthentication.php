@@ -39,10 +39,6 @@ class TwoFactorAuthentication
 
     public function requires(User $user): bool
     {
-        if ($this->skipped($user)) {
-            return false;
-        }
-
         return $this->ready()
             && $user->two_factor_enabled
             && $this->channels($user) !== [];

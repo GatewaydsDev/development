@@ -29,7 +29,7 @@ NIST IDs are from SP 800-171 Rev. 2.
 
 | NIST | Gap | Next step |
 | --- | --- | --- |
-| 3.5.3 | Sign-in codes are email or SMS, and only after a user turns them on. The privileged-user middleware is not on the request stack. The master account skips codes. Authenticator-app codes are not built | Decide enrollment before wiring `EnsurePrivilegedTwoFactor`. Keep email and SMS if an authenticator app is added |
+| 3.5.3 | Sign-in codes are email or SMS, and only after a user turns them on. The privileged-user middleware is not on the request stack. Authenticator-app codes are not built | Decide enrollment before wiring `EnsurePrivilegedTwoFactor`. Keep email and SMS if an authenticator app is added |
 | 3.1.4 | Super Admin passes Gate checks before policy methods run | Leave the bypass. Record the accepted roles in the SSP |
 | 3.1.3 | There is no CUI flag separate from NDA | Add one only when a record must be handled differently from NDA |
 | 3.1.3 | Private downloads use an authorized controller, not a short-lived signed URL | Add a signed URL only for a download that has no controller check |

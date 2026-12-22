@@ -93,7 +93,7 @@ class AuthController extends Controller
 
         $twoFactor = app(TwoFactorAuthentication::class);
 
-        if (! $twoFactor->skipped($user) && $user->two_factor_enabled && $twoFactor->ready() && ! $twoFactor->requires($user)) {
+        if ($user->two_factor_enabled && $twoFactor->ready() && ! $twoFactor->requires($user)) {
             throw ValidationException::withMessages([
                 'email' => 'Sign-in codes are on for this account, but no email or verified mobile number can receive them.',
             ]);

@@ -82,12 +82,31 @@ test('a mobile number is verified before it can be used', function () {
         ->and($user->getRawOriginal('two_factor_phone'))->not->toBe('+15705550199');
 });
 
-test('the master account signs in without a code', function () {
+test('the master account uses a sign-in code when it is turned on', function () {
     Mail::fake();
     $user = User::factory()->create([
         'is_master' => true,
         'two_factor_enabled' => true,
         'two_factor_channel' => 'email',
+    ]);
+
+    $this->post('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertRedirect(route('two-factor.login'));
+
+    $this->assertGuest();
+    Mail::assertSent(TwoFactorCodeMail::class, fn (TwoFactorCodeMail $mail): bool => $mail->hasTo($user->email));
+
+    $this->post('/two-factor', ['code' => mailedCode()]);
+    $this->assertAuthenticatedAs($user);
+});
+
+test('the master account signs in without a code when sign-in codes are off', function () {
+    Mail::fake();
+    $user = User::factory()->create([
+        'is_master' => true,
+        'two_factor_enabled' => false,
     ]);
 
     $this->post('/login', [
