@@ -741,6 +741,77 @@ export default function Index({
         window.sessionStorage.setItem(listScrollKey, String(pane.scrollTop));
     };
 
+    const openListedMessage = (item: MailSummary) => {
+        rememberListScroll();
+
+        if (folder === 'inbox' && !item.is_read) {
+            acknowledgeUnreadMail(item.id);
+        }
+
+        router.visit(
+            route('mailbox.index', {
+                folder,
+                ...(folder === 'inbox' && status !== 'all' ? { status } : {}),
+                ...(query.trim() !== '' ? { q: query.trim() } : {}),
+                ...(currentCursor ? { cursor: currentCursor } : {}),
+                message: item.id,
+            }),
+            { preserveScroll: true, preserveState: true },
+        );
+    };
+
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+                return;
+            }
+
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+                return;
+            }
+
+            const target = event.target;
+
+            if (
+                target instanceof HTMLElement
+                && (target.isContentEditable || target.closest('input, textarea, select, [contenteditable="true"]'))
+            ) {
+                return;
+            }
+
+            if (showCompose || bulkConfirmation !== null || viewer !== null || list.length === 0) {
+                return;
+            }
+
+            event.preventDefault();
+
+            const currentIndex = message ? list.findIndex((item) => item.id === message.id) : -1;
+            const nextIndex = event.key === 'ArrowDown'
+                ? Math.min(list.length - 1, currentIndex + 1)
+                : Math.max(0, currentIndex === -1 ? list.length - 1 : currentIndex - 1);
+            const next = list[nextIndex];
+
+            if (!next || next.id === message?.id) {
+                return;
+            }
+
+            openListedMessage(next);
+        };
+
+        window.addEventListener('keydown', onKeyDown);
+
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [bulkConfirmation, currentCursor, folder, list, message, query, showCompose, status, viewer]);
+
+    useEffect(() => {
+        if (!message?.id || !listPane.current) {
+            return;
+        }
+
+        const selected = listPane.current.querySelector<HTMLElement>(`[data-mail-id="${CSS.escape(message.id)}"]`);
+        selected?.scrollIntoView({ block: 'nearest' });
+    }, [message?.id]);
+
     const folderHref = (
         nextFolder: MailFolder,
         cursor?: string | null,
@@ -864,27 +935,64 @@ export default function Index({
     return (
         <AuthenticatedLayout
             header={
-                <div>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        {t('title')}
-                    </h2>
+                <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-start xl:justify-between xl:gap-4">
+                    <div className="min-w-0 xl:flex-1">
+                        <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                            {t('title')}
+                        </h2>
+                        {mailbox ? (
+                            <>
+                                <p className="break-all text-sm text-muted-foreground">
+                                    {t('mailbox')}: {mailbox}
+                                </p>
+                                <p className="mt-1 max-w-3xl text-sm leading-snug text-muted-foreground">
+                                    {t('received')}
+                                </p>
+                            </>
+                        ) : null}
+                    </div>
                     {mailbox ? (
-                        <p className="break-all text-sm text-muted-foreground">
-                            {t('mailbox')}: {mailbox}
-                        </p>
+                        <div className="hidden min-w-0 items-center gap-2 sm:flex sm:flex-wrap xl:shrink-0 xl:flex-nowrap">
+                            <Button className="min-h-11 shrink-0 touch-manipulation" variant={folder === 'inbox' ? 'default' : 'outline'} asChild>
+                                <Link href={folderHref('inbox')}><InboxIcon className="size-4" />{t('inbox')}</Link>
+                            </Button>
+                            <Button className="min-h-11 shrink-0 touch-manipulation" variant={folder === 'drafts' ? 'default' : 'outline'} asChild>
+                                <Link href={folderHref('drafts')}><FilePenLineIcon className="size-4" />{t('drafts')}</Link>
+                            </Button>
+                            <Button className="min-h-11 shrink-0 touch-manipulation" variant={folder === 'sent' ? 'default' : 'outline'} asChild>
+                                <Link href={folderHref('sent')}><SendIcon className="size-4" />{t('sent')}</Link>
+                            </Button>
+                            <Button className="min-h-11 shrink-0 touch-manipulation" variant={folder === 'archive' ? 'default' : 'outline'} asChild>
+                                <Link href={folderHref('archive')}><ArchiveIcon className="size-4" />{t('archive')}</Link>
+                            </Button>
+                            <Button
+                                className="min-h-11 shrink-0 touch-manipulation"
+                                type="button"
+                                variant={showCompose ? 'default' : 'outline'}
+                                aria-pressed={showCompose}
+                                onClick={() => openCompose()}
+                            >
+                                <SquarePenIcon className="size-4" />
+                                {t('compose')}
+                            </Button>
+                            <Button className="min-h-11 shrink-0 touch-manipulation" type="button" variant="outline" onClick={refresh} disabled={refreshing}>
+                                <RefreshCwIcon className={refreshing ? 'size-4 animate-spin' : 'size-4'} />
+                                {refreshing ? t('refreshing') : t('refresh')}
+                            </Button>
+                        </div>
                     ) : null}
                 </div>
             }
         >
             <Head title={t('title')} />
 
-            <div className="py-3 sm:py-6">
+            <div className="py-2 sm:py-3">
                 <div
                     className={cn(
-                        'flex w-full min-w-0 flex-col gap-3 px-0 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:gap-4 sm:px-6 sm:pb-0 lg:px-8',
+                        'flex w-full min-w-0 flex-col gap-2 px-0 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:gap-3 sm:px-6 sm:pb-0 lg:px-8',
                         showCompose
                             ? 'max-sm:pb-0'
-                            : 'md:h-[calc(100dvh-13.5rem)] md:overflow-hidden',
+                            : 'md:h-[calc(100dvh-14rem)] md:overflow-hidden',
                     )}
                 >
                     {mailbox === null ? (
@@ -895,8 +1003,7 @@ export default function Index({
                             </CardHeader>
                         </Card>
                     ) : (
-                        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 sm:gap-4">
-                            <p className="hidden text-sm text-muted-foreground sm:block">{t('received')}</p>
+                        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 sm:gap-3">
                             {flash?.success ? (
                                 <p className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">
                                     {flash.success}
@@ -946,35 +1053,6 @@ export default function Index({
                                 </p>
                             ) : null}
 
-                            <div className="hidden flex-wrap items-center gap-2 sm:flex">
-                                <Button className="min-h-11 touch-manipulation" variant={folder === 'inbox' ? 'default' : 'outline'} asChild>
-                                    <Link href={folderHref('inbox')}><InboxIcon className="size-4" />{t('inbox')}</Link>
-                                </Button>
-                                <Button className="min-h-11 touch-manipulation" variant={folder === 'drafts' ? 'default' : 'outline'} asChild>
-                                    <Link href={folderHref('drafts')}><FilePenLineIcon className="size-4" />{t('drafts')}</Link>
-                                </Button>
-                                <Button className="min-h-11 touch-manipulation" variant={folder === 'sent' ? 'default' : 'outline'} asChild>
-                                    <Link href={folderHref('sent')}><SendIcon className="size-4" />{t('sent')}</Link>
-                                </Button>
-                                <Button className="min-h-11 touch-manipulation" variant={folder === 'archive' ? 'default' : 'outline'} asChild>
-                                    <Link href={folderHref('archive')}><ArchiveIcon className="size-4" />{t('archive')}</Link>
-                                </Button>
-                                <Button
-                                    className="min-h-11 touch-manipulation"
-                                    type="button"
-                                    variant={showCompose ? 'default' : 'outline'}
-                                    aria-pressed={showCompose}
-                                    onClick={() => openCompose()}
-                                >
-                                    <SquarePenIcon className="size-4" />
-                                    {t('compose')}
-                                </Button>
-                                <Button className="min-h-11 touch-manipulation" type="button" variant="outline" onClick={refresh} disabled={refreshing}>
-                                    <RefreshCwIcon className={refreshing ? 'size-4 animate-spin' : 'size-4'} />
-                                    {refreshing ? t('refreshing') : t('refresh')}
-                                </Button>
-                            </div>
-
                             {showCompose ? (
                                 <ComposeMail
                                     key={draftKey}
@@ -994,15 +1072,15 @@ export default function Index({
 
                             {showCompose ? null : (
                             <div
-                                className="grid min-w-0 gap-3 md:min-h-0 md:flex-1 md:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] md:grid-rows-1 md:gap-4 md:overflow-hidden"
+                                className="grid min-w-0 gap-3 md:min-h-0 md:flex-1 md:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)] md:grid-rows-1 md:gap-4 md:overflow-hidden"
                             >
                                 <Card className={cn(
                                     'flex flex-col gap-0 border-sky-200 py-0 max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900 md:h-full md:min-h-0 md:overflow-hidden',
                                     message ? 'max-md:hidden' : '',
                                 )}>
-                                    <CardHeader className="shrink-0 gap-3 border-b p-3">
+                                    <CardHeader className="shrink-0 gap-2 border-b p-2.5 pb-2">
                                         <CardTitle>{folderTitle}</CardTitle>
-                                        <form className="grid gap-2" onSubmit={searchMail}>
+                                        <form className="grid gap-1.5" onSubmit={searchMail}>
                                             <label className="sr-only" htmlFor="mailbox-search">{t('searchEmails')}</label>
                                             <div className="flex items-center gap-2">
                                                 <div className="relative min-w-0 flex-1">
@@ -1029,10 +1107,9 @@ export default function Index({
                                                     {t('search')}
                                                 </Button>
                                             </div>
-                                            <p className="text-xs text-muted-foreground">{t('searchEmailsHint')}</p>
                                         </form>
                                         {folder === 'inbox' ? (
-                                            <div className="grid gap-2 pt-1">
+                                            <div className="grid gap-2 pt-0.5">
                                                 <div
                                                     className="grid grid-cols-3 items-stretch gap-2"
                                                     aria-label={t('filterByStatus')}
@@ -1102,7 +1179,7 @@ export default function Index({
                                     <CardContent className="flex flex-col p-0 md:min-h-0 md:flex-1 md:overflow-hidden">
                                         <div
                                             ref={listPane}
-                                            className="grid content-start gap-2 p-2 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-y-contain"
+                                            className="grid min-h-[36rem] content-start gap-2 p-2 md:min-h-[28rem] md:flex-1 md:overflow-y-auto md:overscroll-y-contain"
                                         >
                                         {list.length === 0 && !graphError ? (
                                             <p className="text-sm text-muted-foreground">
@@ -1119,6 +1196,7 @@ export default function Index({
                                                 return (
                                                 <div
                                                     key={item.id}
+                                                    data-mail-id={item.id}
                                                     className={cn(
                                                         'relative min-w-0 rounded-md border',
                                                         reading
@@ -1196,7 +1274,8 @@ export default function Index({
                                                 );
                                             })
                                         )}
-                                        <div className="grid grid-cols-2 gap-2 pt-2 sm:flex">
+                                        </div>
+                                        <div className="grid shrink-0 grid-cols-2 gap-2 border-t p-2 sm:flex">
                                             {nextCursor ? (
                                                 <Button variant="outline" className="min-h-11 touch-manipulation" asChild>
                                                     <Link href={folderHref(folder, nextCursor)}>{t('next')}<ChevronRightIcon className="size-4" /></Link>
@@ -1205,7 +1284,6 @@ export default function Index({
                                             <Button variant="outline" className="min-h-11 touch-manipulation" asChild>
                                                 <Link href={folderHref(folder)}><ChevronsLeftIcon className="size-4" />{t('first')}</Link>
                                             </Button>
-                                        </div>
                                         </div>
                                     </CardContent>
                                 </Card>
@@ -1261,7 +1339,7 @@ export default function Index({
                                     <CardContent className="flex flex-col p-0 md:min-h-0 md:flex-1 md:overflow-hidden">
                                         <div
                                             ref={messagePane}
-                                            className="p-3 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-y-contain"
+                                            className="min-h-[32rem] p-3 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-y-contain"
                                         >
                                         {message ? (
                                             <div className="grid gap-3">
@@ -1541,7 +1619,7 @@ export default function Index({
                         )}
                     >
                         <MailIcon className="size-5" />
-                        {t('inbox')}
+                        <span className="line-clamp-2 max-w-full px-0.5">{t('inbox')}</span>
                         {unreadCount > 0 ? (
                             <span className="absolute end-2 top-1.5 min-w-5 rounded-full bg-sky-600 px-1 text-center text-[10px] leading-5 text-white">
                                 {unreadCount > 99 ? '99+' : unreadCount}
@@ -1556,7 +1634,7 @@ export default function Index({
                         )}
                     >
                         <FilePenLineIcon className="size-5" />
-                        {t('drafts')}
+                        <span className="line-clamp-2 max-w-full px-0.5">{t('drafts')}</span>
                     </Link>
                     <Link
                         href={folderHref('sent')}
@@ -1566,7 +1644,7 @@ export default function Index({
                         )}
                     >
                         <SendIcon className="size-5" />
-                        {t('sent')}
+                        <span className="line-clamp-2 max-w-full px-0.5">{t('sent')}</span>
                     </Link>
                     <button
                         type="button"
@@ -1574,7 +1652,7 @@ export default function Index({
                         onClick={() => openCompose()}
                     >
                         <SquarePenIcon className="size-5" />
-                        {t('compose')}
+                        <span className="line-clamp-2 max-w-full px-0.5">{t('compose')}</span>
                     </button>
                     <Link
                         href={folderHref('archive')}
@@ -1584,7 +1662,7 @@ export default function Index({
                         )}
                     >
                         <ArchiveIcon className="size-5" />
-                        {t('archive')}
+                        <span className="line-clamp-2 max-w-full px-0.5">{t('archive')}</span>
                     </Link>
                     <button
                         type="button"
@@ -1593,7 +1671,7 @@ export default function Index({
                         disabled={refreshing}
                     >
                         <RefreshCwIcon className={refreshing ? 'size-5 animate-spin' : 'size-5'} />
-                        {t('refresh')}
+                        <span className="line-clamp-2 max-w-full px-0.5">{t('refresh')}</span>
                     </button>
                 </nav>
             ) : null}
