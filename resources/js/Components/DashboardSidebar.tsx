@@ -651,6 +651,22 @@ export default function DashboardSidebar({
             ],
         },
         {
+            label: 'Company',
+            icon: Building2Icon,
+            items: canViewContactsDirectory
+                ? [
+                      {
+                          title: 'Companies',
+                          href: route('contact-directory.companies.index'),
+                          icon: Building2Icon,
+                          active: isRouteActive(
+                              'contact-directory.companies.*',
+                          ),
+                      },
+                  ]
+                : [],
+        },
+        {
             label: 'Contacts & follow-ups',
             icon: BookUserIcon,
             items: [
@@ -694,14 +710,6 @@ export default function DashboardSidebar({
                               icon: IdCardIcon,
                               active: isRouteActive(
                                   'contact-directory.contacts.*',
-                              ),
-                          },
-                          {
-                              title: 'Companies',
-                              href: route('contact-directory.companies.index'),
-                              icon: Building2Icon,
-                              active: isRouteActive(
-                                  'contact-directory.companies.*',
                               ),
                           },
                       ]
