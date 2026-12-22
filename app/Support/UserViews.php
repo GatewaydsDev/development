@@ -189,7 +189,7 @@ class UserViews
                 'id' => (int) $row->id,
                 'uuid' => $row->uuid,
                 'name' => $row->name,
-                'company_name' => $row->company_name,
+                'company_name' => $superAdmin ? 'Gateway Door Systems' : $row->company_name,
                 'job_title' => $row->job_title,
                 'timezone' => $row->timezone ?? null,
                 'employee_uuid' => $row->employee_uuid ?? null,
@@ -970,7 +970,9 @@ class UserViews
         $phone = trim(((UserContacts::COUNTRIES[$row->primary_phone_country]['name'] ?? '').' '.$row->primary_phone));
 
         return [
-            'company_name' => $row->client_company_name ?: ($row->company_name ?? null),
+            'company_name' => $superAdmin
+                ? 'Gateway Door Systems'
+                : ($row->client_company_name ?: ($row->company_name ?? null)),
             'id' => (int) $row->id,
             'uuid' => $row->uuid,
             'name' => $row->name,

@@ -6,6 +6,7 @@ use App\Exceptions\TwoFactorDeliveryException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Services\TwoFactorAuthentication;
+use App\Services\UserActivityLogger;
 use App\Support\LoginLockout;
 use App\Support\SystemUseNotice;
 use Illuminate\Http\JsonResponse;
@@ -46,6 +47,12 @@ class AuthenticatedSessionController extends Controller
             try {
                 $challenge = $twoFactor->begin($pending, $request->ip());
             } catch (TwoFactorDeliveryException $exception) {
+                app(UserActivityLogger::class)->logFailedLogin(
+                    $pending,
+                    $request,
+                    $exception->getMessage(),
+                );
+
                 return back()->withErrors(['email' => $exception->getMessage()]);
             }
 
@@ -83,6 +90,13 @@ class AuthenticatedSessionController extends Controller
 
             return response()->json(null, 204);
         }
+
+        app(UserActivityLogger::class)->logLoginAttempt(
+            $request->user(),
+            $request,
+            'failed unlock',
+            ($request->user()?->name ?? 'A user').' entered the wrong password to unlock the session.',
+        );
 
         $attempts = (int) $request->session()->get('session_unlock_attempts', 0) + 1;
         $remaining = LoginLockout::MAX_ATTEMPTS - $attempts;

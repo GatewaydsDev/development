@@ -49,7 +49,7 @@ function isNextLabel(label: string): boolean {
     return /^next$/i.test(decodeLabel(label));
 }
 
-const pageParamNames = ['inquiries_page', 'activities_page', 'follow_ups_page', 'contacts_page', 'page'];
+const pageParamNames = ['inquiries_page', 'activities_page', 'follow_ups_page', 'contacts_page', 'auth_page', 'page'];
 
 function pagePath(url: string | null | undefined): string | null {
     if (!url) {
@@ -158,6 +158,7 @@ export default function PaginationNav({
     itemLabel,
     pageSize,
     prominent = false,
+    pageName: pageNameProp,
 }: {
     paginator: Paginator;
     itemLabel: string;
@@ -167,6 +168,7 @@ export default function PaginationNav({
         onChange: (value: number) => void;
     };
     prominent?: boolean;
+    pageName?: string;
 }) {
     const pageLinks = (paginator.links ?? []).filter(
         (link) => !isPreviousLabel(link.label) && !isNextLabel(link.label),
@@ -187,7 +189,7 @@ export default function PaginationNav({
         pageLinks.find((link) => link.url)?.url ??
         previousUrl ??
         nextUrl;
-    const pageName = pageNameFrom(anyUrl);
+    const pageName = pageNameProp ?? pageNameFrom(anyUrl);
     const currentPage = Number(paginator.current_page);
     const firstUrl =
         currentPage > 1

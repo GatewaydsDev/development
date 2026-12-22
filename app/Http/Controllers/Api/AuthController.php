@@ -94,6 +94,12 @@ class AuthController extends Controller
         $twoFactor = app(TwoFactorAuthentication::class);
 
         if ($user->two_factor_enabled && $twoFactor->ready() && ! $twoFactor->requires($user)) {
+            app(UserActivityLogger::class)->logFailedLogin(
+                $user,
+                $request,
+                'Sign-in codes are on for this account, but no email or verified mobile number can receive them.',
+            );
+
             throw ValidationException::withMessages([
                 'email' => 'Sign-in codes are on for this account, but no email or verified mobile number can receive them.',
             ]);
@@ -103,10 +109,19 @@ class AuthController extends Controller
             try {
                 $challenge = $twoFactor->begin($user, $request->ip());
             } catch (TwoFactorDeliveryException $exception) {
+                app(UserActivityLogger::class)->logFailedLogin($user, $request, $exception->getMessage());
+
                 throw ValidationException::withMessages([
                     'email' => $exception->getMessage(),
                 ]);
             }
+
+            app(UserActivityLogger::class)->logLoginAttempt(
+                $user,
+                $request,
+                'started two-factor',
+                "{$user->name} entered the correct password and needs a sign-in code.",
+            );
 
             return response()->json([
                 'two_factor' => true,
@@ -526,6 +541,11 @@ class AuthController extends Controller
         }
 
         event(new Lockout(request()));
+        app(UserActivityLogger::class)->logFailedLogin(
+            User::query()->whereRaw('LOWER(email) = ?', [$email])->first(),
+            request(),
+            'Sign-in is paused for a moment.',
+        );
 
         $seconds = RateLimiter::availableIn($key);
 

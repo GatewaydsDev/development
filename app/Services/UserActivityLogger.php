@@ -40,20 +40,44 @@ class UserActivityLogger
         );
     }
 
-    public function logFailedLogin(?User $user, Request $request): void
+    public function logFailedLogin(?User $user, Request $request, ?string $description = null): void
     {
-        $email = Str::limit((string) $request->input('email'), 255, '');
+        $email = Str::limit((string) $request->input('email', $user?->email ?? ''), 255, '');
+
+        $this->logLoginAttempt(
+            $user,
+            $request,
+            'failed sign-in',
+            $description ?? ($email === '' ? 'Failed sign-in.' : "Failed sign-in for {$email}."),
+            [
+                'email' => $email,
+                'identifier' => $email,
+            ],
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     */
+    public function logLoginAttempt(
+        ?User $user,
+        Request $request,
+        string $action,
+        string $description,
+        array $metadata = [],
+    ): void {
+        $email = Str::limit(strtolower(trim((string) ($metadata['email'] ?? $request->input('email') ?? $user?->email ?? ''))), 255, '');
 
         $this->write(
             user: $user,
             eventType: UserActivity::TYPE_LOGIN,
-            action: 'failed sign-in',
-            description: $email === '' ? 'Failed sign-in.' : "Failed sign-in for {$email}.",
+            action: $action,
+            description: $description,
             request: $request,
-            metadata: [
+            metadata: array_merge([
                 'email' => $email,
                 'identifier' => $email,
-            ],
+            ], $metadata),
             pageName: 'Login',
         );
     }

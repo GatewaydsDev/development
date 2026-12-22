@@ -295,6 +295,12 @@ test('wrong expired and repeated codes are rejected', function () {
         'password' => 'password',
     ]);
 
+    $this->assertDatabaseHas('user_activities', [
+        'user_id' => $user->id,
+        'event_type' => UserActivity::TYPE_LOGIN,
+        'action' => 'started two-factor',
+    ]);
+
     $this->post('/two-factor', ['code' => '000000'])->assertSessionHasErrors('code');
     $this->assertGuest();
 

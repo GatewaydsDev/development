@@ -104,7 +104,9 @@ class UserController extends Controller
             ->pluck('client_companies.name', 'client_company_users.user_id');
 
         $row = fn (User $user): array => [
-            'company_name' => $companyNames->get($user->id) ?: $user->company_name,
+            'company_name' => $this->userIsSuperAdmin($user)
+                ? $this->superAdminCompany()['name']
+                : ($companyNames->get($user->id) ?: $user->company_name),
             'id' => $user->id,
             'uuid' => $user->uuid,
             'name' => $user->name,
@@ -376,18 +378,67 @@ class UserController extends Controller
      */
     private function parentCompany(): ?array
     {
-        if (! Schema::hasTable('companies')) {
+        $fallbackName = $this->superAdminCompanyName();
+
+        if (Schema::hasTable('companies')) {
+            $company = Company::query()->orderByDesc('id')->first();
+
+            if ($company) {
+                $contact = ContactCompany::query()->firstOrCreate(
+                    ['name' => $company->legal_name ?: $company->name],
+                    [
+                        'company_type' => 'parent',
+                        'is_client' => false,
+                        'client_portal_enabled' => false,
+                        'is_active' => true,
+                    ],
+                );
+
+                return [
+                    'id' => $company->id,
+                    'name' => $company->legal_name ?: $company->name,
+                    'company_type' => $company->company_type ?: 'parent',
+                    'contact_company_id' => $contact->id,
+                ];
+            }
+        }
+
+        if (! Schema::hasTable('contact_companies')) {
             return null;
         }
 
-        $company = Company::query()->orderByDesc('id')->first();
+        $contact = $this->superAdminContactCompany();
 
-        if (! $company) {
-            return null;
-        }
+        return [
+            'id' => $contact->id,
+            'name' => $fallbackName,
+            'company_type' => 'parent',
+            'contact_company_id' => $contact->id,
+        ];
+    }
 
-        $contact = ContactCompany::query()->firstOrCreate(
-            ['name' => $company->legal_name ?: $company->name],
+    private function superAdminCompanyName(): string
+    {
+        return 'Gateway Door Systems';
+    }
+
+    /**
+     * @return array{id: int, name: string}
+     */
+    private function superAdminCompany(): array
+    {
+        $company = $this->superAdminContactCompany();
+
+        return [
+            'id' => $company->id,
+            'name' => $this->superAdminCompanyName(),
+        ];
+    }
+
+    private function superAdminContactCompany(): ContactCompany
+    {
+        return ContactCompany::query()->firstOrCreate(
+            ['name' => $this->superAdminCompanyName()],
             [
                 'company_type' => 'parent',
                 'is_client' => false,
@@ -395,13 +446,6 @@ class UserController extends Controller
                 'is_active' => true,
             ],
         );
-
-        return [
-            'id' => $company->id,
-            'name' => $company->legal_name ?: $company->name,
-            'company_type' => $company->company_type ?: 'parent',
-            'contact_company_id' => $contact->id,
-        ];
     }
 
     /**
@@ -594,7 +638,7 @@ class UserController extends Controller
     private function defaultParentCompanyName(UserLevel $level, ?string $companyName): ?string
     {
         if ($level->isSuperAdminLevel()) {
-            return null;
+            return $this->superAdminCompanyName();
         }
 
         if ($level->resolvedScope() !== UserLevel::SCOPE_SYSTEM || filled($companyName)) {
@@ -618,7 +662,7 @@ class UserController extends Controller
     private function ensureSystemCompanyId(UserLevel $level, mixed $companyId): mixed
     {
         if ($level->isSuperAdminLevel()) {
-            return null;
+            return $this->superAdminCompany()['id'];
         }
 
         if ($level->resolvedScope() !== UserLevel::SCOPE_SYSTEM || filled($companyId)) {
@@ -899,7 +943,13 @@ class UserController extends Controller
         $this->assertClientCompany($level, $validated);
         $this->assertLevelScope($level, $validated);
 
-        if ($level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL) {
+        if ($level->isSuperAdminLevel()) {
+            $company = $this->superAdminCompany();
+            $validated['company_id'] = $company['id'];
+            $validated['company_name'] = $company['name'];
+            $validated['employee_uuid'] = '';
+            $validated['employee_id'] = null;
+        } elseif ($level->resolvedScope() === UserLevel::SCOPE_INTERNAL) {
             $validated['company_id'] = null;
             $validated['company_name'] = null;
             $validated['employee_uuid'] = '';
@@ -1141,7 +1191,13 @@ class UserController extends Controller
         $this->assertClientCompany($level, $validated);
         $this->assertLevelScope($level, $validated);
 
-        if ($level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL) {
+        if ($level->isSuperAdminLevel()) {
+            $company = $this->superAdminCompany();
+            $validated['company_id'] = $company['id'];
+            $validated['company_name'] = $company['name'];
+            $validated['employee_uuid'] = '';
+            $validated['employee_id'] = null;
+        } elseif ($level->resolvedScope() === UserLevel::SCOPE_INTERNAL) {
             $validated['company_id'] = null;
             $validated['company_name'] = null;
             $validated['employee_uuid'] = '';
@@ -1713,6 +1769,15 @@ class UserController extends Controller
      */
     private function companyFields(User $user): array
     {
+        if ($this->userIsSuperAdmin($user)) {
+            $company = $this->superAdminCompany();
+
+            return [
+                'company_id' => $company['id'],
+                'company_name' => $company['name'],
+            ];
+        }
+
         $company = $user->contact_company_id
             ? ContactCompany::query()->find($user->contact_company_id)
             : null;

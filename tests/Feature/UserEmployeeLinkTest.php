@@ -90,7 +90,8 @@ test('a super admin login is not linked to a company employee', function () {
         ->assertRedirect(route('admin.users.index', absolute: false));
 
     expect($user->fresh()->employee_id)->toBeNull()
-        ->and($user->fresh()->contact_company_id)->toBeNull()
+        ->and($user->fresh()->company_name)->toBe('Gateway Door Systems')
+        ->and($user->fresh()->contact_company_id)->not->toBeNull()
         ->and($employee->fresh()->user_id)->toBeNull();
 });
 

@@ -158,6 +158,8 @@ class TwoFactorAuthentication
                     action: 'failed two-factor',
                     description: 'Incorrect sign-in code.',
                     metadata: [
+                        'email' => $challenge->user->email,
+                        'identifier' => $challenge->user->email,
                         'channel' => $challenge->channel,
                         'attempts' => $challenge->attempts,
                     ],

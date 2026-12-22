@@ -45,6 +45,7 @@ import {ChangeEvent, FormEventHandler, useEffect, useMemo, useRef, useState} fro
 const clientLevelNames = ['Client', 'Client View', 'Client Manager', 'Client Administrator', 'Client Project Manager', 'Client Viewer', 'Client Coordinator', 'Client Admin', 'Client Coordinator / PM', 'Client Approver / Admin'];
 const clientLeadLevelNames = ['Client Manager', 'Client Administrator', 'Client Coordinator', 'Client Admin', 'Client Coordinator / PM', 'Client Approver / Admin'];
 const systemLevelNames = ['Super Admin', 'Super Administrator', 'Administrator', 'Admin', 'Sales Manager', 'Super Sales Manager', 'Sales / Account Manager', 'Office Administrator', 'Operations / Branch Manager'];
+const superAdminCompanyName = 'Gateway Door Systems';
 
 type UserScope = 'system' | 'internal' | 'client';
 
@@ -642,10 +643,12 @@ export default function UserForm({
             : (preferred ? String(preferred.id) : '');
         const nextLevelName = levels.find((level) => String(level.id) === nextLevelId)?.name ?? '';
         const nextIsSuperAdmin = superAdminLevelNames.includes(nextLevelName);
-        const nextCompanyId = '';
-        const nextCompanyName = scope === 'system' && !nextIsSuperAdmin
-            ? (parentCompany?.name ?? '')
+        const nextCompanyId = scope === 'system' && nextIsSuperAdmin && parentCompany?.contact_company_id
+            ? String(parentCompany.contact_company_id)
             : '';
+        const nextCompanyName = scope === 'system' && nextIsSuperAdmin
+            ? superAdminCompanyName
+            : (scope === 'system' ? (parentCompany?.name ?? '') : '');
 
         companyDraft.current = {
             id: nextCompanyId,
@@ -758,8 +761,8 @@ export default function UserForm({
 
         if (superAdminLevelNames.includes(levelName)) {
             rest.additional_level_ids = [];
-            rest.company_id = '';
-            rest.company_name = '';
+            rest.company_id = parentCompany?.contact_company_id ? String(parentCompany.contact_company_id) : '';
+            rest.company_name = superAdminCompanyName;
             rest.employee_uuid = '';
         }
 
@@ -1382,6 +1385,21 @@ export default function UserForm({
                                 </button>
                             ))}
                         </div>
+                        {data.user_scope === 'system' && editingSuperAdmin ? (
+                            <div className="flex flex-col gap-2 md:max-w-md">
+                                <InputLabel htmlFor="company_name" value="Company" />
+                                <TextInput
+                                    id="company_name"
+                                    value={superAdminCompanyName}
+                                    readOnly
+                                    disabled
+                                    className="mt-1 block w-full"
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    Super Admin accounts always belong to Gateway Door Systems.
+                                </p>
+                            </div>
+                        ) : null}
                         {data.user_scope === 'system' && !editingSuperAdmin ? (
                             <div className="flex flex-col gap-2 md:max-w-md">
                                 <CreatableSelect
@@ -1432,7 +1450,12 @@ export default function UserForm({
                                 const nextLevel = levels.find((level) => String(level.id) === levelId);
                                 const nextIsSuperAdmin = superAdminLevelNames.includes(nextLevel?.name ?? '');
                                 const nextIsInternal = levelScope(nextLevel) === 'internal';
-                                if (nextIsSuperAdmin || nextIsInternal) {
+                                if (nextIsSuperAdmin) {
+                                    companyDraft.current = {
+                                        id: parentCompany?.contact_company_id ? String(parentCompany.contact_company_id) : '',
+                                        name: superAdminCompanyName,
+                                    };
+                                } else if (nextIsInternal) {
                                     companyDraft.current = { id: '', name: '' };
                                 }
                                 setData((current) => ({
@@ -1443,8 +1466,12 @@ export default function UserForm({
                                         : current.additional_level_ids,
                                     permission_overrides: Object.fromEntries(clientPermissionKeys.map((key) => [key, null])),
                                     mobile_permission_overrides: Object.fromEntries(clientPermissionKeys.map((key) => [key, null])),
-                                    company_id: nextIsSuperAdmin || nextIsInternal ? '' : current.company_id,
-                                    company_name: nextIsSuperAdmin || nextIsInternal ? '' : current.company_name,
+                                    company_id: nextIsSuperAdmin
+                                        ? (parentCompany?.contact_company_id ? String(parentCompany.contact_company_id) : '')
+                                        : (nextIsInternal ? '' : current.company_id),
+                                    company_name: nextIsSuperAdmin
+                                        ? superAdminCompanyName
+                                        : (nextIsInternal ? '' : current.company_name),
                                     employee_uuid: nextIsSuperAdmin || nextIsInternal ? '' : current.employee_uuid,
                                 }));
                             }}

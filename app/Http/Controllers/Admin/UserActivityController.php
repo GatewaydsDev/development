@@ -7,6 +7,7 @@ use App\Models\UserActivity;
 use App\Models\UserActivityArchive;
 use App\Services\UserActivityArchiver;
 use App\Models\User;
+use App\Support\AuthAttemptLog;
 use App\Support\UserViews;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -23,7 +24,10 @@ class UserActivityController extends Controller
         $archiver->archive();
 
         if ($fromView = UserViews::activityPage($request)) {
-            return Inertia::render('Admin/UserActivities/Index', $fromView);
+            return Inertia::render('Admin/UserActivities/Index', [
+                ...$fromView,
+                ...AuthAttemptLog::page($request),
+            ]);
         }
 
         $search = (string) $request->query('search', '');
@@ -61,6 +65,7 @@ class UserActivityController extends Controller
             'retentionMonths' => UserActivityArchiver::RETENTION_MONTHS,
             'stats' => UserViews::activityStats($query),
             'activities' => $this->activityGroups($request, $query),
+            ...AuthAttemptLog::page($request),
         ]);
     }
 

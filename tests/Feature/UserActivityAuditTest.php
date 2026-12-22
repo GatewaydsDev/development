@@ -240,3 +240,71 @@ test('the activity audit opens on the last 10 days and can reach further back', 
             ->where('filters.period_label', 'Last 45 days')
         );
 });
+
+test('the activity audit shows live sign-in and password-reset tables separately', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $member = User::factory()->create();
+
+    $this->post('/login', [
+        'email' => $member->email,
+        'password' => 'wrong-password',
+    ])->assertSessionHasErrors('email');
+
+    $this->post('/login', [
+        'email' => 'missing-person@example.com',
+        'password' => 'wrong-password',
+    ])->assertSessionHasErrors('email');
+
+    $this->post('/forgot-password', ['email' => $member->email]);
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.user-activities.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/UserActivities/Index')
+            ->has('authAttempts.data')
+            ->where('authFilters.kind', 'all')
+            ->where('authStats.failed_sign_ins', fn ($count) => $count >= 2)
+            ->where('authStats.password_resets', fn ($count) => $count >= 1)
+            ->where('authAttempts.data', function ($groups) use ($member) {
+                $rows = collect($groups);
+                $memberGroup = $rows->firstWhere('user.email', $member->email);
+                $unknownGroup = $rows->firstWhere('user.email', 'missing-person@example.com');
+
+                return $memberGroup !== null
+                    && collect($memberGroup['activities'])->pluck('action')->contains('failed sign-in')
+                    && collect($memberGroup['activities'])->pluck('event_type')->contains(UserActivity::TYPE_PASSWORD_RESET)
+                    && $unknownGroup !== null
+                    && collect($unknownGroup['activities'])->pluck('action')->contains('failed sign-in');
+            })
+        );
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.user-activities.index', ['auth_kind' => 'password_reset']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('authFilters.kind', 'password_reset')
+            ->where('authAttempts.data', function ($groups) {
+                return collect($groups)->every(
+                    fn ($group) => collect($group['activities'])->every(
+                        fn ($activity) => $activity['event_type'] === UserActivity::TYPE_PASSWORD_RESET
+                    )
+                );
+            })
+        );
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.user-activities.index', ['auth_kind' => 'login']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('authFilters.kind', 'login')
+            ->where('authAttempts.data', function ($groups) {
+                return collect($groups)->every(
+                    fn ($group) => collect($group['activities'])->every(
+                        fn ($activity) => $activity['event_type'] === UserActivity::TYPE_LOGIN
+                    )
+                );
+            })
+        );
+});

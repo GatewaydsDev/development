@@ -127,12 +127,24 @@ class LoginRequest extends FormRequest
         $twoFactor = app(TwoFactorAuthentication::class);
 
         if ($user->two_factor_enabled && $twoFactor->ready() && ! $twoFactor->requires($user)) {
+            app(UserActivityLogger::class)->logFailedLogin(
+                $user,
+                $this,
+                'Sign-in codes are on for this account, but no email or verified mobile number can receive them.',
+            );
+
             throw ValidationException::withMessages([
                 'email' => 'Sign-in codes are on for this account, but no email or verified mobile number can receive them.',
             ]);
         }
 
         if ($twoFactor->requires($user)) {
+            app(UserActivityLogger::class)->logLoginAttempt(
+                $user,
+                $this,
+                'started two-factor',
+                "{$user->name} entered the correct password and needs a sign-in code.",
+            );
             $this->pendingTwoFactorUser = $user;
 
             return;

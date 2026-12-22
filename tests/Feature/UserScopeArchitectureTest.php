@@ -433,10 +433,33 @@ test('a super admin login ignores additional user levels', function () {
 
     $created = User::query()->where('email', 'system.super.admin@example.com')->firstOrFail();
 
+    $parent = ContactCompany::query()->where('name', 'Gateway Door Systems')->first();
+
     expect($created->memberships()->where('user_level_id', $foreman->id)->exists())->toBeFalse()
-        ->and($created->contact_company_id)->toBeNull()
-        ->and($created->company_name)->toBeNull()
+        ->and($created->company_name)->toBe('Gateway Door Systems')
+        ->and($created->contact_company_id)->toBe($parent?->id)
         ->and($created->employee_id)->toBeNull();
+
+    $this->actingAs($admin)->patch(route('admin.users.update', $created), [
+        'name' => 'System Super Admin',
+        'email' => 'system.super.admin@example.com',
+        'level_id' => $superAdmin->id,
+        'user_scope' => 'system',
+        'company_name' => 'Other Company',
+        'password' => '',
+        'password_confirmation' => '',
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    expect($created->fresh()->company_name)->toBe('Gateway Door Systems')
+        ->and($created->fresh()->contact_company_id)->toBe($parent?->id);
+
+    $this->actingAs($admin)
+        ->get(route('admin.users.edit', $created))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Users/Edit')
+            ->where('managedUser.company_name', 'Gateway Door Systems')
+            ->where('managedUser.company_id', $parent?->id));
 });
 
 test('client portal rejects a non-client level on a client company', function () {
