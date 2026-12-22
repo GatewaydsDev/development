@@ -1394,50 +1394,20 @@ export default function DashboardSidebar({
             </div>
 
             {/* Bottom Actions & User Account */}
-            <div className="mt-4 flex shrink-0 flex-col gap-2 border-t border-[#cfe0d6] pt-4 dark:border-white/10">
+            <div className="mt-4 flex shrink-0 flex-col gap-2 border-t border-[#cfe0d6] pt-4 dark:border-white/10 lg:hidden">
                 {/* Log out (desktop uses the top navbar) */}
                 <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     onClick={() => setConfirmLogout(true)}
-                    className="w-full justify-start px-2.5 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-950/40 lg:hidden"
+                    className="w-full justify-start px-2.5 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-950/40"
                 >
                     <LogOutIcon className="size-3.5 shrink-0" />
                     <span className="ml-2">Log out</span>
                 </Button>
-                <LogoutConfirmDialog open={confirmLogout} onOpenChange={setConfirmLogout} />
-
-                {/* Show/Hide sidebar toggle (desktop) */}
-                {onToggleCollapse && (
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={onToggleCollapse}
-                        title={collapsed ? 'Show sidebar' : 'Hide sidebar'}
-                        className="mt-1 w-full justify-start gap-2 border-primary/50 bg-primary/10 px-2.5 text-xs font-semibold text-primary shadow-sm hover:bg-primary/20 hover:text-primary"
-                    >
-                        <span className="relative size-3.5 shrink-0">
-                            <PanelLeftOpenIcon
-                                className={cn(
-                                    'absolute inset-0 size-3.5 transition-opacity duration-500 ease-in-out motion-reduce:transition-none',
-                                    collapsed ? 'opacity-100' : 'opacity-0',
-                                )}
-                            />
-                            <PanelLeftCloseIcon
-                                className={cn(
-                                    'size-3.5 transition-opacity duration-500 ease-in-out motion-reduce:transition-none',
-                                    collapsed ? 'opacity-0' : 'opacity-100',
-                                )}
-                            />
-                        </span>
-                        <SidebarLabel collapsed={collapsed}>
-                            {collapsed ? 'Show sidebar' : 'Hide sidebar'}
-                        </SidebarLabel>
-                    </Button>
-                )}
             </div>
+            <LogoutConfirmDialog open={confirmLogout} onOpenChange={setConfirmLogout} />
         </aside>
     );
 }

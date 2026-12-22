@@ -840,7 +840,7 @@ class MicrosoftGraphMailService
     /**
      * @return array<string, mixed>
      */
-    public function readMessage(string $mailbox, string $messageId, bool $keepHtml = false): array
+    public function readMessage(string $mailbox, string $messageId, bool $keepHtml = false, bool $embedAttachments = true): array
     {
         $this->guardRemoteRead();
 
@@ -876,7 +876,9 @@ class MicrosoftGraphMailService
         $contentType = is_string($body['contentType'] ?? null) ? $body['contentType'] : null;
         $content = is_string($body['content'] ?? null) ? $body['content'] : (string) ($item['bodyPreview'] ?? '');
         $graphId = (string) ($item['id'] ?? $messageId);
-        $presented = $this->presentAttachments($mailbox, $graphId);
+        $presented = $embedAttachments
+            ? $this->presentAttachments($mailbox, $graphId)
+            : $this->listAttachmentMetadata($mailbox, $graphId);
 
         return [
             'id' => EmailPlainText::encodeMessageId($graphId),
@@ -897,6 +899,127 @@ class MicrosoftGraphMailService
             'attachments' => $presented['attachments'],
             'has_attachments' => ($item['hasAttachments'] ?? false) === true || $presented['attachments'] !== [] || $presented['images'] !== [],
         ];
+    }
+
+    /**
+     * @return array{messages: list<array<string, mixed>>, deleted: list<string>, deltaLink: ?string}
+     */
+    public function deltaFolder(string $mailbox, string $folder, ?string $deltaLink = null): array
+    {
+        $this->guardRemoteRead();
+
+        $graphFolder = match ($folder) {
+            'sent' => 'sentitems',
+            'archive' => 'archive',
+            'drafts' => 'drafts',
+            default => 'inbox',
+        };
+        if (is_string($deltaLink) && $deltaLink !== '' && ! str_starts_with($deltaLink, 'https://graph.microsoft.com/')) {
+            throw new MicrosoftGraphException('Microsoft 365 returned an unreadable mailbox page.');
+        }
+
+        $url = is_string($deltaLink) && $deltaLink !== ''
+            ? $deltaLink
+            : $this->userUrl($mailbox)."/mailFolders/{$graphFolder}/messages/delta?".http_build_query([
+                '$select' => 'id,conversationId,subject,from,toRecipients,receivedDateTime,sentDateTime,bodyPreview,isRead,hasAttachments',
+                '$top' => 50,
+            ]);
+
+        $messages = [];
+        $deleted = [];
+        $pages = 0;
+        $nextDelta = null;
+
+        while (is_string($url) && $url !== '' && $pages < 12) {
+            $pages++;
+            $response = $this->graph('GET', $url, null, false);
+
+            if ($response->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($response, false));
+            }
+
+            foreach ($response->json('value') ?? [] as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                $id = (string) ($item['id'] ?? '');
+
+                if ($id === '') {
+                    continue;
+                }
+
+                if (isset($item['@removed'])) {
+                    $deleted[] = $id;
+
+                    continue;
+                }
+
+                $messages[] = $this->summary($item, $folder);
+            }
+
+            $payload = $response->json();
+            $delta = is_array($payload) ? ($payload['@odata.deltaLink'] ?? null) : null;
+            $next = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+            $nextDelta = is_string($delta) && $delta !== '' ? $delta : $nextDelta;
+            $url = is_string($next) && $next !== '' ? $next : '';
+        }
+
+        return [
+            'messages' => $messages,
+            'deleted' => $deleted,
+            'deltaLink' => $nextDelta,
+        ];
+    }
+
+    /**
+     * Fetch several message bodies in Graph $batch chunks of 20.
+     *
+     * @param  list<string>  $messageIds
+     * @return array<string, array<string, mixed>>
+     */
+    public function readMessages(string $mailbox, array $messageIds, bool $keepHtml = false): array
+    {
+        $this->guardRemoteRead();
+        $found = [];
+
+        foreach (array_chunk(array_values(array_unique($messageIds)), 20) as $chunk) {
+            $requests = [];
+
+            foreach ($chunk as $index => $messageId) {
+                $this->assertGraphId($messageId);
+                $requests[] = [
+                    'id' => (string) ($index + 1),
+                    'method' => 'GET',
+                    'url' => '/users/'.rawurlencode($mailbox).'/messages/'.rawurlencode($messageId)
+                        .'?$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,body,bodyPreview,hasAttachments,isDraft',
+                    'headers' => $keepHtml ? [] : ['Prefer' => 'outlook.body-content-type="text"'],
+                ];
+            }
+
+            $batch = $this->graph('POST', 'https://graph.microsoft.com/v1.0/$batch', ['requests' => $requests], false);
+
+            if ($batch->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($batch, false));
+            }
+
+            foreach ($batch->json('responses') ?? [] as $result) {
+                if (! is_array($result) || (int) ($result['status'] ?? 500) >= 400) {
+                    continue;
+                }
+
+                $item = $result['body'] ?? null;
+                $requestId = (int) ($result['id'] ?? 0);
+
+                if (! is_array($item) || $requestId < 1 || ! isset($chunk[$requestId - 1])) {
+                    continue;
+                }
+
+                $found[$chunk[$requestId - 1]] = $item;
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -947,6 +1070,27 @@ class MicrosoftGraphMailService
     /**
      * @return array{images: list<array{name: string, src: string}>, attachments: list<array{id: string, name: string, content_type: string, size: int, image: bool}>}
      */
+    public function listAttachmentMetadata(string $mailbox, string $messageId): array
+    {
+        $attachments = [];
+
+        foreach ($this->attachmentItems($mailbox, $messageId, false) as $item) {
+            $summary = $this->attachmentSummary($item);
+
+            if ($summary !== null && count($attachments) < 20) {
+                $attachments[] = $summary;
+            }
+        }
+
+        return [
+            'images' => [],
+            'attachments' => $attachments,
+        ];
+    }
+
+    /**
+     * @return array{images: list<array{name: string, src: string}>, attachments: list<array{id: string, name: string, content_type: string, size: int, image: bool}>}
+     */
     private function presentAttachments(string $mailbox, string $messageId): array
     {
         $images = [];
@@ -975,9 +1119,15 @@ class MicrosoftGraphMailService
     /**
      * @return list<array<string, mixed>>
      */
-    private function attachmentItems(string $mailbox, string $messageId): array
+    private function attachmentItems(string $mailbox, string $messageId, bool $includeBytes = true): array
     {
         $url = $this->userUrl($mailbox).'/messages/'.rawurlencode($messageId).'/attachments';
+
+        if (! $includeBytes) {
+            $url .= '?'.http_build_query([
+                '$select' => 'id,name,contentType,size,isInline,contentId',
+            ]);
+        }
 
         try {
             $response = $this->graph('GET', $url, null, false);
@@ -1973,7 +2123,7 @@ class MicrosoftGraphMailService
         };
         $search = $this->searchExpression($query);
         $parameters = [
-            '$select' => 'id,subject,from,toRecipients,receivedDateTime,sentDateTime,lastModifiedDateTime,bodyPreview,isRead,hasAttachments',
+            '$select' => 'id,conversationId,subject,from,toRecipients,receivedDateTime,sentDateTime,lastModifiedDateTime,bodyPreview,isRead,hasAttachments',
             '$top' => 25,
         ];
 
@@ -2015,10 +2165,20 @@ class MicrosoftGraphMailService
      */
     private function summary(array $item, string $folder): array
     {
+        $fromEmail = is_array($item['from'] ?? null)
+            ? (string) (($item['from']['emailAddress']['address'] ?? '') ?: '')
+            : '';
+        $fromName = is_array($item['from'] ?? null)
+            ? (string) (($item['from']['emailAddress']['name'] ?? '') ?: '')
+            : '';
+
         return [
             'id' => EmailPlainText::encodeMessageId((string) ($item['id'] ?? '')),
+            'conversation_id' => (string) ($item['conversationId'] ?? ''),
             'subject' => (string) ($item['subject'] ?? ''),
             'from' => $this->address($item['from'] ?? null),
+            'from_name' => $fromName,
+            'from_email' => $fromEmail,
             'to' => $this->addresses($item['toRecipients'] ?? []),
             'preview' => EmailPlainText::fromGraph('text', (string) ($item['bodyPreview'] ?? '')),
             'received_at' => $item['receivedDateTime'] ?? null,

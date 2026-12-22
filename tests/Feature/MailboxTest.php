@@ -66,6 +66,39 @@ function fakeMailboxGraph(array $pages = []): void
             return Http::response(['id' => 'actual-inbox-folder-id']);
         }
 
+        if (str_contains($path, '/messages/delta')) {
+            return Http::response([
+                'value' => [[
+                    'id' => 'msg-1',
+                    'conversationId' => 'conv-1',
+                    'subject' => 'Hello',
+                    'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                    'toRecipients' => [],
+                    'bodyPreview' => 'Preview text',
+                    'receivedDateTime' => '2026-10-15T15:00:00Z',
+                    'isRead' => false,
+                ]],
+                '@odata.deltaLink' => 'https://graph.microsoft.com/v1.0/users/ricardo@gateway-ds.com/mailFolders/inbox/messages/delta?$deltatoken=token-1',
+            ]);
+        }
+
+        if ($request->method() === 'POST' && str_ends_with($path, '/$batch')) {
+            return Http::response([
+                'responses' => [[
+                    'id' => '1',
+                    'status' => 200,
+                    'body' => [
+                        'id' => 'msg-1',
+                        'subject' => 'Hello',
+                        'body' => [
+                            'contentType' => 'html',
+                            'content' => '<p>Hello &amp; welcome</p>',
+                        ],
+                    ],
+                ]],
+            ]);
+        }
+
         if (preg_match('#/messages/[^?]+#', $request->url()) === 1) {
             return Http::response([
                 'id' => 'msg-1',
@@ -2274,4 +2307,93 @@ test('template aliases fill name company and project', function () {
     expect($rendered['subject'])->toBe('Lobby doors')
         ->and($rendered['body'])->toContain('Sam')
         ->and($rendered['body'])->toContain('Acme Supply');
+});
+
+test('inbox rows include the lightweight reading-pane fields', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('messages.0.subject', 'Hello')
+            ->where('messages.0.from_name', 'Buyer')
+            ->where('messages.0.from_email', 'buyer@example.com')
+            ->has('messages.0.conversation_id')
+            ->has('messages.0.preview')
+            ->has('messages.0.received_at')
+            ->has('messages.0.is_read')
+            ->has('messages.0.has_attachments')
+        );
+});
+
+test('a second open of the same message is served from the mailbox cache', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+    $messageId = EmailPlainText::encodeMessageId('msg-1');
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['message' => $messageId]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('message.body', 'Hello & welcome'));
+
+    $firstReads = collect(Http::recorded())
+        ->filter(function (array $pair): bool {
+            $path = rawurldecode((string) (parse_url($pair[0]->url(), PHP_URL_PATH) ?? ''));
+
+            return $pair[0]->method() === 'GET' && preg_match('#/messages/msg-1$#', $path) === 1;
+        })
+        ->count();
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['message' => $messageId]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('message.body', 'Hello & welcome')
+            ->where('message.html', fn ($html) => is_string($html) && ! str_contains($html, '<script'))
+        );
+
+    $secondReads = collect(Http::recorded())
+        ->filter(function (array $pair): bool {
+            $path = rawurldecode((string) (parse_url($pair[0]->url(), PHP_URL_PATH) ?? ''));
+
+            return $pair[0]->method() === 'GET' && preg_match('#/messages/msg-1$#', $path) === 1;
+        })
+        ->count();
+
+    expect($firstReads)->toBeGreaterThan(0)
+        ->and($secondReads)->toBe($firstReads);
+});
+
+test('the json reading pane returns a cached body and blocks external images', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+    $messageId = EmailPlainText::encodeMessageId('msg-1');
+
+    $this->actingAs($user)
+        ->getJson(route('mailbox.message', ['message' => $messageId, 'folder' => 'inbox']))
+        ->assertOk()
+        ->assertJsonPath('body', 'Hello & welcome')
+        ->assertJsonPath('blocked_images', true);
+
+    $this->actingAs($user)
+        ->getJson(route('mailbox.message', ['message' => $messageId, 'folder' => 'inbox']))
+        ->assertOk()
+        ->assertJsonPath('cached', true);
+});
+
+test('mailbox refresh can run a delta sync and a full sync', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+
+    $this->actingAs($user)
+        ->postJson(route('mailbox.sync'), ['folder' => 'inbox'])
+        ->assertOk()
+        ->assertJsonPath('messages.0.subject', 'Hello');
+
+    $this->actingAs($user)
+        ->postJson(route('mailbox.sync'), ['folder' => 'inbox', 'full' => true])
+        ->assertOk()
+        ->assertJsonPath('full', true);
 });

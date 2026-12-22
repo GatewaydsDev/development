@@ -15,6 +15,7 @@ import {
     CardTitle,
 } from '@/Components/ui/card';
 import { OPEN_COMPOSE_DRAFT_EVENT } from '@/lib/composeBridge';
+import { fetchMailBody, syncMailbox, writeMailBodyCache, type CachedMailBody } from '@/lib/mailBodyCache';
 import { unreadInboxHref } from '@/lib/unreadInbox';
 import { acknowledgeUnreadMail, adjustUnreadMail, setUnreadMail } from '@/lib/unreadMail';
 import { cn } from '@/lib/utils';
@@ -31,7 +32,7 @@ import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, use
 import { useTranslation } from 'react-i18next';
 import { emptyStationery, type MailStationeryData } from '@/Pages/Email/mailLayouts';
 
-type MailFolder = MailFolder | 'drafts';
+type MailFolder = 'inbox' | 'drafts' | 'sent' | 'archive';
 
 type MailSummary = {
     id: string;
@@ -44,6 +45,9 @@ type MailSummary = {
     is_read: boolean;
     has_attachments?: boolean;
     folder: string;
+    conversation_id?: string;
+    from_name?: string;
+    from_email?: string;
 };
 
 type MailAttachment = {
@@ -68,6 +72,7 @@ type MailMessage = {
     images?: Array<{ name: string; src: string }>;
     attachments?: MailAttachment[];
     has_attachments?: boolean;
+    blocked_images?: boolean;
 };
 
 type AttachmentViewer = {
@@ -498,6 +503,30 @@ function conversationSections(body: string): ConversationSection[] {
     return sections.length > 0 ? sections : [{ text: body, depth: 0 }];
 }
 
+function ReadingPaneSkeleton() {
+    const { t } = useTranslation('mail');
+
+    return (
+        <div className="grid gap-3" aria-busy="true" aria-live="polite">
+            <p className="sr-only">{t('loadingMessage')}</p>
+            <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
+            <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
+            <div className="h-3 w-full animate-pulse rounded bg-muted" />
+            <div className="h-3 w-5/6 animate-pulse rounded bg-muted" />
+            <div className="h-24 w-full animate-pulse rounded bg-muted" />
+        </div>
+    );
+}
+
+function MailHtmlBody({ html }: { html: string }) {
+    return (
+        <div
+            className="mail-html max-w-none break-words text-sm leading-relaxed text-foreground [&_a]:text-emerald-700 [&_a]:underline [&_img]:max-w-full"
+            dangerouslySetInnerHTML={{ __html: html }}
+        />
+    );
+}
+
 function ConversationBody({ body }: { body: string }) {
     const { t } = useTranslation('mail');
     const sections = conversationSections(body);
@@ -557,6 +586,13 @@ export default function Index({
     const listScrollKey = `mailbox-list-scroll:${folder}:${status}:${query}:${currentCursor ?? 'first'}`;
     const [searchTerm, setSearchTerm] = useState(query);
     const [refreshing, setRefreshing] = useState(false);
+    const [fullSyncing, setFullSyncing] = useState(false);
+    const [opened, setOpened] = useState<MailMessage | null>(message);
+    const [selectedId, setSelectedId] = useState<string | null>(message?.id ?? null);
+    const [loadingBody, setLoadingBody] = useState(false);
+    const [bodyError, setBodyError] = useState<string | null>(null);
+    const [showImages, setShowImages] = useState(false);
+    const reading = opened;
     const composeParams = new URLSearchParams(page.url.split('?')[1] ?? '');
     const composeRequested = composeParams.get('compose') === '1';
     const composeTemplate = emailTemplates.find((template) => template.uuid === composeParams.get('template'));
@@ -695,16 +731,27 @@ export default function Index({
     }, [composeRequested, emailTemplates]);
 
     useEffect(() => {
-        if (folder !== 'inbox' || message === null) {
+        setOpened(message);
+        setSelectedId(message?.id ?? null);
+        setShowImages(false);
+        setBodyError(null);
+
+        if (message) {
+            void writeMailBodyCache(message as CachedMailBody, false);
+        }
+    }, [message]);
+
+    useEffect(() => {
+        if (folder !== 'inbox' || reading === null) {
             return;
         }
 
-        const opened = list.find((item) => item.id === message.id);
+        const listed = list.find((item) => item.id === reading.id);
 
-        if (opened && !opened.is_read) {
-            acknowledgeUnreadMail(message.id);
+        if (listed && !listed.is_read) {
+            acknowledgeUnreadMail(reading.id);
         }
-    }, [folder, message, list]);
+    }, [folder, reading, list]);
 
     useLayoutEffect(() => {
         const pane = listPane.current;
@@ -724,12 +771,12 @@ export default function Index({
             messagePane.current.scrollTop = 0;
         }
 
-        if (!message?.id || window.matchMedia('(min-width: 768px)').matches) {
+        if (!selectedId || window.matchMedia('(min-width: 768px)').matches) {
             return;
         }
 
         window.scrollTo(0, 0);
-    }, [message?.id]);
+    }, [selectedId]);
 
     const rememberListScroll = () => {
         const pane = listPane.current;
@@ -741,22 +788,60 @@ export default function Index({
         window.sessionStorage.setItem(listScrollKey, String(pane.scrollTop));
     };
 
+    const neighborIds = (id: string): string[] => {
+        const index = list.findIndex((item) => item.id === id);
+
+        return [list[index - 1]?.id, list[index + 1]?.id].filter((value): value is string => typeof value === 'string');
+    };
+
     const openListedMessage = (item: MailSummary) => {
         rememberListScroll();
+        setSelectedId(item.id);
+        setBodyError(null);
+        setShowImages(false);
 
         if (folder === 'inbox' && !item.is_read) {
             acknowledgeUnreadMail(item.id);
         }
 
-        router.visit(
-            route('mailbox.index', {
-                folder,
-                ...(folder === 'inbox' && status !== 'all' ? { status } : {}),
-                ...(query.trim() !== '' ? { q: query.trim() } : {}),
-                ...(currentCursor ? { cursor: currentCursor } : {}),
-                message: item.id,
-            }),
-            { preserveScroll: true, preserveState: true },
+        const params = new URLSearchParams(window.location.search);
+        params.set('folder', folder);
+        params.set('message', item.id);
+        window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params.toString()}`);
+
+        setLoadingBody(true);
+        void fetchMailBody(item.id, folder, false, neighborIds(item.id))
+            .then((body) => {
+                setOpened(body);
+                setListRead(item.id);
+            })
+            .catch((error: unknown) => {
+                setOpened(null);
+                setBodyError(error instanceof Error ? error.message : t('loadingMessage'));
+            })
+            .finally(() => setLoadingBody(false));
+    };
+
+    const setListRead = (id: string) => {
+        if (folder !== 'inbox') {
+            return;
+        }
+
+        acknowledgeUnreadMail(id);
+    };
+
+    const closeReadingPane = () => {
+        setOpened(null);
+        setSelectedId(null);
+        setLoadingBody(false);
+        setBodyError(null);
+        const params = new URLSearchParams(window.location.search);
+        params.delete('message');
+        const queryString = params.toString();
+        window.history.replaceState(
+            window.history.state,
+            '',
+            queryString === '' ? window.location.pathname : `${window.location.pathname}?${queryString}`,
         );
     };
 
@@ -785,13 +870,13 @@ export default function Index({
 
             event.preventDefault();
 
-            const currentIndex = message ? list.findIndex((item) => item.id === message.id) : -1;
+            const currentIndex = selectedId ? list.findIndex((item) => item.id === selectedId) : -1;
             const nextIndex = event.key === 'ArrowDown'
                 ? Math.min(list.length - 1, currentIndex + 1)
                 : Math.max(0, currentIndex === -1 ? list.length - 1 : currentIndex - 1);
             const next = list[nextIndex];
 
-            if (!next || next.id === message?.id) {
+            if (!next || next.id === selectedId) {
                 return;
             }
 
@@ -801,16 +886,16 @@ export default function Index({
         window.addEventListener('keydown', onKeyDown);
 
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [bulkConfirmation, currentCursor, folder, list, message, query, showCompose, status, viewer]);
+    }, [bulkConfirmation, currentCursor, folder, list, query, selectedId, showCompose, status, viewer]);
 
     useEffect(() => {
-        if (!message?.id || !listPane.current) {
+        if (!selectedId || !listPane.current) {
             return;
         }
 
-        const selected = listPane.current.querySelector<HTMLElement>(`[data-mail-id="${CSS.escape(message.id)}"]`);
+        const selected = listPane.current.querySelector<HTMLElement>(`[data-mail-id="${CSS.escape(selectedId)}"]`);
         selected?.scrollIntoView({ block: 'nearest' });
-    }, [message?.id]);
+    }, [selectedId]);
 
     const folderHref = (
         nextFolder: MailFolder,
@@ -849,16 +934,28 @@ export default function Index({
         router.get(folderHref(folder, null, status, ''), {}, { preserveScroll: true, replace: true });
     };
 
-    const refresh = () => {
-        setRefreshing(true);
-        router.get(
-            folderHref(folder),
-            {},
-            {
-                preserveScroll: true,
-                onFinish: () => setRefreshing(false),
-            },
-        );
+    const refresh = (full = false) => {
+        if (full) {
+            setFullSyncing(true);
+        } else {
+            setRefreshing(true);
+        }
+
+        void syncMailbox(folder, full)
+            .catch(() => undefined)
+            .finally(() => {
+                router.get(
+                    folderHref(folder),
+                    {},
+                    {
+                        preserveScroll: true,
+                        onFinish: () => {
+                            setRefreshing(false);
+                            setFullSyncing(false);
+                        },
+                    },
+                );
+            });
     };
 
     const openCompose = (nextDraft?: ComposeDraft) => {
@@ -975,9 +1072,12 @@ export default function Index({
                                 <SquarePenIcon className="size-4" />
                                 {t('compose')}
                             </Button>
-                            <Button className="min-h-11 shrink-0 touch-manipulation" type="button" variant="outline" onClick={refresh} disabled={refreshing}>
+                            <Button className="min-h-11 shrink-0 touch-manipulation" type="button" variant="outline" onClick={() => refresh()} disabled={refreshing || fullSyncing}>
                                 <RefreshCwIcon className={refreshing ? 'size-4 animate-spin' : 'size-4'} />
                                 {refreshing ? t('refreshing') : t('refresh')}
+                            </Button>
+                            <Button className="min-h-11 shrink-0 touch-manipulation" type="button" variant="outline" onClick={() => refresh(true)} disabled={refreshing || fullSyncing}>
+                                {fullSyncing ? t('fullSyncing') : t('fullSync')}
                             </Button>
                         </div>
                     ) : null}
@@ -1074,10 +1174,7 @@ export default function Index({
                             <div
                                 className="grid min-w-0 gap-3 md:min-h-0 md:flex-1 md:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)] md:grid-rows-1 md:gap-4 md:overflow-hidden"
                             >
-                                <Card className={cn(
-                                    'flex flex-col gap-0 border-sky-200 py-0 max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900 md:h-full md:min-h-0 md:overflow-hidden',
-                                    message ? 'max-md:hidden' : '',
-                                )}>
+                                <Card className="flex flex-col gap-0 border-sky-200 py-0 max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900 md:h-full md:min-h-0 md:overflow-hidden">
                                     <CardHeader className="shrink-0 gap-2 border-b p-2.5 pb-2">
                                         <CardTitle>{folderTitle}</CardTitle>
                                         <form className="grid gap-1.5" onSubmit={searchMail}>
@@ -1191,7 +1288,7 @@ export default function Index({
                                             </p>
                                         ) : list.length === 0 ? null : (
                                             list.map((item) => {
-                                                const reading = message?.id === item.id;
+                                                const readingRow = selectedId === item.id;
 
                                                 return (
                                                 <div
@@ -1199,7 +1296,7 @@ export default function Index({
                                                     data-mail-id={item.id}
                                                     className={cn(
                                                         'relative min-w-0 rounded-md border',
-                                                        reading
+                                                        readingRow
                                                             ? 'border-emerald-600 bg-emerald-100 ring-2 ring-emerald-600 dark:border-emerald-400 dark:bg-emerald-950/70 dark:ring-emerald-400'
                                                             : folder === 'inbox' && !item.is_read
                                                                 ? 'border-sky-400/70 bg-sky-100/70 dark:border-sky-700 dark:bg-sky-950/45'
@@ -1215,26 +1312,13 @@ export default function Index({
                                                             onArchive={changeArchive}
                                                         />
                                                     </div>
-                                                <Link
-                                                    href={route('mailbox.index', {
-                                                        folder,
-                                                        ...(folder === 'inbox' && status !== 'all' ? { status } : {}),
-                                                        ...(query.trim() !== '' ? { q: query.trim() } : {}),
-                                                        ...(currentCursor ? { cursor: currentCursor } : {}),
-                                                        message: item.id,
-                                                    })}
-                                                    preserveScroll
-                                                    preserveState
-                                                    aria-current={reading ? 'true' : undefined}
-                                                    onClick={() => {
-                                                        rememberListScroll();
-                                                        if (folder === 'inbox' && !item.is_read) {
-                                                            acknowledgeUnreadMail(item.id);
-                                                        }
-                                                    }}
+                                                <button
+                                                    type="button"
+                                                    aria-current={readingRow ? 'true' : undefined}
+                                                    onClick={() => openListedMessage(item)}
                                                     className={cn(
-                                                        'block min-h-11 min-w-0 rounded-md py-3.5 pe-12 ps-3 text-left touch-manipulation sm:py-3',
-                                                        reading
+                                                        'block min-h-11 w-full min-w-0 rounded-md py-3.5 pe-12 ps-3 text-left touch-manipulation sm:py-3',
+                                                        readingRow
                                                             ? 'hover:bg-emerald-200/80 dark:hover:bg-emerald-900/60'
                                                             : 'hover:bg-muted',
                                                     )}
@@ -1269,7 +1353,7 @@ export default function Index({
                                                     <p className="mt-1 text-xs text-muted-foreground">
                                                         {formatWhen(folder === 'sent' ? item.sent_at : item.received_at)}
                                                     </p>
-                                                </Link>
+                                                </button>
                                                 </div>
                                                 );
                                             })
@@ -1291,38 +1375,37 @@ export default function Index({
                                 <Card
                                     className={cn(
                                         'flex flex-col gap-0 border-emerald-200 py-0 max-sm:rounded-none max-sm:border-x-0 dark:border-emerald-900 md:h-full md:min-h-0 md:overflow-hidden',
-                                        message ? '' : 'max-md:hidden',
+                                        selectedId ? 'max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:bottom-[calc(5.25rem+env(safe-area-inset-bottom))] max-md:z-30 max-md:overflow-hidden' : 'max-md:hidden',
                                     )}
                                 >
                                     <CardHeader className="shrink-0 gap-3 border-b p-3">
-                                        {message ? (
-                                            <Button variant="ghost" className="mb-1 min-h-11 w-fit touch-manipulation px-2 md:hidden" asChild>
-                                                <Link
-                                                    href={folderHref(folder, currentCursor)}
-                                                    preserveScroll
-                                                    preserveState
-                                                >
-                                                    <ArrowLeftIcon className="size-4" />
-                                                    {t('back')}
-                                                </Link>
+                                        {selectedId ? (
+                                            <Button
+                                                variant="ghost"
+                                                className="mb-1 min-h-11 w-fit touch-manipulation px-2 md:hidden"
+                                                type="button"
+                                                onClick={closeReadingPane}
+                                            >
+                                                <ArrowLeftIcon className="size-4" />
+                                                {t('back')}
                                             </Button>
                                         ) : null}
                                         <div className="flex items-start justify-between gap-2">
                                             <CardTitle className="flex items-center gap-2 break-words">
-                                                {message ? (
+                                                {reading ? (
                                                     <MessageStatus
                                                         folder={folder}
                                                         isRead={
-                                                            list.find((item) => item.id === message.id)
+                                                            list.find((item) => item.id === reading.id)
                                                                 ?.is_read ?? true
                                                         }
                                                     />
                                                 ) : null}
-                                                <span>{message?.subject || t('select')}</span>
+                                                <span>{reading?.subject || list.find((item) => item.id === selectedId)?.subject || t('select')}</span>
                                             </CardTitle>
-                                            {message ? (
+                                            {reading ? (
                                                 <MessageOptions
-                                                    messageId={message.id}
+                                                    messageId={reading.id}
                                                     folder={folder}
                                                     acting={acting}
                                                     onRead={changeRead}
@@ -1330,9 +1413,9 @@ export default function Index({
                                                 />
                                             ) : null}
                                         </div>
-                                        {message ? (
+                                        {reading ? (
                                             <CardDescription className="break-all">
-                                                {t('from')}: {message.from}
+                                                {t('from')}: {reading.from}
                                             </CardDescription>
                                         ) : null}
                                     </CardHeader>
@@ -1341,7 +1424,11 @@ export default function Index({
                                             ref={messagePane}
                                             className="min-h-[32rem] p-3 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-y-contain"
                                         >
-                                        {message ? (
+                                        {loadingBody ? (
+                                            <ReadingPaneSkeleton />
+                                        ) : bodyError ? (
+                                            <p className="text-sm text-destructive">{bodyError}</p>
+                                        ) : reading ? (
                                             <div className="grid gap-3">
                                                 <div className="grid grid-cols-3 gap-1.5 md:flex md:flex-wrap md:gap-2">
                                                     {folder === 'drafts' ? (
@@ -1350,13 +1437,13 @@ export default function Index({
                                                             className="col-span-3 min-h-11 bg-emerald-700 text-white touch-manipulation hover:bg-emerald-800 md:col-span-1"
                                                             onClick={() =>
                                                                 openCompose({
-                                                                    id: message.id,
+                                                                    id: reading.id,
                                                                     saved: true,
-                                                                    to: (message.to ?? []).join(', '),
-                                                                    cc: (message.cc ?? []).join(', '),
-                                                                    bcc: (message.bcc ?? []).join(', '),
-                                                                    subject: message.subject === '(No subject)' ? '' : message.subject,
-                                                                    body: message.html || message.body,
+                                                                    to: (reading.to ?? []).join(', '),
+                                                                    cc: (reading.cc ?? []).join(', '),
+                                                                    bcc: (reading.bcc ?? []).join(', '),
+                                                                    subject: reading.subject === '(No subject)' ? '' : reading.subject,
+                                                                    body: reading.html || reading.body,
                                                                 })
                                                             }
                                                         >
@@ -1370,13 +1457,13 @@ export default function Index({
                                                         className="min-h-11 touch-manipulation px-2 text-xs sm:text-sm"
                                                         onClick={() =>
                                                             openCompose({
-                                                                to: mailboxAddress(message.from),
+                                                                to: mailboxAddress(reading.from),
                                                                 cc: '',
                                                                 bcc: '',
-                                                                subject: subjectWithPrefix('Re', message.subject),
+                                                                subject: subjectWithPrefix('Re', reading.subject),
                                                                 body: quotePlainText(
-                                                                    message.body,
-                                                                    replyIntro(message),
+                                                                    reading.body,
+                                                                    replyIntro(reading),
                                                                 ),
                                                             })
                                                         }
@@ -1389,16 +1476,16 @@ export default function Index({
                                                         variant="outline"
                                                         className="min-h-11 touch-manipulation px-2 text-xs sm:text-sm"
                                                         onClick={() => {
-                                                            const recipients = replyAllAddresses(message, mailbox ?? '');
+                                                            const recipients = replyAllAddresses(reading, mailbox ?? '');
 
                                                             openCompose({
                                                                 to: recipients.to,
                                                                 cc: recipients.cc,
                                                                 bcc: '',
-                                                                subject: subjectWithPrefix('Re', message.subject),
+                                                                subject: subjectWithPrefix('Re', reading.subject),
                                                                 body: quotePlainText(
-                                                                    message.body,
-                                                                    replyIntro(message),
+                                                                    reading.body,
+                                                                    replyIntro(reading),
                                                                 ),
                                                             });
                                                         }}
@@ -1415,10 +1502,10 @@ export default function Index({
                                                                 to: '',
                                                                 cc: '',
                                                                 bcc: '',
-                                                                subject: subjectWithPrefix('Fw', message.subject),
+                                                                subject: subjectWithPrefix('Fw', reading.subject),
                                                                 body: quotePlainText(
-                                                                    message.body,
-                                                                    forwardIntro(message),
+                                                                    reading.body,
+                                                                    forwardIntro(reading),
                                                                 ),
                                                             })
                                                         }
@@ -1432,7 +1519,7 @@ export default function Index({
                                                             variant="outline"
                                                             className="min-h-11 touch-manipulation px-2 text-xs sm:text-sm"
                                                             onClick={() => {
-                                                                setTemplateName(message.subject === '(No subject)' ? '' : message.subject);
+                                                                setTemplateName(reading.subject === '(No subject)' ? '' : reading.subject);
                                                                 setSaveTemplateOpen(true);
                                                             }}
                                                         >
@@ -1461,8 +1548,8 @@ export default function Index({
                                                                     route('mailbox.templates.store'),
                                                                     {
                                                                         name: templateName.trim(),
-                                                                        subject: message.subject === '(No subject)' ? templateName.trim() : message.subject,
-                                                                        body: message.html || message.body,
+                                                                        subject: reading.subject === '(No subject)' ? templateName.trim() : reading.subject,
+                                                                        body: reading.html || reading.body,
                                                                     },
                                                                     {
                                                                         preserveScroll: true,
@@ -1476,9 +1563,9 @@ export default function Index({
                                                         </Button>
                                                     </div>
                                                 ) : null}
-                                                {(message.attachments ?? []).length > 0 ||
-                                                (message.images ?? []).length > 0 ||
-                                                message.has_attachments ? (
+                                                {(reading.attachments ?? []).length > 0 ||
+                                                (reading.images ?? []).length > 0 ||
+                                                reading.has_attachments ? (
                                                     <section
                                                         aria-label={t('attachments')}
                                                         className="flex flex-wrap gap-1.5 rounded-lg border border-emerald-700/60 bg-emerald-50 p-2 dark:bg-emerald-950/40"
@@ -1486,12 +1573,12 @@ export default function Index({
                                                         <p className="w-full text-xs font-semibold uppercase tracking-wide text-emerald-900 dark:text-emerald-100">
                                                             {t('attachments')}
                                                         </p>
-                                                        {(message.attachments ?? []).length === 0 &&
-                                                        (message.images ?? []).length === 0 ? (
+                                                        {(reading.attachments ?? []).length === 0 &&
+                                                        (reading.images ?? []).length === 0 ? (
                                                             <p className="w-full text-sm text-muted-foreground">{t('attachmentMissing')}</p>
                                                         ) : null}
-                                                        {(message.attachments ?? []).length === 0
-                                                            ? (message.images ?? []).map((image, index) =>
+                                                        {(reading.attachments ?? []).length === 0
+                                                            ? (reading.images ?? []).map((image, index) =>
                                                                   image.src.startsWith('data:image/') ? (
                                                                       <div
                                                                           key={`${image.name}-${index}`}
@@ -1534,7 +1621,7 @@ export default function Index({
                                                                   ) : null,
                                                               )
                                                             : null}
-                                                        {(message.attachments ?? []).map((file) => (
+                                                        {(reading.attachments ?? []).map((file) => (
                                                             <div
                                                                 key={file.id}
                                                                 className="flex w-full max-w-full flex-col gap-2 rounded-md border border-emerald-700/30 bg-background px-2 py-2 shadow-sm sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
@@ -1553,7 +1640,7 @@ export default function Index({
                                                                                 setViewerFailed(false);
                                                                                 setViewer({
                                                                                     name: file.name,
-                                                                                    src: attachmentUrl(message.id, file.id),
+                                                                                    src: attachmentUrl(reading.id, file.id),
                                                                                 });
                                                                             }}
                                                                         >
@@ -1562,7 +1649,7 @@ export default function Index({
                                                                     ) : (
                                                                         <Button asChild className="min-h-11 bg-emerald-700 px-3 text-white hover:bg-emerald-800 sm:h-9">
                                                                             <a
-                                                                                href={attachmentUrl(message.id, file.id)}
+                                                                                href={attachmentUrl(reading.id, file.id)}
                                                                                 target="_blank"
                                                                                 rel="noopener noreferrer"
                                                                             >
@@ -1571,7 +1658,7 @@ export default function Index({
                                                                         </Button>
                                                                     )}
                                                                     <Button asChild variant="outline" className="min-h-11 px-3 sm:h-9">
-                                                                        <a href={downloadHref(attachmentUrl(message.id, file.id))} download={file.name}>
+                                                                        <a href={downloadHref(attachmentUrl(reading.id, file.id))} download={file.name}>
                                                                             <DownloadIcon className="size-4" />
                                                                             {t('downloadAttachment')}
                                                                         </a>
@@ -1582,14 +1669,40 @@ export default function Index({
                                                     </section>
                                                 ) : null}
                                                 <p className="break-all text-sm text-muted-foreground">
-                                                    {t('to')}: {(Array.isArray(message.to) ? message.to : []).join(', ')}
+                                                    {t('to')}: {(Array.isArray(reading.to) ? reading.to : []).join(', ')}
                                                 </p>
-                                                {(Array.isArray(message.cc) ? message.cc : []).length > 0 ? (
+                                                {(Array.isArray(reading.cc) ? reading.cc : []).length > 0 ? (
                                                     <p className="break-all text-sm text-muted-foreground">
-                                                        {t('cc')}: {message.cc?.join(', ')}
+                                                        {t('cc')}: {reading.cc?.join(', ')}
                                                     </p>
                                                 ) : null}
-                                                <ConversationBody body={message.body} />
+                                                {reading.blocked_images && !showImages ? (
+                                                    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+                                                        <span>{t('imagesBlocked')}</span>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            className="min-h-11"
+                                                            onClick={() => {
+                                                                setShowImages(true);
+                                                                setLoadingBody(true);
+                                                                void fetchMailBody(reading.id, folder, true)
+                                                                    .then((body) => setOpened(body))
+                                                                    .catch((error: unknown) => {
+                                                                        setBodyError(error instanceof Error ? error.message : t('loadingMessage'));
+                                                                    })
+                                                                    .finally(() => setLoadingBody(false));
+                                                            }}
+                                                        >
+                                                            {t('loadImages')}
+                                                        </Button>
+                                                    </div>
+                                                ) : null}
+                                                {reading.html ? (
+                                                    <MailHtmlBody html={reading.html} />
+                                                ) : (
+                                                    <ConversationBody body={reading.body} />
+                                                )}
                                             </div>
                                         ) : (
                                             <p className="text-sm text-muted-foreground">{t('select')}</p>
@@ -1667,8 +1780,8 @@ export default function Index({
                     <button
                         type="button"
                         className="flex min-h-16 max-w-full flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[10px] leading-tight min-[400px]:text-[11px] font-medium text-muted-foreground touch-manipulation"
-                        onClick={refresh}
-                        disabled={refreshing}
+                        onClick={() => refresh()}
+                        disabled={refreshing || fullSyncing}
                     >
                         <RefreshCwIcon className={refreshing ? 'size-5 animate-spin' : 'size-5'} />
                         <span className="line-clamp-2 max-w-full px-0.5">{t('refresh')}</span>

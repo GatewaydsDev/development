@@ -242,6 +242,13 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
             ->middleware('throttle:60,1,mailbox-attachment')
             ->where(['message' => '[A-Za-z0-9\-_]+', 'attachment' => '[A-Za-z0-9\-_]+'])
             ->name('mailbox.attachment');
+        Route::get('/email/messages/{message}', [MailboxController::class, 'showMessage'])
+            ->middleware('throttle:120,1,mailbox-message')
+            ->where(['message' => '[A-Za-z0-9\-_]+'])
+            ->name('mailbox.message');
+        Route::post('/email/sync', [MailboxController::class, 'sync'])
+            ->middleware('throttle:20,1,mailbox-sync')
+            ->name('mailbox.sync');
         Route::post('/email', [MailboxController::class, 'send'])
             ->middleware('throttle:20,1,mailbox-send')
             ->name('mailbox.send');
