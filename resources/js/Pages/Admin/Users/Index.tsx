@@ -831,9 +831,9 @@ function LoginDeviceBadge({ device }: { device?: UserRow['last_login_device'] })
 const userTableColumns =
     'grid-cols-[minmax(9rem,1.3fr)_minmax(9rem,1.25fr)_minmax(8rem,1fr)_minmax(8rem,0.95fr)_minmax(6.5rem,0.75fr)_minmax(6.5rem,0.8fr)_minmax(6rem,0.7fr)_minmax(10rem,1.15fr)_minmax(8rem,0.85fr)] sm:grid-cols-[minmax(11rem,1.3fr)_minmax(11rem,1.25fr)_minmax(10rem,1fr)_minmax(10rem,0.95fr)_minmax(7.5rem,0.75fr)_minmax(7.5rem,0.8fr)_minmax(7rem,0.7fr)_minmax(12rem,1.15fr)_minmax(9rem,0.85fr)] md:grid-cols-[minmax(13rem,1.3fr)_minmax(13rem,1.25fr)_minmax(11rem,1fr)_minmax(11rem,0.95fr)_minmax(8.5rem,0.75fr)_minmax(8.5rem,0.8fr)_minmax(7.5rem,0.7fr)_minmax(14rem,1.15fr)_minmax(10rem,0.85fr)] lg:grid-cols-[minmax(15rem,1.3fr)_minmax(15rem,1.25fr)_minmax(12rem,1fr)_minmax(13rem,0.95fr)_minmax(9rem,0.75fr)_minmax(9.5rem,0.8fr)_minmax(8rem,0.7fr)_minmax(16rem,1.15fr)_minmax(11rem,0.85fr)]';
 const userColumnCell =
-    'sticky left-0 z-10 flex min-w-0 items-center gap-3 self-stretch bg-card pl-4 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_40%,var(--card))]';
+    'sticky left-0 z-10 flex min-w-0 items-center gap-3 self-stretch bg-card pl-4 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_40%,var(--card))] dark:bg-background dark:shadow-[1rem_0_0_0_var(--background)] dark:group-hover:bg-[color-mix(in_oklch,var(--muted)_28%,var(--background))] dark:group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_28%,var(--background))]';
 const userColumnHead =
-    'absolute inset-y-0 left-0 z-10 flex items-center whitespace-nowrap bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)]';
+    'absolute inset-y-0 left-0 z-10 flex items-center whitespace-nowrap bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)] dark:bg-card dark:shadow-[1rem_0_0_0_var(--card)]';
 
 function clientRoleLabel(role?: UserRow['client_role']): string | null {
     if (role === 'master') {
@@ -1044,7 +1044,7 @@ export default function Index({
     ) => (
                                         <div
                                             key={user.id}
-                                            className={`group grid items-center gap-4 border-b border-border py-4 pr-4 transition-colors last:border-b-0 hover:bg-muted/40 ${userTableColumns}`}
+                                            className={`group grid items-center gap-4 border-b border-border py-4 pr-4 transition-colors last:border-b-0 hover:bg-muted/40 dark:hover:bg-muted/25 ${userTableColumns}`}
                                         >
                                             <div className={`${userColumnCell} ${branch ? 'border-l-4 border-emerald-600 dark:border-emerald-400' : ''}`} data-user-column>
                                                 {branch && (
@@ -1366,13 +1366,14 @@ export default function Index({
                         </CardHeader>
 
                         <CardContent>
-                            <div ref={tableFrameRef} className="rounded-lg border border-border bg-card">
+                            <div ref={tableFrameRef} data-users-table="" className="rounded-lg border border-border bg-card dark:bg-background">
                                 <div style={tableHeader.pinned ? { height: tableHeader.height } : undefined}>
                                     {(() => {
                                         const headerBar = (
                                             <div
                                                 ref={tableHeaderRef}
-                                                className={`z-30 overflow-hidden border-b border-border bg-muted ${tableHeader.pinned ? 'shadow-md' : ''}`}
+                                                data-users-table-header=""
+                                                className={`z-30 overflow-hidden border-b border-border bg-muted dark:bg-card ${tableHeader.pinned ? 'shadow-md' : ''}`}
                                                 style={tableHeader.pinned ? {
                                                     position: 'fixed',
                                                     top: tableHeader.top,
@@ -1422,7 +1423,8 @@ export default function Index({
                                                 type="button"
                                                 onClick={() => toggleGroup(group.uuid)}
                                                 aria-expanded={open}
-                                                className="relative sticky left-0 z-20 flex items-center justify-between gap-3 border-l-4 border-emerald-600 bg-emerald-50/80 px-4 py-4 text-left transition-colors hover:bg-emerald-50 dark:border-emerald-400 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50"
+                                                data-users-group=""
+                                                className="relative sticky left-0 z-20 flex items-center justify-between gap-3 border-l-4 border-emerald-600 bg-emerald-50/80 px-4 py-4 text-left transition-colors hover:bg-emerald-50 dark:border-emerald-400 dark:bg-card dark:hover:bg-muted/40"
                                                 style={tableHeader.viewWidth > 0 ? { width: tableHeader.viewWidth } : undefined}
                                             >
                                                 {open && (
@@ -1453,7 +1455,7 @@ export default function Index({
                                                 <ChevronRightIcon className={`size-4 shrink-0 text-emerald-700 transition-transform dark:text-emerald-300 ${open ? 'rotate-90' : ''}`} />
                                             </button>
                                             {open && (
-                                                <div className="bg-emerald-50/30 dark:bg-emerald-950/10">
+                                                <div className="bg-emerald-50/30 dark:bg-background">
                                                     {leads.map((member, index) => renderUser(member, {
                                                         depth: 1,
                                                         index,

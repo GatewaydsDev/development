@@ -5,6 +5,24 @@ html.dark[data-dashboard-theme] :is(.bg-emerald-50, .bg-emerald-100, .bg-emerald
   background-color: var(--dashboard-accent-soft, rgb(16 185 129 / 0.12)) !important;
 }
 
+/* User management list: keep the table, header, and company rows on the darker page surfaces. */
+html.dark [data-users-table] {
+  background-color: var(--background) !important;
+}
+
+html.dark [data-users-table-header],
+html.dark [data-users-table-header] .bg-muted {
+  background-color: var(--card) !important;
+}
+
+html.dark [data-users-group] {
+  background-color: var(--card) !important;
+}
+
+html.dark [data-users-group]:hover {
+  background-color: color-mix(in oklch, var(--muted) 40%, var(--card)) !important;
+}
+
 html.dark[data-dashboard-theme] :is(.border-emerald-200) {
   border-color: var(--dashboard-accent-border, rgb(16 185 129 / 0.3)) !important;
 }
