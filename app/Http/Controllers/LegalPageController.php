@@ -47,7 +47,7 @@ class LegalPageController extends Controller
         return Inertia::render('Legal/SmsOptIn', [
             'title' => 'SMS 2FA enrollment',
             'company' => self::COMPANY,
-            'imageUrl' => asset('images/sms-2fa-enrollment.jpg'),
+            'imageUrl' => asset('images/sms-2fa-enrollment.png'),
             'privacyUrl' => route('privacy-policy'),
             'termsUrl' => route('terms-and-conditions'),
         ]);
