@@ -33,7 +33,7 @@ type Company = {
     contacts_count: number;
     primary_phone?: { phone_number: string; extension: string | null; country?: string | null } | null;
     primary_email?: { email_address: string } | null;
-    employees?: { name: string; email: string; level_name: string | null }[];
+    employees?: { name: string; email: string; level_name: string | null; skills?: string[] }[];
 };
 
 type Paginated<T> = Paginator & { data: T[] };
@@ -109,12 +109,13 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                         </p>
                     ) : (
                         <ul className="divide-y divide-border">
-                            <li className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1.8fr)_6rem_7rem] gap-4 bg-muted/40 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid">
+                            <li className="hidden grid-cols-[minmax(0,1.8fr)_5.5rem_6.5rem_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_6rem_7rem] gap-4 bg-muted/40 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid">
                                 <span>Company</span>
+                                <span>Type</span>
+                                <span>Status</span>
                                 <span>Headquarters</span>
                                 <span>Phone</span>
                                 <span>Email</span>
-                                <span>Employees</span>
                                 <span>Contacts</span>
                                 <span className="text-right">Actions</span>
                             </li>
@@ -128,8 +129,9 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                                 return (
                                     <li
                                         key={company.id}
-                                        className="grid min-w-0 items-start gap-x-4 gap-y-2 px-4 py-3 [overflow-wrap:anywhere] hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1.8fr)_6rem_7rem]"
+                                        className="grid min-w-0 items-start gap-x-4 gap-y-2 px-4 py-3 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20"
                                     >
+                                        <div className="grid min-w-0 items-start gap-x-4 gap-y-2 [overflow-wrap:anywhere] lg:col-span-full lg:grid-cols-[minmax(0,1.8fr)_5.5rem_6.5rem_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_6rem_7rem]">
                                         <div className="min-w-0">
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <Link
@@ -143,22 +145,37 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                                                     )}
                                                     {company.name}
                                                 </Link>
-                                                <Badge variant={company.is_active ? 'default' : 'outline'} className="inline-flex items-center gap-1">
-                                                    {company.is_active ? (
-                                                        <CheckCircle2Icon className="size-3" aria-hidden="true" />
-                                                    ) : (
-                                                        <BanIcon className="size-3" aria-hidden="true" />
-                                                    )}
-                                                    {company.is_active ? 'Active' : 'Deactivated'}
-                                                </Badge>
-                                                <Badge variant={company.is_client || company.company_type === 'client' ? 'default' : 'secondary'}>
-                                                    {company.is_client || company.company_type === 'client' ? 'Client' : 'Company'}
-                                                </Badge>
                                                 {company.is_nda ? <NdaBadge /> : null}
                                             </div>
                                             {company.website && (
                                                 <p className="mt-0.5 truncate text-xs text-muted-foreground">{company.website}</p>
                                             )}
+                                        </div>
+                                        <div>
+                                            <Badge
+                                                variant={isClient ? 'warning' : 'success'}
+                                                className={`h-4 gap-0.5 px-1.5 text-[10px] leading-none ${isClient ? 'bg-amber-500 text-white dark:bg-amber-400 dark:text-amber-950' : 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950'}`}
+                                            >
+                                                {isClient ? (
+                                                    <HandshakeIcon className="size-2.5" aria-hidden="true" />
+                                                ) : (
+                                                    <BuildingIcon className="size-2.5" aria-hidden="true" />
+                                                )}
+                                                {isClient ? 'Client' : 'Company'}
+                                            </Badge>
+                                        </div>
+                                        <div>
+                                            <Badge
+                                                variant={company.is_active ? 'success' : 'destructive'}
+                                                className="h-4 gap-0.5 px-1.5 text-[10px] leading-none"
+                                            >
+                                                {company.is_active ? (
+                                                    <CheckCircle2Icon className="size-2.5" aria-hidden="true" />
+                                                ) : (
+                                                    <BanIcon className="size-2.5" aria-hidden="true" />
+                                                )}
+                                                {company.is_active ? 'Active' : 'Deactivated'}
+                                            </Badge>
                                         </div>
                                         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                                             <MapPinIcon className="size-3.5 shrink-0 text-sky-600 dark:text-sky-300" aria-hidden="true" />
@@ -190,43 +207,6 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="min-w-0">
-                                            {isClient ? (
-                                                employees.length > 0 ? (
-                                                    <div className="flex items-start gap-1.5">
-                                                        <UsersIcon className="mt-0.5 size-3.5 shrink-0 text-sky-600 dark:text-sky-300" aria-hidden="true" />
-                                                        <table className="w-full border-0 bg-transparent text-left text-xs">
-                                                            <thead>
-                                                                <tr className="border-0 bg-transparent text-[10px] uppercase tracking-wide text-muted-foreground">
-                                                                    <th className="border-0 bg-transparent px-0 py-0.5 font-medium">Employee</th>
-                                                                    <th className="border-0 bg-transparent px-0 py-0.5 font-medium">Level</th>
-                                                                    <th className="border-0 bg-transparent px-0 py-0.5 font-medium">Username</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                {employees.map((employee) => (
-                                                                    <tr key={`${employee.email}-${employee.name}`} className="border-0 bg-transparent">
-                                                                        <td className="border-0 bg-transparent px-0 py-0.5 text-foreground">{employee.name}</td>
-                                                                        <td className="border-0 bg-transparent px-0 py-0.5 text-muted-foreground">{employee.level_name || '—'}</td>
-                                                                        <td className="border-0 bg-transparent px-0 py-0.5 break-all text-muted-foreground">{employee.email || '—'}</td>
-                                                                    </tr>
-                                                                ))}
-                                                            </tbody>
-                                                        </table>
-                                                    </div>
-                                                ) : (
-                                                    <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-                                                        <UsersIcon className="size-3.5 shrink-0 text-sky-600 dark:text-sky-300" aria-hidden="true" />
-                                                        No employees
-                                                    </span>
-                                                )
-                                            ) : (
-                                                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                                                    <UsersIcon className="size-3.5 shrink-0 text-sky-600/50 dark:text-sky-300/50" aria-hidden="true" />
-                                                    —
-                                                </span>
-                                            )}
-                                        </div>
                                         <div>
                                             <Badge variant="secondary" className="inline-flex items-center gap-1 bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200">
                                                 <UsersIcon className="size-3" aria-hidden="true" />
@@ -237,6 +217,48 @@ export default function CompaniesIndex({ filters, companies, auth }: Props) {
                                             <RecordActionLink href={route('contact-directory.companies.show', company.uuid)} label={`View ${company.name}`} action="view" />
                                             {auth.can.manageContactsDirectory && <RecordActionLink href={route('contact-directory.companies.edit', company.uuid)} label={`Edit ${company.name}`} action="edit" />}
                                         </div>
+                                        </div>
+                                        {isClient ? (
+                                            <div className="min-w-0 lg:col-span-full">
+                                                {employees.length > 0 ? (
+                                                    <div className="overflow-x-auto rounded-md border border-sky-200 bg-sky-50/50 px-3 py-2 dark:border-sky-900 dark:bg-sky-950/20">
+                                                        <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-sky-800 dark:text-sky-200">
+                                                            <UsersIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                                                            Employees
+                                                        </p>
+                                                        <table className="w-full min-w-[48rem] border-0 bg-transparent text-left text-sm">
+                                                            <thead>
+                                                                <tr className="border-0 bg-transparent text-xs uppercase tracking-wide text-muted-foreground">
+                                                                    <th className="w-[22%] border-0 bg-transparent px-3 py-1.5 font-medium">Employee</th>
+                                                                    <th className="w-[18%] border-0 bg-transparent px-3 py-1.5 font-medium">Level</th>
+                                                                    <th className="w-[28%] border-0 bg-transparent px-3 py-1.5 font-medium">Username</th>
+                                                                    <th className="border-0 bg-transparent px-3 py-1.5 font-medium">Skills</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {employees.map((employee) => (
+                                                                    <tr key={`${employee.email}-${employee.name}`} className="border-0 bg-transparent">
+                                                                        <td className="border-0 bg-transparent px-3 py-1.5 text-foreground">{employee.name}</td>
+                                                                        <td className="border-0 bg-transparent px-3 py-1.5 text-muted-foreground">{employee.level_name || '—'}</td>
+                                                                        <td className="border-0 bg-transparent px-3 py-1.5 text-muted-foreground">{employee.email || '—'}</td>
+                                                                        <td className="border-0 bg-transparent px-3 py-1.5 text-muted-foreground">
+                                                                            {(employee.skills ?? []).length > 0
+                                                                                ? (employee.skills ?? []).join(', ')
+                                                                                : '—'}
+                                                                        </td>
+                                                                    </tr>
+                                                                ))}
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                                                        <UsersIcon className="size-3.5 shrink-0 text-sky-600 dark:text-sky-300" aria-hidden="true" />
+                                                        No employees
+                                                    </span>
+                                                )}
+                                            </div>
+                                        ) : null}
                                     </li>
                                 );
                             })}

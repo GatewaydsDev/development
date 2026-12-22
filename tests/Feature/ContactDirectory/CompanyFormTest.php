@@ -5,6 +5,7 @@ use App\Models\ContactDirectory\AddressType;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\ContactDirectory\ContactDirectoryContact;
 use App\Models\Employee;
+use App\Models\Skill;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Support\ClientPortalAccess;
@@ -135,6 +136,13 @@ it('adds client company users when a client company is saved', function () {
         ->and($user->permission_overrides['view-project-photos'] ?? null)->toBeFalse();
 
     $employee = Employee::query()->where('email', 'harbor.viewer@example.com')->firstOrFail();
+    $laterSkill = Skill::query()->create(['name' => 'Welding']);
+    $skill = Skill::query()->create(['name' => 'Door hardware']);
+    $employee->forceFill([
+        'hire_date' => '2024-03-15',
+        'date_of_birth' => '1990-07-04',
+    ])->save();
+    $employee->skills()->sync([$skill->id, $laterSkill->id]);
 
     expect($employee->contact_company_id)->toBe($company->id)
         ->and($employee->user_id)->toBe($user->id)
@@ -162,7 +170,12 @@ it('adds client company users when a client company is saved', function () {
             ->has('companies.data', 1)
             ->where('companies.data.0.employees.0.name', 'Harbor Viewer')
             ->where('companies.data.0.employees.0.email', 'harbor.viewer@example.com')
-            ->where('companies.data.0.employees.0.level_name', UserLevel::CLIENT_VIEWER));
+            ->where('companies.data.0.employees.0.level_name', UserLevel::CLIENT_VIEWER)
+            ->where('companies.data.0.employees.0.hire_date', '03/15/2024')
+            ->where('companies.data.0.employees.0.date_of_birth', '07/04/1990')
+            ->where('companies.data.0.employees.0.skills.0', 'Welding')
+            ->where('companies.data.0.employees.0.skills.1', 'Door hardware')
+            ->where('companies.data.0.created_on', $company->created_at?->format('m/d/Y')));
 });
 
 it('shows a clear password message when a company employee password is too short', function () {

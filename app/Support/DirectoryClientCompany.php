@@ -374,7 +374,7 @@ class DirectoryClientCompany
     }
 
     /**
-     * @return list<array{name: string, email: string, level_name: string|null}>
+     * @return list<array{name: string, email: string, level_name: string|null, skills: list<string>, hire_date: string|null, date_of_birth: string|null, created_on: string|null}>
      */
     public static function listedEmployees(?ContactCompany $company): array
     {
@@ -382,11 +382,65 @@ class DirectoryClientCompany
             return [];
         }
 
-        return collect(self::companyEmployees($company))
+        $employees = collect(self::companyEmployees($company));
+        $detailsByUuid = [];
+
+        if (
+            Schema::hasTable('employees')
+            && Schema::hasTable('skills')
+            && Schema::hasTable('employee_skill')
+        ) {
+            $uuids = $employees->pluck('employee_uuid')->filter()->values()->all();
+
+            if ($uuids !== []) {
+                $detailsByUuid = Employee::query()
+                    ->whereIn('uuid', $uuids)
+                    ->with(['skills:id,name'])
+                    ->orderBy('id')
+                    ->get()
+                    ->mapWithKeys(fn (Employee $employee): array => [
+                        $employee->uuid => [
+                            'id' => $employee->id,
+                            'hire_date' => $employee->hire_date?->format('m/d/Y'),
+                            'date_of_birth' => $employee->date_of_birth?->format('m/d/Y'),
+                            'created_on' => $employee->created_at?->format('m/d/Y'),
+                            'skills' => $employee->skills
+                                ->sortBy('id')
+                                ->pluck('name')
+                                ->values()
+                                ->all(),
+                        ],
+                    ])
+                    ->all();
+            }
+        }
+
+        return $employees
+            ->map(function (array $row) use ($detailsByUuid): array {
+                $details = is_string($row['employee_uuid'] ?? null)
+                    ? ($detailsByUuid[$row['employee_uuid']] ?? [])
+                    : [];
+
+                return [
+                    'id' => $details['id'] ?? null,
+                    'name' => $row['name'],
+                    'email' => $row['email'],
+                    'level_name' => $row['level_name'],
+                    'skills' => $details['skills'] ?? [],
+                    'hire_date' => $details['hire_date'] ?? null,
+                    'date_of_birth' => $details['date_of_birth'] ?? null,
+                    'created_on' => $details['created_on'] ?? null,
+                ];
+            })
+            ->sortBy(fn (array $row): int => (int) ($row['id'] ?? PHP_INT_MAX))
             ->map(fn (array $row): array => [
                 'name' => $row['name'],
                 'email' => $row['email'],
                 'level_name' => $row['level_name'],
+                'skills' => $row['skills'],
+                'hire_date' => $row['hire_date'],
+                'date_of_birth' => $row['date_of_birth'],
+                'created_on' => $row['created_on'],
             ])
             ->values()
             ->all();

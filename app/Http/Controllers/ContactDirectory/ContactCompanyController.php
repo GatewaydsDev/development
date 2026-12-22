@@ -11,6 +11,7 @@ use App\Models\Employee;
 use App\Models\User;
 use App\Services\ContactDirectory\CompanyAddresses;
 use App\Services\ContactDirectory\CompanyContactMethods;
+use App\Support\ContactCompanyListing;
 use App\Support\DirectoryClientCompany;
 use App\Support\NdaAccess;
 use App\Support\UserDefaults;
@@ -28,10 +29,11 @@ class ContactCompanyController extends Controller
     {
         $filters = $request->only(['search', 'is_active']);
 
+        $listingFromView = ContactCompanyListing::viewAvailable();
+
         $companies = ContactCompany::query()
             ->tap(fn ($query) => NdaAccess::constrainContactCompanies($query, $request->user()))
-            ->with(['primaryPhone', 'primaryEmail', 'headquarters'])
-            ->withCount('contacts')
+            ->when(! $listingFromView, fn ($query) => $query->with(['primaryPhone', 'primaryEmail', 'headquarters'])->withCount('contacts'))
             ->when((string) ($filters['search'] ?? '') !== '', function ($query) use ($filters): void {
                 $search = (string) $filters['search'];
                 $query->where(function ($query) use ($search): void {
@@ -48,13 +50,7 @@ class ContactCompanyController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        $companies->setCollection(
-            $companies->getCollection()->map(function (ContactCompany $company): ContactCompany {
-                $company->setAttribute('employees', DirectoryClientCompany::listedEmployees($company));
-
-                return $company;
-            }),
-        );
+        ContactCompanyListing::hydrate($companies->getCollection());
 
         return Inertia::render('ContactDirectory/Companies/Index', [
             'filters' => $filters,
