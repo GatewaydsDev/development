@@ -14,6 +14,18 @@ test('the privacy policy is public and includes the sms statement', function () 
             ->where('smsStatement', 'We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes.'));
 });
 
+test('the sms opt-in enrollment page is public and shows the enrollment image', function () {
+    $this->get('/sms-opt-in')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Legal/SmsOptIn')
+            ->where('title', 'SMS 2FA enrollment')
+            ->where('company', 'Gateway Door Systems LLC')
+            ->where('imageUrl', asset('images/sms-2fa-enrollment.jpg')));
+
+    expect(public_path('images/sms-2fa-enrollment.jpg'))->toBeFile();
+});
+
 test('the terms page is public and includes the sms terms', function () {
     $this->get('/terms-and-conditions')
         ->assertOk()

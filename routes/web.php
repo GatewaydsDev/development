@@ -128,6 +128,7 @@ Route::get('/certifications', function () {
 
 Route::get('/privacy-policy', [LegalPageController::class, 'privacy'])->name('privacy-policy');
 Route::get('/terms-and-conditions', [LegalPageController::class, 'terms'])->name('terms-and-conditions');
+Route::get('/sms-opt-in', [LegalPageController::class, 'smsOptIn'])->name('sms-opt-in');
 
 Route::get('/services/{service}', function (string $service) {
     $groups = config('public_service_groups');

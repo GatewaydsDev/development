@@ -42,6 +42,17 @@ class LegalPageController extends Controller
         ]);
     }
 
+    public function smsOptIn(): Response
+    {
+        return Inertia::render('Legal/SmsOptIn', [
+            'title' => 'SMS 2FA enrollment',
+            'company' => self::COMPANY,
+            'imageUrl' => asset('images/sms-2fa-enrollment.jpg'),
+            'privacyUrl' => route('privacy-policy'),
+            'termsUrl' => route('terms-and-conditions'),
+        ]);
+    }
+
     public function terms(): Response
     {
         return Inertia::render('Legal/Terms', [
