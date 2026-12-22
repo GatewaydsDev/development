@@ -3,6 +3,7 @@ import UserAvatar from '@/Components/UserAvatar';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { UnreadMailHover } from '@/Components/UnreadMailButton';
+import { unreadInboxHref } from '@/lib/unreadInbox';
 import { useUnreadMail } from '@/lib/unreadMail';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
@@ -134,11 +135,7 @@ function SidebarNavLink({
     const Icon = item.icon;
     const isActive = item.active;
     const link = (
-        <Link
-            href={item.href}
-            aria-current={isActive ? 'page' : undefined}
-            onClick={onNavigate}
-            title={collapsed && !(item.mailPreview && unreadMail > 0) ? item.title : undefined}
+        <div
             className={cn(
                 'group flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors lg:min-h-0',
                 isActive
@@ -146,10 +143,16 @@ function SidebarNavLink({
                     : 'text-muted-foreground hover:bg-white/70 hover:text-foreground dark:hover:bg-white/10',
             )}
         >
-            <div className={cn(
-                'flex min-w-0 items-center transition-[gap] duration-500 ease-in-out motion-reduce:transition-none',
-                collapsed ? 'gap-0' : 'gap-2.5',
-            )}>
+            <Link
+                href={item.href}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={onNavigate}
+                title={collapsed && !(item.mailPreview && unreadMail > 0) ? item.title : undefined}
+                className={cn(
+                    'flex min-w-0 flex-1 items-center transition-[gap] duration-500 ease-in-out motion-reduce:transition-none',
+                    collapsed ? 'gap-0' : 'gap-2.5',
+                )}
+            >
                 <Icon
                     className={cn(
                         'size-4 shrink-0 transition',
@@ -160,16 +163,32 @@ function SidebarNavLink({
                     )}
                 />
                 <SidebarLabel collapsed={collapsed}>{item.title}</SidebarLabel>
-            </div>
+            </Link>
             {!collapsed && item.badge && (
-                <Badge
-                    variant={isActive ? 'secondary' : item.badgeVariant ?? 'outline'}
-                    className="ml-auto text-[10px]"
-                >
-                    {item.badge}
-                </Badge>
+                item.mailPreview ? (
+                    <Link
+                        href={unreadInboxHref()}
+                        aria-label={`${item.badge} unread ${item.badge === 1 ? 'email' : 'emails'}`}
+                        onClick={onNavigate}
+                        className="ml-auto"
+                    >
+                        <Badge
+                            variant={isActive ? 'secondary' : item.badgeVariant ?? 'outline'}
+                            className="text-[10px]"
+                        >
+                            {item.badge}
+                        </Badge>
+                    </Link>
+                ) : (
+                    <Badge
+                        variant={isActive ? 'secondary' : item.badgeVariant ?? 'outline'}
+                        className="ml-auto text-[10px]"
+                    >
+                        {item.badge}
+                    </Badge>
+                )
             )}
-        </Link>
+        </div>
     );
 
     if (!item.mailPreview) {
@@ -354,7 +373,9 @@ export default function DashboardSidebar({
                     ? [
                           {
                               title: 'Inbox',
-                              href: route('mailbox.index', { folder: 'inbox' }),
+                              href: unreadMail > 0
+                                  ? unreadInboxHref()
+                                  : route('mailbox.index', { folder: 'inbox' }),
                               icon: InboxIcon,
                               active: onMailbox && !composingMail && mailboxFolder === 'inbox',
                               alert: unreadMail > 0,

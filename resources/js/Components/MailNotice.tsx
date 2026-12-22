@@ -1,4 +1,5 @@
 import i18n from '@/i18n';
+import { unreadInboxHref } from '@/lib/unreadInbox';
 import { cn } from '@/lib/utils';
 import { Link, router } from '@inertiajs/react';
 import { toast } from 'sonner';
@@ -47,7 +48,7 @@ export function MailNoticePanel({
                         return (
                             <li key={message.id}>
                                 <Link
-                                    href={route('mailbox.index', { folder: 'inbox', message: message.id })}
+                                    href={unreadInboxHref(message.id)}
                                     onClick={onNavigate}
                                     className="block px-3 py-2 transition hover:bg-muted/70"
                                 >
@@ -64,7 +65,7 @@ export function MailNoticePanel({
             )}
             <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
                 <Link
-                    href={route('mailbox.index', { folder: 'inbox' })}
+                    href={unreadInboxHref()}
                     onClick={onNavigate}
                     className="text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-300"
                 >
@@ -128,10 +129,7 @@ export function notifyNewMail(messages: MailNoticeMessage[]): void {
 
         notification.onclick = () => {
             window.focus();
-            router.visit(route('mailbox.index', {
-                folder: 'inbox',
-                ...(messages.length === 1 ? { message: first.id } : {}),
-            }));
+            router.visit(unreadInboxHref(messages.length === 1 ? first.id : undefined));
             notification.close();
         };
     } catch {

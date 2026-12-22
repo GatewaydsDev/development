@@ -58,7 +58,7 @@ export default function IncomingAlert() {
         <div className="flex flex-wrap items-center gap-2 border-b border-red-200 bg-red-50 px-4 py-2 sm:px-6 lg:px-8">
             {hasMail ? (
                 <Link
-                    href={route('mailbox.index')}
+                    href={route('mailbox.index', { folder: 'inbox', status: 'unread' })}
                     className="inline-flex h-9 items-center gap-2 rounded-full bg-red-600 px-3 text-sm font-semibold text-white hover:bg-red-700"
                 >
                     <FlagIcon className="size-4" />

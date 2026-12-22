@@ -16,6 +16,7 @@ use App\Services\MicrosoftGraphPageCursor;
 use App\Services\UserActivityLogger;
 use App\Support\EmailPlainText;
 use App\Support\MailAuthentication;
+use App\Support\MailBounceFilter;
 use App\Support\MailboxComposition;
 use App\Support\MailStationery;
 use App\Support\ProjectAccess;
@@ -44,7 +45,7 @@ class MailboxController extends Controller
         $user = $this->effectiveUser($request->user());
         $mailbox = $this->mailbox($user?->microsoft_mailbox);
         $folder = $this->folder($request->query('folder'));
-        $status = $this->status($folder, $request->query('status'));
+        $status = $this->status($folder, $request->query('status', $request->query('filter')));
         $query = $this->searchQuery($request->query('q'));
         $messageToken = $request->query('message');
 
@@ -121,6 +122,14 @@ class MailboxController extends Controller
         }
 
         $messages = $states->applyToList($user, $mailbox, $folder, $page['messages']);
+
+        if ($folder === 'inbox') {
+            $messages = array_values(array_filter(
+                $messages,
+                fn (mixed $message): bool => is_array($message)
+                    && ! MailBounceFilter::isBounce((string) ($message['from'] ?? ''), (string) ($message['subject'] ?? '')),
+            ));
+        }
 
         if ($folder === 'inbox' && in_array($status, ['read', 'unread'], true)) {
             $wantRead = $status === 'read';

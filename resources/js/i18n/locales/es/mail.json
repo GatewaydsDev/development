@@ -60,6 +60,7 @@
   "refresh": "Actualizar",
   "refreshing": "Actualizando…",
   "empty": "Esta carpeta no tiene mensajes.",
+  "emptyUnread": "No hay mensajes no leídos en esta bandeja.",
   "searchEmails": "Asunto o palabras del mensaje",
   "searchEmailsHint": "Busca un asunto o cualquier palabra en los correos de esta carpeta.",
   "search": "Buscar",

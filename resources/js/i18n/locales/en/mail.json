@@ -60,6 +60,7 @@
   "refresh": "Refresh",
   "refreshing": "Refreshing…",
   "empty": "This folder has no messages.",
+  "emptyUnread": "There are no unread messages in this inbox.",
   "searchEmails": "Subject or words in the message",
   "searchEmailsHint": "Finds a subject or any word in the emails in this folder.",
   "search": "Search",

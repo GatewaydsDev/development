@@ -15,6 +15,7 @@ import {
     CardTitle,
 } from '@/Components/ui/card';
 import { OPEN_COMPOSE_DRAFT_EVENT } from '@/lib/composeBridge';
+import { unreadInboxHref } from '@/lib/unreadInbox';
 import { acknowledgeUnreadMail, adjustUnreadMail, setUnreadMail } from '@/lib/unreadMail';
 import { cn } from '@/lib/utils';
 import { Head, Link, router, usePage } from '@inertiajs/react';
@@ -1103,9 +1104,15 @@ export default function Index({
                                             ref={listPane}
                                             className="grid content-start gap-2 p-2 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-y-contain"
                                         >
-                                        {list.length === 0 ? (
-                                            <p className="text-sm text-muted-foreground">{query.trim() !== '' ? t('noSearchMatches') : t('empty')}</p>
-                                        ) : (
+                                        {list.length === 0 && !graphError ? (
+                                            <p className="text-sm text-muted-foreground">
+                                                {query.trim() !== ''
+                                                    ? t('noSearchMatches')
+                                                    : status === 'unread'
+                                                      ? t('emptyUnread')
+                                                      : t('empty')}
+                                            </p>
+                                        ) : list.length === 0 ? null : (
                                             list.map((item) => {
                                                 const reading = message?.id === item.id;
 
@@ -1527,7 +1534,7 @@ export default function Index({
                     )}
                 >
                     <Link
-                        href={folderHref('inbox')}
+                        href={unreadCount > 0 ? unreadInboxHref() : folderHref('inbox', null, 'all', '')}
                         className={cn(
                             'relative flex min-h-16 max-w-full flex-col items-center justify-center gap-1 rounded-md px-0.5 text-center text-[10px] font-medium leading-tight touch-manipulation min-[400px]:text-[11px]',
                             folder === 'inbox' ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground',

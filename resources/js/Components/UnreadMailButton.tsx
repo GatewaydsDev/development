@@ -1,5 +1,6 @@
 import { MailNoticePanel } from '@/Components/MailNotice';
 import { restoreUnreadMailReminder, useMailReminderOff } from '@/lib/mailReminder';
+import { unreadInboxHref } from '@/lib/unreadInbox';
 import { useUnreadMail, useUnreadMailFailing, useUnreadMailMessages } from '@/lib/unreadMail';
 import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
@@ -23,7 +24,7 @@ export default function UnreadMailButton({
     return (
         <UnreadMailHover placement="below" className="inline-flex">
             <Link
-                href={route('mailbox.index')}
+                href={hasUnread ? unreadInboxHref() : route('mailbox.index', { folder: 'inbox' })}
                 aria-label={
                     hasUnread
                         ? `${unread} unread ${unread === 1 ? 'email' : 'emails'}`

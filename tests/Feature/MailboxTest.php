@@ -983,6 +983,160 @@ test('unread inbox keeps reading until the real unread messages are found', func
         );
 });
 
+test('the unread filter query loads only unread inbox mail and hides blocked notices', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 3]);
+        }
+
+        return Http::response(['value' => [
+            [
+                'id' => 'msg-unread',
+                'subject' => 'Need a quote',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Please price the opening',
+                'receivedDateTime' => '2026-12-22T15:00:00Z',
+                'isRead' => false,
+            ],
+            [
+                'id' => 'msg-blocked',
+                'subject' => 'Undeliverable: notice',
+                'from' => ['emailAddress' => ['address' => 'postmaster@outlook.com']],
+                'bodyPreview' => 'Delivery failed',
+                'receivedDateTime' => '2026-12-22T14:00:00Z',
+                'isRead' => false,
+            ],
+            [
+                'id' => 'msg-read',
+                'subject' => 'Already opened',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Thanks',
+                'receivedDateTime' => '2026-12-21T15:00:00Z',
+                'isRead' => true,
+            ],
+        ]]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'inbox', 'filter' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('folder', 'inbox')
+            ->where('status', 'unread')
+            ->where('graphError', null)
+            ->has('messages', 1)
+            ->where('messages.0.subject', 'Need a quote')
+            ->where('messages.0.is_read', false)
+        );
+
+    Http::assertSent(function ($request) {
+        if (! str_contains($request->url(), '/mailFolders/inbox/messages')) {
+            return false;
+        }
+
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+        return str_contains((string) ($query['$filter'] ?? ''), 'isRead eq false');
+    });
+});
+
+test('an empty unread inbox stays empty instead of showing read or blocked mail', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 1]);
+        }
+
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+        if (str_contains((string) ($query['$filter'] ?? ''), 'isRead eq false')) {
+            return Http::response(['value' => [[
+                'id' => 'msg-blocked',
+                'subject' => 'Undeliverable: notice',
+                'from' => ['emailAddress' => ['address' => 'postmaster@outlook.com']],
+                'bodyPreview' => 'Delivery failed',
+                'receivedDateTime' => '2026-12-22T14:00:00Z',
+                'isRead' => false,
+            ]]]);
+        }
+
+        return Http::response(['value' => [
+            [
+                'id' => 'msg-read',
+                'subject' => 'Already opened',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Thanks',
+                'receivedDateTime' => '2026-12-21T15:00:00Z',
+                'isRead' => true,
+            ],
+        ]]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'inbox', 'status' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('status', 'unread')
+            ->where('graphError', null)
+            ->has('messages', 0)
+        );
+});
+
+test('an unread inbox graph error stays empty and does not fall back to all mail', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), '/mailFolders/inbox/messages')) {
+            return Http::response(['error' => ['message' => 'Mailbox unavailable']], 503);
+        }
+
+        return Http::response(['unreadItemCount' => 72, 'value' => []]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'inbox', 'status' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('folder', 'inbox')
+            ->where('status', 'unread')
+            ->has('messages', 0)
+            ->where('graphError', fn ($error) => is_string($error) && $error !== '')
+        );
+});
+
 test('mailbox search looks through the subject and the message text', function () {
     $user = mailboxUser();
     $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('ricardo@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=search-page-2';
