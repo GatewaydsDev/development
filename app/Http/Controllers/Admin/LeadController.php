@@ -19,9 +19,9 @@ use App\Services\MicrosoftGraphMailService;
 use App\Support\MailboxComposition;
 use App\Exceptions\MicrosoftGraphException;
 use App\Support\IntroductionEmailLayout;
+use App\Support\LeadProcedure;
 use App\Support\LeadRequestScan;
 use App\Support\LeadViews;
-use App\Support\UserViews;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -93,13 +93,13 @@ class LeadController extends Controller
     {
         $data = $this->validated($request);
 
-        $lead = Lead::query()->create([
+        $lead = $this->saveLead(null, [
             'user_id' => $request->user()?->id,
             ...$this->fields($data),
+        ], [
+            'form' => $data,
+            'user_id' => $request->user()?->id,
         ]);
-        $this->syncDetails($lead, $data['details'] ?? null);
-        $this->syncFollowUps($lead, $data['follow_ups'] ?? null, $request->user()?->id);
-        $this->syncRequestItems($lead, $data['request_items'] ?? null);
 
         return redirect()
             ->route('admin.leads.show', $lead)
@@ -130,7 +130,7 @@ class LeadController extends Controller
         ]);
 
         $column = $data['kind'] === 'introduction' ? 'introduction_template_id' : 'follow_up_template_id';
-        $lead->update([
+        $this->saveLead($lead, [
             $column => $data['email_template_id'] ?: null,
         ]);
 
@@ -231,7 +231,7 @@ class LeadController extends Controller
             $updates['status'] = 'introduction_sent';
         }
 
-        $lead->update($updates);
+        $this->saveLead($lead, $updates);
 
         $label = $kind === 'introduction' ? 'Introduction email' : 'Follow-up email';
 
@@ -247,12 +247,15 @@ class LeadController extends Controller
         ]);
 
         $note = trim((string) ($data['note'] ?? ''));
-        $lead->reminders()->create([
+        $reminders = $this->reminderPayload($lead);
+        $reminders[] = [
             'user_id' => $request->user()?->id,
             'kind' => $data['kind'],
             'note' => $note === '' ? null : $note,
+            'date' => substr((string) $data['remind_at'], 0, 10),
             'remind_at' => $data['remind_at'],
-        ]);
+        ];
+        $this->saveLead($lead, [], ['reminders' => $reminders]);
 
         return back()->with('success', 'Follow-up saved.');
     }
@@ -260,7 +263,16 @@ class LeadController extends Controller
     public function destroyReminder(Lead $lead, LeadReminder $reminder): RedirectResponse
     {
         abort_unless((int) $reminder->lead_id === (int) $lead->id, 404);
-        $reminder->delete();
+
+        if (LeadProcedure::available()) {
+            $reminders = array_values(array_filter(
+                $this->reminderPayload($lead),
+                fn (array $row): bool => (string) ($row['uuid'] ?? '') !== (string) $reminder->uuid,
+            ));
+            $this->saveLead($lead, [], ['reminders' => $reminders]);
+        } else {
+            $reminder->delete();
+        }
 
         return back()->with('success', 'Follow-up removed.');
     }
@@ -272,11 +284,13 @@ class LeadController extends Controller
             'value' => ['required', 'string', 'max:2000'],
         ]));
 
-        $lead->details()->create([
+        $details = $this->detailPayload($lead);
+        $details[] = [
             'label' => $data['label'],
             'value' => $data['value'],
-            'position' => (int) $lead->details()->max('position') + 1,
-        ]);
+            'position' => count($details),
+        ];
+        $this->saveLead($lead, [], ['details' => $details]);
 
         return back()->with('success', 'Information saved.');
     }
@@ -284,7 +298,16 @@ class LeadController extends Controller
     public function destroyDetail(Lead $lead, LeadDetail $detail): RedirectResponse
     {
         abort_unless((int) $detail->lead_id === (int) $lead->id, 404);
-        $detail->delete();
+
+        if (LeadProcedure::available()) {
+            $details = array_values(array_filter(
+                $this->detailPayload($lead),
+                fn (array $row): bool => (string) ($row['uuid'] ?? '') !== (string) $detail->uuid,
+            ));
+            $this->saveLead($lead, [], ['details' => $details]);
+        } else {
+            $detail->delete();
+        }
 
         return back()->with('success', 'Information removed.');
     }
@@ -331,15 +354,27 @@ class LeadController extends Controller
             ));
 
         if ($targets === [] && ! $request->boolean('all') && $needle !== null) {
-            $lead->requestItems()->updateOrCreate(
-                ['term' => $needle],
-                [
+            $items = $this->requestItemPayload($lead);
+            $found = false;
+
+            foreach ($items as $index => $item) {
+                if (LeadRequestScan::collapse((string) ($item['term'] ?? '')) === $needle) {
+                    $items[$index]['status'] = $data['status'];
+                    $found = true;
+                }
+            }
+
+            if (! $found) {
+                $items[] = [
+                    'term' => $needle,
                     'group_label' => 'Selected',
                     'excerpt' => $needle,
                     'status' => $data['status'],
-                    'position' => ((int) $lead->requestItems()->max('position')) + 1,
-                ],
-            );
+                    'position' => count($items),
+                ];
+            }
+
+            $this->saveLead($lead, [], ['request_items' => $items]);
 
             return back()->with('success', $data['status'] === LeadRequestItem::APPROVED ? 'Request item approved.' : 'Request item updated.');
         }
@@ -350,21 +385,24 @@ class LeadController extends Controller
             ]);
         }
 
-        if ($request->boolean('all')) {
-            $lead->requestItems()->delete();
+        $items = $request->boolean('all') ? [] : $this->requestItemPayload($lead);
+        $byTerm = [];
+
+        foreach ($items as $item) {
+            $byTerm[LeadRequestScan::collapse((string) ($item['term'] ?? ''))] = $item;
         }
 
         foreach (array_values($targets) as $position => $finding) {
-            $lead->requestItems()->updateOrCreate(
-                ['term' => $finding['term']],
-                [
-                    'group_label' => $finding['group'],
-                    'excerpt' => $finding['excerpt'],
-                    'status' => $data['status'],
-                    'position' => $position,
-                ],
-            );
+            $byTerm[LeadRequestScan::collapse($finding['term'])] = [
+                'term' => $finding['term'],
+                'group_label' => $finding['group'],
+                'excerpt' => $finding['excerpt'],
+                'status' => $data['status'],
+                'position' => $position,
+            ];
         }
+
+        $this->saveLead($lead, [], ['request_items' => array_values($byTerm)]);
 
         return back()->with('success', $data['status'] === LeadRequestItem::APPROVED ? 'Request item approved.' : 'Request item updated.');
     }
@@ -372,10 +410,10 @@ class LeadController extends Controller
     public function update(Request $request, Lead $lead): RedirectResponse
     {
         $data = $this->validated($request);
-        $lead->update($this->fields($data));
-        $this->syncDetails($lead, $data['details'] ?? null);
-        $this->syncFollowUps($lead, $data['follow_ups'] ?? null, $request->user()?->id);
-        $this->syncRequestItems($lead, $data['request_items'] ?? null);
+        $lead = $this->saveLead($lead, $this->fields($data), [
+            'form' => $data,
+            'user_id' => $request->user()?->id,
+        ]);
 
         return redirect()
             ->route('admin.leads.show', $lead)
@@ -384,7 +422,11 @@ class LeadController extends Controller
 
     public function destroy(Lead $lead): RedirectResponse
     {
-        $lead->delete();
+        if (LeadProcedure::available()) {
+            LeadProcedure::delete($lead);
+        } else {
+            $lead->delete();
+        }
 
         return redirect()
             ->route('admin.leads.index')
@@ -594,12 +636,28 @@ class LeadController extends Controller
                 'contact_name',
                 'phone',
                 'job_name',
+                'city',
+                'information',
+                'arrival_detail',
+                'email',
+                'arrival_phone',
+                'email_from',
+                'email_to',
+                'email_cc',
+                'email_subject',
+                'arrival_website',
+                'referred_by',
                 'project_uuid',
                 'project_name',
+                'project_number',
+                'recorded_by',
                 'introduction_sent_at',
                 'follow_up_sent_at',
                 'introduction_sent_by',
                 'follow_up_sent_by',
+                'introduction_template_name',
+                'follow_up_template_name',
+                'approved',
             ])
             : Lead::query()->with([
                 'user:id,name',
@@ -628,20 +686,11 @@ class LeadController extends Controller
                     ->orWhere('arrival_website', 'like', $like)
                     ->orWhere('referred_by', 'like', $like);
 
+                $inner->orWhere('information', 'like', $like)
+                    ->orWhere('arrival_detail', 'like', $like);
+
                 if ($query->getModel() instanceof LeadListing) {
-                    $inner->orWhereIn('id', function ($matches) use ($like): void {
-                        $matches->select('leads.id')
-                            ->from('leads')
-                            ->leftJoin('users', 'users.id', '=', 'leads.user_id')
-                            ->where(function ($text) use ($like): void {
-                                $text->where('leads.information', 'like', $like)
-                                    ->orWhere('leads.arrival_detail', 'like', $like)
-                                    ->orWhere('users.name', 'like', $like);
-                            });
-                    });
-                } else {
-                    $inner->orWhere('information', 'like', $like)
-                        ->orWhere('arrival_detail', 'like', $like);
+                    $inner->orWhere('recorded_by', 'like', $like);
                 }
 
                 if ($query instanceof Builder && $query->getModel() instanceof Lead) {
@@ -683,8 +732,10 @@ class LeadController extends Controller
             $page = LengthAwarePaginator::resolveCurrentPage();
 
             $pageRows = $query->forPage($page, $perPage)->get();
-            $this->attachSentTemplateNames($pageRows);
-            $this->attachApprovedRequests($pageRows);
+            if (! $usesView) {
+                $this->attachSentTemplateNames($pageRows);
+                $this->attachApprovedRequests($pageRows);
+            }
 
             return (new LengthAwarePaginator(
                 $pageRows->map(fn (object $row): array => $this->presentList($row))->all(),
@@ -699,8 +750,10 @@ class LeadController extends Controller
         }
 
         $paginator = $query->paginate(15)->withQueryString();
-        $this->attachSentTemplateNames($paginator->getCollection());
-        $this->attachApprovedRequests($paginator->getCollection());
+        if (! $usesView) {
+            $this->attachSentTemplateNames($paginator->getCollection());
+            $this->attachApprovedRequests($paginator->getCollection());
+        }
 
         return $paginator->through(fn (object $row): array => $this->presentList($row));
     }
@@ -757,7 +810,7 @@ class LeadController extends Controller
             'follow_up_sent_by' => $fromLead ? $row->followUpSender?->name : ($row->follow_up_sent_by ?? null),
             'introduction_sent_type' => $this->mailTypeName($row->introduction_template_name ?? null),
             'follow_up_sent_type' => $this->mailTypeName($row->follow_up_template_name ?? null),
-            'approved' => array_values(is_array($row->approved ?? null) ? $row->approved : []),
+            'approved' => array_values(LeadViews::json($row->approved ?? [])),
         ];
     }
 
@@ -868,8 +921,12 @@ class LeadController extends Controller
             $payload['message'] = $row->message;
             $payload['notes'] = $row->notes;
             $savedLead = Lead::query()->find($row->id) ?? new Lead;
-            $payload['details'] = $this->details($savedLead);
-            $payload['request_items'] = LeadRequestScan::forLead($savedLead);
+            $payload['details'] = $row instanceof LeadForm
+                ? $this->detailsFromView($row)
+                : $this->details($savedLead);
+            $payload['request_items'] = $row instanceof LeadForm
+                ? LeadRequestScan::forLead($savedLead, LeadViews::json($row->request_items))
+                : LeadRequestScan::forLead($savedLead);
             $payload['reminders'] = $this->remindersFrom($row);
         }
 
@@ -899,6 +956,256 @@ class LeadController extends Controller
                 'value' => $detail->value,
             ])
             ->all();
+    }
+
+    /**
+     * @return list<array{uuid: mixed, label: mixed, value: mixed}>
+     */
+    private function detailsFromView(LeadForm $form): array
+    {
+        return array_map(fn (array $detail): array => [
+            'uuid' => $detail['uuid'] ?? null,
+            'label' => $detail['label'] ?? '',
+            'value' => $detail['value'] ?? '',
+        ], LeadViews::json($form->details));
+    }
+
+    /**
+     * @param  array<string, mixed>  $fields
+     * @param  array<string, mixed>  $children
+     */
+    private function saveLead(?Lead $lead, array $fields, array $children = []): Lead
+    {
+        $form = is_array($children['form'] ?? null) ? $children['form'] : null;
+        $userId = isset($children['user_id']) ? (int) $children['user_id'] : null;
+        $details = array_key_exists('details', $children) ? $children['details'] : null;
+        $reminders = array_key_exists('reminders', $children) ? $children['reminders'] : null;
+        $requestItems = array_key_exists('request_items', $children) ? $children['request_items'] : null;
+
+        if ($form !== null) {
+            $details ??= $form['details'] ?? null;
+            $reminders ??= $this->followUpPayload($form['follow_ups'] ?? null, $userId);
+            $requestItems ??= $this->requestItemsForSave($lead, $form['request_items'] ?? null, (string) ($fields['message'] ?? $lead?->message ?? ''));
+        }
+
+        if (LeadProcedure::available()) {
+            $payload = $fields;
+
+            if (is_array($details)) {
+                $payload['details'] = array_values($details);
+            }
+
+            if (is_array($reminders)) {
+                $payload['reminders'] = array_values($reminders);
+            }
+
+            if (is_array($requestItems)) {
+                $payload['request_items'] = array_values($requestItems);
+            }
+
+            return $lead === null
+                ? LeadProcedure::insert($payload)
+                : LeadProcedure::update($lead, $payload);
+        }
+
+        if ($lead === null) {
+            $lead = Lead::query()->create($fields);
+        } elseif ($fields !== []) {
+            $lead->update($fields);
+        }
+
+        $this->syncDetails($lead, is_array($details) ? $details : null);
+        $this->syncFollowUps($lead, is_array($reminders) ? array_map(fn (array $row): array => [
+            'date' => $row['date'] ?? substr((string) ($row['remind_at'] ?? ''), 0, 10),
+            'kind' => $row['kind'] ?? 'follow_up',
+            'type' => $row['type'] ?? $row['follow_up_type'] ?? null,
+            'subject' => $row['subject'] ?? null,
+            'outcome' => $row['outcome'] ?? null,
+            'note' => $row['note'] ?? null,
+            'next_on' => $row['next_on'] ?? null,
+        ], $reminders) : null, $userId);
+        $this->syncRequestItems($lead, is_array($requestItems) ? array_map(fn (array $row): array => [
+            'term' => $row['term'] ?? '',
+            'status' => $row['status'] ?? LeadRequestItem::PENDING,
+        ], $requestItems) : null);
+
+        return $lead->fresh() ?? $lead;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function detailPayload(Lead $lead): array
+    {
+        if (LeadViews::available()) {
+            $form = LeadForm::query()->whereKey($lead->id)->first();
+
+            if ($form !== null) {
+                return LeadViews::json($form->details);
+            }
+        }
+
+        return $lead->details()->get()->map(fn (LeadDetail $detail): array => [
+            'uuid' => $detail->uuid,
+            'label' => $detail->label,
+            'value' => $detail->value,
+            'position' => $detail->position,
+        ])->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function reminderPayload(Lead $lead): array
+    {
+        if (LeadViews::available()) {
+            $form = LeadForm::query()->whereKey($lead->id)->first();
+
+            if ($form !== null) {
+                return LeadViews::json($form->reminders);
+            }
+        }
+
+        return $lead->reminders()->get()->map(fn (LeadReminder $reminder): array => [
+            'uuid' => $reminder->uuid,
+            'user_id' => $reminder->user_id,
+            'kind' => $reminder->kind,
+            'type' => $reminder->follow_up_type,
+            'subject' => $reminder->subject,
+            'outcome' => $reminder->outcome,
+            'note' => $reminder->note,
+            'date' => $reminder->remind_at?->format('Y-m-d'),
+            'remind_at' => $reminder->remind_at?->format('Y-m-d H:i:s'),
+            'next_on' => $reminder->next_on?->format('Y-m-d'),
+        ])->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function requestItemPayload(Lead $lead): array
+    {
+        if (LeadViews::available()) {
+            $form = LeadForm::query()->whereKey($lead->id)->first();
+
+            if ($form !== null) {
+                return LeadViews::json($form->request_items);
+            }
+        }
+
+        return $lead->requestItems()->orderBy('position')->orderBy('id')->get()->map(fn (LeadRequestItem $item): array => [
+            'term' => $item->term,
+            'group_label' => $item->group_label,
+            'excerpt' => $item->excerpt,
+            'status' => $item->status,
+            'position' => $item->position,
+        ])->all();
+    }
+
+    /**
+     * @param  list<array<string, mixed>>|null  $rows
+     * @return list<array<string, mixed>>|null
+     */
+    private function followUpPayload(?array $rows, ?int $userId): ?array
+    {
+        if ($rows === null) {
+            return null;
+        }
+
+        return array_map(function (array $row) use ($userId): array {
+            $saved = $this->followUpRow($row, $userId);
+
+            return [
+                ...$saved,
+                'date' => $row['date'] ?? null,
+                'type' => $saved['follow_up_type'],
+            ];
+        }, array_values($rows));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>|null  $decisions
+     * @return list<array<string, mixed>>
+     */
+    private function requestItemsForSave(?Lead $lead, ?array $decisions, string $message): array
+    {
+        $findings = LeadRequestScan::findings($message);
+        $chosen = [];
+
+        foreach ($decisions ?? [] as $decision) {
+            $term = LeadRequestScan::collapse((string) ($decision['term'] ?? ''));
+            $status = (string) ($decision['status'] ?? '');
+
+            if ($term !== '' && in_array($status, LeadRequestItem::STATUSES, true)) {
+                $chosen[$term] = $status;
+            }
+        }
+
+        $kept = $lead?->exists ? $this->requestItemPayload($lead) : [];
+        $keptByTerm = [];
+
+        foreach ($kept as $item) {
+            $keptByTerm[LeadRequestScan::collapse((string) ($item['term'] ?? ''))] = $item;
+        }
+
+        $items = [];
+        $used = [];
+
+        foreach (array_values($findings) as $position => $finding) {
+            $key = LeadRequestScan::collapse($finding['term']);
+            $status = $chosen[$key] ?? $chosen[$finding['term']] ?? ($keptByTerm[$key]['status'] ?? LeadRequestItem::PENDING);
+
+            if (! in_array($status, LeadRequestItem::STATUSES, true)) {
+                $status = LeadRequestItem::PENDING;
+            }
+
+            $used[$key] = true;
+            $items[] = [
+                'term' => $finding['term'],
+                'group_label' => $finding['group'],
+                'excerpt' => $finding['excerpt'],
+                'status' => $status,
+                'position' => $position,
+            ];
+        }
+
+        $extras = $decisions === null ? [] : $chosen;
+
+        if ($decisions === null) {
+            foreach ($kept as $item) {
+                if (($item['group_label'] ?? '') !== 'Selected') {
+                    continue;
+                }
+
+                $key = LeadRequestScan::collapse((string) ($item['term'] ?? ''));
+
+                if ($key !== '') {
+                    $extras[$key] = $item['status'] ?? LeadRequestItem::PENDING;
+                }
+            }
+        }
+
+        $position = count($findings);
+
+        foreach ($extras as $term => $status) {
+            $matched = LeadRequestScan::selectionIn($message, (string) $term);
+
+            if ($matched === null || isset($used[$matched]) || ! in_array($status, LeadRequestItem::STATUSES, true)) {
+                continue;
+            }
+
+            $used[$matched] = true;
+            $items[] = [
+                'term' => $matched,
+                'group_label' => 'Selected',
+                'excerpt' => $matched,
+                'status' => $status,
+                'position' => $position,
+            ];
+            $position++;
+        }
+
+        return $items;
     }
 
     /**
@@ -1046,7 +1353,7 @@ class LeadController extends Controller
     private function remindersFrom(object $row): array
     {
         if ($row instanceof LeadForm) {
-            return $this->presentReminders(UserViews::json($row->reminders));
+            return $this->presentReminders(LeadViews::json($row->reminders));
         }
 
         if ($row instanceof Lead && $row->exists) {
@@ -1178,16 +1485,17 @@ class LeadController extends Controller
      */
     private function mailDraft(User $user, Lead $lead, string $kind, ?EmailTemplate $chosen = null): array
     {
+        $form = LeadViews::available() ? LeadForm::query()->whereKey($lead->id)->first() : null;
         $lead->loadMissing(['contractor', 'contractorContact', 'project', 'sender', 'details', 'introductionSender']);
-        $contact = trim((string) ($lead->contractorContact?->name ?? ''));
+        $contact = trim((string) ($form->contact_name ?? $lead->contractorContact?->name ?? ''));
         $nameParts = preg_split('/\s+/', $contact) ?: [];
         $firstName = trim((string) ($nameParts[0] ?? ''));
         $lastName = trim(implode(' ', array_slice($nameParts, 1)));
-        $company = trim((string) ($lead->contractor?->name ?? ''));
-        $email = trim((string) ($lead->contractorContact?->email ?? ''));
-        $phone = trim((string) ($lead->contractorContact?->phone_number ?? ''));
-        $job = trim((string) ($lead->job_name ?? ''));
-        $city = trim((string) ($lead->city ?? ''));
+        $company = trim((string) ($form->company_name ?? $lead->contractor?->name ?? ''));
+        $email = trim((string) ($form->email ?? $lead->contractorContact?->email ?? ''));
+        $phone = trim((string) ($form->phone ?? $lead->contractorContact?->phone_number ?? ''));
+        $job = trim((string) (($form->job_name ?? $lead->job_name) ?? ''));
+        $city = trim((string) (($form->city ?? $lead->city) ?? ''));
         $project = $lead->project;
         $address = collect([
             $project?->site_address_line_1,
@@ -1258,12 +1566,17 @@ class LeadController extends Controller
 
         if ($kind === 'introduction' || $kind === 'follow_up') {
             $approvedBlock = IntroductionEmailLayout::approvedRequestBlock(
-                $lead->requestItems()
-                    ->where('status', LeadRequestItem::APPROVED)
-                    ->orderBy('position')
-                    ->orderBy('id')
-                    ->pluck('term')
-                    ->all(),
+                $form !== null
+                    ? collect(LeadViews::json($form->request_items))
+                        ->where('status', LeadRequestItem::APPROVED)
+                        ->pluck('term')
+                        ->all()
+                    : $lead->requestItems()
+                        ->where('status', LeadRequestItem::APPROVED)
+                        ->orderBy('position')
+                        ->orderBy('id')
+                        ->pluck('term')
+                        ->all(),
             );
         }
 
@@ -1298,11 +1611,13 @@ class LeadController extends Controller
 
         $mail = $this->outgoingMail([
             'email' => $email,
-            'email_cc' => $lead->email_cc,
-        ], $lead->details->map(fn (LeadDetail $detail): array => [
-            'label' => $detail->label,
-            'value' => $detail->value,
-        ])->all());
+            'email_cc' => $form->email_cc ?? $lead->email_cc,
+        ], $form !== null
+            ? $this->detailsFromView($form)
+            : $lead->details->map(fn (LeadDetail $detail): array => [
+                'label' => $detail->label,
+                'value' => $detail->value,
+            ])->all());
         $sent = match ($kind) {
             'introduction' => $lead->introduction_sent_at,
             'follow_up' => $lead->follow_up_sent_at,
@@ -1407,14 +1722,21 @@ class LeadController extends Controller
 
     private function leadPricingDate(Lead $lead): string
     {
-        foreach ($lead->details as $detail) {
-            $label = strtolower(trim((string) $detail->label));
+        $details = LeadViews::available()
+            ? LeadViews::json(LeadForm::query()->whereKey($lead->id)->value('details'))
+            : $lead->details->map(fn (LeadDetail $detail): array => [
+                'label' => $detail->label,
+                'value' => $detail->value,
+            ])->all();
+
+        foreach ($details as $detail) {
+            $label = strtolower(trim((string) ($detail['label'] ?? '')));
 
             if (preg_match('/pricing|bid due|return date|due date/', $label) !== 1) {
                 continue;
             }
 
-            return trim((string) $detail->value);
+            return trim((string) ($detail['value'] ?? ''));
         }
 
         return '';

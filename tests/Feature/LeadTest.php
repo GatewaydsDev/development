@@ -573,6 +573,7 @@ test('a prepared introduction email sends with the customer details and shows on
 
     $this->mock(MicrosoftGraphMailService::class, function ($mock) use ($from): void {
         $mock->shouldReceive('actingAs')->once()->andReturnSelf();
+        $mock->shouldReceive('regarding')->once()->andReturnSelf();
         $mock->shouldReceive('sendComposed')->once()->withArgs(function (string $mailbox, array $to, string $subject, string $content, string $type, array $cc, array $bcc, string $importance, array $attachments, ?string $fromName) use ($from): bool {
             expect($mailbox)->toBe('');
             expect($to)->toBe(['ada@lopez.test']);
@@ -825,6 +826,7 @@ test('a send-email template opens on the lead and does not mark the introduction
 
     $this->mock(MicrosoftGraphMailService::class, function ($mock): void {
         $mock->shouldReceive('actingAs')->once()->andReturnSelf();
+        $mock->shouldReceive('regarding')->once()->andReturnSelf();
         $mock->shouldReceive('sendComposed')->once()->andReturnSelf();
     });
 

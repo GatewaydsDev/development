@@ -129,11 +129,13 @@ class LeadRequestScan
      *
      * @return list<array{term: string, group: string, excerpt: string, status: string}>
      */
-    public static function forLead(Lead $lead): array
+    public static function forLead(Lead $lead, ?array $savedItems = null): array
     {
-        $saved = $lead->exists
-            ? $lead->requestItems()->get()->keyBy('term')
-            : collect();
+        $saved = $savedItems !== null
+            ? collect($savedItems)->map(fn (mixed $item): object => (object) (is_array($item) ? $item : []))->keyBy('term')
+            : ($lead->exists
+                ? $lead->requestItems()->get()->keyBy('term')
+                : collect());
 
         $findings = array_map(function (array $finding) use ($saved): array {
             $status = $saved->get($finding['term'])?->status ?? LeadRequestItem::PENDING;

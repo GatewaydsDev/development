@@ -19,6 +19,8 @@ class LeadForm extends Model
             'received_on' => 'date',
             'project_id' => 'integer',
             'reminders' => 'array',
+            'details' => 'array',
+            'request_items' => 'array',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];

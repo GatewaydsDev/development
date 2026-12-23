@@ -18,6 +18,9 @@ class LeadListing extends Model
         return [
             'received_on' => 'date',
             'project_id' => 'integer',
+            'approved' => 'array',
+            'introduction_sent_at' => 'datetime',
+            'follow_up_sent_at' => 'datetime',
         ];
     }
 }

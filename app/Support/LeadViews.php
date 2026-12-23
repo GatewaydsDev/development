@@ -8,14 +8,22 @@ class LeadViews
 {
     public static function available(): bool
     {
-        if (DB::getDriverName() !== 'mysql') {
+        if (! in_array(DB::getDriverName(), ['mysql', 'pgsql'], true)) {
             return false;
         }
 
         static $ready = null;
 
-        return $ready ??= DB::selectOne(
-            'select 1 as present from information_schema.views where table_schema = database() and table_name = ? limit 1',
+        if ($ready !== null) {
+            return $ready;
+        }
+
+        $schema = DB::getDriverName() === 'pgsql'
+            ? 'current_schema()'
+            : 'database()';
+
+        return $ready = DB::selectOne(
+            'select 1 as present from information_schema.views where table_schema = '.$schema.' and table_name = ? limit 1',
             ['lead_listing'],
         ) !== null;
     }
@@ -28,8 +36,25 @@ class LeadViews
 
         return match ($base) {
             'leads' => 'lead_records',
-            'lead_senders' => 'lead_sender_records',
             default => $base,
         };
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public static function json(mixed $value): array
+    {
+        if (is_array($value)) {
+            return $value;
+        }
+
+        if (! is_string($value) || $value === '') {
+            return [];
+        }
+
+        $decoded = json_decode($value, true);
+
+        return is_array($decoded) ? $decoded : [];
     }
 }
