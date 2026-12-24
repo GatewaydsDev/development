@@ -89,6 +89,7 @@ use App\Http\Controllers\LegalPageController;
 use App\Http\Controllers\MailboxController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PublicHelpController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\SecurityQuizController;
 use App\Http\Controllers\SeoController;
@@ -190,6 +191,10 @@ Route::get('/api/ai-chat/searches', [AiAssistantController::class, 'index'])
 Route::post('/api/ai-chat', [AiAssistantController::class, 'store'])
     ->middleware(['auth', 'verified', 'prevent-back-history', 'can:view-dashboard'])
     ->name('ai-assistant.chat');
+
+Route::post('/api/public-help', [PublicHelpController::class, 'store'])
+    ->middleware('throttle:12,1')
+    ->name('public-help.chat');
 
 Route::middleware(['auth', 'verified', 'prevent-back-history', 'can:view-client-portal'])
     ->prefix('portal')
