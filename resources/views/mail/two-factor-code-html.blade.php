@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>2-factor</title>
+    <title>GDS 2 Factor</title>
 </head>
 <body style="margin: 0; background: #f3f4f6; color: #111827; font-family: Arial, Helvetica, sans-serif; line-height: 1.5;">
     <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background: #f3f4f6; margin: 0; padding: 24px 12px;">
@@ -13,7 +13,7 @@
                     <tr>
                         <td style="padding: 28px 32px 18px;">
                             <p style="margin: 0 0 8px; color: #047857; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;">
-                                Gateway Door Systems 2 Factor
+                                GDS 2 Factor
                             </p>
                             <h1 style="margin: 0; color: #111827; font-size: 24px; line-height: 1.25;">
                                 2-factor sign-in code
@@ -32,7 +32,7 @@
                     </tr>
                     <tr>
                         <td style="border-top: 1px solid #e5e7eb; padding: 18px 32px; color: #6b7280; font-size: 12px;">
-                            This message was sent by Gateway Door Systems 2 Factor from {{ $fromEmail }}.
+                            This message was sent by GDS 2 Factor from {{ $fromEmail }}.
                         </td>
                     </tr>
                 </table>

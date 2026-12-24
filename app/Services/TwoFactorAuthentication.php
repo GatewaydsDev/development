@@ -399,14 +399,16 @@ class TwoFactorAuthentication
 
         try {
             $sender = MicrosoftAccountMail::sender($user);
-            $mail = new TwoFactorCodeMail($code, $sender['mailbox']);
+            $fromMailbox = MicrosoftAccountMail::twoFactorMailbox();
+            $mail = new TwoFactorCodeMail($code, $fromMailbox !== '' ? $fromMailbox : $sender['mailbox']);
 
             MicrosoftAccountMail::sendHtml(
                 $this->emailAddress($user),
                 $mail->envelope()->subject,
                 $mail->render(),
                 $user,
-                'Gateway Door Systems 2 Factor',
+                MicrosoftAccountMail::twoFactorFromName(),
+                $fromMailbox !== '' ? $fromMailbox : null,
             );
         } catch (TwoFactorDeliveryException $exception) {
             throw $exception;

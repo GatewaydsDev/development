@@ -44,11 +44,24 @@ class MicrosoftAccountMail
         ];
     }
 
-    public static function sendHtml(string $to, string $subject, string $html, ?User $account = null, ?string $fromName = null): void
+    public static function sendHtml(string $to, string $subject, string $html, ?User $account = null, ?string $fromName = null, ?string $mailbox = null): void
     {
         $sender = self::sender($account);
         $graph = app(MicrosoftGraphMailService::class);
         $name = trim((string) ($fromName ?: $sender['fromName']));
+        $fromMailbox = strtolower(trim((string) $mailbox));
+
+        if ($fromMailbox !== '' && filter_var($fromMailbox, FILTER_VALIDATE_EMAIL) !== false) {
+            $graph->sendFromMailbox(
+                $fromMailbox,
+                $to,
+                $subject,
+                $html,
+                $name,
+            );
+
+            return;
+        }
 
         if ($sender['user'] instanceof User) {
             $graph->actingAs($sender['user'])->sendComposed(
@@ -70,6 +83,20 @@ class MicrosoftAccountMail
             $html,
             $name,
         );
+    }
+
+    public static function twoFactorFromName(): string
+    {
+        $name = trim((string) config('services.microsoft.two_factor_mail_from_name', 'GDS 2 Factor'));
+
+        return $name !== '' ? $name : 'GDS 2 Factor';
+    }
+
+    public static function twoFactorMailbox(): string
+    {
+        $mailbox = strtolower(trim((string) config('services.microsoft.two_factor_mail_from', '')));
+
+        return filter_var($mailbox, FILTER_VALIDATE_EMAIL) !== false ? $mailbox : '';
     }
 
     /**

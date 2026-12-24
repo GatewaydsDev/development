@@ -1,4 +1,4 @@
-Gateway Door Systems 2 Factor
+GDS 2 Factor
 
 Your Gateway sign-in code is {{ $code }}.
 

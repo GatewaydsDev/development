@@ -50,6 +50,22 @@ type HeroDoorSceneOptions = {
     onPins: (pins: HeroPin[]) => void;
 };
 
+type MatrixColumn = {
+    y: number;
+    speed: number;
+};
+
+type MatrixRain = {
+    canvas: HTMLCanvasElement;
+    context: CanvasRenderingContext2D;
+    texture: CanvasTexture;
+    columns: MatrixColumn[];
+    fontSize: number;
+    lastPaint: number;
+};
+
+const MATRIX_GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789Z:.=*+-<>¦';
+
 export class HeroDoorScene {
     private readonly renderer: WebGLRenderer;
     private readonly scene = new Scene();
@@ -59,6 +75,7 @@ export class HeroDoorScene {
     private readonly pins: Record<HeroPin['id'], Object3D>;
     private readonly rim: DirectionalLight;
     private readonly welcome: MeshBasicMaterial;
+    private readonly matrix: MatrixRain;
     private readonly scratch = new Vector3();
     private readonly disposables: Array<BufferGeometry | Material | Texture> = [];
     private progress = 0;
@@ -113,6 +130,7 @@ export class HeroDoorScene {
 
         this.welcome = this.addWelcome(options.welcome);
         this.addCorridor();
+        this.matrix = this.addMatrixWall();
         this.addFrame();
 
         const door = this.mesh(new BoxGeometry(1.12, 2.28, 0.07), this.metal(0x334155, 0.86, 0.34));
@@ -167,6 +185,7 @@ export class HeroDoorScene {
         const reveal = smooth(span(this.progress, 0.5, 1));
         const idle = Math.sin(time * 0.7) * 0.03;
 
+        this.paintMatrix(time);
         this.welcome.opacity = open;
         this.hinge.rotation.y = open * 1.55;
         this.lockRotor.rotation.z = unlock * Math.PI * 0.55;
@@ -241,7 +260,7 @@ export class HeroDoorScene {
             this.scene.add(wall);
         }
 
-        const end = this.mesh(new PlaneGeometry(3.4, 2.8), this.metal(0x0b1220, 0.25, 0.62));
+        const end = this.mesh(new PlaneGeometry(3.4, 2.8), this.metal(0x020805, 0.18, 0.72));
         end.position.set(0, 1.4, -7.35);
         this.scene.add(end);
 
@@ -277,6 +296,32 @@ export class HeroDoorScene {
         this.scene.add(sign);
 
         return material;
+    }
+
+    private addMatrixWall(): MatrixRain {
+        const rain = createMatrixRain(this.options.mobile);
+        this.disposables.push(rain.texture);
+        const material = new MeshBasicMaterial({
+            map: rain.texture,
+            toneMapped: false,
+        });
+        this.disposables.push(material);
+        const wall = this.mesh(new PlaneGeometry(3.36, 2.76), material);
+        wall.position.set(0, 1.4, -7.3);
+        this.scene.add(wall);
+        paintMatrixRain(rain, 0);
+
+        return rain;
+    }
+
+    private paintMatrix(time: number) {
+        const interval = this.options.mobile ? 1 / 18 : 1 / 28;
+
+        if (time - this.matrix.lastPaint < interval) {
+            return;
+        }
+
+        paintMatrixRain(this.matrix, time);
     }
 
     private metal(color: number, metalness: number, roughness: number) {
@@ -326,15 +371,101 @@ function welcomeTexture(label: string) {
     const size = measured > 1400 ? Math.floor((86 * 1400) / measured) : 86;
     context.clearRect(0, 0, canvas.width, canvas.height);
     context.font = `600 ${size}px ${family}`;
-    context.fillStyle = '#F8FAFC';
     context.textAlign = 'center';
     context.textBaseline = 'middle';
+    context.shadowColor = 'rgba(2, 8, 6, 0.95)';
+    context.shadowBlur = 22;
+    context.fillStyle = '#F8FAFC';
     context.fillText(label, canvas.width / 2, 168);
+    context.shadowBlur = 0;
     context.fillStyle = '#10B981';
     const rule = Math.min(460, Math.max(160, measured * 0.28));
     context.fillRect((canvas.width - rule) / 2, 250, rule, 6);
 
     return texture;
+}
+
+function createMatrixRain(mobile: boolean): MatrixRain {
+    const canvas = document.createElement('canvas');
+    canvas.width = mobile ? 512 : 1024;
+    canvas.height = mobile ? 384 : 768;
+    const context = canvas.getContext('2d');
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+
+    if (!context) {
+        return {
+            canvas,
+            context: {
+                fillStyle: '',
+                font: '',
+                textAlign: 'center',
+                textBaseline: 'top',
+                fillRect() {},
+                fillText() {},
+            } as unknown as CanvasRenderingContext2D,
+            texture,
+            columns: [],
+            fontSize: mobile ? 13 : 16,
+            lastPaint: 0,
+        };
+    }
+
+    const fontSize = mobile ? 13 : 16;
+    const columns = Array.from({ length: Math.ceil(canvas.width / fontSize) }, () => ({
+        y: Math.random() * canvas.height,
+        speed: 0.7 + Math.random() * 1.35,
+    }));
+
+    context.fillStyle = '#020805';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+
+    return {
+        canvas,
+        context,
+        texture,
+        columns,
+        fontSize,
+        lastPaint: 0,
+    };
+}
+
+function paintMatrixRain(rain: MatrixRain, time: number) {
+    const { canvas, context, columns, fontSize } = rain;
+    const step = rain.lastPaint === 0 ? 1 : Math.min(2.4, (time - rain.lastPaint) * 28);
+    rain.lastPaint = time;
+
+    context.fillStyle = 'rgba(2, 8, 5, 0.12)';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    context.textAlign = 'center';
+    context.textBaseline = 'top';
+
+    columns.forEach((column, index) => {
+        const x = index * fontSize + fontSize / 2;
+        const headY = column.y;
+
+        for (let trail = 11; trail >= 0; trail -= 1) {
+            const y = headY - trail * fontSize;
+
+            if (y < -fontSize || y > canvas.height) {
+                continue;
+            }
+
+            const glyph = MATRIX_GLYPHS[(index * 13 + trail * 5 + Math.floor(headY + time * 8)) % MATRIX_GLYPHS.length] ?? '0';
+            context.fillStyle = trail === 0 ? '#E8FFF2' : trail < 3 ? '#4ADE80' : trail < 7 ? '#16A34A' : '#166534';
+            context.fillText(glyph, x, y);
+        }
+
+        column.y += column.speed * fontSize * 0.38 * step;
+
+        if (column.y > canvas.height + fontSize * 12) {
+            column.y = -Math.random() * canvas.height * 0.4;
+            column.speed = 0.7 + Math.random() * 1.35;
+        }
+    });
+
+    rain.texture.needsUpdate = true;
 }
 
 function span(value: number, start: number, end: number) {

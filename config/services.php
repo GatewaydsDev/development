@@ -73,6 +73,8 @@ return [
         'client_secret_id' => env('MICROSOFT_CLIENT_SECRET_ID', env('Entra_SECRET_ID')),
         'mail_from' => env('MICROSOFT_MAIL_FROM', 'sales@gateway-ds.com'),
         'notification_from' => env('MICROSOFT_NOTIFICATION_FROM', 'notifications@gateway-ds.com'),
+        'two_factor_mail_from' => env('MICROSOFT_TWO_FACTOR_FROM', ''),
+        'two_factor_mail_from_name' => env('MICROSOFT_TWO_FACTOR_FROM_NAME', 'GDS 2 Factor'),
         'request_timeout' => (int) env('MICROSOFT_REQUEST_TIMEOUT', 20),
         'connect_timeout' => (int) env('MICROSOFT_CONNECT_TIMEOUT', 10),
         'monitor_request_timeout' => (int) env('MICROSOFT_MONITOR_REQUEST_TIMEOUT', 3),

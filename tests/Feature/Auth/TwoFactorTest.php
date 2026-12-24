@@ -177,10 +177,10 @@ test('the master account uses a sign-in code when it is turned on', function () 
     $this->assertGuest();
     expect($sent->messages)->toHaveCount(1)
         ->and($sent->messages[0]['from'])->toBe('ricardo@gateway-ds.com')
-        ->and($sent->messages[0]['fromName'])->toBe('Gateway Door Systems 2 Factor')
+        ->and($sent->messages[0]['fromName'])->toBe('GDS 2 Factor')
         ->and($sent->messages[0]['to'])->toBe($user->email)
         ->and($sent->messages[0]['subject'])->toBe('2-factor')
-        ->and($sent->messages[0]['html'])->toContain('Gateway Door Systems 2 Factor')
+        ->and($sent->messages[0]['html'])->toContain('GDS 2 Factor')
         ->and($sent->messages[0]['html'])->not->toContain('Ricardo Scarpim');
 
     $this->post('/two-factor', ['code' => mailedCode()]);
@@ -415,7 +415,7 @@ test('the sign-in code goes to the selected contact email', function () {
 
     expect($sent->messages)->toHaveCount(1)
         ->and($sent->messages[0]['from'])->toBe((string) config('services.microsoft.mail_from'))
-        ->and($sent->messages[0]['fromName'])->toBe('Gateway Door Systems 2 Factor')
+        ->and($sent->messages[0]['fromName'])->toBe('GDS 2 Factor')
         ->and($sent->messages[0]['to'])->toBe('codes@example.com')
         ->and($sent->messages[0]['subject'])->toBe('2-factor')
         ->and(collect($sent->messages)->pluck('to'))->not->toContain($user->email);
@@ -442,7 +442,29 @@ test('the sign-in code uses the machine microsoft 365 mailbox when the account h
 
     expect($sent->messages)->toHaveCount(1)
         ->and($sent->messages[0]['from'])->toBe('ricardo@gateway-ds.com')
-        ->and($sent->messages[0]['fromName'])->toBe('Gateway Door Systems 2 Factor')
+        ->and($sent->messages[0]['fromName'])->toBe('GDS 2 Factor')
         ->and($sent->messages[0]['to'])->toBe($user->email)
         ->and($sent->messages[0]['subject'])->toBe('2-factor');
+});
+
+test('the sign-in code can send from the dedicated 2 factor mailbox', function () {
+    config(['services.microsoft.two_factor_mail_from' => '2factor@gateway-ds.com']);
+    $sent = twoFactorSent();
+    $user = User::factory()->create([
+        'is_master' => true,
+        'microsoft_mailbox' => 'ricardo@gateway-ds.com',
+        'two_factor_enabled' => true,
+        'two_factor_channel' => 'email',
+    ]);
+
+    $this->post('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertRedirect(route('two-factor.login'));
+
+    expect($sent->messages)->toHaveCount(1)
+        ->and($sent->messages[0]['from'])->toBe('2factor@gateway-ds.com')
+        ->and($sent->messages[0]['fromName'])->toBe('GDS 2 Factor')
+        ->and($sent->messages[0]['html'])->toContain('GDS 2 Factor')
+        ->and($sent->messages[0]['html'])->toContain('2factor@gateway-ds.com');
 });
