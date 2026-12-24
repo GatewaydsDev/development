@@ -268,8 +268,8 @@ export default function ContactSlideOver({
             <aside
                 data-lenis-prevent
                 className={cn(
-                    'fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l border-border bg-background text-foreground shadow-2xl transition duration-500 ease-out dark:bg-card',
-                    isOpen ? 'translate-x-0' : 'translate-x-full',
+                    'fixed inset-y-0 right-0 z-50 flex w-full max-w-[min(36rem,100%)] flex-col border-l border-border bg-background text-foreground shadow-2xl transition duration-500 ease-out dark:bg-card',
+                    isOpen ? 'translate-x-0' : 'pointer-events-none invisible translate-x-full',
                 )}
                 aria-labelledby="contact-slide-over-title"
                 aria-modal="true"

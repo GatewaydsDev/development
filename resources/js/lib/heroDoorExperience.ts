@@ -66,11 +66,17 @@ export function mountHeroExperience(options: MountHeroOptions): HeroExperience {
     gsap.ticker.add(tick);
     gsap.ticker.lagSmoothing(0);
 
+    const headerOffset = () => {
+        const header = document.querySelector('header');
+
+        return Math.round(header?.getBoundingClientRect().height ?? 0);
+    };
     const trigger = ScrollTrigger.create({
         trigger: options.pin,
-        start: 'top top',
+        start: () => `top top+=${headerOffset()}`,
         end: options.mobile ? '+=140%' : '+=210%',
         pin: true,
+        pinSpacing: true,
         scrub: options.mobile ? 0.35 : 0.6,
         anticipatePin: 1,
         onUpdate: (self) => {
@@ -78,6 +84,13 @@ export function mountHeroExperience(options: MountHeroOptions): HeroExperience {
             options.copy.style.opacity = String(1 - smooth(span(self.progress, 0.22, 0.5)));
         },
     });
+    const spacer = options.pin.parentElement;
+
+    if (spacer?.classList.contains('pin-spacer')) {
+        spacer.style.backgroundColor = '#0F172A';
+        spacer.style.maxWidth = '100%';
+        spacer.style.overflow = 'hidden';
+    }
 
     const intro = gsap.from(options.lines.flatMap((line) => line.firstElementChild ? [line.firstElementChild] : []), {
         y: 36,
@@ -101,11 +114,26 @@ export function mountHeroExperience(options: MountHeroOptions): HeroExperience {
         options.pin.addEventListener('pointerleave', onLeave);
     }
 
+    let lastWidth = 0;
+    let lastHeight = 0;
     const onResize = () => {
+        const width = options.pin.clientWidth;
+        const height = options.pin.clientHeight;
         scene.resize();
+
+        if (width === lastWidth && height === lastHeight) {
+            return;
+        }
+
+        lastWidth = width;
+        lastHeight = height;
         ScrollTrigger.refresh();
     };
+    const resizeObserver = new ResizeObserver(onResize);
+    resizeObserver.observe(options.pin);
     window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
     scene.resize();
     options.onReady();
 
@@ -120,7 +148,10 @@ export function mountHeroExperience(options: MountHeroOptions): HeroExperience {
             i18n.off('languageChanged', applyWelcome);
             options.pin.removeEventListener('pointermove', onPointer);
             options.pin.removeEventListener('pointerleave', onLeave);
+            resizeObserver.disconnect();
             window.removeEventListener('resize', onResize);
+            window.visualViewport?.removeEventListener('resize', onResize);
+            window.removeEventListener('orientationchange', onResize);
             intro.kill();
             trigger.kill();
             contactObserver.disconnect();

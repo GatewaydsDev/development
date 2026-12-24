@@ -111,10 +111,14 @@ export default function PublicLayout({ children }: PropsWithChildren) {
         const observer = new ResizeObserver(syncHeaderBottom);
         observer.observe(header);
         window.addEventListener('resize', syncHeaderBottom);
+        window.visualViewport?.addEventListener('resize', syncHeaderBottom);
+        window.addEventListener('orientationchange', syncHeaderBottom);
 
         return () => {
             observer.disconnect();
             window.removeEventListener('resize', syncHeaderBottom);
+            window.visualViewport?.removeEventListener('resize', syncHeaderBottom);
+            window.removeEventListener('orientationchange', syncHeaderBottom);
         };
     }, []);
 
@@ -132,15 +136,18 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                 Number.parseFloat(getComputedStyle(row).columnGap || '0') || 0;
             const previous = {
                 position: cluster.style.position,
+                left: cluster.style.left,
                 visibility: cluster.style.visibility,
                 width: cluster.style.width,
             };
 
-            cluster.style.position = 'absolute';
+            cluster.style.position = 'fixed';
+            cluster.style.left = '-9999px';
             cluster.style.visibility = 'hidden';
             cluster.style.width = 'max-content';
             const needed = cluster.scrollWidth;
             cluster.style.position = previous.position;
+            cluster.style.left = previous.left;
             cluster.style.visibility = previous.visibility;
             cluster.style.width = previous.width;
 
@@ -246,7 +253,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
     }, [showingNavigationDropdown]);
 
     return (
-        <div className="min-h-screen bg-background text-foreground">
+        <div className="min-h-screen max-w-full overflow-x-clip bg-background text-foreground">
             <PublicSeoHead />
             {!isAuthPage && <SiteVaultIntro />}
             {!isAuthPage && (
@@ -257,7 +264,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
             <header
                 ref={headerRef}
                 className={cn(
-                    'sticky top-0 z-50',
+                    'sticky top-0 z-50 max-w-full',
                     showingNavigationDropdown &&
                         !desktopNavFits &&
                         'flex h-svh flex-col',
@@ -273,16 +280,16 @@ export default function PublicLayout({ children }: PropsWithChildren) {
 
                 <nav
                     className={cn(
-                        'border-b border-white/10 bg-[#111827] text-white',
+                        'max-w-full border-b border-white/10 bg-[#111827] text-white',
                         showingNavigationDropdown &&
                             !desktopNavFits &&
                             'flex min-h-0 flex-1 flex-col',
                     )}
                 >
-                <div className="mx-auto w-full shrink-0 px-4 sm:px-6 lg:px-8">
+                <div className="mx-auto w-full max-w-full shrink-0 px-4 sm:px-6 lg:px-8">
                     <div
                         ref={navRowRef}
-                        className="relative flex items-center justify-between gap-3 overflow-visible py-2 sm:py-2.5 md:py-3"
+                        className="relative flex max-w-full items-center justify-between gap-3 overflow-visible py-2 sm:py-2.5 md:py-3"
                     >
                         <div className="flex shrink-0 items-center" data-public-logo>
                             <Link href={route('home')} className="shrink-0">
@@ -296,7 +303,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                 'flex items-center gap-3',
                                 desktopNavFits
                                     ? 'min-w-0 flex-1 justify-between'
-                                    : 'pointer-events-none invisible absolute left-0 top-0 w-max',
+                                    : 'pointer-events-none invisible absolute left-0 top-0 h-0 w-0 overflow-hidden',
                             )}
                         >
                             <NavigationMenu
@@ -492,7 +499,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
             </nav>
             </header>
 
-            <main className="relative z-0 min-w-0 overflow-x-clip">{children}</main>
+            <main className="relative z-0 min-w-0 max-w-full overflow-x-clip">{children}</main>
 
             <footer className="border-t border-white/10 bg-[#111827] pb-28 text-white">
                 <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-14 lg:px-8 lg:py-16">

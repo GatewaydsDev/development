@@ -75,6 +75,7 @@ export class HeroDoorScene {
     private readonly pins: Record<HeroPin['id'], Object3D>;
     private readonly rim: DirectionalLight;
     private readonly welcome: MeshBasicMaterial;
+    private readonly welcomeSign: Mesh;
     private readonly matrix: MatrixRain;
     private readonly scratch = new Vector3();
     private readonly disposables: Array<BufferGeometry | Material | Texture> = [];
@@ -83,6 +84,14 @@ export class HeroDoorScene {
     private pointerY = 0;
     private width = 1;
     private height = 1;
+    private framing = {
+        startZ: 4.9,
+        midZ: 2.7,
+        endZ: -2.15,
+        startY: 1.42,
+        lookStartZ: 1.2,
+        lookStartY: 1.28,
+    };
 
     constructor(private readonly options: HeroDoorSceneOptions) {
         const { canvas, mobile } = options;
@@ -98,7 +107,7 @@ export class HeroDoorScene {
         this.renderer.setClearColor(0x0f172a, 1);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.75));
 
-        this.camera = new PerspectiveCamera(mobile ? 46 : 34, 1, 0.1, 40);
+        this.camera = new PerspectiveCamera(34, 1, 0.1, 40);
         this.scene.fog = new Fog(0x0f172a, 6, 16);
         this.scene.add(new AmbientLight(0xdbe4f0, 0.38));
 
@@ -128,7 +137,9 @@ export class HeroDoorScene {
         this.rim.position.set(-3.4, 2.2, 2.4);
         this.scene.add(this.rim);
 
-        this.welcome = this.addWelcome(options.welcome);
+        const welcome = this.addWelcome(options.welcome);
+        this.welcome = welcome.material;
+        this.welcomeSign = welcome.sign;
         this.addCorridor();
         this.matrix = this.addMatrixWall();
         this.addFrame();
@@ -180,11 +191,22 @@ export class HeroDoorScene {
 
     resize() {
         const parent = this.options.canvas.parentElement;
-        this.width = parent?.clientWidth || window.innerWidth;
-        this.height = parent?.clientHeight || window.innerHeight;
-        this.camera.aspect = this.width / Math.max(this.height, 1);
+        const viewportWidth = Math.round(
+            window.visualViewport?.width || document.documentElement.clientWidth || window.innerWidth,
+        );
+        const viewportHeight = Math.round(
+            window.visualViewport?.height || document.documentElement.clientHeight || window.innerHeight,
+        );
+        this.width = Math.max(1, Math.min(Math.round(parent?.clientWidth || viewportWidth), viewportWidth));
+        this.height = Math.max(1, Math.min(Math.round(parent?.clientHeight || viewportHeight), viewportHeight));
+        this.camera.aspect = this.width / this.height;
+        this.updateFraming();
         this.camera.updateProjectionMatrix();
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.options.mobile ? 1.25 : 1.75));
         this.renderer.setSize(this.width, this.height, false);
+        this.options.canvas.style.width = '100%';
+        this.options.canvas.style.height = '100%';
+        this.fitWelcomeSign();
     }
 
     render(time: number) {
@@ -202,15 +224,14 @@ export class HeroDoorScene {
         this.rim.intensity = 1.15 + push * 0.7 + idle;
         this.rim.position.x = -3.4 + push * 2.2;
 
-        const mobile = this.options.mobile;
         const z = MathUtils.lerp(
-            MathUtils.lerp(mobile ? 6.4 : 4.9, mobile ? 4.1 : 2.7, push),
-            mobile ? -1.2 : -2.15,
+            MathUtils.lerp(this.framing.startZ, this.framing.midZ, push),
+            this.framing.endZ,
             through,
         );
-        const y = (mobile ? 0.95 : 1.42) + idle * 0.4 + this.pointerY * 0.08;
-        const lookZ = MathUtils.lerp(mobile ? 1.45 : 1.2, -7.15, reveal);
-        const lookY = MathUtils.lerp(mobile ? 1.62 : 1.28, 1.32, reveal);
+        const y = this.framing.startY + idle * 0.4 + this.pointerY * 0.08;
+        const lookZ = MathUtils.lerp(this.framing.lookStartZ, -7.15, reveal);
+        const lookY = MathUtils.lerp(this.framing.lookStartY, 1.32, reveal);
         this.camera.position.set(this.pointerX * 0.18, y, z);
         this.camera.lookAt(this.pointerX * 0.08, lookY, lookZ);
 
@@ -221,6 +242,25 @@ export class HeroDoorScene {
     dispose() {
         this.disposables.forEach((item) => item.dispose());
         this.renderer.dispose();
+    }
+
+    private updateFraming() {
+        const aspect = this.width / Math.max(this.height, 1);
+        const portrait = aspect < 0.9;
+        const compact = aspect < 1.2;
+        const fov = portrait ? 46 : compact ? 40 : 34;
+        const halfFov = Math.tan((fov * Math.PI) / 360);
+        const fitDistance = Math.max(1.38 / halfFov, 1.46 / (halfFov * aspect)) + 0.7;
+
+        this.camera.fov = fov;
+        this.framing = {
+            startZ: Math.max(fitDistance, portrait ? 5.15 : 4.7),
+            midZ: Math.max(fitDistance - (portrait ? 1.9 : 2.15), 2.45),
+            endZ: portrait ? -1.15 : -2.15,
+            startY: portrait ? 1.12 : 1.42,
+            lookStartZ: portrait ? 0.15 : 1.2,
+            lookStartY: portrait ? 1.34 : 1.28,
+        };
     }
 
     private publishPins() {
@@ -300,12 +340,16 @@ export class HeroDoorScene {
             depthWrite: false,
         });
         this.disposables.push(material);
-        const wide = this.options.mobile ? 2.2 : 3.05;
-        const sign = this.mesh(new PlaneGeometry(wide, wide * 0.25), material);
+        const sign = this.mesh(new PlaneGeometry(1, 0.25), material);
         sign.position.set(0, 1.32, -7.28);
         this.scene.add(sign);
 
-        return material;
+        return { material, sign };
+    }
+
+    private fitWelcomeSign() {
+        const wide = this.width / Math.max(this.height, 1) < 0.9 ? 2.35 : 3.05;
+        this.welcomeSign.scale.set(wide, wide, 1);
     }
 
     private addMatrixWall(): MatrixRain {
