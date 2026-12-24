@@ -44,10 +44,11 @@ class MicrosoftAccountMail
         ];
     }
 
-    public static function sendHtml(string $to, string $subject, string $html, ?User $account = null): void
+    public static function sendHtml(string $to, string $subject, string $html, ?User $account = null, ?string $fromName = null): void
     {
         $sender = self::sender($account);
         $graph = app(MicrosoftGraphMailService::class);
+        $name = trim((string) ($fromName ?: $sender['fromName']));
 
         if ($sender['user'] instanceof User) {
             $graph->actingAs($sender['user'])->sendComposed(
@@ -56,7 +57,7 @@ class MicrosoftAccountMail
                 $subject,
                 $html,
                 'HTML',
-                fromName: $sender['fromName'],
+                fromName: $name,
             );
 
             return;
@@ -67,7 +68,7 @@ class MicrosoftAccountMail
             $to,
             $subject,
             $html,
-            $sender['fromName'],
+            $name,
         );
     }
 

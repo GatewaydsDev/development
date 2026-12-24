@@ -27,7 +27,7 @@ function fakeTwoFactorMail(): object
 {
     $sent = new class
     {
-        /** @var list<array{from: string, to: string, subject: string, html: string}> */
+        /** @var list<array{from: string, fromName: string, to: string, subject: string, html: string}> */
         public array $messages = [];
 
         public function latestCode(): string
@@ -60,7 +60,7 @@ function fakeTwoFactorMail(): object
             string $html,
             string $fromName = 'Gateway Door Systems',
         ): void {
-            $this->record($mailbox, $to, $subject, $html);
+            $this->record($mailbox, $to, $subject, $html, $fromName);
         }
 
         public function sendComposed(
@@ -76,13 +76,14 @@ function fakeTwoFactorMail(): object
             ?string $fromName = null,
         ): void {
             $from = strtolower(trim((string) ($this->actor?->microsoft_mailbox ?: $mailbox)));
-            $this->record($from, (string) ($to[0] ?? ''), $subject, $content);
+            $this->record($from, (string) ($to[0] ?? ''), $subject, $content, (string) $fromName);
         }
 
-        private function record(string $from, string $to, string $subject, string $html): void
+        private function record(string $from, string $to, string $subject, string $html, string $fromName = ''): void
         {
             $this->sent->messages[] = [
                 'from' => $from,
+                'fromName' => $fromName,
                 'to' => $to,
                 'subject' => $subject,
                 'html' => $html,
@@ -176,8 +177,11 @@ test('the master account uses a sign-in code when it is turned on', function () 
     $this->assertGuest();
     expect($sent->messages)->toHaveCount(1)
         ->and($sent->messages[0]['from'])->toBe('ricardo@gateway-ds.com')
+        ->and($sent->messages[0]['fromName'])->toBe('Gateway Door Systems 2 Factor')
         ->and($sent->messages[0]['to'])->toBe($user->email)
-        ->and($sent->messages[0]['subject'])->toBe('2-factor');
+        ->and($sent->messages[0]['subject'])->toBe('2-factor')
+        ->and($sent->messages[0]['html'])->toContain('Gateway Door Systems 2 Factor')
+        ->and($sent->messages[0]['html'])->not->toContain('Ricardo Scarpim');
 
     $this->post('/two-factor', ['code' => mailedCode()]);
     $this->assertAuthenticatedAs($user);
@@ -411,6 +415,7 @@ test('the sign-in code goes to the selected contact email', function () {
 
     expect($sent->messages)->toHaveCount(1)
         ->and($sent->messages[0]['from'])->toBe((string) config('services.microsoft.mail_from'))
+        ->and($sent->messages[0]['fromName'])->toBe('Gateway Door Systems 2 Factor')
         ->and($sent->messages[0]['to'])->toBe('codes@example.com')
         ->and($sent->messages[0]['subject'])->toBe('2-factor')
         ->and(collect($sent->messages)->pluck('to'))->not->toContain($user->email);
@@ -437,6 +442,7 @@ test('the sign-in code uses the machine microsoft 365 mailbox when the account h
 
     expect($sent->messages)->toHaveCount(1)
         ->and($sent->messages[0]['from'])->toBe('ricardo@gateway-ds.com')
+        ->and($sent->messages[0]['fromName'])->toBe('Gateway Door Systems 2 Factor')
         ->and($sent->messages[0]['to'])->toBe($user->email)
         ->and($sent->messages[0]['subject'])->toBe('2-factor');
 });

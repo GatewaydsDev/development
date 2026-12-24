@@ -406,6 +406,7 @@ class TwoFactorAuthentication
                 $mail->envelope()->subject,
                 $mail->render(),
                 $user,
+                'Gateway Door Systems 2 Factor',
             );
         } catch (TwoFactorDeliveryException $exception) {
             throw $exception;
