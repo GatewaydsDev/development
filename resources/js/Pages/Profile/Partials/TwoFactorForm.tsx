@@ -6,6 +6,7 @@ import { Transition } from '@headlessui/react';
 import { Link, useForm } from '@inertiajs/react';
 import { ShieldCheckIcon } from 'lucide-react';
 import { FormEventHandler, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 type TwoFactorSettings = {
     enabled: boolean;
@@ -32,6 +33,7 @@ export default function TwoFactorForm({
         enabled: twoFactor.enabled,
         channel: (twoFactor.channel ?? (twoFactor.phoneVerified ? 'sms' : 'email')) as 'sms' | 'email',
     });
+    const { t: tLegal } = useTranslation('legal');
     const [wait, setWait] = useState(0);
 
     useEffect(() => {
@@ -134,9 +136,9 @@ export default function TwoFactorForm({
                     <p className="mt-1">Message and data rates may apply.</p>
                     <p className="mt-1">Reply STOP to opt out or HELP for help.</p>
                     <p className="mt-2">
-                        <Link href="/privacy-policy" className="font-medium text-foreground underline-offset-4 hover:underline">Privacy Policy</Link>
+                        <Link href="/privacy-policy" className="font-medium text-foreground underline-offset-4 hover:underline">{tLegal('privacyPolicy')}</Link>
                         {' · '}
-                        <Link href="/terms-and-conditions" className="font-medium text-foreground underline-offset-4 hover:underline">Terms & Conditions</Link>
+                        <Link href="/terms-and-conditions" className="font-medium text-foreground underline-offset-4 hover:underline">{tLegal('termsAndConditions')}</Link>
                     </p>
                     <p className="mt-2 text-foreground">
                         Message preview: Gateway Door Systems LLC sign-in code: 123456. It expires in 10 minutes. Reply STOP to opt out, HELP for help.

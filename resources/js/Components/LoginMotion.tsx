@@ -11,25 +11,28 @@ import {
     ShieldCheckIcon,
     type LucideIcon,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
-const loginMotion: Array<{ icon: LucideIcon; label: string }> = [
-    { icon: DoorOpenIcon, label: 'Doors' },
-    { icon: LockKeyholeIcon, label: 'Secure locks' },
-    { icon: RulerIcon, label: 'Takeoffs' },
-    { icon: BriefcaseIcon, label: 'Projects' },
-    { icon: MailIcon, label: 'Mail' },
-    { icon: CalendarDaysIcon, label: 'Schedules' },
-    { icon: FileSpreadsheetIcon, label: 'Bids' },
-    { icon: ShieldCheckIcon, label: 'Security' },
-    { icon: HardHatIcon, label: 'Installation' },
-    { icon: Building2Icon, label: 'Facilities' },
+const loginMotion: Array<{ icon: LucideIcon; key: string }> = [
+    { icon: DoorOpenIcon, key: 'loginMotion.doors' },
+    { icon: LockKeyholeIcon, key: 'loginMotion.locks' },
+    { icon: RulerIcon, key: 'loginMotion.takeoffs' },
+    { icon: BriefcaseIcon, key: 'loginMotion.projects' },
+    { icon: MailIcon, key: 'loginMotion.mail' },
+    { icon: CalendarDaysIcon, key: 'loginMotion.schedules' },
+    { icon: FileSpreadsheetIcon, key: 'loginMotion.bids' },
+    { icon: ShieldCheckIcon, key: 'loginMotion.security' },
+    { icon: HardHatIcon, key: 'loginMotion.installation' },
+    { icon: Building2Icon, key: 'loginMotion.facilities' },
 ];
 
 export default function LoginMotion() {
+    const { t } = useTranslation('auth');
+
     return (
         <div className="login-motion">
             <p className="sr-only">
-                {loginMotion.map((item) => item.label).join(', ')}
+                {loginMotion.map((item) => t(item.key)).join(', ')}
             </p>
             <div className="login-motion__ring" aria-hidden="true">
                 {loginMotion.map((item, index) => {
@@ -37,7 +40,7 @@ export default function LoginMotion() {
 
                     return (
                         <div
-                            key={item.label}
+                            key={item.key}
                             className="login-motion__arm"
                             style={{ ['--login-motion-index' as string]: index }}
                         >

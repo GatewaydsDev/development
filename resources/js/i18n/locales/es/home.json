@@ -126,7 +126,7 @@
       "commercial": "Puertas comerciales",
       "equipment": "Equipo de instalaciones",
       "scifRoomsConstruction": "Construcción de salas SCIF",
-      "radioFrequencyDoors": "Radio Frequency doors"
+      "radioFrequencyDoors": "Puertas de radiofrecuencia"
     },
     "slides": {
       "commercialStorefront": "Lobby comercial de vidrio y apertura tipo storefront",
@@ -245,31 +245,31 @@
         "description": "Construcción certificada de salas SCIF e instalación de los sistemas de puertas seguras que esas aperturas requieren."
       },
       "radioFrequencyDoors": {
-        "title": "Radio Frequency doors",
+        "title": "Puertas de radiofrecuencia",
         "description": "Conjuntos de puertas con blindaje RF instalados donde el control electromagnético y el acceso seguro deben funcionar juntos."
       },
       "soundTransmission": {
-        "title": "Sound Transmission",
+        "title": "Transmisión de sonido",
         "description": "Aperturas especiales instaladas para ayudar a controlar la transferencia de sonido y el rendimiento acústico."
       },
       "bullet": {
-        "title": "Bullet",
+        "title": "Antibalas",
         "description": "Soporte de instalación para puertas, marcos y herrajes seguros resistentes a impactos balísticos."
       },
       "blast": {
-        "title": "Blast",
+        "title": "Antiexplosión",
         "description": "Instalación especializada para aperturas que requieren conjuntos resistentes a explosiones."
       },
       "oversizedAssemblies": {
-        "title": "Oversized Assemblies",
+        "title": "Conjuntos sobredimensionados",
         "description": "Instalación precisa de puertas especiales de gran formato y conjuntos reforzados."
       },
       "hurricaneAndTornado": {
-        "title": "Hurricane and tornado",
+        "title": "Huracán y tornado",
         "description": "Instalación de puertas clasificadas para tormentas en instalaciones que necesitan mayor protección contra clima severo."
       },
       "forcedEntryDoors": {
-        "title": "Forced Entry doors",
+        "title": "Puertas contra entrada forzada",
         "description": "Sistemas de puertas seguras instalados para resistir el acceso no autorizado y proteger espacios controlados."
       },
       "hollowMetal": {
@@ -319,10 +319,10 @@
     "title": "Instalación de puertas de alta seguridad",
     "description": "Instalamos sistemas de puertas reforzadas y de alta resistencia para propiedades residenciales y comerciales. Nuestro trabajo se enfoca en ajuste preciso, refuerzo estructural y confiabilidad a largo plazo.",
     "keywords": {
-      "secureDoorInstallation": "secure door installation",
-      "steelDoorInstallation": "steel door installation",
-      "reinforcedDoorSystems": "reinforced door systems",
-      "commercialDoorContractor": "commercial door contractor"
+      "secureDoorInstallation": "instalación de puertas seguras",
+      "steelDoorInstallation": "instalación de puertas de acero",
+      "reinforcedDoorSystems": "sistemas de puertas reforzadas",
+      "commercialDoorContractor": "contratista de puertas comerciales"
     },
     "images": {
       "reliableOpenings": "Apertura de puerta reforzada confiable para una propiedad de alta seguridad",

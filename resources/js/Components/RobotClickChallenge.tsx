@@ -22,6 +22,7 @@ import {
     WrenchIcon,
     type LucideIcon,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 export type RobotChallengeTile = {
     id: string;
@@ -70,8 +71,9 @@ export default function RobotClickChallenge({
     error?: string;
     onChange: (answer: string) => void;
 }) {
+    const { t } = useTranslation('auth');
     const selected = value.split(',').map((id) => id.trim()).filter(Boolean);
-    const prompt = challenge.prompt || challenge.question || 'Click the matching items.';
+    const prompt = challenge.prompt || challenge.question || t('robotCheckDefault');
 
     const toggle = (id: string) => {
         const next = selected.includes(id)
@@ -83,8 +85,8 @@ export default function RobotClickChallenge({
 
     return (
         <div className="flex flex-col gap-2">
-            <p className="text-sm font-medium text-foreground">Robot check: {prompt}</p>
-            <p className="text-xs text-muted-foreground">Click each matching tile. Click a selected tile again to clear it.</p>
+            <p className="text-sm font-medium text-foreground">{t('robotCheckPrompt', { prompt })}</p>
+            <p className="text-xs text-muted-foreground">{t('robotCheckHelp')}</p>
             <div className="grid grid-cols-4 gap-1.5">
                 {(challenge.tiles ?? []).map((tile) => {
                     const item = ICONS[tile.icon] ?? ICONS.shield;
@@ -110,7 +112,7 @@ export default function RobotClickChallenge({
                     );
                 })}
             </div>
-            <FieldAlert title="Robot check" message={error} />
+            <FieldAlert title={t('robotCheck')} message={error} />
         </div>
     );
 }

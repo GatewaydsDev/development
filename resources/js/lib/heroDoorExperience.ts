@@ -1,6 +1,7 @@
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
+import i18n from '@/i18n';
 import { HeroDoorScene, type HeroPin } from '@/lib/heroDoorScene';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -16,7 +17,12 @@ type MountHeroOptions = {
     onReady: () => void;
 };
 
-export function mountHeroExperience(options: MountHeroOptions): () => void {
+export type HeroExperience = {
+    stop: () => void;
+    setWelcome: (label: string) => void;
+};
+
+export function mountHeroExperience(options: MountHeroOptions): HeroExperience {
     const scene = new HeroDoorScene({
         canvas: options.canvas,
         mobile: options.mobile,
@@ -103,18 +109,30 @@ export function mountHeroExperience(options: MountHeroOptions): () => void {
     scene.resize();
     options.onReady();
 
-    return () => {
-        options.pin.removeEventListener('pointermove', onPointer);
-        options.pin.removeEventListener('pointerleave', onLeave);
-        window.removeEventListener('resize', onResize);
-        intro.kill();
-        trigger.kill();
-        contactObserver.disconnect();
-        document.documentElement.removeAttribute('data-contact-open');
-        lenis?.destroy();
-        gsap.ticker.remove(tick);
-        gsap.ticker.lagSmoothing(500, 33);
-        scene.dispose();
+    const applyWelcome = () => {
+        scene.setWelcome(i18n.t('publicSite.hero.welcome', { ns: 'home' }));
+    };
+    i18n.on('languageChanged', applyWelcome);
+    applyWelcome();
+
+    return {
+        stop: () => {
+            i18n.off('languageChanged', applyWelcome);
+            options.pin.removeEventListener('pointermove', onPointer);
+            options.pin.removeEventListener('pointerleave', onLeave);
+            window.removeEventListener('resize', onResize);
+            intro.kill();
+            trigger.kill();
+            contactObserver.disconnect();
+            document.documentElement.removeAttribute('data-contact-open');
+            lenis?.destroy();
+            gsap.ticker.remove(tick);
+            gsap.ticker.lagSmoothing(500, 33);
+            scene.dispose();
+        },
+        setWelcome: (label: string) => {
+            scene.setWelcome(label);
+        },
     };
 }
 

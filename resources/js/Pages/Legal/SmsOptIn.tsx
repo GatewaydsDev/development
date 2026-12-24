@@ -1,55 +1,59 @@
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link } from '@inertiajs/react';
+import { useTranslation } from 'react-i18next';
 
 export default function SmsOptIn({
-    title,
     company,
     imageUrl,
 }: {
     title: string;
     company: string;
     imageUrl: string;
+    privacyUrl: string;
+    termsUrl: string;
 }) {
+    const { t } = useTranslation('legal');
+
     return (
         <PublicLayout>
-            <Head title={title}>
+            <Head title={t('smsOptIn.title')}>
                 <meta head-key="robots" name="robots" content="index, follow" />
                 <meta
                     head-key="description"
                     name="description"
-                    content={`${company} SMS two-factor authentication enrollment screen, including the mobile number field, consent checkbox, and STOP/HELP disclosure.`}
+                    content={t('smsOptIn.metaDescription', { company })}
                 />
             </Head>
 
             <article className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
                 <p className="text-sm font-medium text-muted-foreground">{company}</p>
                 <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-                    {title}
+                    {t('smsOptIn.title')}
                 </h1>
                 <p className="mt-6 text-sm leading-7 text-muted-foreground">
-                    This public page shows the Gateway Door Systems LLC account security screen where a signed-in user enrolls in SMS two-factor authentication. The screen includes the mobile number field, the unchecked SMS consent checkbox, and the STOP, HELP, and message-and-data-rates disclosure.
+                    {t('smsOptIn.body')}
                 </p>
                 <figure className="mt-8 overflow-hidden rounded-xl border border-border bg-card">
-                    <a href={imageUrl} target="_blank" rel="noreferrer" aria-label="Open full-size enrollment screenshot">
+                    <a href={imageUrl} target="_blank" rel="noreferrer" aria-label={t('smsOptIn.openImage')}>
                         <img
                             src={imageUrl}
-                            alt="Gateway Door Systems LLC SMS two-factor enrollment screen with mobile number, consent checkbox, and STOP HELP disclosure"
+                            alt={t('smsOptIn.imageAlt')}
                             width={1580}
                             height={1680}
                             className="h-auto w-full"
                         />
                     </a>
                     <figcaption className="border-t border-border px-4 py-3 text-sm text-muted-foreground">
-                        Open the image for the full-size enrollment screenshot.
+                        {t('smsOptIn.caption')}
                     </figcaption>
                 </figure>
                 <p className="mt-6 text-sm leading-7 text-muted-foreground">
                     <Link href="/privacy-policy" className="font-medium text-foreground underline-offset-4 hover:underline">
-                        Privacy Policy
+                        {t('privacyPolicy')}
                     </Link>
                     {' · '}
                     <Link href="/terms-and-conditions" className="font-medium text-foreground underline-offset-4 hover:underline">
-                        Terms & Conditions
+                        {t('termsAndConditions')}
                     </Link>
                 </p>
             </article>

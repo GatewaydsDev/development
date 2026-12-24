@@ -13,14 +13,23 @@ const HERO_POSTER = '/images/products/hero-door.svg';
 const HOTSPOTS: HeroPin['id'][] = ['vision', 'lock', 'frame'];
 
 export default function HeroPresentation() {
-    const { t } = useTranslation('home');
+    const { t, i18n } = useTranslation('home');
     const pinRef = useRef<HTMLElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const posterRef = useRef<HTMLImageElement>(null);
     const copyRef = useRef<HTMLDivElement>(null);
     const lineRefs = useRef<Array<HTMLDivElement | null>>([]);
     const pinNodes = useRef<Partial<Record<HeroPin['id'], HTMLButtonElement | null>>>({});
+    const welcome = t('publicSite.hero.welcome');
+    const welcomeRef = useRef(welcome);
+    const experienceRef = useRef<{ stop: () => void; setWelcome: (label: string) => void } | null>(null);
     const [fallback, setFallback] = useState(false);
+
+    welcomeRef.current = welcome;
+
+    useEffect(() => {
+        experienceRef.current?.setWelcome(welcome);
+    }, [welcome, i18n.language]);
 
     useEffect(() => {
         const pin = pinRef.current;
@@ -50,13 +59,13 @@ export default function HeroPresentation() {
                 return;
             }
 
-            stop = mod.mountHeroExperience({
+            const experience = mod.mountHeroExperience({
                 canvas,
                 pin,
                 copy,
                 lines: lineRefs.current.filter((line): line is HTMLDivElement => line !== null),
                 mobile,
-                welcome: t('publicSite.hero.welcome'),
+                welcome: welcomeRef.current,
                 onPins: (next) => {
                     next.forEach((pin) => {
                         const node = pinNodes.current[pin.id];
@@ -77,6 +86,9 @@ export default function HeroPresentation() {
                     canvas.style.opacity = '1';
                 },
             });
+            experienceRef.current = experience;
+            experience.setWelcome(welcomeRef.current);
+            stop = experience.stop;
         }).catch(() => {
             if (alive) {
                 setFallback(true);
@@ -85,6 +97,7 @@ export default function HeroPresentation() {
 
         return () => {
             alive = false;
+            experienceRef.current = null;
             stop();
         };
     }, []);

@@ -126,9 +126,9 @@
       }
     },
     "soundTransmission": {
-      "metaTitle": "Instalación de Sound Transmission Doors | Gateway Door Systems",
-      "metaDescription": "Instalación de Sound Transmission doors para aperturas que necesitan mejor control acústico y operación segura.",
-      "title": "Instalación de Sound Transmission Doors",
+      "metaTitle": "Instalación de puertas de transmisión de sonido | Gateway Door Systems",
+      "metaDescription": "Instalación de puertas de transmisión de sonido para aperturas que necesitan mejor control acústico y operación segura.",
+      "title": "Instalación de puertas de transmisión de sonido",
       "description": "Puertas y ventanas acústicas suministradas e instaladas para que la apertura, los sellos y el vidrio controlen juntos la transmisión de sonido.",
       "imageAlt": "Ilustración de una puerta acústica y una ventana acústica",
       "overviewTitle": "El control de sonido depende de la puerta y de la ventana, no solo de la hoja.",
@@ -154,7 +154,7 @@
     "bullet": {
       "metaTitle": "Instalación de puertas resistentes a impactos balísticos | Gateway Door Systems",
       "metaDescription": "Instalación de puertas resistentes a impactos balísticos para instalaciones comerciales, gubernamentales y de acceso controlado.",
-      "title": "Instalación de puertas Bullet",
+      "title": "Instalación de puertas antibalas",
       "description": "Soporte de instalación para puertas, marcos y herrajes seguros resistentes a impactos balísticos en instalaciones que requieren mayor protección.",
       "imageAlt": "Ilustración de una puerta antibalas con núcleo en capas",
       "overviewTitle": "Los conjuntos de protección necesitan instalación precisa.",
@@ -179,11 +179,11 @@
     },
     "blast": {
       "metaTitle": "Instalación de puertas resistentes a explosiones | Gateway Door Systems",
-      "metaDescription": "Instalación de puertas Blast para aperturas especiales, conjuntos reforzados e instalaciones seguras.",
-      "title": "Instalación de puertas Blast",
+      "metaDescription": "Instalación de puertas antiexplosión para aperturas especiales, conjuntos reforzados e instalaciones seguras.",
+      "title": "Instalación de puertas antiexplosión",
       "description": "Instalación especializada para aperturas que requieren conjuntos reforzados resistentes a explosiones y acceso seguro confiable.",
       "imageAlt": "Ilustración de una puerta reforzada resistente a explosión",
-      "overviewTitle": "Las aperturas Blast exigen coordinación cuidadosa.",
+      "overviewTitle": "Las aperturas antiexplosión exigen coordinación cuidadosa.",
       "overviewText": "Las puertas de explosión y presión se especifican cuando una apertura debe ayudar a proteger a las personas y la propiedad de una explosión o un evento de presión. La puerta, el marco, los anclajes y los herrajes son un solo conjunto. Gateway instala el conjunto indicado en los documentos del proyecto.",
       "supportText": "Apoyamos a equipos de proyecto que instalan o reemplazan puertas reforzadas en instalaciones donde la apertura debe alinearse con la intención de protección.",
       "capabilities": {
@@ -204,13 +204,13 @@
       }
     },
     "oversizedAssemblies": {
-      "metaTitle": "Instalación de Oversized Door Assemblies | Gateway Door Systems",
-      "metaDescription": "Instalación de Oversized Assemblies para aperturas especiales grandes, marcos reforzados e instalaciones comerciales.",
-      "title": "Instalación de Oversized Assemblies",
+      "metaTitle": "Instalación de conjuntos de puertas sobredimensionados | Gateway Door Systems",
+      "metaDescription": "Instalación de conjuntos sobredimensionados para aperturas especiales grandes, marcos reforzados e instalaciones comerciales.",
+      "title": "Instalación de conjuntos sobredimensionados",
       "description": "Instalación precisa para puertas especiales de gran formato, marcos reforzados y aperturas sobredimensionadas que necesitan operación confiable.",
       "imageAlt": "Ilustración de un par de puertas de gran formato",
       "overviewTitle": "Las aperturas grandes necesitan instalación disciplinada.",
-      "overviewText": "Los Oversized Assemblies agregan complejidad en manipulación, alineación, soporte de marco, holguras y herrajes. Gateway planifica la instalación según el tamaño de la apertura y el uso diario de la puerta.",
+      "overviewText": "Los conjuntos sobredimensionados agregan complejidad en manipulación, alineación, soporte de marco, holguras y herrajes. Gateway planifica la instalación según el tamaño de la apertura y el uso diario de la puerta.",
       "supportText": "Instalamos puertas especiales sobredimensionadas para proyectos comerciales, industriales, seguros y de modernización donde un enfoque estándar no es suficiente.",
       "capabilities": {
         "performance": "Manipulación, alineación y configuración de herrajes para sistemas grandes.",
@@ -230,13 +230,13 @@
       }
     },
     "hurricaneAndTornado": {
-      "metaTitle": "Instalación de puertas Hurricane and Tornado | Gateway Door Systems",
-      "metaDescription": "Instalación de puertas Hurricane and Tornado para aperturas clasificadas para tormentas, conjuntos reforzados e instalaciones resilientes.",
-      "title": "Instalación de puertas Hurricane and Tornado",
+      "metaTitle": "Instalación de puertas para huracán y tornado | Gateway Door Systems",
+      "metaDescription": "Instalación de puertas para huracán y tornado para aperturas clasificadas para tormentas, conjuntos reforzados e instalaciones resilientes.",
+      "title": "Instalación de puertas para huracán y tornado",
       "description": "Instalación de puertas clasificadas para tormentas en instalaciones que necesitan aperturas más fuertes ante clima severo.",
       "imageAlt": "Ilustración de una puerta para tormenta",
       "overviewTitle": "Las aperturas clasificadas para tormentas protegen solo si se instalan correctamente.",
-      "overviewText": "Los conjuntos Hurricane and Tornado dependen de la relación entre puerta, marco, anclaje, herrajes y estructura alrededor. Gateway instala estos sistemas con atención al ajuste, fijación y uso diario.",
+      "overviewText": "Los conjuntos para huracán y tornado dependen de la relación entre puerta, marco, anclaje, herrajes y estructura alrededor. Gateway instala estos sistemas con atención al ajuste, fijación y uso diario.",
       "supportText": "Apoyamos a equipos comerciales y de instalaciones que actualizan aperturas para preparación ante clima severo, resiliencia y acceso seguro.",
       "capabilities": {
         "performance": "Atención a anclajes, ajuste de marco, herrajes, sellos y holguras.",
@@ -256,9 +256,9 @@
       }
     },
     "forcedEntryDoors": {
-      "metaTitle": "Instalación de Forced Entry Doors | Gateway Door Systems",
-      "metaDescription": "Instalación de Forced Entry doors para áreas de acceso controlado, aperturas reforzadas e instalaciones comerciales seguras.",
-      "title": "Instalación de Forced Entry Doors",
+      "metaTitle": "Instalación de puertas contra entrada forzada | Gateway Door Systems",
+      "metaDescription": "Instalación de puertas contra entrada forzada para áreas de acceso controlado, aperturas reforzadas e instalaciones comerciales seguras.",
+      "title": "Instalación de puertas contra entrada forzada",
       "description": "Sistemas de puertas seguras instalados para resistir el acceso no autorizado y proteger áreas controladas, equipos y espacios sensibles.",
       "imageAlt": "Ilustración de una puerta con cerradura contra entrada forzada",
       "overviewTitle": "La seguridad depende de toda la apertura.",

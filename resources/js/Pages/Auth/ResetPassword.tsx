@@ -8,15 +8,20 @@ import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { Check, Eye, EyeOff } from 'lucide-react';
 import { FormEventHandler, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
-const passwordRules = (password: string, confirmation: string) => [
-    { label: '12 characters', ok: password.length >= 12 },
-    { label: 'Uppercase letter', ok: /[A-Z]/.test(password) },
-    { label: 'Lowercase letter', ok: /[a-z]/.test(password) },
-    { label: 'A number', ok: /\d/.test(password) },
-    { label: 'A symbol', ok: /[^A-Za-z0-9]/.test(password) },
+const passwordRules = (
+    password: string,
+    confirmation: string,
+    t: (key: string) => string,
+) => [
+    { label: t('reset.ruleLength'), ok: password.length >= 12 },
+    { label: t('reset.ruleUpper'), ok: /[A-Z]/.test(password) },
+    { label: t('reset.ruleLower'), ok: /[a-z]/.test(password) },
+    { label: t('reset.ruleNumber'), ok: /\d/.test(password) },
+    { label: t('reset.ruleSymbol'), ok: /[^A-Za-z0-9]/.test(password) },
     {
-        label: 'Passwords match',
+        label: t('reset.ruleMatch'),
         ok: password.length > 0 && password === confirmation,
     },
 ];
@@ -36,6 +41,7 @@ export default function ResetPassword({
     codeError?: string;
     securityNotice?: string;
 }) {
+    const { t } = useTranslation('auth');
     const [showPassword, setShowPassword] = useState(false);
     const [showPasswordConfirmation, setShowPasswordConfirmation] =
         useState(false);
@@ -51,7 +57,7 @@ export default function ResetPassword({
         token: token,
         email: email,
     });
-    const rules = passwordRules(data.password, data.password_confirmation);
+    const rules = passwordRules(data.password, data.password_confirmation, t);
     const done = rules.filter((rule) => rule.ok).length;
 
     useEffect(() => {
@@ -78,7 +84,7 @@ export default function ResetPassword({
 
     return (
         <PublicLayout>
-            <Head title="Reset Password" />
+            <Head title={t('reset.title')} />
 
             <section className="relative overflow-hidden border-b border-border bg-background">
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_hsl(var(--primary)/0.14),_transparent_34rem)]" />
@@ -89,14 +95,13 @@ export default function ResetPassword({
                         <div className="w-full max-w-[360px]">
                             <div className="flex flex-col gap-2">
                                 <p className="text-sm font-medium text-muted-foreground">
-                                    Password recovery
+                                    {t('reset.eyebrow')}
                                 </p>
                                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                                    Choose a new password
+                                    {t('reset.heading')}
                                 </h1>
                                 <p className="text-sm leading-6 text-muted-foreground">
-                                    This link is valid for 10 minutes. Choose a
-                                    new password for {email}.
+                                    {t('reset.body', { email })}
                                 </p>
                             </div>
 
@@ -104,8 +109,7 @@ export default function ResetPassword({
 
                             {phoneChallenge && (
                                 <p className="mt-4 text-sm leading-6 text-muted-foreground">
-                                    Enter the verification code sent to{' '}
-                                    {phoneChallenge.masked}.
+                                    {t('reset.phoneCode', { masked: phoneChallenge.masked })}
                                 </p>
                             )}
 
@@ -125,15 +129,14 @@ export default function ResetPassword({
                                         role="alert"
                                         className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive"
                                     >
-                                        Please correct the highlighted fields
-                                        before saving.
+                                        {t('correctFieldsSave')}
                                     </div>
                                 )}
                                 {phoneChallenge && (
                                     <div className="flex flex-col gap-2">
                                         <InputLabel
                                             htmlFor="code"
-                                            value="Verification code"
+                                            value={t('reset.verificationCode')}
                                             className="text-foreground"
                                         />
                                         <TextInput
@@ -148,7 +151,7 @@ export default function ResetPassword({
                                             }
                                         />
                                         <FieldAlert
-                                            title="Check the verification code"
+                                            title={t('reset.checkCode')}
                                             message={errors.code || codeError}
                                         />
                                         <button
@@ -165,8 +168,8 @@ export default function ResetPassword({
                                             }
                                         >
                                             {wait > 0
-                                                ? `Resend code in ${wait}s`
-                                                : 'Resend code'}
+                                                ? t('reset.resendIn', { count: wait })
+                                                : t('reset.resend')}
                                         </button>
                                     </div>
                                 )}
@@ -174,7 +177,7 @@ export default function ResetPassword({
                                 <div className="flex flex-col gap-2">
                                     <InputLabel
                                         htmlFor="password"
-                                        value="New password"
+                                        value={t('reset.newPassword')}
                                         className="text-foreground"
                                     />
 
@@ -199,8 +202,8 @@ export default function ResetPassword({
                                             className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground"
                                             aria-label={
                                                 showPassword
-                                                    ? 'Hide password'
-                                                    : 'Show password'
+                                                    ? t('hidePassword')
+                                                    : t('showPassword')
                                             }
                                         >
                                             {showPassword ? (
@@ -212,7 +215,7 @@ export default function ResetPassword({
                                     </div>
 
                                     <FieldAlert
-                                        title="Check your password"
+                                        title={t('reset.checkPassword')}
                                         message={errors.password}
                                     />
                                 </div>
@@ -228,10 +231,10 @@ export default function ResetPassword({
                                 >
                                     <div className="flex items-center justify-between gap-3">
                                         <p className="text-xs font-semibold text-foreground">
-                                            Password rules
+                                            {t('reset.rules')}
                                         </p>
                                         <p className="text-[11px] font-medium tabular-nums text-muted-foreground">
-                                            {done} of {rules.length}
+                                            {t('reset.rulesDone', { done, total: rules.length })}
                                         </p>
                                     </div>
                                     <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
@@ -265,7 +268,7 @@ export default function ResetPassword({
                                 <div className="flex flex-col gap-2">
                                     <InputLabel
                                         htmlFor="password_confirmation"
-                                        value="Confirm password"
+                                        value={t('reset.confirmPassword')}
                                         className="text-foreground"
                                     />
 
@@ -298,8 +301,8 @@ export default function ResetPassword({
                                             className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground"
                                             aria-label={
                                                 showPasswordConfirmation
-                                                    ? 'Hide password confirmation'
-                                                    : 'Show password confirmation'
+                                                    ? t('hidePasswordConfirmation')
+                                                    : t('showPasswordConfirmation')
                                             }
                                         >
                                             {showPasswordConfirmation ? (
@@ -311,11 +314,11 @@ export default function ResetPassword({
                                     </div>
 
                                     <FieldAlert
-                                        title="Check the confirmation"
+                                        title={t('reset.checkConfirmation')}
                                         message={errors.password_confirmation}
                                     />
                                     <FieldAlert
-                                        title="Check your email"
+                                        title={t('reset.checkEmail')}
                                         message={errors.email}
                                     />
                                 </div>
@@ -326,7 +329,7 @@ export default function ResetPassword({
                                     className="w-full"
                                     disabled={processing}
                                 >
-                                    Save new password
+                                    {t('reset.save')}
                                 </Button>
                             </form>
 
@@ -335,7 +338,7 @@ export default function ResetPassword({
                                     href={route('login')}
                                     className="font-medium text-foreground underline-offset-4 transition hover:underline"
                                 >
-                                    Back to sign in
+                                    {t('backToSignIn')}
                                 </Link>
                             </div>
                         </div>
@@ -348,11 +351,10 @@ export default function ResetPassword({
                                 Gateway Door Systems
                             </p>
                             <h2 className="mt-6 text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
-                                Set a new password.
+                                {t('reset.sideTitle')}
                             </h2>
                             <p className="mx-auto mt-6 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
-                                Use the link from your email within 10 minutes.
-                                After that, request a new one.
+                                {t('reset.sideBody')}
                             </p>
                         </div>
                     </div>

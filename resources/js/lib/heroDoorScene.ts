@@ -168,6 +168,16 @@ export class HeroDoorScene {
         this.pointerY = MathUtils.clamp(y, -1, 1);
     }
 
+    setWelcome(label: string) {
+        const texture = this.welcome.map;
+
+        if (!texture) {
+            return;
+        }
+
+        paintWelcome(texture, label);
+    }
+
     resize() {
         const parent = this.options.canvas.parentElement;
         this.width = parent?.clientWidth || window.innerWidth;
@@ -357,12 +367,19 @@ function welcomeTexture(label: string) {
     const canvas = document.createElement('canvas');
     canvas.width = 1536;
     canvas.height = 384;
-    const context = canvas.getContext('2d');
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
+    paintWelcome(texture, label);
+
+    return texture;
+}
+
+function paintWelcome(texture: CanvasTexture, label: string) {
+    const canvas = texture.image as HTMLCanvasElement;
+    const context = canvas.getContext('2d');
 
     if (!context) {
-        return texture;
+        return;
     }
 
     const family = 'Figtree, ui-sans-serif, system-ui, sans-serif';
@@ -381,8 +398,7 @@ function welcomeTexture(label: string) {
     context.fillStyle = '#10B981';
     const rule = Math.min(460, Math.max(160, measured * 0.28));
     context.fillRect((canvas.width - rule) / 2, 250, rule, 6);
-
-    return texture;
+    texture.needsUpdate = true;
 }
 
 function createMatrixRain(mobile: boolean): MatrixRain {

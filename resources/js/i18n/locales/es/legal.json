@@ -1,0 +1,52 @@
+{
+  "privacyPolicy": "Política de privacidad",
+  "termsAndConditions": "Términos y condiciones",
+  "privacy": {
+    "title": "Política de privacidad",
+    "metaDescription": "Política de privacidad de {{company}}, incluidos los números móviles usados para los códigos de inicio de sesión de autenticación de dos factores.",
+    "smsHeading": "Datos de consentimiento de SMS",
+    "smsStatement": "No vendemos ni compartimos sus datos de consentimiento de SMS ni su información personal con terceros con fines de marketing.",
+    "sections": [
+      {
+        "heading": "A quién cubre esta política",
+        "body": "{{company}} opera este sitio web y el espacio de cuentas en gateway-ds.com. Esta política explica qué datos personales y de cuenta recopilamos, incluidos los números de teléfono móvil usados para la autenticación de dos factores, y cómo se recopilan, usan y protegen esos datos."
+      },
+      {
+        "heading": "Datos personales y de cuenta que recopilamos",
+        "body": "Recopilamos el nombre, el correo electrónico y los datos del trabajo de una cuenta, la contraseña que usted elige y el número de teléfono móvil que ingresa cuando acepta recibir códigos de inicio de sesión por mensaje de texto. También recopilamos datos de autenticación, como la hora de un inicio de sesión, el método usado y si se solicitó o confirmó un código de verificación de un solo uso. Los registros que usted crea en el espacio de trabajo, como detalles de proyecto y de contacto, se guardan con la cuenta que los creó."
+      },
+      {
+        "heading": "Cómo se recopilan esos datos",
+        "body": "Los datos de la cuenta se recopilan cuando un administrador crea una cuenta y cuando usted actualiza su perfil. Un número de teléfono móvil se recopila solo cuando usted lo ingresa y marca la casilla para aceptar recibir códigos de inicio de sesión de autenticación de dos factores de un solo uso de {{company}}. Los datos de autenticación se recopilan cuando usted inicia sesión o solicita un código de verificación."
+      },
+      {
+        "heading": "Cómo se usan esos datos",
+        "body": "Usamos estos datos para operar su cuenta, confirmar que es usted y enviar códigos de verificación de inicio de sesión de autenticación de dos factores de un solo uso por correo electrónico o, cuando usted lo haya aceptado, por mensaje de texto. La frecuencia de esos mensajes depende de su actividad de inicio de sesión. No usamos los datos de consentimiento de SMS para marketing."
+      },
+      {
+        "heading": "Cómo se protegen esos datos",
+        "body": "El acceso a los datos de la cuenta se limita a las personas que los necesitan para operar el espacio de trabajo. Las contraseñas se guardan como un hash. Los números de teléfono móvil usados para los códigos de inicio de sesión se guardan de forma protegida y se usan para entregar esos códigos. Los códigos de inicio de sesión vencen en poco tiempo y un código solo se puede usar para ese intento de inicio de sesión."
+      }
+    ]
+  },
+  "terms": {
+    "title": "Términos y condiciones",
+    "metaDescription": "Términos y condiciones de {{company}}, incluidos los términos de SMS para códigos de inicio de sesión de autenticación de dos factores de un solo uso.",
+    "intro": "Estos términos cubren el uso del sitio web y del espacio de cuentas de {{company}}. El consentimiento de SMS es opcional. Aplica solo a los códigos de inicio de sesión de autenticación de dos factores de un solo uso y es independiente de estos términos y de cualquier mensaje de marketing.",
+    "smsHeading": "Términos de SMS",
+    "smsTerms": [
+      "Este programa de SMS se usa para códigos de verificación de inicio de sesión de autenticación de dos factores (2FA) de un solo uso.",
+      "La frecuencia de los mensajes depende de la actividad de inicio de sesión o 2FA del usuario.",
+      "Pueden aplicarse tarifas de mensajes y datos.",
+      "Responda STOP para cancelar en cualquier momento y HELP para obtener ayuda o información de contacto de soporte."
+    ]
+  },
+  "smsOptIn": {
+    "title": "Inscripción de SMS 2FA",
+    "metaDescription": "Pantalla de inscripción de autenticación de dos factores por SMS de {{company}}, incluido el campo de número móvil, la casilla de consentimiento y el aviso STOP/HELP.",
+    "body": "Esta página pública muestra la pantalla de seguridad de la cuenta de Gateway Door Systems LLC donde un usuario con sesión iniciada se inscribe en la autenticación de dos factores por SMS. La pantalla incluye el campo de número móvil, la casilla de consentimiento de SMS sin marcar y el aviso de STOP, HELP y tarifas de mensajes y datos.",
+    "openImage": "Abrir la captura de inscripción a tamaño completo",
+    "imageAlt": "Pantalla de inscripción de dos factores por SMS de Gateway Door Systems LLC con número móvil, casilla de consentimiento y aviso STOP HELP",
+    "caption": "Abra la imagen para ver la captura de inscripción a tamaño completo."
+  }
+}

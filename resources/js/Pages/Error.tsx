@@ -1,44 +1,18 @@
 import { Button } from '@/Components/ui/button';
 import { PageProps } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/react';
+import { useTranslation } from 'react-i18next';
 
-const pages: Record<number, { title: string; body: string }> = {
-    401: {
-        title: 'Sign in to continue',
-        body: 'This page is available after you sign in.',
-    },
-    403: {
-        title: 'You do not have access',
-        body: 'Your account cannot open this page. Ask an administrator if you need it.',
-    },
-    404: {
-        title: 'Page not found',
-        body: 'That address is not on this site. Check the link, or go back to the home page.',
-    },
-    419: {
-        title: 'Your session expired',
-        body: 'Sign in again, then repeat what you were doing.',
-    },
-    429: {
-        title: 'Too many requests',
-        body: 'Wait a minute, then try again.',
-    },
-    500: {
-        title: 'Something went wrong',
-        body: 'This page could not be completed. The problem was recorded. Try again, or return home.',
-    },
-    503: {
-        title: 'Temporarily unavailable',
-        body: 'Gateway is briefly unavailable. Try again in a minute.',
-    },
-};
+const codes = [401, 403, 404, 419, 429, 500, 503] as const;
 
 export default function ErrorPage({ status }: { status: number }) {
+    const { t } = useTranslation('auth');
     const { auth, impersonation } = usePage<PageProps>().props;
     const code = Number(status) || 500;
-    const page = pages[code] ?? {
-        title: 'Something went wrong',
-        body: 'This page could not be opened. Go back and try again.',
+    const known = (codes as readonly number[]).includes(code);
+    const page = {
+        title: known ? t(`error.${code}Title`) : t('error.fallbackTitle'),
+        body: known ? t(`error.${code}Body`) : t('error.fallbackBody'),
     };
     const needsSignIn = code === 401 || code === 419;
     const signedIn = Boolean(auth?.user);
@@ -51,12 +25,12 @@ export default function ErrorPage({ status }: { status: number }) {
             ? route('profile.edit')
             : route('home');
     const continueLabel = can?.viewDashboard
-        ? 'Go to the dashboard'
+        ? t('error.dashboard')
         : can?.viewClientPortal
-          ? 'Go to my projects'
+          ? t('error.projects')
           : signedIn && can?.manageOwnAccount
-            ? 'Go to your profile'
-            : 'Back to the site';
+            ? t('error.profile')
+            : t('error.site');
 
     return (
         <div className="relative min-h-screen bg-[#f3f7f4] text-[#102018] dark:bg-[#0c1210] dark:text-[#e8f5ee]">
@@ -80,7 +54,7 @@ export default function ErrorPage({ status }: { status: number }) {
                     <div className="mt-8 flex flex-wrap gap-2">
                         {needsSignIn ? (
                             <Button asChild className="min-h-11 bg-[#3FCF8E] text-[#06281c] hover:bg-[#35b87d]">
-                                <Link href={route('login')}>Sign in</Link>
+                                <Link href={route('login')}>{t('signIn')}</Link>
                             </Button>
                         ) : (
                             <>
@@ -90,7 +64,7 @@ export default function ErrorPage({ status }: { status: number }) {
                                         className="min-h-11 bg-[#3FCF8E] text-[#06281c] hover:bg-[#35b87d]"
                                         onClick={() => router.delete(route('impersonation.destroy'))}
                                     >
-                                        Return to your account
+                                        {t('error.returnAccount')}
                                     </Button>
                                 ) : null}
                                 {continueHref !== route('home') ? (
@@ -101,7 +75,7 @@ export default function ErrorPage({ status }: { status: number }) {
                             </>
                         )}
                         <Button asChild variant="outline" className="min-h-11">
-                            <Link href={route('home')}>Back to the site</Link>
+                            <Link href={route('home')}>{t('error.site')}</Link>
                         </Button>
                         {signedIn && !needsSignIn ? (
                             <Button
@@ -110,11 +84,11 @@ export default function ErrorPage({ status }: { status: number }) {
                                 className="min-h-11"
                                 onClick={() => router.post(route('logout'))}
                             >
-                                Log out
+                                {t('error.logout')}
                             </Button>
                         ) : null}
                         <Button type="button" variant="outline" className="min-h-11" onClick={() => history.back()}>
-                            Go back
+                            {t('error.goBack')}
                         </Button>
                     </div>
                 </section>

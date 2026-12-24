@@ -5,6 +5,7 @@ import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { MailIcon, ShieldCheckIcon, SmartphoneIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 type Channel = {
     id: 'sms' | 'email';
@@ -27,6 +28,7 @@ export default function TwoFactor({
     status?: string;
     securityNotice?: string;
 }) {
+    const { t } = useTranslation('auth');
     const form = useForm({ code: '' });
     const sender = useForm({ channel });
     const [wait, setWait] = useState(resendIn);
@@ -66,7 +68,7 @@ export default function TwoFactor({
 
     return (
         <PublicLayout>
-            <Head title="Sign-in code" />
+            <Head title={t('twoFactor.title')} />
 
             <section className="relative overflow-hidden border-b border-border bg-background">
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_hsl(var(--primary)/0.14),_transparent_34rem)]" />
@@ -76,13 +78,13 @@ export default function TwoFactor({
                     <aside className="flex items-center justify-center border-border bg-card/80 px-4 py-12 backdrop-blur sm:px-6 lg:border-r lg:px-10">
                         <div className="w-full max-w-[360px]">
                             <div className="flex flex-col gap-2">
-                                <p className="text-sm font-medium text-muted-foreground">One more step</p>
-                                <h1 className="text-2xl font-semibold tracking-tight text-foreground">Enter your sign-in code</h1>
+                                <p className="text-sm font-medium text-muted-foreground">{t('twoFactor.eyebrow')}</p>
+                                <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t('twoFactor.heading')}</h1>
                                 <SystemUseNotice notice={securityNotice} />
                                 <p className="text-sm leading-6 text-muted-foreground">
                                     {selected
-                                        ? `We sent a 6-digit code to ${selected.masked}.`
-                                        : 'Choose where to send the 6-digit code.'}
+                                        ? t('twoFactor.sentTo', { masked: selected.masked })
+                                        : t('twoFactor.chooseChannel')}
                                 </p>
                             </div>
 
@@ -112,10 +114,10 @@ export default function TwoFactor({
                                         >
                                             <Icon className="size-4" />
                                             <span className="mt-2 block text-sm font-medium text-foreground">
-                                                {id === 'sms' ? 'Text message' : 'Email'}
+                                                {id === 'sms' ? t('twoFactor.sms') : t('twoFactor.email')}
                                             </span>
                                             <span className="mt-1 block text-xs">
-                                                {option ? option.masked : 'Not verified yet'}
+                                                {option ? option.masked : t('twoFactor.notVerified')}
                                             </span>
                                         </button>
                                     );
@@ -125,8 +127,8 @@ export default function TwoFactor({
                             {only && (
                                 <p className="mt-3 text-xs leading-5 text-muted-foreground">
                                     {channels.some((item) => item.id === 'sms')
-                                        ? 'Email is not verified yet, so the code is sent by text.'
-                                        : 'A verified mobile number is not saved yet, so the code is sent by email.'}
+                                        ? t('twoFactor.smsOnly')
+                                        : t('twoFactor.emailOnly')}
                                 </p>
                             )}
 
@@ -139,7 +141,7 @@ export default function TwoFactor({
                                 className="mt-6"
                             >
                                 <label htmlFor="code" className="text-sm font-medium text-foreground">
-                                    6-digit code
+                                    {t('twoFactor.codeLabel')}
                                 </label>
                                 <input
                                     id="code"
@@ -154,7 +156,7 @@ export default function TwoFactor({
                                 <InputError message={form.errors.code} className="mt-2" />
 
                                 <Button className="mt-4 h-10 w-full" disabled={form.processing || form.data.code.length !== 6}>
-                                    Continue
+                                    {t('continue')}
                                 </Button>
                             </form>
 
@@ -165,10 +167,10 @@ export default function TwoFactor({
                                     disabled={wait > 0 || sender.processing}
                                     className="font-medium text-foreground underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
                                 >
-                                    {wait > 0 ? `Resend in ${wait}s` : 'Resend code'}
+                                    {wait > 0 ? t('twoFactor.resendIn', { count: wait }) : t('twoFactor.resend')}
                                 </button>
                                 <Link href={route('login')} className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-                                    Back to sign in
+                                    {t('backToSignIn')}
                                 </Link>
                             </div>
                         </div>
@@ -179,9 +181,9 @@ export default function TwoFactor({
                             <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                                 <ShieldCheckIcon className="size-8" />
                             </div>
-                            <h2 className="mt-6 text-3xl font-semibold tracking-tight text-foreground">A code, then you're in</h2>
+                            <h2 className="mt-6 text-3xl font-semibold tracking-tight text-foreground">{t('twoFactor.sideTitle')}</h2>
                             <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                                The code expires in 10 minutes. {masked ? `It was sent to ${masked}.` : 'Choose text or email when both are verified.'}
+                                {t('twoFactor.expires')} {masked ? t('twoFactor.sentMasked', { masked }) : t('twoFactor.chooseWhenBoth')}
                             </p>
                         </div>
                     </div>

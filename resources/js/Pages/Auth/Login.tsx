@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { FormEventHandler } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 type LoginAlert = {
     type: 'attempt' | 'blocked' | 'deactivated' | 'cooldown';
@@ -30,6 +31,7 @@ type LoginAlert = {
 };
 
 function LoginCooldownCard({ seconds }: { seconds: number }) {
+    const { t } = useTranslation('auth');
     const total = Math.max(1, seconds);
     const [left, setLeft] = useState(total);
 
@@ -67,11 +69,11 @@ function LoginCooldownCard({ seconds }: { seconds: number }) {
                     <span className="text-lg font-semibold tabular-nums">{ready ? <TimerIcon className="size-5" /> : left}</span>
                 </div>
                 <div>
-                    <p className="text-sm font-semibold">{ready ? 'The door is open again' : 'Sign-in is taking a breather'}</p>
+                    <p className="text-sm font-semibold">{ready ? t('login.cooldownReadyTitle') : t('login.cooldownWaitTitle')}</p>
                     <p className="mt-1 text-xs leading-5 opacity-80">
                         {ready
-                            ? 'You can try your email and password again.'
-                            : `Too many tries in a row. Wait ${left} ${left === 1 ? 'second' : 'seconds'} so this account stays protected.`}
+                            ? t('login.cooldownReadyBody')
+                            : t('login.cooldownWaitBody', { count: left })}
                     </p>
                 </div>
             </div>
@@ -80,6 +82,8 @@ function LoginCooldownCard({ seconds }: { seconds: number }) {
 }
 
 function LoginAlertCard({ alert }: { alert: LoginAlert }) {
+    const { t } = useTranslation('auth');
+
     if (alert.type === 'attempt') {
         return (
             <div role="alert" className="rounded-lg border border-amber-300/60 bg-amber-50 p-4 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
@@ -88,9 +92,9 @@ function LoginAlertCard({ alert }: { alert: LoginAlert }) {
                         <ShieldAlertIcon className="size-5" />
                     </span>
                     <div>
-                        <p className="text-sm font-semibold">Incorrect email or password</p>
+                        <p className="text-sm font-semibold">{t('login.incorrect')}</p>
                         <p className="text-xs opacity-80">
-                            Attempt {alert.attempt} of {alert.max}
+                            {t('login.attempt', { attempt: alert.attempt, max: alert.max })}
                         </p>
                     </div>
                 </div>
@@ -103,7 +107,7 @@ function LoginAlertCard({ alert }: { alert: LoginAlert }) {
                     ))}
                 </div>
                 <p className="mt-3 text-xs">
-                    <strong>{alert.left}</strong> {alert.left === 1 ? 'attempt' : 'attempts'} left before the account is blocked and the administrator is emailed.
+                    {t('login.attemptsLeft', { count: alert.left })}
                 </p>
             </div>
         );
@@ -119,22 +123,22 @@ function LoginAlertCard({ alert }: { alert: LoginAlert }) {
                 </span>
                 <div>
                     <p className="text-sm font-semibold">
-                        {deactivated ? 'Account deactivated' : 'Account blocked'}
+                        {deactivated ? t('login.deactivated') : t('login.blocked')}
                     </p>
                     <p className="text-xs opacity-80">
                         {deactivated
-                            ? 'This account cannot sign in right now.'
-                            : `${alert.max} failed attempts`}
+                            ? t('login.cannotSignIn')
+                            : t('login.failedAttempts', { count: alert.max })}
                     </p>
                 </div>
             </div>
             {alert.type === 'blocked' && alert.emailed ? (
                 <p className="mt-3 flex items-start gap-2 text-xs">
                     <MailCheckIcon className="mt-0.5 size-4 shrink-0" />
-                    An email was sent to the administrator, who can allow you to try again.
+                    {t('login.adminEmailed')}
                 </p>
             ) : (
-                <p className="mt-3 text-xs">Please contact the administrator.</p>
+                <p className="mt-3 text-xs">{t('login.contactAdmin')}</p>
             )}
         </div>
     );
@@ -151,6 +155,7 @@ export default function Login({
     loginAlert?: LoginAlert | null;
     securityNotice?: string;
 }) {
+    const { t } = useTranslation('auth');
     const [showPassword, setShowPassword] = useState(false);
     const { data, setData, post, processing, errors, reset } = useForm({
         email: '',
@@ -200,7 +205,7 @@ export default function Login({
             const name = (error as Error).name;
             setPasskeyError(
                 name === 'NotAllowedError'
-                    ? 'Sign in was cancelled or no saved passkey was found on this device.'
+                    ? t('login.passkeyCancelled')
                     : (error as Error).message,
             );
             setPasskeyBusy(false);
@@ -217,7 +222,7 @@ export default function Login({
 
     return (
         <PublicLayout>
-            <Head title="Sign in" />
+            <Head title={t('login.title')} />
 
             <section className="relative overflow-hidden border-b border-border bg-background">
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_hsl(var(--primary)/0.14),_transparent_34rem)]" />
@@ -228,10 +233,10 @@ export default function Login({
                         <div className="w-full max-w-[360px]">
                             <div className="flex flex-col gap-2">
                                 <p className="text-sm font-medium text-muted-foreground">
-                                    Welcome back
+                                    {t('login.eyebrow')}
                                 </p>
                                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                                    Sign in to your account
+                                    {t('login.heading')}
                                 </h1>
                             </div>
 
@@ -258,7 +263,7 @@ export default function Login({
                                 <div className="flex flex-col gap-2">
                                     <InputLabel
                                         htmlFor="email"
-                                        value="Email"
+                                        value={t('email')}
                                         className="text-foreground"
                                     />
 
@@ -288,7 +293,7 @@ export default function Login({
                                     <div className="flex items-center justify-between gap-4">
                                         <InputLabel
                                             htmlFor="password"
-                                            value="Password"
+                                            value={t('password')}
                                             className="text-foreground"
                                         />
 
@@ -297,7 +302,7 @@ export default function Login({
                                                 href={route('password.request')}
                                                 className="rounded-md text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
                                             >
-                                                Forgot password?
+                                                {t('login.forgotPassword')}
                                             </Link>
                                         )}
                                     </div>
@@ -330,8 +335,8 @@ export default function Login({
                                             className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
                                             aria-label={
                                                 showPassword
-                                                    ? 'Hide password'
-                                                    : 'Show password'
+                                                    ? t('hidePassword')
+                                                    : t('showPassword')
                                             }
                                         >
                                             {showPassword ? (
@@ -364,7 +369,7 @@ export default function Login({
                                             )
                                         }
                                     />
-                                    Remember me
+                                    {t('login.rememberMe')}
                                 </label>
 
                                 <Button
@@ -373,7 +378,7 @@ export default function Login({
                                     className="w-full"
                                     disabled={processing}
                                 >
-                                    Sign in
+                                    {t('signIn')}
                                 </Button>
                             </form>
 
@@ -388,7 +393,7 @@ export default function Login({
                                         onClick={signInWithPasskey}
                                     >
                                         <ScanFaceIcon className="size-4" />
-                                        Sign in with Face ID / fingerprint
+                                        {t('login.passkey')}
                                     </Button>
                                     {passkeyError && (
                                         <p role="alert" className="text-sm text-destructive">
@@ -400,9 +405,7 @@ export default function Login({
 
                             <div className="mt-8 flex flex-col gap-4 text-sm text-muted-foreground">
                                 <p className="text-xs leading-5">
-                                    By continuing, you agree to use Gateway Door
-                                    Systems according to your
-                                    organization&apos;s access policies.
+                                    {t('login.agreement')}
                                 </p>
                             </div>
                         </div>
@@ -415,11 +418,10 @@ export default function Login({
                                 Gateway Door Systems
                             </p>
                             <h2 className="mt-6 text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
-                                Secure access for every facility opening.
+                                {t('login.sideTitle')}
                             </h2>
                             <p className="mx-auto mt-6 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
-                                Manage your account, project details, and door
-                                service requests from one focused workspace.
+                                {t('login.sideBody')}
                             </p>
                         </div>
                     </div>

@@ -6,6 +6,7 @@ import { Button } from '@/Components/ui/button';
 import { Link, useForm } from '@inertiajs/react';
 import { CheckCircle2Icon, CircleIcon, Eye, EyeOff, LinkIcon, ShieldCheckIcon, TimerIcon, TimerOffIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 type Props = {
     state: 'ready' | 'expired' | 'invalid';
@@ -21,6 +22,7 @@ const format = (seconds: number) =>
     `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
 function Countdown({ expiresAt, serverNow, onDone }: { expiresAt: string; serverNow: string; onDone: () => void }) {
+    const { t } = useTranslation('auth');
     // Use the server clock so a wrong device clock can't extend the window.
     const [left, setLeft] = useState(() =>
         Math.max(0, Math.ceil((Date.parse(expiresAt) - Date.parse(serverNow)) / 1000)),
@@ -50,8 +52,8 @@ function Countdown({ expiresAt, serverNow, onDone }: { expiresAt: string; server
         >
             <TimerIcon className="size-5 shrink-0" />
             <div className="flex-1 text-sm">
-                <p className="font-semibold">Time left to finish</p>
-                <p className="text-xs opacity-90">The link stops working when the clock reaches zero.</p>
+                <p className="font-semibold">{t('complete.timeLeft')}</p>
+                <p className="text-xs opacity-90">{t('complete.timeLeftBody')}</p>
             </div>
             <span className="font-mono text-2xl font-semibold tabular-nums">{format(left)}</span>
         </div>
@@ -59,30 +61,31 @@ function Countdown({ expiresAt, serverNow, onDone }: { expiresAt: string; server
 }
 
 const STRENGTH = [
-    { label: 'Too weak', bar: 'bg-red-500' },
-    { label: 'Weak', bar: 'bg-orange-500' },
-    { label: 'Fair', bar: 'bg-amber-500' },
-    { label: 'Good', bar: 'bg-lime-500' },
-    { label: 'Strong', bar: 'bg-emerald-500' },
-];
+    { key: 'complete.tooWeak', bar: 'bg-red-500' },
+    { key: 'complete.weak', bar: 'bg-orange-500' },
+    { key: 'complete.fair', bar: 'bg-amber-500' },
+    { key: 'complete.good', bar: 'bg-lime-500' },
+    { key: 'complete.strong', bar: 'bg-emerald-500' },
+] as const;
 
-function passwordChecks(password: string, email = '') {
+function passwordChecks(password: string, email = '', t: (key: string) => string) {
     const local = email.split('@')[0]?.toLowerCase() ?? '';
 
     return [
-        { label: 'At least 12 characters', ok: password.length >= 12 },
-        { label: 'An uppercase and a lowercase letter', ok: /[a-z]/.test(password) && /[A-Z]/.test(password) },
-        { label: 'At least one number', ok: /\d/.test(password) },
-        { label: 'At least one symbol (!@#$…)', ok: /[^A-Za-z0-9]/.test(password) },
+        { label: t('complete.checkLength'), ok: password.length >= 12 },
+        { label: t('complete.checkCase'), ok: /[a-z]/.test(password) && /[A-Z]/.test(password) },
+        { label: t('complete.checkNumber'), ok: /\d/.test(password) },
+        { label: t('complete.checkSymbol'), ok: /[^A-Za-z0-9]/.test(password) },
         {
-            label: 'Does not contain your email name',
+            label: t('complete.checkEmailName'),
             ok: password.length > 0 && !(local.length >= 4 && password.toLowerCase().includes(local)),
         },
     ];
 }
 
 function PasswordStrength({ password, email }: { password: string; email?: string }) {
-    const checks = passwordChecks(password, email);
+    const { t } = useTranslation('auth');
+    const checks = passwordChecks(password, email, t);
     const passed = checks.filter((check) => check.ok).length;
     const filled = password === '' ? 0 : Math.max(1, passed);
     const strength = STRENGTH[Math.max(0, filled - 1)];
@@ -99,7 +102,7 @@ function PasswordStrength({ password, email }: { password: string; email?: strin
                     ))}
                 </div>
                 <span className="w-16 text-right text-xs font-medium text-muted-foreground">
-                    {password === '' ? '' : strength.label}
+                    {password === '' ? '' : t(strength.key)}
                 </span>
             </div>
             <ul className="grid gap-1.5 text-xs">
@@ -118,21 +121,22 @@ function PasswordStrength({ password, email }: { password: string; email?: strin
 }
 
 export default function CompleteRegistration(props: Props) {
+    const { t } = useTranslation('auth');
     const [expired, setExpired] = useState(props.state === 'expired');
     const [show, setShow] = useState(false);
     const form = useForm({ password: '', password_confirmation: '' });
     const matches = form.data.password !== '' && form.data.password === form.data.password_confirmation;
-    const canSubmit = matches && passwordChecks(form.data.password, props.email).every((check) => check.ok);
+    const canSubmit = matches && passwordChecks(form.data.password, props.email, t).every((check) => check.ok);
 
     if (props.state === 'invalid') {
         return (
-            <RegistrationShell title="Sign up" eyebrow="Sign-up link" heading="Link not valid">
+            <RegistrationShell title={t('complete.title')} eyebrow={t('complete.linkEyebrow')} heading={t('complete.invalidHeading')}>
                 <div className="flex gap-3 rounded-lg border border-red-300/60 bg-red-50 p-4 text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-100">
                     <LinkIcon className="mt-0.5 size-5 shrink-0" />
-                    <p className="text-sm">This link is not valid or was already used.</p>
+                    <p className="text-sm">{t('complete.invalidBody')}</p>
                 </div>
                 <Link href={route('login')} className="mt-6 inline-block text-sm font-medium underline-offset-4 hover:underline">
-                    Back to sign in
+                    {t('backToSignIn')}
                 </Link>
             </RegistrationShell>
         );
@@ -140,25 +144,25 @@ export default function CompleteRegistration(props: Props) {
 
     if (expired) {
         return (
-            <RegistrationShell title="Sign up" eyebrow="Sign-up link" heading="Link expired">
+            <RegistrationShell title={t('complete.title')} eyebrow={t('complete.linkEyebrow')} heading={t('complete.expiredHeading')}>
                 <div className="flex gap-3 rounded-lg border border-red-300/60 bg-red-50 p-4 text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-100">
                     <TimerOffIcon className="mt-0.5 size-5 shrink-0" />
                     <div className="text-sm">
-                        <p className="font-semibold">The 8 minutes are over.</p>
+                        <p className="font-semibold">{t('complete.expiredTitle')}</p>
                         <p className="mt-1 opacity-90">
-                            This link can no longer be used. Contact the administrator if you still need access.
+                            {t('complete.expiredBody')}
                         </p>
                     </div>
                 </div>
                 <Link href={route('login')} className="mt-6 inline-block text-sm font-medium underline-offset-4 hover:underline">
-                    Back to sign in
+                    {t('backToSignIn')}
                 </Link>
             </RegistrationShell>
         );
     }
 
     return (
-        <RegistrationShell title="Create account" eyebrow="Request approved" heading="Create your account">
+        <RegistrationShell title={t('complete.createTitle')} eyebrow={t('complete.approvedEyebrow')} heading={t('complete.createHeading')}>
             <div className="flex flex-col gap-5">
                 <Countdown
                     expiresAt={props.expiresAt!}
@@ -167,11 +171,11 @@ export default function CompleteRegistration(props: Props) {
                 />
 
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg border border-border bg-background p-3 text-sm">
-                    <dt className="text-muted-foreground">Name</dt>
+                    <dt className="text-muted-foreground">{t('name')}</dt>
                     <dd className="font-medium">{props.name}</dd>
-                    <dt className="text-muted-foreground">Email</dt>
+                    <dt className="text-muted-foreground">{t('email')}</dt>
                     <dd className="break-all font-medium">{props.email}</dd>
-                    <dt className="text-muted-foreground">Access level</dt>
+                    <dt className="text-muted-foreground">{t('complete.accessLevel')}</dt>
                     <dd className="font-medium">{props.level}</dd>
                 </dl>
 
@@ -184,7 +188,7 @@ export default function CompleteRegistration(props: Props) {
                     className="flex flex-col gap-5"
                 >
                     <div className="flex flex-col gap-2">
-                        <InputLabel htmlFor="password" value="Password" className="text-foreground" />
+                        <InputLabel htmlFor="password" value={t('password')} className="text-foreground" />
                         <div className="relative">
                             <TextInput
                                 id="password"
@@ -199,17 +203,17 @@ export default function CompleteRegistration(props: Props) {
                                 type="button"
                                 onClick={() => setShow((value) => !value)}
                                 className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
-                                aria-label={show ? 'Hide password' : 'Show password'}
+                                aria-label={show ? t('hidePassword') : t('showPassword')}
                             >
                                 {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                             </button>
                         </div>
                         <PasswordStrength password={form.data.password} email={props.email} />
-                        <FieldAlert title="Check your password" message={form.errors.password} />
+                        <FieldAlert title={t('complete.checkPassword')} message={form.errors.password} />
                     </div>
 
                     <div className="flex flex-col gap-2">
-                        <InputLabel htmlFor="password_confirmation" value="Confirm password" className="text-foreground" />
+                        <InputLabel htmlFor="password_confirmation" value={t('complete.confirmPassword')} className="text-foreground" />
                         <TextInput
                             id="password_confirmation"
                             type={show ? 'text' : 'password'}
@@ -223,14 +227,14 @@ export default function CompleteRegistration(props: Props) {
                                 className={`flex items-center gap-1.5 text-xs ${matches ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}
                             >
                                 {matches ? <CheckCircle2Icon className="size-3.5" /> : <CircleIcon className="size-3.5" />}
-                                {matches ? 'Passwords match' : 'Passwords do not match yet'}
+                                {matches ? t('complete.passwordsMatch') : t('complete.passwordsMismatch')}
                             </p>
                         )}
                     </div>
 
                     <Button type="submit" size="lg" className="w-full gap-2" disabled={form.processing || !canSubmit}>
                         <ShieldCheckIcon className="size-4" />
-                        Create account
+                        {t('complete.createAccount')}
                     </Button>
                 </form>
             </div>

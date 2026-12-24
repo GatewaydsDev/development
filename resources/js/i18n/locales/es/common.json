@@ -19,13 +19,13 @@
     },
     "serviceItems": {
       "scifRoomsConstruction": "Construcción de salas SCIF",
-      "radioFrequencyDoors": "Radio Frequency doors",
-      "soundTransmission": "Sound Transmission",
-      "bullet": "Bullet",
-      "blast": "Blast",
-      "oversizedAssemblies": "Oversized Assemblies",
-      "hurricaneAndTornado": "Hurricane and tornado",
-      "forcedEntryDoors": "Forced Entry doors",
+      "radioFrequencyDoors": "Puertas de radiofrecuencia",
+      "soundTransmission": "Transmisión de sonido",
+      "bullet": "Antibalas",
+      "blast": "Antiexplosión",
+      "oversizedAssemblies": "Conjuntos sobredimensionados",
+      "hurricaneAndTornado": "Huracán y tornado",
+      "forcedEntryDoors": "Puertas contra entrada forzada",
       "hollowMetal": "Hollow metal",
       "aluminumStorefront": "Storefront de aluminio",
       "securityGrilles": "Rejas de seguridad",
@@ -161,7 +161,7 @@
       },
       "secureOpenings": {
         "title": "¿Qué aperturas de puertas seguras trabajan?",
-        "answer": "Gateway Door Systems trabaja construcción de salas SCIF y aperturas especiales incluyendo RF, sonido, bullet, blast, sobredimensionadas, huracanes y forced entry, además de puertas comerciales y equipo de instalaciones.",
+        "answer": "Gateway Door Systems trabaja construcción de salas SCIF y aperturas especiales incluyendo RF, sonido, antibalas, antiexplosión, sobredimensionadas, huracanes y entrada forzada, además de puertas comerciales y equipo de instalaciones.",
         "keywords": "aperturas seguras rf transmision sonido bullet blast sobredimensionadas huracan tornado forced entry scif comercial muelle"
       },
       "process": {
