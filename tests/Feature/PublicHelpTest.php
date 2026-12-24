@@ -80,6 +80,44 @@ test('public help falls back to a topic answer when the model is unavailable', f
         ->assertJsonPath('reply', 'Use the [contact form](/#quote) and describe the opening, facility, service type, and timeline. The more details you provide, the easier it is for us to review the project.');
 });
 
+test('public help rewrites hash-only home section links so they can be opened', function () {
+    config([
+        'services.ai.base_url' => 'https://ai.test/v1',
+        'services.ai.key' => 'test-key',
+        'services.ai.chat_model' => 'gemma-test',
+    ]);
+    Http::fake([
+        'https://ai.test/v1/chat/completions' => Http::response([
+            'choices' => [[
+                'message' => ['content' => 'See [Doors and Windows](#doors) for specialty windows.'],
+            ]],
+        ]),
+    ]);
+
+    $this->postJson(route('public-help.chat'), publicHelpPayload('Do you install windows?'))
+        ->assertOk()
+        ->assertJsonPath('reply', 'See [Doors and Windows](/#doors) for specialty windows.');
+});
+
+test('public help turns bare service labels into markdown links', function () {
+    config([
+        'services.ai.base_url' => 'https://ai.test/v1',
+        'services.ai.key' => 'test-key',
+        'services.ai.chat_model' => 'gemma-test',
+    ]);
+    Http::fake([
+        'https://ai.test/v1/chat/completions' => Http::response([
+            'choices' => [[
+                'message' => ['content' => 'Open [Services] or **[Commercial Doors](/services/commercial-doors)**.'],
+            ]],
+        ]),
+    ]);
+
+    $this->postJson(route('public-help.chat'), publicHelpPayload('How can I check your services?'))
+        ->assertOk()
+        ->assertJsonPath('reply', 'Open [Services](/#services) or **[Commercial Doors](/services/commercial-doors)**.');
+});
+
 test('public help turns website paths in an answer into markdown links', function () {
     config([
         'services.ai.base_url' => 'https://ai.test/v1',

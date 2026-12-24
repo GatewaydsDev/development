@@ -153,6 +153,10 @@ Route::get('/services/{service}', function (string $service) {
     ]);
 })->name('services.show');
 
+Route::get('/contact', [ContactSubmissionController::class, 'create'])
+    ->name('contact');
+Route::get('/register-request', [ContactSubmissionController::class, 'registerRequest'])
+    ->name('register-request');
 Route::post('/contact', [ContactSubmissionController::class, 'store'])
     ->middleware('throttle:5,1')
     ->name('contact.store');

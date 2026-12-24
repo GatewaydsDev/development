@@ -25,6 +25,16 @@ class SeoController extends Controller
                 'priority' => '0.8',
             ],
             [
+                'loc' => url('/contact'),
+                'changefreq' => 'monthly',
+                'priority' => '0.8',
+            ],
+            [
+                'loc' => url('/register-request'),
+                'changefreq' => 'monthly',
+                'priority' => '0.6',
+            ],
+            [
                 'loc' => url('/privacy-policy'),
                 'changefreq' => 'yearly',
                 'priority' => '0.4',

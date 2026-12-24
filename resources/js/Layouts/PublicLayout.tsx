@@ -55,7 +55,7 @@ const navigation = [
     { labelKey: 'navigation.doors', href: '/#doors' },
     { labelKey: 'navigation.projects', href: '/#projects' },
     { labelKey: 'navigation.about', href: '/about' },
-    { labelKey: 'navigation.contact', href: '/#quote' },
+    { labelKey: 'navigation.contact', href: '/contact' },
 ];
 
 const quoteButtonClass =

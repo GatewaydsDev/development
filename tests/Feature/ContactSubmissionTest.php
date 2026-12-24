@@ -55,7 +55,6 @@ test('contact form submissions are saved before notifications are sent', functio
             'message' => 'We need a secure specialty door installation.',
             'source_url' => url('/#quote'),
             'website' => '',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
@@ -108,7 +107,6 @@ test('contact notifications fall back to the active company email', function () 
             'message' => 'Please contact me about a door project.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
@@ -137,7 +135,6 @@ test('contact emails fall back to the microsoft mailbox when no company email is
             'message' => 'Please contact me about a door project.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
@@ -169,7 +166,6 @@ test('contact emails go to the sales mailbox even when a company email is saved'
             'message' => 'Please contact me about a secure door project.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
@@ -228,7 +224,6 @@ test('a quote is sent with the saved sales microsoft account', function () {
             'message' => 'Please send a quote for a secure door.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
@@ -283,7 +278,6 @@ test('contact form notifications go only to the sales mailbox user', function ()
             'message' => 'We need forced entry door help.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
@@ -319,7 +313,6 @@ test('validated contact form submissions send sms notifications', function () {
             'message' => 'Please send information about blast doors.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
@@ -441,7 +434,6 @@ test('a quote request drops injected line breaks and outside links', function ()
             'message' => "Need a door.\n<script>alert(1)</script>",
             'source_url' => 'https://evil.example/phish',
             'website' => '',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
@@ -468,7 +460,6 @@ test('a quote request ignores a filled honeypot and a rushed submission', functi
             'email' => 'bot@example.com',
             'message' => 'Buy doors now.',
             'website' => 'https://spam.example',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
@@ -483,7 +474,6 @@ test('a quote request ignores a filled honeypot and a rushed submission', functi
             'email' => 'rushed@example.com',
             'message' => 'Need a door.',
             'website' => '',
-            'human_check' => '1',
             'contact_guard' => Crypt::encryptString((string) now()->getTimestamp()),
         ])
         ->assertSessionHasErrors('contact_guard');

@@ -209,6 +209,17 @@ export type PageProps<
         sessionLockMinutes?: number;
     };
     contactGuard?: string | null;
+    robotChallenge?: {
+        prompt?: string;
+        question?: string;
+        token: string;
+        tiles?: Array<{
+            id: string;
+            icon: string;
+            label: string;
+        }>;
+    } | null;
+    turnstileSiteKey?: string | null;
     securityQuiz?: {
         required: boolean;
         offerRefresher?: boolean;

@@ -94,7 +94,11 @@ function inline(text: string, key: string): ReactNode[] {
         index += 1;
 
         if (token.startsWith('**')) {
-            nodes.push(<strong key={tokenKey}>{token.slice(2, -2)}</strong>);
+            nodes.push(
+                <strong key={tokenKey}>
+                    {inline(token.slice(2, -2), `${tokenKey}-b`)}
+                </strong>,
+            );
         } else if (token.startsWith('`')) {
             nodes.push(
                 <code key={tokenKey} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">

@@ -9,6 +9,8 @@ it('serves a sitemap with public pages and services', function () {
         ->assertSee(url('/'), false)
         ->assertSee(url('/about'), false)
         ->assertSee(url('/certifications'), false)
+        ->assertSee(url('/contact'), false)
+        ->assertSee(url('/register-request'), false)
         ->assertSee(url('/privacy-policy'), false)
         ->assertSee(url('/terms-and-conditions'), false)
         ->assertSee(url('/services/scif-rooms-construction'), false)

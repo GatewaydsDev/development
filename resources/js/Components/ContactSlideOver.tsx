@@ -1,8 +1,11 @@
 import AddressAutocomplete from '@/Components/AddressAutocomplete';
+import FieldAlert from '@/Components/FieldAlert';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import PhoneInput from '@/Components/PhoneInput';
+import RobotClickChallenge from '@/Components/RobotClickChallenge';
 import TextInput from '@/Components/TextInput';
+import TurnstileWidget from '@/Components/TurnstileWidget';
 import { Button } from '@/Components/ui/button';
 import { openContactFormEventName } from '@/lib/contact';
 import { cn } from '@/lib/utils';
@@ -34,7 +37,9 @@ type ContactFormData = {
     message: string;
     source_url: string;
     website: string;
-    human_check: boolean;
+    challenge_token: string;
+    challenge_answer: string;
+    'cf-turnstile-response': string;
 };
 
 type ToastState = {
@@ -65,11 +70,14 @@ export default function ContactSlideOver({
     showTrigger = true,
 }: ContactSlideOverProps) {
     const { t } = useTranslation('common');
-    const { contactGuard } = usePage<PageProps>().props;
+    const { t: tAuth } = useTranslation('auth');
+    const { contactGuard, robotChallenge, turnstileSiteKey } =
+        usePage<PageProps>().props;
     const [isOpen, setIsOpen] = useState(false);
     const [wasSubmitted, setWasSubmitted] = useState(false);
     const [processing, setProcessing] = useState(false);
     const [toast, setToast] = useState<ToastState | null>(null);
+    const [captchaReset, setCaptchaReset] = useState(0);
     const contactSchema = useMemo(
         () =>
             z.object({
@@ -105,11 +113,15 @@ export default function ContactSlideOver({
                     .max(5000, t('contact.validation.messageMax')),
                 source_url: z.string(),
                 website: z.string().max(0),
-                human_check: z.boolean().refine((value) => value, {
-                    message: t('contact.validation.human'),
-                }),
+                challenge_token: z.string(),
+                challenge_answer: robotChallenge
+                    ? z.string().trim().min(1, tAuth('robotCheckDefault'))
+                    : z.string(),
+                'cf-turnstile-response': turnstileSiteKey
+                    ? z.string().trim().min(1, tAuth('robotCheck'))
+                    : z.string(),
             }),
-        [t],
+        [robotChallenge, t, tAuth, turnstileSiteKey],
     );
     const {
         control,
@@ -136,10 +148,22 @@ export default function ContactSlideOver({
             message: '',
             source_url: '',
             website: '',
-            human_check: false,
+            challenge_token: robotChallenge?.token ?? '',
+            challenge_answer: '',
+            'cf-turnstile-response': '',
         },
         mode: 'onChange',
     });
+    const challengeAnswer = watch('challenge_answer');
+    const captchaError =
+        errors.challenge_answer?.message ||
+        errors['cf-turnstile-response']?.message;
+
+    useEffect(() => {
+        setValue('challenge_token', robotChallenge?.token ?? '');
+        setValue('challenge_answer', '');
+        setCaptchaReset((current) => current + 1);
+    }, [robotChallenge?.token, setValue]);
 
     const openForm = useCallback((event?: Event) => {
         const projectType =
@@ -161,13 +185,15 @@ export default function ContactSlideOver({
             message: '',
             source_url: window.location.href,
             website: '',
-            human_check: false,
+            challenge_token: robotChallenge?.token ?? '',
+            challenge_answer: '',
+            'cf-turnstile-response': '',
         });
         setIsOpen(true);
         document.documentElement.setAttribute('data-contact-open', 'true');
 
         window.setTimeout(() => setFocus('name'), 150);
-    }, [clearErrors, reset, setFocus]);
+    }, [clearErrors, reset, robotChallenge?.token, setFocus]);
 
     useEffect(() => {
         window.addEventListener(openContactFormEventName, openForm);
@@ -196,6 +222,7 @@ export default function ContactSlideOver({
         router.post(route('contact.store'), {
             ...values,
             contact_guard: contactGuard ?? '',
+            challenge_token: robotChallenge?.token ?? values.challenge_token,
         }, {
             preserveScroll: true,
             onBefore: () => {
@@ -219,6 +246,15 @@ export default function ContactSlideOver({
                         });
                     }
                 });
+
+                if (serverErrors.captcha) {
+                    setError('challenge_answer', {
+                        type: 'server',
+                        message: String(serverErrors.captcha),
+                    });
+                }
+
+                setCaptchaReset((current) => current + 1);
             },
             onSuccess: () => {
                 reset();
@@ -545,18 +581,38 @@ export default function ContactSlideOver({
                                 />
                             </div>
 
-                            <label className="flex items-start gap-3 rounded-lg border border-border bg-muted/50 px-3 py-3 text-sm text-foreground">
-                                <input
-                                    type="checkbox"
-                                    className="mt-0.5 size-4 rounded border-border text-emerald-600 focus:ring-ring"
-                                    {...register('human_check')}
+                            {turnstileSiteKey ? (
+                                <div className="flex flex-col gap-2">
+                                    <TurnstileWidget
+                                        siteKey={turnstileSiteKey}
+                                        resetKey={captchaReset}
+                                        onToken={(token) =>
+                                            setValue(
+                                                'cf-turnstile-response',
+                                                token,
+                                                { shouldValidate: true },
+                                            )
+                                        }
+                                    />
+                                    <FieldAlert
+                                        title={tAuth('robotCheck')}
+                                        message={captchaError}
+                                    />
+                                </div>
+                            ) : null}
+
+                            {robotChallenge ? (
+                                <RobotClickChallenge
+                                    challenge={robotChallenge}
+                                    value={challengeAnswer}
+                                    error={captchaError}
+                                    onChange={(answer) =>
+                                        setValue('challenge_answer', answer, {
+                                            shouldValidate: true,
+                                        })
+                                    }
                                 />
-                                <span>{t('contact.human')}</span>
-                            </label>
-                            <InputError
-                                message={errors.human_check?.message}
-                                className="text-destructive"
-                            />
+                            ) : null}
 
                             <input
                                 type="text"
@@ -574,7 +630,7 @@ export default function ContactSlideOver({
                             <Button
                                 type="submit"
                                 size="lg"
-                                disabled={processing || !watch('human_check')}
+                                disabled={processing}
                                 className="w-full"
                             >
                                 {processing ? (

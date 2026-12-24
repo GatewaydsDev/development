@@ -407,6 +407,12 @@ export default function Login({
                                 <p className="text-xs leading-5">
                                     {t('login.agreement')}
                                 </p>
+                                <p className="text-sm">
+                                    {t('login.needAccess')}{' '}
+                                    <Link href="/register-request" className="font-medium text-foreground underline-offset-4 hover:underline">
+                                        {t('login.requestAccess')}
+                                    </Link>
+                                </p>
                             </div>
                         </div>
                     </aside>

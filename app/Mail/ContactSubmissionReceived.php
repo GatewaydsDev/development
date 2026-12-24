@@ -26,9 +26,19 @@ class ContactSubmissionReceived extends Mailable
             'source' => str((string) $this->submission->source_url)->limit(80, '')->toString(),
         ], fn (string $value): bool => $value !== '');
 
+        $inquiry = trim((string) $this->submission->project_type);
+        $inquiryTypes = [
+            'General Inquiry',
+            'Registration / Portal Access',
+            'Request a Quote',
+            'Project Review',
+        ];
+
         return new Envelope(
             replyTo: [$this->submission->email],
-            subject: 'New secure door contact request from '.$this->submission->name,
+            subject: in_array($inquiry, $inquiryTypes, true)
+                ? 'Gateway Door Systems: '.$inquiry.' from '.$this->submission->name
+                : 'New secure door contact request from '.$this->submission->name,
             tags: ['contact-request'],
             metadata: $metadata,
         );

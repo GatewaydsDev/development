@@ -120,6 +120,44 @@
     },
     "human": "I am a person sending this request, not an automated program."
   },
+  "contactPage": {
+    "title": "Contact Gateway Door Systems",
+    "metaDescription": "Send a general inquiry, request portal access, ask for a quote, or start a project review with Gateway Door Systems.",
+    "eyebrow": "Public contact",
+    "heading": "Contact us or request account access",
+    "description": "Use this form to reach Gateway Door Systems. For portal access, choose Registration / Portal Access. Accounts are created by an administrator after review.",
+    "portalHint": "Already have an account?",
+    "portalLink": "Customer portal login",
+    "submit": "Send message",
+    "submitting": "Sending message",
+    "successTitle": "Message sent",
+    "successDescription": "Thank you. Gateway Door Systems received your message and will follow up.",
+    "error": "There was a problem sending your message. Please try again in a moment.",
+    "fields": {
+      "name": "Full name",
+      "organization": "Company / organization",
+      "email": "Email address",
+      "phone": "Phone number",
+      "inquiryType": "Inquiry type",
+      "inquiryTypePlaceholder": "Select an inquiry type",
+      "message": "Message"
+    },
+    "inquiryTypes": {
+      "general": "General Inquiry",
+      "registration": "Registration / Portal Access",
+      "quote": "Request a Quote",
+      "review": "Project Review"
+    },
+    "validation": {
+      "name": "Enter your full name.",
+      "email": "Enter a valid email address.",
+      "inquiryType": "Select an inquiry type.",
+      "message": "Enter your message.",
+      "messageMax": "Message must be 5,000 characters or fewer.",
+      "human": "Confirm that a person is sending this request."
+    },
+    "human": "I am a person sending this request, not an automated program."
+  },
   "publicActions": {
     "toggle": "Open quick actions",
     "caption": "Actions",

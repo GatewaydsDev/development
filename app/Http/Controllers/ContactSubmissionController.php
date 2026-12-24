@@ -10,14 +10,27 @@ use App\Models\ContactSubmission;
 use App\Models\User;
 use App\Notifications\NewContactSubmissionNotification;
 use App\Services\MicrosoftGraphMailService;
+use App\Support\ContactRobotCheck;
 use App\Support\PhoneNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
 use Throwable;
 
 class ContactSubmissionController extends Controller
 {
+    public function create(): Response
+    {
+        return $this->page();
+    }
+
+    public function registerRequest(): Response
+    {
+        return $this->page('Registration / Portal Access');
+    }
+
     public function store(
         StoreContactSubmissionRequest $request,
         MicrosoftGraphMailService $mail,
@@ -29,8 +42,19 @@ class ContactSubmissionController extends Controller
             ]);
         }
 
-        $validated = $request->safe()->except(['website', 'contact_guard', 'human_check']);
+        $validated = $request->safe()->except([
+            'website',
+            'contact_guard',
+            'inquiry_type',
+            'challenge_token',
+            'challenge_answer',
+            'cf-turnstile-response',
+        ]);
         $validated['source_url'] = $validated['source_url'] !== '' ? $validated['source_url'] : null;
+
+        if ($request->filled('inquiry_type')) {
+            $validated['project_type'] = $request->string('inquiry_type')->toString();
+        }
 
         $submission = ContactSubmission::create([
             ...$validated,
@@ -38,7 +62,9 @@ class ContactSubmissionController extends Controller
             'user_agent' => str($request->userAgent())->limit(500, '')->toString(),
         ]);
 
-        $recipient = $this->notificationRecipient();
+        $recipient = $request->filled('inquiry_type')
+            ? 'sales@gateway-ds.com'
+            : $this->notificationRecipient();
 
         try {
             $this->deliverToSales($mail, $submission, $recipient);
@@ -61,9 +87,19 @@ class ContactSubmissionController extends Controller
             report($exception);
         }
 
+        ContactRobotCheck::consume($request);
+
         return back()->with([
             'contact.success' => true,
             'contact.status' => 'Your message has been sent to Gateway Door Systems.',
+        ]);
+    }
+
+    private function page(?string $inquiryType = null): Response
+    {
+        return Inertia::render('Contact', [
+            'canonicalUrl' => url()->current(),
+            'inquiryType' => $inquiryType,
         ]);
     }
 

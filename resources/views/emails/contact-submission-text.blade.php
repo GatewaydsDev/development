@@ -9,7 +9,7 @@ Organization: {{ $submission->organization ?: 'Not provided' }}
 Service location: {{ $submission->address ?: 'Not provided' }}
 State: {{ $submission->state ?: 'Not provided' }}
 Country: {{ $submission->country ?: 'Not provided' }}
-Project type: {{ $submission->project_type ?: 'Not provided' }}
+Inquiry type: {{ $submission->project_type ?: 'Not provided' }}
 Source URL: {{ $submission->source_url ?: 'Not provided' }}
 
 Message:

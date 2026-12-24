@@ -140,7 +140,69 @@ class RobotChallenge
             return false;
         }
 
+        if (Cache::has('robot-challenge:'.$id)) {
+            return false;
+        }
+
         // Each challenge can be used once.
+        return Cache::add('robot-challenge:'.$id, 1, self::MAX_SECONDS);
+    }
+
+    public static function matches(?string $token, mixed $answer, ?string $expectedId = null): bool
+    {
+        if (! self::enabled()) {
+            return true;
+        }
+
+        $selected = self::normalizeAnswer($answer);
+
+        if (! is_string($token) || $token === '' || $selected === []) {
+            return false;
+        }
+
+        try {
+            $data = json_decode(Crypt::decryptString($token), true);
+        } catch (DecryptException) {
+            return false;
+        }
+
+        $age = now()->getTimestamp() - (int) ($data['at'] ?? 0);
+        $id = (string) ($data['id'] ?? '');
+        $expected = self::normalizeAnswer($data['answers'] ?? []);
+
+        if ($age < self::MIN_SECONDS || $age > self::MAX_SECONDS || $selected !== $expected || $id === '') {
+            return false;
+        }
+
+        if (is_string($expectedId) && $expectedId !== '' && ! hash_equals($expectedId, $id)) {
+            return false;
+        }
+
+        return ! Cache::has('robot-challenge:'.$id);
+    }
+
+    public static function consume(?string $token): bool
+    {
+        if (! self::enabled()) {
+            return true;
+        }
+
+        if (! is_string($token) || $token === '') {
+            return false;
+        }
+
+        try {
+            $data = json_decode(Crypt::decryptString($token), true);
+        } catch (DecryptException) {
+            return false;
+        }
+
+        $id = (string) ($data['id'] ?? '');
+
+        if ($id === '') {
+            return false;
+        }
+
         return Cache::add('robot-challenge:'.$id, 1, self::MAX_SECONDS);
     }
 

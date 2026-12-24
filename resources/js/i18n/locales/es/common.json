@@ -120,6 +120,44 @@
     },
     "human": "Soy una persona enviando esta solicitud, no un programa automático."
   },
+  "contactPage": {
+    "title": "Contacto Gateway Door Systems",
+    "metaDescription": "Envía una consulta general, solicita acceso al portal, pide una cotización o inicia una revisión de proyecto con Gateway Door Systems.",
+    "eyebrow": "Contacto público",
+    "heading": "Contáctanos o solicita acceso a una cuenta",
+    "description": "Usa este formulario para comunicarte con Gateway Door Systems. Para acceso al portal, elige Registro / acceso al portal. Un administrador crea las cuentas después de revisar la solicitud.",
+    "portalHint": "¿Ya tienes una cuenta?",
+    "portalLink": "Inicio de sesión del portal de clientes",
+    "submit": "Enviar mensaje",
+    "submitting": "Enviando mensaje",
+    "successTitle": "Mensaje enviado",
+    "successDescription": "Gracias. Gateway Door Systems recibió tu mensaje y dará seguimiento.",
+    "error": "Hubo un problema al enviar tu mensaje. Inténtalo de nuevo en un momento.",
+    "fields": {
+      "name": "Nombre completo",
+      "organization": "Empresa / organización",
+      "email": "Correo electrónico",
+      "phone": "Número de teléfono",
+      "inquiryType": "Tipo de consulta",
+      "inquiryTypePlaceholder": "Selecciona un tipo de consulta",
+      "message": "Mensaje"
+    },
+    "inquiryTypes": {
+      "general": "Consulta general",
+      "registration": "Registro / acceso al portal",
+      "quote": "Solicitar una cotización",
+      "review": "Revisión de proyecto"
+    },
+    "validation": {
+      "name": "Ingresa tu nombre completo.",
+      "email": "Ingresa un correo electrónico válido.",
+      "inquiryType": "Selecciona un tipo de consulta.",
+      "message": "Ingresa tu mensaje.",
+      "messageMax": "El mensaje debe tener 5,000 caracteres o menos.",
+      "human": "Confirma que una persona envía esta solicitud."
+    },
+    "human": "Soy una persona enviando esta solicitud, no un programa automático."
+  },
   "publicActions": {
     "toggle": "Abrir acciones rápidas",
     "caption": "Acciones",

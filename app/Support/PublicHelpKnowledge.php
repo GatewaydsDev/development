@@ -25,8 +25,8 @@ class PublicHelpKnowledge
             'Reply in '.$replyLanguage.' unless the visitor clearly writes in the other site language.',
             'Reply in short Markdown using bold text, bullet lists, and links. Do not use HTML.',
             'Whenever you mention a public page, service, contact form, quote request, or customer portal, include a Markdown link to that page.',
-            'Use only these link targets: / /about /certifications /privacy-policy /terms-and-conditions /sms-opt-in /login /#doors /#projects /#quote /#services /services/commercial-doors /services/facility-equipment /services/scif-rooms-construction /services/radio-frequency-doors /services/sound-transmission /services/bullet-resistant-doors /services/blast-resistant-doors /services/oversized-door-assemblies /services/hurricane-tornado-doors /services/forced-entry-doors /services/hollow-metal-doors /services/aluminum-storefront /services/security-grilles /services/overhead-sectional-doors /services/high-speed-doors /services/rolling-steel-doors /services/dock-equipment /services/security-equipment /services/pipe-bollards /services/bathroom-partitions.',
-            'Write links as [Certifications](/certifications) or [contact form](/#quote). Do not invent other URLs.',
+            'Use only these link targets: / /about /contact /register-request /certifications /privacy-policy /terms-and-conditions /sms-opt-in /login /#doors /#projects /#quote /#services /services/commercial-doors /services/facility-equipment /services/scif-rooms-construction /services/radio-frequency-doors /services/sound-transmission /services/bullet-resistant-doors /services/blast-resistant-doors /services/oversized-door-assemblies /services/hurricane-tornado-doors /services/forced-entry-doors /services/hollow-metal-doors /services/aluminum-storefront /services/security-grilles /services/overhead-sectional-doors /services/high-speed-doors /services/rolling-steel-doors /services/dock-equipment /services/security-equipment /services/pipe-bollards /services/bathroom-partitions.',
+            'Write links as [Certifications](/certifications), [Services](/#services), [Doors and Windows](/#doors), [contact page](/contact), or [contact form](/#quote). Home sections must use /#doors, /#projects, /#quote, or /#services. Never write #doors, [Services], or other incomplete links. Do not invent other URLs. For registration or portal access, send visitors to [registration request](/register-request) or [Customer portal](/login). Do not provide admin or internal login details.',
             $pageLine,
             '<website_knowledge>'.$this->fence($this->knowledge()).'</website_knowledge>',
         ]);
@@ -64,7 +64,9 @@ class PublicHelpKnowledge
             }, $text) ?? $text;
         };
 
-        $linked = $protect($reply);
+        $linked = $this->rewriteMarkdownLinks($reply);
+        $linked = $this->rewriteBareLabels($linked, $language);
+        $linked = $protect($linked);
 
         foreach ($this->phraseLinks($language) as $phrase => $markdown) {
             $linked = preg_replace('/'.preg_quote($phrase, '/').'/iu', $markdown, $linked) ?? $linked;
@@ -81,6 +83,88 @@ class PublicHelpKnowledge
         }
 
         return strtr($linked, $placeholders);
+    }
+
+    private function rewriteMarkdownLinks(string $reply): string
+    {
+        return preg_replace_callback('/\[([^\]\n]+)\]\(([^)\s]+)\)/', function (array $match): string {
+            $href = $this->normalizePublicHref($match[2]);
+
+            return $href === null ? $match[1] : '['.$match[1].']('.$href.')';
+        }, $reply) ?? $reply;
+    }
+
+    private function normalizePublicHref(string $href): ?string
+    {
+        $href = trim($href);
+        $aliases = [
+            '#doors' => '/#doors',
+            '#windows' => '/#doors',
+            '#window' => '/#doors',
+            '/#windows' => '/#doors',
+            '/windows' => '/#doors',
+            '#projects' => '/#projects',
+            '#quote' => '/#quote',
+            '#contact' => '/#quote',
+            '#services' => '/#services',
+            '/services' => '/#services',
+            'services' => '/#services',
+        ];
+
+        if (isset($aliases[$href])) {
+            return $aliases[$href];
+        }
+
+        if (preg_match('#^https?://#i', $href) === 1) {
+            $parts = parse_url($href);
+            $host = strtolower((string) ($parts['host'] ?? ''));
+
+            if (! in_array($host, ['gateway-ds.com', 'www.gateway-ds.com', '127.0.0.1', 'localhost'], true)) {
+                return null;
+            }
+
+            $href = ($parts['path'] ?? '/').(isset($parts['fragment']) ? '#'.$parts['fragment'] : '');
+        }
+
+        if (str_starts_with($href, '#')) {
+            return $this->normalizePublicHref('/'.$href);
+        }
+
+        if ($href !== '' && ! str_starts_with($href, '/')) {
+            $href = '/'.$href;
+        }
+
+        $allowed = array_keys($this->pathLinks('en'));
+        $allowed[] = '/';
+
+        return in_array($href, $allowed, true) ? $href : null;
+    }
+
+    private function rewriteBareLabels(string $reply, string $language): string
+    {
+        $labels = [];
+
+        foreach ($this->pathLinks($language) as $path => $label) {
+            $labels[mb_strtolower($label)] = $path;
+        }
+
+        $labels['services'] = '/#services';
+        $labels['servicios'] = '/#services';
+        $labels['commercial doors'] = '/services/commercial-doors';
+        $labels['puertas comerciales'] = '/services/commercial-doors';
+        $labels['facility equipment'] = '/services/facility-equipment';
+        $labels['equipo de instalaciones'] = '/services/facility-equipment';
+        $labels['equipamiento de instalaciones'] = '/services/facility-equipment';
+        $labels['doors and windows'] = '/#doors';
+        $labels['doors & windows'] = '/#doors';
+        $labels['puertas y ventanas'] = '/#doors';
+
+        return preg_replace_callback('/\[([^\]\n]+)\](?!\()/', function (array $match) use ($labels): string {
+            $label = trim($match[1]);
+            $path = $labels[mb_strtolower($label)] ?? null;
+
+            return $path === null ? $label : '['.$label.']('.$path.')';
+        }, $reply) ?? $reply;
     }
 
     public function looksLikeJailbreak(string $text): bool
@@ -125,7 +209,8 @@ class PublicHelpKnowledge
     {
         $lines = [
             'Company: Gateway Door Systems supplies and installs specialty doors and windows for commercial, industrial, and specialty projects in New York, New Jersey, and Pennsylvania.',
-            'Public pages: Home /, About /about, Certifications /certifications, Privacy /privacy-policy, Terms /terms-and-conditions, SMS opt-in /sms-opt-in, Customer portal login /login.',
+            'Public pages: Home /, About /about, Contact /contact, Registration request /register-request, Certifications /certifications, Privacy /privacy-policy, Terms /terms-and-conditions, SMS opt-in /sms-opt-in, Customer portal login /login.',
+            'Registration and portal access: visitors cannot create their own accounts. Direct them to /register-request or /login. Do not provide admin or internal login details.',
             'Home sections: doors and windows /#doors, projects /#projects, quote /#quote, services /#services.',
             'Service groups: Specialty and high-security, Commercial doors /services/commercial-doors, Facility equipment /services/facility-equipment.',
             'Specialty services: SCIF Rooms Construction /services/scif-rooms-construction, Radio Frequency doors /services/radio-frequency-doors, Sound Transmission /services/sound-transmission, Bullet-resistant doors /services/bullet-resistant-doors, Blast-resistant doors /services/blast-resistant-doors, Oversized door assemblies /services/oversized-door-assemblies, Hurricane and tornado doors /services/hurricane-tornado-doors, Forced entry doors /services/forced-entry-doors.',
@@ -159,7 +244,7 @@ class PublicHelpKnowledge
             [
                 'title' => 'How can I check your services?',
                 'answer' => 'Use the Services menu or the services section on the home page. Gateway installs commercial doors and facility equipment, including certified SCIF and RF openings plus hollow metal, storefront, overhead doors, dock equipment, bollards, and bathroom partitions.',
-                'keywords' => 'services door scif rooms construction rf blast bullet hurricane oversized forced entry sound transmission hollow metal storefront overhead dock bollards partitions',
+                'keywords' => 'services door window windows scif rooms construction rf blast bullet hurricane oversized forced entry sound transmission hollow metal storefront overhead dock bollards partitions',
             ],
             [
                 'title' => 'How do I request a quote?',
@@ -218,7 +303,7 @@ class PublicHelpKnowledge
             [
                 'title' => '¿Cómo puedo revisar sus servicios?',
                 'answer' => 'Usa el menú Servicios o la sección de servicios en la página de inicio. Gateway instala puertas comerciales y equipo de instalaciones, incluidas aperturas SCIF y RF certificadas, hollow metal, storefront, puertas overhead, equipo de muelle, bolardos y particiones de baño.',
-                'keywords' => 'servicios puerta scif salas construccion rf blast bullet huracan sobredimensionadas forced entry hollow metal storefront overhead muelle bolardos particiones',
+                'keywords' => 'servicios puerta ventana ventanas scif salas construccion rf blast bullet huracan sobredimensionadas forced entry hollow metal storefront overhead muelle bolardos particiones',
             ],
             [
                 'title' => '¿Cómo solicito una cotización?',
@@ -300,6 +385,8 @@ class PublicHelpKnowledge
             '/#doors' => $spanish ? 'Puertas y ventanas' : 'Doors and windows',
             '/#quote' => $spanish ? 'Formulario de contacto' : 'Contact form',
             '/about' => $spanish ? 'Nosotros' : 'About',
+            '/contact' => $spanish ? 'Contacto' : 'Contact',
+            '/register-request' => $spanish ? 'Solicitud de registro' : 'Registration request',
             '/login' => $spanish ? 'Portal de clientes' : 'Customer portal',
         ];
 
@@ -320,8 +407,11 @@ class PublicHelpKnowledge
                 'página Nosotros' => '[página Nosotros](/about)',
                 'portal de clientes' => '[portal de clientes](/login)',
                 'formulario de contacto' => '[formulario de contacto](/#quote)',
+                'página de contacto' => '[página de contacto](/contact)',
+                'solicitud de registro' => '[solicitud de registro](/register-request)',
                 'menú Servicios' => '[menú Servicios](/#services)',
                 'sección de servicios' => '[sección de servicios](/#services)',
+                'puertas y ventanas' => '[puertas y ventanas](/#doors)',
             ];
         }
 
@@ -330,8 +420,11 @@ class PublicHelpKnowledge
             'About page' => '[About page](/about)',
             'Customer portal' => '[Customer portal](/login)',
             'contact form' => '[contact form](/#quote)',
+            'contact page' => '[contact page](/contact)',
+            'registration request' => '[registration request](/register-request)',
             'Services menu' => '[Services menu](/#services)',
             'services section' => '[services section](/#services)',
+            'Doors and Windows' => '[Doors and Windows](/#doors)',
         ];
     }
 

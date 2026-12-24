@@ -2,6 +2,7 @@ import { openContactForm } from '@/lib/contact';
 import { findSecret } from '@/lib/aiSecretScan';
 import { renderAssistantMarkdown } from '@/lib/aiAssistantMarkdown';
 import { openHelpCenterEventName } from '@/lib/help';
+import { router } from '@inertiajs/react';
 import {
     ArrowUpIcon,
     HelpCircleIcon,
@@ -40,6 +41,55 @@ type ChatMessage = {
 type HelpCenterProps = {
     showTrigger?: boolean;
 };
+
+const helpHashAliases: Record<string, string> = {
+    '#doors': '/#doors',
+    '#windows': '/#doors',
+    '#window': '/#doors',
+    '/#windows': '/#doors',
+    '#projects': '/#projects',
+    '#quote': '/#quote',
+    '#contact': '/#quote',
+    '#services': '/#services',
+};
+
+function normalizeHelpMarkdown(content: string): string {
+    return content.replace(
+        /\[([^\]\n]+)\]\(([^)\s]+)\)/g,
+        (_full, label: string, href: string) => {
+            const next =
+                helpHashAliases[href] ??
+                (href.startsWith('#') ? `/${href}` : href);
+
+            return `[${label}](${next})`;
+        },
+    );
+}
+
+function homeSectionId(href: string): string | null {
+    const match = href.match(/^\/#(doors|projects|services|quote)$/);
+
+    return match?.[1] ?? null;
+}
+
+function scrollToHomeSection(section: string) {
+    const go = () => {
+        document.getElementById(section)?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+        });
+    };
+
+    if (window.location.pathname !== '/') {
+        router.visit(`/#${section}`, {
+            onFinish: () => requestAnimationFrame(go),
+        });
+        return;
+    }
+
+    window.history.replaceState(null, '', `/#${section}`);
+    requestAnimationFrame(go);
+}
 
 function csrfToken(): string {
     return decodeURIComponent(
@@ -191,12 +241,21 @@ export default function HelpCenter({ showTrigger = true }: HelpCenterProps) {
         }
 
         const href = anchor.getAttribute('href') ?? '';
+        const section = homeSectionId(href);
 
-        if (href === '/#quote' || href.endsWith('#quote')) {
+        if (section === 'quote' || href === '/#quote' || href.endsWith('#quote')) {
             event.preventDefault();
             event.stopPropagation();
             setIsOpen(false);
             openContactForm();
+            return;
+        }
+
+        if (section) {
+            event.preventDefault();
+            event.stopPropagation();
+            setIsOpen(false);
+            scrollToHomeSection(section);
             return;
         }
 
@@ -327,7 +386,9 @@ export default function HelpCenter({ showTrigger = true }: HelpCenterProps) {
                                     className="min-w-0 flex-1 break-words text-sm leading-6 [&_a]:font-medium [&_a]:text-emerald-700 dark:[&_a]:text-emerald-300"
                                     onClickCapture={onAnswerClick}
                                 >
-                                    {renderAssistantMarkdown(message.content)}
+                                    {renderAssistantMarkdown(
+                                        normalizeHelpMarkdown(message.content),
+                                    )}
                                 </div>
                             </div>
                         ),

@@ -11,6 +11,8 @@ use App\Support\ApplicationDatabase;
 use App\Support\BidAccess;
 use App\Support\ClientPortalAccess;
 use App\Support\ContactRequestGuard;
+use App\Support\ContactRobotCheck;
+use App\Support\Turnstile;
 use App\Support\ContractorAccess;
 use App\Support\DailyTaskAccess;
 use App\Support\EmployeeAccess;
@@ -125,6 +127,8 @@ class HandleInertiaRequests extends Middleware
             'companyPhoneNumber' => $company?->contact_phone_number,
             'companyEmail' => $company?->email,
             'contactGuard' => ContactRequestGuard::issue(),
+            'robotChallenge' => ContactRobotCheck::sharedPayload($request),
+            'turnstileSiteKey' => Turnstile::enabled() ? Turnstile::siteKey() : null,
             'securityQuiz' => fn (): ?array => $request->user() instanceof User
                 ? app(SecurityQuizService::class)->payload($request->user(), $request)
                 : null,
