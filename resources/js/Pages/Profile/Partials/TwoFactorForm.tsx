@@ -1,5 +1,6 @@
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
+import PhoneInput from '@/Components/PhoneInput';
 import PrimaryButton from '@/Components/PrimaryButton';
 import TextInput from '@/Components/TextInput';
 import { Transition } from '@headlessui/react';
@@ -102,13 +103,14 @@ export default function TwoFactorForm({
             <form onSubmit={sendPhone} className="mt-6 space-y-3">
                 <div>
                     <InputLabel htmlFor="two-factor-phone" value="Mobile number" />
-                    <TextInput
+                    <PhoneInput
                         id="two-factor-phone"
+                        country="US"
                         value={phone.data.phone}
-                        onChange={(event) => phone.setData('phone', event.target.value)}
+                        onValueChange={(value) => phone.setData('phone', value)}
                         className="mt-1 block w-full"
                         placeholder="(570) 555-0199"
-                        autoComplete="tel"
+                        autoComplete="tel-national"
                     />
                     <p className="mt-1 text-xs text-muted-foreground">
                         {twoFactor.phoneVerified
