@@ -1,3 +1,6 @@
+import { isoToMaskedDate } from '@/Components/DateMaskInput';
+import PaymentChangeWarning from '@/Components/PaymentChangeWarning';
+import RecordEmailDrafts from '@/Components/RecordEmailDrafts';
 import { isEmptyHtml } from '@/Pages/Admin/Bids/bidText';
 import ActionHint from '@/Components/ActionHint';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -21,12 +24,17 @@ import {
     CardTitle,
 } from '@/Components/ui/card';
 import ClientCompanyCard, { type ClientCompanyData } from '@/Components/ClientCompanyCard';
-import { Head, Link, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import type { PageProps } from '@/types';
+import { useEffect, useState } from 'react';
 import { formatCurrency } from '@/lib/money';
+import { cn } from '@/lib/utils';
+import { NdaBadge, NdaBanner } from '@/Components/NdaFields';
 import {
     BriefcaseIcon,
+    CalendarDaysIcon,
     EditIcon,
+    FilePlus2Icon,
     FileTextIcon,
     HammerIcon,
     HistoryIcon,
@@ -35,6 +43,8 @@ import {
     TrashIcon,
 } from 'lucide-react';
 import {
+    bidDaysLeftLabel,
+    formatBidTime,
     optionLabel,
     scopeTypeLabel,
     type ProjectOptions,
@@ -75,6 +85,82 @@ function ProjectNote({
     );
 }
 
+function ProjectActions({
+    project,
+    options,
+    onRemove,
+}: {
+    project: ProjectPayload;
+    options: ProjectOptions;
+    onRemove: () => void;
+}) {
+    return (
+        <div className="flex flex-wrap gap-2">
+            <ActionHint hint="Print this project">
+                <Button variant="outline" asChild>
+                    <a
+                        href={route('admin.projects.document.print', project.uuid)}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label="Print this project"
+                    >
+                        <PrinterIcon className="size-4" />
+                        Print
+                    </a>
+                </Button>
+            </ActionHint>
+            <ActionHint hint="Download as PDF">
+                <Button variant="outline" asChild>
+                    <a
+                        href={route('admin.projects.document.export.pdf', project.uuid)}
+                        aria-label="Download as PDF"
+                    >
+                        <FileTextIcon className="size-4" />
+                        PDF
+                    </a>
+                </Button>
+            </ActionHint>
+            <ActionHint hint="Download as Word">
+                <Button variant="outline" asChild>
+                    <a
+                        href={route('admin.projects.document.export.word', project.uuid)}
+                        aria-label="Download as Word"
+                    >
+                        <FileTextIcon className="size-4" />
+                        Word 2026
+                    </a>
+                </Button>
+            </ActionHint>
+            {options.can.update && (
+                <ActionHint hint="Edit this project">
+                    <Button variant="outline" asChild>
+                        <Link
+                            href={route('admin.projects.edit', project.uuid)}
+                            aria-label="Edit this project"
+                        >
+                            <EditIcon className="size-4" />
+                            Edit
+                        </Link>
+                    </Button>
+                </ActionHint>
+            )}
+            {options.can.delete && (
+                <ActionHint hint="Remove this project">
+                    <Button
+                        type="button"
+                        variant="destructive"
+                        onClick={onRemove}
+                        aria-label="Remove this project"
+                    >
+                        <TrashIcon className="size-4" />
+                        Remove
+                    </Button>
+                </ActionHint>
+            )}
+        </div>
+    );
+}
+
 function DetailItem({
     label,
     value,
@@ -95,7 +181,36 @@ function DetailItem({
 }
 
 export default function Show({ project, options, clientCompany = null, clientCompanies = [] }: ShowProps) {
+    const { auth } = usePage<PageProps>().props;
+    const [section, setSection] = useState('');
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+
+    useEffect(() => {
+        const id = new URLSearchParams(window.location.search).get('section')
+            || window.location.hash.replace('#', '');
+
+        setSection(id);
+
+        if (!id) {
+            return;
+        }
+
+        const timer = window.setTimeout(() => {
+            const node = document.getElementById(id);
+
+            if (!node) {
+                return;
+            }
+
+            const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                ? 'auto'
+                : 'smooth';
+
+            node.scrollIntoView({ behavior, block: 'start' });
+        }, 180);
+
+        return () => window.clearTimeout(timer);
+    }, []);
     const removeProject = () => {
         router.delete(route('admin.projects.destroy', project.uuid));
     };
@@ -103,6 +218,13 @@ export default function Show({ project, options, clientCompany = null, clientCom
     return (
         <AuthenticatedLayout
             stickyTitle={`Project details — ${project.name}`}
+            stickyActions={
+                <ProjectActions
+                    project={project}
+                    options={options}
+                    onRemove={() => setIsDeleteOpen(true)}
+                />
+            }
             header={
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -123,85 +245,16 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                 {project.name}
                             </span>
                         </nav>
-                        <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                        <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
                             Project details
+                            {project.nda ? <NdaBadge /> : null}
                         </h2>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                        <ActionHint hint="Print this project">
-                            <Button variant="outline" asChild>
-                                <a
-                                    href={route(
-                                        'admin.projects.document.print',
-                                        project.uuid,
-                                    )}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    aria-label="Print this project"
-                                >
-                                    <PrinterIcon className="size-4" />
-                                    Print
-                                </a>
-                            </Button>
-                        </ActionHint>
-                        <ActionHint hint="Download as PDF">
-                            <Button variant="outline" asChild>
-                                <a
-                                    href={route(
-                                        'admin.projects.document.export.pdf',
-                                        project.uuid,
-                                    )}
-                                    aria-label="Download as PDF"
-                                >
-                                    <FileTextIcon className="size-4" />
-                                    PDF
-                                </a>
-                            </Button>
-                        </ActionHint>
-                        <ActionHint hint="Download as Word">
-                            <Button variant="outline" asChild>
-                                <a
-                                    href={route(
-                                        'admin.projects.document.export.word',
-                                        project.uuid,
-                                    )}
-                                    aria-label="Download as Word"
-                                >
-                                    <FileTextIcon className="size-4" />
-                                    Word 2026
-                                </a>
-                            </Button>
-                        </ActionHint>
-                        {options.can.update && (
-                            <ActionHint hint="Edit this project">
-                                <Button variant="outline" asChild>
-                                    <Link
-                                        href={route(
-                                            'admin.projects.edit',
-                                            project.uuid,
-                                        )}
-                                        aria-label="Edit this project"
-                                    >
-                                        <EditIcon className="size-4" />
-                                        Edit
-                                    </Link>
-                                </Button>
-                            </ActionHint>
-                        )}
-                        {options.can.delete && (
-                            <ActionHint hint="Remove this project">
-                                <Button
-                                    type="button"
-                                    variant="destructive"
-                                    onClick={() => setIsDeleteOpen(true)}
-                                    aria-label="Remove this project"
-                                >
-                                    <TrashIcon className="size-4" />
-                                    Remove
-                                </Button>
-                            </ActionHint>
-                        )}
-                    </div>
+                    <ProjectActions
+                        project={project}
+                        options={options}
+                        onRemove={() => setIsDeleteOpen(true)}
+                    />
                 </div>
             }
         >
@@ -209,12 +262,16 @@ export default function Show({ project, options, clientCompany = null, clientCom
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
+                    <PaymentChangeWarning />
+                    <RecordEmailDrafts recordType="project" recordId={project.uuid} />
+                    {project.nda ? <NdaBanner /> : null}
                     <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
                         <CardHeader className="gap-4 sm:grid sm:grid-cols-[1fr_auto] sm:items-start">
                             <div>
                                 <CardTitle className="flex items-center gap-2">
                                     <BriefcaseIcon className="size-5 text-muted-foreground" />
                                     {project.name}
+                                    {project.nda ? <NdaBadge /> : null}
                                 </CardTitle>
                                 <CardDescription>
                                     {project.project_number || project.uuid}
@@ -241,7 +298,11 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                     label="Assigned to"
                                     value={project.assignee?.name}
                                 />
-                                {options.can.viewSensitiveFields && (
+                                <DetailItem
+                                    label="Project manager"
+                                    value={project.project_manager?.name ?? 'Unassigned'}
+                                />
+                                {options.can.viewPrices && (
                                     <div className="md:col-span-2 xl:col-span-4">
                                         <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
                                             Prices
@@ -266,6 +327,24 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                     </div>
                                 )}
                                 <DetailItem
+                                    label="Bid date"
+                                    value={
+                                        project.bid_date
+                                            ? [
+                                                  isoToMaskedDate(project.bid_date) ||
+                                                      project.bid_date,
+                                                  formatBidTime(project.bid_dates?.[0]?.bid_time),
+                                                  bidDaysLeftLabel(
+                                                      project.bid_date,
+                                                      project.bid_dates?.[0]?.bid_time,
+                                                  ),
+                                              ]
+                                                  .filter(Boolean)
+                                                  .join(' · ')
+                                            : null
+                                    }
+                                />
+                                <DetailItem
                                     label="Estimated start"
                                     value={project.estimated_start_date}
                                 />
@@ -275,6 +354,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                 />
                             </dl>
 
+                            {options.can.viewRevisions && (
                             <div className="mt-6 border-t border-border pt-5">
                                 <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-foreground">
                                     <HistoryIcon className="size-4 text-muted-foreground" />
@@ -334,6 +414,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                                     </p>
                                 )}
                             </div>
+                            )}
                         </CardContent>
                     </Card>
 
@@ -369,6 +450,311 @@ export default function Show({ project, options, clientCompany = null, clientCom
                         </CardContent>
                     </Card>
 
+                    <div className="grid gap-6 md:grid-cols-2">
+                        <Card
+                            id="quotation"
+                            className={cn(
+                                'scroll-mt-28 border-indigo-200 bg-indigo-50/70 dark:border-indigo-900 dark:bg-indigo-950/30',
+                                section === 'quotation' && 'ring-2 ring-indigo-600',
+                            )}
+                        >
+                            <CardHeader>
+                                <CardTitle className="flex items-center gap-2">
+                                    <FileTextIcon className="size-5 text-muted-foreground" />
+                                    Quotation
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="flex flex-col gap-3">
+                                {project.quotation ? (
+                                    <>
+                                        <p className="font-medium text-foreground">
+                                            {project.quotation.number || project.quotation.title || 'Quotation'}
+                                        </p>
+                                        <p className="text-sm text-muted-foreground">{project.quotation.status_label}</p>
+                                        {auth.can?.viewQuotations ? (
+                                            <Link
+                                                href={route('admin.quotations.show', project.quotation.uuid)}
+                                                className="text-sm font-medium text-indigo-800 underline dark:text-indigo-200"
+                                            >
+                                                Open quotation
+                                            </Link>
+                                        ) : null}
+                                    </>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">No quotation yet.</p>
+                                )}
+                            </CardContent>
+                        </Card>
+                        <Card
+                            id="bid"
+                            className={cn(
+                                'scroll-mt-28 border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30',
+                                section === 'bid' && 'ring-2 ring-sky-600',
+                            )}
+                        >
+                            <CardHeader>
+                                <CardTitle>Bid</CardTitle>
+                            </CardHeader>
+                            <CardContent className="flex flex-col gap-3">
+                                {project.bid ? (
+                                    <>
+                                        <p className="font-medium text-foreground">
+                                            {project.bids_count && project.bids_count > 1
+                                                ? `Latest of ${project.bids_count}`
+                                                : 'Bid'}
+                                        </p>
+                                        <p className="text-sm text-muted-foreground">{project.bid.status}</p>
+                                        {auth.can?.viewBids ? (
+                                            <Link
+                                                href={route('admin.bids.show', project.bid.uuid)}
+                                                className="text-sm font-medium text-sky-800 underline dark:text-sky-200"
+                                            >
+                                                Open bid
+                                            </Link>
+                                        ) : null}
+                                    </>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">No bid yet.</p>
+                                )}
+                            </CardContent>
+                        </Card>
+                        <Card
+                            id="takeoff"
+                            className={cn(
+                                'scroll-mt-28 border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30',
+                                section === 'takeoff' && 'ring-2 ring-amber-600',
+                            )}
+                        >
+                            <CardHeader>
+                                <CardTitle>Takeoff</CardTitle>
+                            </CardHeader>
+                            <CardContent className="flex flex-col gap-3">
+                                {project.takeoff ? (
+                                    <>
+                                        <p className="font-medium text-foreground">{project.takeoff.title}</p>
+                                        <p className="text-sm text-muted-foreground">{project.takeoff.status_label}</p>
+                                        {auth.can?.viewTakeoffs ? (
+                                            <Link
+                                                href={route('admin.takeoffs.show', project.takeoff.uuid)}
+                                                className="text-sm font-medium text-amber-800 underline dark:text-amber-200"
+                                            >
+                                                Open takeoff
+                                            </Link>
+                                        ) : null}
+                                    </>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">No takeoff yet.</p>
+                                )}
+                            </CardContent>
+                        </Card>
+                        <Card
+                            id="schedule"
+                            className={cn(
+                                'scroll-mt-28 border-blue-200 bg-blue-50/70 dark:border-blue-900 dark:bg-blue-950/30',
+                                section === 'schedule' && 'ring-2 ring-blue-600',
+                            )}
+                        >
+                            <CardHeader>
+                                <CardTitle className="flex items-center gap-2">
+                                    <CalendarDaysIcon className="size-5 text-muted-foreground" />
+                                    Schedule
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="flex flex-col gap-3">
+                                {project.work_schedule ? (
+                                    <>
+                                        <p className="font-medium text-foreground">
+                                            {project.work_schedule.starts_on ?? '—'} → {project.work_schedule.ends_on ?? '—'}
+                                        </p>
+                                        <p className="text-sm text-muted-foreground">
+                                            {project.work_schedule.employees_count} crew
+                                            {project.work_schedule.schedules_count > 1
+                                                ? ` · latest of ${project.work_schedule.schedules_count}`
+                                                : ''}
+                                            {' · '}
+                                            {project.work_schedule.status_label}
+                                        </p>
+                                        {auth.can?.viewEmployees ? (
+                                            <Link
+                                                href={route('admin.employee-schedules.edit', project.work_schedule.uuid)}
+                                                className="text-sm font-medium text-blue-800 underline dark:text-blue-200"
+                                            >
+                                                Open schedule
+                                            </Link>
+                                        ) : null}
+                                    </>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">No schedule yet.</p>
+                                )}
+                            </CardContent>
+                        </Card>
+                    </div>
+
+                    <Card
+                        id="bid-dates"
+                        className={cn(
+                            'scroll-mt-28 border-orange-200 bg-orange-50/70 dark:border-orange-900 dark:bg-orange-950/30',
+                            section === 'bid-dates' && 'ring-2 ring-orange-600',
+                        )}
+                    >
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <CalendarDaysIcon className="size-5 text-muted-foreground" />
+                                Bid dates
+                            </CardTitle>
+                            <CardDescription>
+                                Every bid date stays on the project. The latest date is the current bid date.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            {project.bid_dates && project.bid_dates.length > 0 ? (
+                                <div className="flex flex-col gap-3">
+                                    {project.bid_dates.map((bidDate, index) => (
+                                        <div
+                                            key={bidDate.id ?? bidDate.bid_date}
+                                            className="grid gap-3 rounded-lg border border-border bg-muted/30 p-4 sm:grid-cols-[10rem_minmax(0,1.4fr)_minmax(10rem,0.9fr)] sm:items-start"
+                                        >
+                                            <div>
+                                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                                    {index === 0 ? 'Current bid date' : 'Earlier bid date'}
+                                                </p>
+                                                <p className="mt-1 font-medium text-foreground">
+                                                    {isoToMaskedDate(bidDate.bid_date ?? '') ||
+                                                        'Not set'}
+                                                    {formatBidTime(bidDate.bid_time)
+                                                        ? ` · ${formatBidTime(bidDate.bid_time)}`
+                                                        : ''}
+                                                </p>
+                                                {bidDaysLeftLabel(
+                                                    bidDate.bid_date,
+                                                    bidDate.bid_time,
+                                                ) ? (
+                                                    <p className="mt-1 text-sm font-medium text-emerald-800 dark:text-emerald-200">
+                                                        {bidDaysLeftLabel(
+                                                            bidDate.bid_date,
+                                                            bidDate.bid_time,
+                                                        )}
+                                                    </p>
+                                                ) : null}
+                                            </div>
+                                            <div>
+                                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                                    Notes
+                                                </p>
+                                                <p className="mt-1 text-sm text-foreground">
+                                                    {bidDate.notes || 'No notes added.'}
+                                                </p>
+                                            </div>
+                                            <div>
+                                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                                    Recorded by
+                                                </p>
+                                                <p className="mt-1 text-sm text-foreground">
+                                                    {bidDate.user?.name || 'Not set'}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    No bid dates added yet.
+                                </p>
+                            )}
+                        </CardContent>
+                    </Card>
+
+                    {options.can.viewAddendums && (
+                    <Card
+                        id="addendums"
+                        className={cn(
+                            'scroll-mt-28 border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30',
+                            section === 'addendums' && 'ring-2 ring-violet-600',
+                        )}
+                    >
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <FilePlus2Icon className="size-5 text-muted-foreground" />
+                                Addendums
+                            </CardTitle>
+                            <CardDescription>
+                                Addendums issued for this project. A new bid date is added separately when an addendum moves the bid.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            {project.addendums && project.addendums.length > 0 ? (
+                                <div className="flex flex-col gap-3">
+                                    {project.addendums.map((addendum) => (
+                                        <div
+                                            key={addendum.id ?? addendum.number}
+                                            className="flex flex-col gap-4 rounded-lg border border-border bg-muted/30 p-4"
+                                        >
+                                            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[8rem_10rem_minmax(0,1fr)_minmax(10rem,0.8fr)]">
+                                            <div>
+                                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                                    Addendum
+                                                </p>
+                                                <p className="mt-1 font-medium text-foreground">
+                                                    {addendum.number}
+                                                </p>
+                                            </div>
+                                            <div>
+                                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                                    Issued on
+                                                </p>
+                                                <p className="mt-1 text-sm text-foreground">
+                                                    {addendum.issued_on || 'Not set'}
+                                                </p>
+                                            </div>
+                                            <div>
+                                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                                    Document
+                                                </p>
+                                                {addendum.document?.url ? (
+                                                    <a
+                                                        href={addendum.document.url}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="mt-1 inline-block text-sm font-medium text-emerald-800 underline dark:text-emerald-200"
+                                                    >
+                                                        {addendum.document.name || 'Open document'}
+                                                    </a>
+                                                ) : (
+                                                    <p className="mt-1 text-sm text-foreground">
+                                                        No document
+                                                    </p>
+                                                )}
+                                            </div>
+                                            <div>
+                                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                                    Recorded by
+                                                </p>
+                                                <p className="mt-1 text-sm text-foreground">
+                                                    {addendum.user?.name || 'Not set'}
+                                                </p>
+                                            </div>
+                                            </div>
+                                            <div>
+                                                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                                    Notes
+                                                </p>
+                                                <ProjectNote
+                                                    value={addendum.notes}
+                                                    empty="No notes added."
+                                                />
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    No addendums added yet.
+                                </p>
+                            )}
+                        </CardContent>
+                    </Card>
+                    )}
+
                     <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2">
@@ -380,7 +766,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="flex flex-col gap-6">
-                            {project.companies && project.companies.length > 0 && (
+                            {options.can.viewCompanies && project.companies && project.companies.length > 0 && (
                                 <div className="flex flex-wrap gap-2">
                                     {project.companies.map((company) => (
                                         <Badge key={company.uuid} variant="secondary">

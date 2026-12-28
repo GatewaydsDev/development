@@ -3,25 +3,38 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\MicrosoftGraphException;
+use App\Models\ContactDirectory\EmailTemplate;
+use App\Models\Lead;
+use App\Models\LeadRequestItem;
 use App\Models\MailSavedRecipient;
+use App\Models\Project;
 use App\Models\User;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Services\MailboxStateService;
+use App\Services\MailboxSyncService;
 use App\Services\MicrosoftGraphMailService;
 use App\Services\MicrosoftGraphPageCursor;
+use App\Services\UserActivityLogger;
 use App\Support\EmailPlainText;
 use App\Support\MailAuthentication;
+use App\Support\MailHtmlSanitizer;
+use App\Support\MailBounceFilter;
 use App\Support\MailboxComposition;
 use App\Support\MailStationery;
+use App\Support\ProjectAccess;
+use App\Support\ProjectEmailContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 class MailboxController extends Controller
 {
@@ -30,11 +43,13 @@ class MailboxController extends Controller
         MicrosoftGraphMailService $graph,
         MicrosoftGraphPageCursor $cursors,
         MailboxStateService $states,
+        MailboxSyncService $sync,
     ): Response {
         $user = $this->effectiveUser($request->user());
         $mailbox = $this->mailbox($user?->microsoft_mailbox);
         $folder = $this->folder($request->query('folder'));
-        $status = $this->status($folder, $request->query('status'));
+        $status = $this->status($folder, $request->query('status', $request->query('filter')));
+        $query = $this->searchQuery($request->query('q'));
         $messageToken = $request->query('message');
 
         $savedRecipients = $this->savedRecipients($user);
@@ -51,30 +66,51 @@ class MailboxController extends Controller
                 null,
                 null,
                 $savedRecipients,
+                $user,
                 status: $status,
+                query: $query,
             ));
         }
 
         $cursor = $request->query('cursor');
 
+        $graphError = null;
+        $page = ['messages' => [], 'nextLink' => null];
+
         try {
             $nextUrl = is_string($cursor) && $cursor !== ''
-                ? $cursors->resolve($user->id, $mailbox, $folder, $cursor, $status)
+                ? $cursors->resolve($user->id, $mailbox, $folder, $cursor, $status, $query)
                 : null;
-            $page = $graph->actingAs($user)->listFolder($mailbox, $folder, $nextUrl, $status);
+            $page = $graph->actingAs($user)->listFolder($mailbox, $folder, $nextUrl, $status, $query);
+
+            try {
+                $sync->rememberHeaders($user, $mailbox, $folder, $page['messages']);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
         } catch (MicrosoftGraphException $exception) {
-            return Inertia::render('Email/Index', $this->props(
-                $mailbox,
-                $folder,
-                [],
-                null,
-                null,
-                $exception->getMessage(),
-                $savedRecipients,
-                $user,
-                $this->unreadTotal($user, $mailbox, $graph, $states),
-                status: $status,
-            ));
+            $graphError = $exception->getMessage();
+
+            if ($sync->hasCache($user, $mailbox, $folder) && (! is_string($cursor) || $cursor === '')) {
+                $page = [
+                    'messages' => $sync->listCached($user, $mailbox, $folder, $status, $query),
+                    'nextLink' => null,
+                ];
+            } else {
+                return Inertia::render('Email/Index', $this->props(
+                    $mailbox,
+                    $folder,
+                    [],
+                    null,
+                    null,
+                    $graphError,
+                    $savedRecipients,
+                    $user,
+                    $this->unreadTotal($user, $mailbox, $graph, $states),
+                    status: $status,
+                    query: $query,
+                ));
+            }
         }
 
         $message = null;
@@ -85,7 +121,7 @@ class MailboxController extends Controller
             abort_if($messageId === null, 404);
 
             try {
-                $message = $graph->actingAs($user)->readMessage($mailbox, $messageId);
+                $message = $this->openMessage($user, $mailbox, $folder, $messageToken, $messageId, $graph, $sync, true);
 
                 if ($folder === 'inbox') {
                     $states->markRead(
@@ -109,11 +145,27 @@ class MailboxController extends Controller
         $messages = $states->applyToList($user, $mailbox, $folder, $page['messages']);
 
         if ($folder === 'inbox') {
+            $messages = array_values(array_filter(
+                $messages,
+                fn (mixed $message): bool => is_array($message)
+                    && ! MailBounceFilter::isBounce((string) ($message['from'] ?? ''), (string) ($message['subject'] ?? '')),
+            ));
+        }
+
+        if ($folder === 'inbox' && in_array($status, ['read', 'unread'], true)) {
+            $wantRead = $status === 'read';
+            $messages = array_values(array_filter(
+                $messages,
+                fn (mixed $message): bool => is_array($message) && ((bool) ($message['is_read'] ?? false)) === $wantRead,
+            ));
+        }
+
+        if ($folder === 'inbox') {
             Cache::forget($this->unreadCacheKey($user, $mailbox));
         }
 
         try {
-            $nextCursor = $cursors->store($user->id, $mailbox, $folder, $page['nextLink'], $status);
+            $nextCursor = $cursors->store($user->id, $mailbox, $folder, $page['nextLink'], $status, $query);
         } catch (MicrosoftGraphException $exception) {
             report($exception);
             $nextCursor = null;
@@ -125,13 +177,114 @@ class MailboxController extends Controller
             $messages,
             $nextCursor,
             $message,
-            $messageError,
+            $messageError ?? $graphError,
             $savedRecipients,
             $user,
             $this->unreadFloor($folder, $messages, $this->unreadTotal($user, $mailbox, $graph, $states)),
             $folder === 'inbox' ? $this->unreadSnapshot($user, $mailbox, $graph, $states)['blocked'] : 0,
             $status,
+            $query,
         ));
+    }
+
+    public function showMessage(
+        Request $request,
+        MicrosoftGraphMailService $graph,
+        MailboxStateService $states,
+        MailboxSyncService $sync,
+        string $message,
+    ): JsonResponse {
+        $user = $this->effectiveUser($request->user());
+        $mailbox = $this->mailbox($user?->microsoft_mailbox);
+        $folder = $this->folder($request->query('folder'));
+        $messageId = EmailPlainText::decodeMessageId($message);
+        abort_unless($user instanceof User && $mailbox !== null, 403);
+        abort_if($messageId === null, 404);
+
+        $loadImages = $request->boolean('images');
+
+        try {
+            $payload = $this->openMessage($user, $mailbox, $folder, $message, $messageId, $graph, $sync, false, $loadImages);
+        } catch (MicrosoftGraphException $exception) {
+            return response()->json(['error' => $exception->getMessage()], 422);
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return response()->json(['error' => 'That message could not be opened.'], 422);
+        }
+
+        if ($folder === 'inbox') {
+            $states->markRead($user, $mailbox, $messageId, true, $graph->actingAs($user));
+            Cache::forget($this->unreadCacheKey($user, $mailbox));
+        }
+
+        $neighbors = $request->query('prefetch');
+
+        if (is_string($neighbors) && $neighbors !== '') {
+            $ids = array_values(array_filter(array_map('trim', explode(',', $neighbors))));
+            $headers = [];
+
+            foreach ($ids as $encoded) {
+                if (EmailPlainText::decodeMessageId($encoded) !== null) {
+                    $headers[] = ['id' => $encoded];
+                }
+            }
+
+            $sync->prefetchBodies($user, $mailbox, $folder, $headers);
+        }
+
+        return response()->json($payload);
+    }
+
+    public function sync(
+        Request $request,
+        MailboxSyncService $sync,
+        MicrosoftGraphMailService $graph,
+        MailboxStateService $states,
+    ): JsonResponse {
+        $user = $this->effectiveUser($request->user());
+        $mailbox = $this->mailbox($user?->microsoft_mailbox);
+        $folder = $this->folder($request->input('folder', $request->query('folder')));
+        abort_unless($user instanceof User && $mailbox !== null, 403);
+
+        $full = $request->boolean('full');
+
+        try {
+            $sync->syncFolder($user, $mailbox, $folder, $full);
+        } catch (MicrosoftGraphException $exception) {
+            if ($sync->hasCache($user, $mailbox, $folder)) {
+                return response()->json([
+                    'messages' => $states->applyToList(
+                        $user,
+                        $mailbox,
+                        $folder,
+                        $sync->listCached($user, $mailbox, $folder),
+                    ),
+                    'cached' => true,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+
+            return response()->json(['error' => $exception->getMessage()], 422);
+        }
+
+        $messages = $sync->listCached($user, $mailbox, $folder);
+
+        if ($messages === []) {
+            try {
+                $page = $graph->actingAs($user)->listFolder($mailbox, $folder);
+                $sync->rememberHeaders($user, $mailbox, $folder, $page['messages']);
+                $messages = $page['messages'];
+            } catch (MicrosoftGraphException $exception) {
+                return response()->json(['error' => $exception->getMessage()], 422);
+            }
+        }
+
+        return response()->json([
+            'messages' => $states->applyToList($user, $mailbox, $folder, $messages),
+            'cached' => true,
+            'full' => $full,
+        ]);
     }
 
     public function unread(Request $request, MicrosoftGraphMailService $graph, MailboxStateService $states): JsonResponse
@@ -157,6 +310,7 @@ class MailboxController extends Controller
         $messageId = EmailPlainText::decodeMessageId($message);
         $attachmentId = EmailPlainText::decodeMessageId($attachment);
         abort_unless($user instanceof User && $mailbox !== null, 403);
+        $this->authorize('viewMailboxAttachment', $user);
         abort_if($messageId === null || $attachmentId === null, 404);
 
         try {
@@ -167,12 +321,42 @@ class MailboxController extends Controller
 
         $disposition = $request->boolean('download') || ! $file['inline'] ? 'attachment' : 'inline';
 
+        try {
+            app(UserActivityLogger::class)->logFileAccess(
+                $user,
+                $request,
+                $disposition === 'attachment' ? 'download' : 'preview',
+                metadata: [
+                    'message_id' => Str::limit($messageId, 1000, ''),
+                    'attachment_id' => Str::limit($attachmentId, 1000, ''),
+                    'filename' => $file['name'],
+                ],
+            );
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
         return response($file['bytes'], 200, [
             'Content-Type' => $file['contentType'],
-            'Content-Disposition' => $disposition.'; filename="'.$file['name'].'"',
+            'Content-Disposition' => $this->attachmentDisposition($disposition, $file['name']),
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    private function attachmentDisposition(string $disposition, string $filename): string
+    {
+        $ascii = trim((string) preg_replace('/[^A-Za-z0-9._ -]/', '', Str::ascii($filename)), ". \t");
+
+        if ($ascii === '') {
+            $ascii = 'attachment';
+        }
+
+        if ($ascii === $filename) {
+            return $disposition.'; filename="'.$ascii.'"';
+        }
+
+        return HeaderUtils::makeDisposition($disposition, $filename, $ascii);
     }
 
     public function updateState(
@@ -394,6 +578,7 @@ class MailboxController extends Controller
             'body' => ['required', 'string', 'max:20000'],
             'importance' => ['nullable', 'in:low,normal,high'],
             'save_recipients' => ['sometimes', 'boolean'],
+            'draft_id' => ['nullable', 'string', 'max:500'],
             'attachments' => ['nullable', 'array', 'max:5'],
             'attachments.*' => ['file', 'max:2048'],
         ]);
@@ -425,18 +610,36 @@ class MailboxController extends Controller
             ]);
         }
 
+        $draftId = $this->graphDraftId($validated['draft_id'] ?? null);
+
         try {
-            $graph->actingAs($sender)->sendComposed(
-                '',
-                $to,
-                $validated['subject'],
-                $composed['content'],
-                $composed['type'],
-                $cc,
-                $bcc,
-                $validated['importance'] ?? 'normal',
-                $composed['attachments'],
-            );
+            if ($draftId !== null) {
+                $graph->actingAs($sender)->saveDraft(
+                    '',
+                    $draftId,
+                    $to,
+                    $validated['subject'],
+                    $composed['content'],
+                    $composed['type'],
+                    $cc,
+                    $bcc,
+                    $validated['importance'] ?? 'normal',
+                    $composed['attachments'],
+                );
+                $graph->actingAs($sender)->sendSavedDraft('', $draftId);
+            } else {
+                $graph->actingAs($sender)->sendComposed(
+                    '',
+                    $to,
+                    $validated['subject'],
+                    $composed['content'],
+                    $composed['type'],
+                    $cc,
+                    $bcc,
+                    $validated['importance'] ?? 'normal',
+                    $composed['attachments'],
+                );
+            }
         } catch (MicrosoftGraphException $exception) {
             throw ValidationException::withMessages([
                 'body' => $exception->getMessage(),
@@ -454,6 +657,97 @@ class MailboxController extends Controller
         return redirect()
             ->route('mailbox.index', ['folder' => 'sent'])
             ->with('success', 'The message was saved and sent.');
+    }
+
+    public function storeDraft(Request $request, MicrosoftGraphMailService $graph): RedirectResponse
+    {
+        $sender = $this->effectiveUser($request->user());
+        abort_unless($sender instanceof User, 403);
+
+        $validated = $request->validate([
+            'to' => ['nullable', 'string', 'max:2000', $this->addressRule()],
+            'cc' => ['nullable', 'string', 'max:2000', $this->addressRule()],
+            'bcc' => ['nullable', 'string', 'max:2000', $this->addressRule()],
+            'subject' => ['nullable', 'string', 'max:255'],
+            'body' => ['nullable', 'string', 'max:20000'],
+            'importance' => ['nullable', 'in:low,normal,high'],
+            'draft_id' => ['nullable', 'string', 'max:500'],
+            'attachments' => ['nullable', 'array', 'max:5'],
+            'attachments.*' => ['file', 'max:2048'],
+        ]);
+
+        $body = (string) ($validated['body'] ?? '');
+        $subject = trim((string) ($validated['subject'] ?? ''));
+        $hasMessage = trim($this->messageText($body)) !== '' || $subject !== '' || trim((string) ($validated['to'] ?? '')) !== '';
+        $files = $request->file('attachments', []);
+        $hasFiles = $files instanceof UploadedFile || (is_array($files) && $files !== []);
+
+        if (! $hasMessage && ! $hasFiles) {
+            throw ValidationException::withMessages([
+                'body' => 'Write a subject, a recipient, or a message before saving the draft.',
+            ]);
+        }
+
+        $senderMailbox = strtolower(trim((string) $sender->microsoft_mailbox));
+        $to = $this->withoutMailbox($this->addresses($validated['to'] ?? '', 'to'), $senderMailbox);
+        $cc = $this->withoutMailbox($this->addresses($validated['cc'] ?? '', 'cc'), $senderMailbox, $to);
+        $bcc = $this->withoutMailbox($this->addresses($validated['bcc'] ?? '', 'bcc'), $senderMailbox, [...$to, ...$cc]);
+        $content = preg_replace('#<script\b[^>]*>.*?</script>#is', '', $body) ?? $body;
+        $type = $content !== strip_tags($content) ? 'HTML' : 'Text';
+
+        try {
+            $graph->actingAs($sender)->saveDraft(
+                '',
+                $this->graphDraftId($validated['draft_id'] ?? null),
+                $to,
+                $subject,
+                $content,
+                $type,
+                $cc,
+                $bcc,
+                $validated['importance'] ?? 'normal',
+                $this->attachments($request),
+            );
+        } catch (MicrosoftGraphException $exception) {
+            throw ValidationException::withMessages([
+                'body' => $exception->getMessage(),
+            ]);
+        }
+
+        return redirect()
+            ->route('mailbox.index', ['folder' => 'drafts'])
+            ->with('success', 'The message was saved as a draft.');
+    }
+
+    public function storeTemplate(Request $request, EmailTemplateRenderer $renderer): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'subject' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:50000'],
+        ]);
+
+        $body = $renderer->sanitize($validated['body']);
+        $text = trim(html_entity_decode(strip_tags(str_replace(['<br>', '<br/>', '<br />'], ' ', $body))));
+
+        if ($text === '') {
+            throw ValidationException::withMessages([
+                'body' => 'Write a message before saving a template.',
+            ]);
+        }
+
+        EmailTemplate::query()->create([
+            'name' => trim($validated['name']),
+            'category' => 'mailbox',
+            'subject' => trim($validated['subject']),
+            'body' => $body,
+            'is_active' => true,
+            'owner_id' => $request->user()->id,
+            'visibility' => 'private',
+            'is_system' => false,
+        ]);
+
+        return back()->with('success', 'Template saved.');
     }
 
     public function storeRecipient(Request $request): RedirectResponse
@@ -488,6 +782,64 @@ class MailboxController extends Controller
         return back();
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function openMessage(
+        User $user,
+        string $mailbox,
+        string $folder,
+        string $encodedId,
+        string $messageId,
+        MicrosoftGraphMailService $graph,
+        MailboxSyncService $sync,
+        bool $embedAttachments,
+        bool $loadImages = false,
+    ): array {
+        $cached = $sync->cachedBody($user, $mailbox, $encodedId, $loadImages);
+
+        if (is_array($cached)) {
+            if ($embedAttachments && ($cached['images'] ?? []) === [] && ($cached['has_attachments'] ?? false)) {
+                $presented = $graph->actingAs($user)->listAttachmentMetadata($mailbox, $messageId);
+                $cached['attachments'] = $presented['attachments'] !== []
+                    ? $presented['attachments']
+                    : ($cached['attachments'] ?? []);
+            }
+
+            return $this->presentBody($cached, $loadImages);
+        }
+
+        $message = $graph->actingAs($user)->readMessage(
+            $mailbox,
+            $messageId,
+            $folder === 'drafts',
+            $embedAttachments,
+        );
+        $sync->storeBody($user, $mailbox, $folder, $message);
+
+        return $this->presentBody($message, $loadImages);
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     * @return array<string, mixed>
+     */
+    private function presentBody(array $message, bool $loadImages): array
+    {
+        $html = MailHtmlSanitizer::sanitize((string) ($message['html'] ?? ''), $loadImages);
+        $message['html'] = $html;
+        $message['blocked_images'] = MailHtmlSanitizer::hasBlockedImages($html);
+
+        if (! $loadImages) {
+            $message['images'] = array_values(array_filter(
+                is_array($message['images'] ?? null) ? $message['images'] : [],
+                fn (mixed $image): bool => is_array($image) && str_starts_with((string) ($image['src'] ?? ''), 'data:image/'),
+            ));
+        }
+
+        return $message;
+    }
+
     private function effectiveUser(mixed $user): ?User
     {
         if (! $user instanceof User) {
@@ -507,6 +859,23 @@ class MailboxController extends Controller
         return $this->unreadCacheKey($user, $mailbox).':stale';
     }
 
+    private function graphDraftId(mixed $token): ?string
+    {
+        if (! is_string($token) || trim($token) === '') {
+            return null;
+        }
+
+        $id = EmailPlainText::decodeMessageId($token);
+
+        if ($id === null) {
+            throw ValidationException::withMessages([
+                'body' => 'That draft could not be opened.',
+            ]);
+        }
+
+        return $id;
+    }
+
     private function mailbox(mixed $mailbox): ?string
     {
         if (! is_string($mailbox)) {
@@ -520,7 +889,7 @@ class MailboxController extends Controller
 
     private function folder(mixed $folder): string
     {
-        return in_array($folder, ['sent', 'archive'], true) ? $folder : 'inbox';
+        return in_array($folder, ['sent', 'archive', 'drafts'], true) ? $folder : 'inbox';
     }
 
     private function status(string $folder, mixed $status): string
@@ -530,6 +899,115 @@ class MailboxController extends Controller
         }
 
         return in_array($status, ['read', 'unread'], true) ? $status : 'all';
+    }
+
+    private function searchQuery(mixed $query): string
+    {
+        $query = trim(preg_replace('/\s+/u', ' ', (string) $query) ?? '');
+        $query = str_replace(['"', '\\'], '', $query);
+
+        return mb_substr(trim($query), 0, 80);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function leadContext(User $user): array
+    {
+        $uuid = request()->query('lead');
+
+        if (! is_string($uuid) || $uuid === '' || (! Gate::forUser($user)->allows('view-leads') && ! Gate::forUser($user)->allows('view-projects'))) {
+            return [];
+        }
+
+        $lead = Lead::query()->where('uuid', $uuid)->first();
+
+        if ($lead === null) {
+            return [];
+        }
+
+        $lead->loadMissing([
+            'contractor:id,name',
+            'contractorContact:id,name,email',
+            'project:id,name,project_number,site_address_line_1,site_address_line_2,site_city,site_state,site_postal_code',
+            'requestItems:id,lead_id,term,status',
+            'introductionSender:id,name',
+        ]);
+        $project = $lead->project;
+
+        if ($project instanceof Project && ! ProjectAccess::canOpen($user, $project)) {
+            return [];
+        }
+        $contact = (string) ($lead->contractorContact?->name ?? '');
+        $contactEmail = $this->emailAddress($lead->contractorContact?->email);
+
+        if ($contactEmail === '') {
+            $contactEmail = $this->emailAddress($lead->email_from);
+        }
+        $job = (string) ($lead->job_name ?? '');
+        $city = (string) ($lead->city ?? '');
+        $address = collect([
+            $project?->site_address_line_1,
+            $project?->site_address_line_2,
+            $project?->site_city,
+            $project?->site_state,
+            $project?->site_postal_code,
+        ])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', ');
+
+        return [
+            'lead_contact_name' => $contact,
+            'lead_company' => (string) ($lead->contractor?->name ?? ''),
+            'lead_job_name' => $job,
+            'lead_city' => $city,
+            'lead_email' => $contactEmail,
+            'contact_first_name' => trim(explode(' ', $contact)[0] ?? ''),
+            'contact_email' => $contactEmail,
+            'referrer_name' => trim((string) ($lead->referred_by ?? '')),
+            'approved_request_lines' => $lead->requestItems
+                ->where('status', LeadRequestItem::APPROVED)
+                ->pluck('term')
+                ->implode("\n"),
+            'introduction_sent_at' => $lead->introduction_sent_at?->toIso8601String() ?? '',
+            'introduction_sent_by' => (string) ($lead->introductionSender?->name ?? ''),
+            'recipient_name' => $contact,
+            'job_name' => $job,
+            'project_name' => (string) ($project?->name ?? $job),
+            'project_number' => (string) ($project?->project_number ?? ''),
+            'project_address' => $address !== '' ? $address : $city,
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function projectContext(User $user): array
+    {
+        $uuid = request()->query('project');
+
+        if (! is_string($uuid) || $uuid === '' || ! ProjectAccess::canView($user)) {
+            return [];
+        }
+
+        $project = Project::query()->where('uuid', $uuid)->first();
+
+        if (! $project instanceof Project || ! ProjectAccess::canOpen($user, $project)) {
+            return [];
+        }
+
+        return app(ProjectEmailContext::class)->values($user, $project);
+    }
+
+    private function emailAddress(mixed $value): string
+    {
+        $text = trim((string) $value);
+
+        if (preg_match('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $text, $match) !== 1) {
+            return '';
+        }
+
+        $email = strtolower($match[0]);
+
+        return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : '';
     }
 
     /**
@@ -550,11 +1028,13 @@ class MailboxController extends Controller
         int $unreadCount = 0,
         int $blockedCount = 0,
         string $status = 'all',
+        string $query = '',
     ): array {
         return [
             'mailbox' => $mailbox,
             'folder' => $folder,
             'status' => $status,
+            'query' => $query,
             'messages' => $messages,
             'nextCursor' => $nextCursor,
             'message' => $message,
@@ -566,7 +1046,11 @@ class MailboxController extends Controller
             'footerColors' => $user?->mailFooterColors() ?? [],
             'stationery' => app(MailStationery::class)->payload($user),
             'emailTemplates' => $user
-                ? app(EmailTemplateRenderer::class)->availableFor($user)
+                ? app(EmailTemplateRenderer::class)->availableFor(
+                    $user,
+                    array_merge($this->projectContext($user), $this->leadContext($user)),
+                    is_string(request()->query('template')) ? request()->query('template') : null,
+                )
                 : [],
             'unreadCount' => $unreadCount,
             'blockedCount' => $blockedCount,
@@ -635,7 +1119,7 @@ class MailboxController extends Controller
 
         try {
             $graphUnread = $monitor->unreadInboxCount($mailbox);
-            $bounces = $monitor->bounceStats($mailbox);
+            $bounces = $monitor->bounceStats($mailbox, $graphUnread);
         } catch (MicrosoftGraphException $exception) {
             $failed = true;
             report($exception);

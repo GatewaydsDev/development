@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\PortableView;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -8,7 +9,11 @@ return new class extends Migration
     public function up(): void
     {
         DB::statement('DROP VIEW IF EXISTS work_schedule_listings');
-        DB::statement($this->createViewSql());
+        $sql = $this->createViewSql();
+
+        if ($sql !== null) {
+            DB::statement($sql);
+        }
     }
 
     public function down(): void
@@ -16,11 +21,9 @@ return new class extends Migration
         DB::statement('DROP VIEW IF EXISTS work_schedule_listings');
     }
 
-    private function createViewSql(): string
+    private function createViewSql(): ?string
     {
-        return DB::getDriverName() === 'sqlite'
-            ? $this->sqliteView()
-            : $this->mysqlView();
+        return PortableView::sql($this->mysqlView(), $this->sqliteView());
     }
 
     private function mysqlView(): string

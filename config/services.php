@@ -51,6 +51,12 @@ return [
         'base_url' => env('AI_BASE_URL'),
         'key' => env('AI_API_KEY'),
         'model' => env('AI_MODEL'),
+        'search_model' => env('AI_SEARCH_MODEL', env('AI_MODEL')),
+        'search_timeout' => (int) env('AI_SEARCH_TIMEOUT', 12),
+        'chat_model' => env('AI_CHAT_MODEL', env('AI_MODEL')),
+        'chat_timeout' => (int) env('AI_CHAT_TIMEOUT', 25),
+        'vision_model' => env('AI_VISION_MODEL', env('AI_MODEL')),
+        'vision_timeout' => (int) env('AI_VISION_TIMEOUT', 90),
     ],
 
     'twilio' => [
@@ -67,6 +73,8 @@ return [
         'client_secret_id' => env('MICROSOFT_CLIENT_SECRET_ID', env('Entra_SECRET_ID')),
         'mail_from' => env('MICROSOFT_MAIL_FROM', 'sales@gateway-ds.com'),
         'notification_from' => env('MICROSOFT_NOTIFICATION_FROM', 'notifications@gateway-ds.com'),
+        'two_factor_mail_from' => env('MICROSOFT_TWO_FACTOR_FROM', ''),
+        'two_factor_mail_from_name' => env('MICROSOFT_TWO_FACTOR_FROM_NAME', 'GDS 2 Factor'),
         'request_timeout' => (int) env('MICROSOFT_REQUEST_TIMEOUT', 20),
         'connect_timeout' => (int) env('MICROSOFT_CONNECT_TIMEOUT', 10),
         'monitor_request_timeout' => (int) env('MICROSOFT_MONITOR_REQUEST_TIMEOUT', 3),
@@ -85,6 +93,10 @@ return [
         'mail_password' => env('MICROSOFT_MAIL_PASSWORD'),
         'mail_host' => env('MICROSOFT_MAIL_HOST', 'smtp.office365.com'),
         'mail_port' => env('MICROSOFT_MAIL_PORT', 587),
+        // Listing and opening mail calls Microsoft 365 only in production.
+        'read_mail' => env('MICROSOFT_READ_MAIL') === null
+            ? env('APP_ENV') === 'production'
+            : filter_var(env('MICROSOFT_READ_MAIL'), FILTER_VALIDATE_BOOL),
     ],
 
     'robot_challenge' => env('ROBOT_CHALLENGE', true),
@@ -92,6 +104,24 @@ return [
     'turnstile' => [
         'site_key' => env('TURNSTILE_SITE_KEY'),
         'secret_key' => env('TURNSTILE_SECRET_KEY'),
+    ],
+
+    'geoapify' => [
+        'key' => env('GEOAPIFY_API_KEY', env('GEOAPIFY_KEY')),
+        'timeout' => (int) env('GEOAPIFY_TIMEOUT', 6),
+        'cache_seconds' => (int) env('GEOAPIFY_CACHE_SECONDS', 600),
+    ],
+
+    'sam_gov' => [
+        'url' => env('SAM_GOV_API_URL', 'https://api.sam.gov/opportunities/v2/search'),
+        'description_url' => env('SAM_GOV_DESCRIPTION_URL', 'https://api.sam.gov/prod/opportunities/v1/noticedesc'),
+        'api_key' => env('SAM_GOV_API_KEY'),
+        'timeout' => (int) env('SAM_GOV_TIMEOUT', 30),
+        'retry_times' => (int) env('SAM_GOV_RETRY_TIMES', 3),
+        'retry_sleep_ms' => (int) env('SAM_GOV_RETRY_SLEEP_MS', 500),
+        'sync_page_delay_ms' => (int) env('SAM_GOV_SYNC_DELAY_MS', 1000),
+        'sync_max_pages' => (int) env('SAM_GOV_SYNC_MAX_PAGES', 50),
+        'daily_sync_days' => (int) env('SAM_GOV_DAILY_SYNC_DAYS', 7),
     ],
 
 ];

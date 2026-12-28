@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\MicrosoftGraphException;
+use App\Models\MicrosoftAccount;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Services\MicrosoftGraphMailService;
@@ -15,6 +16,13 @@ beforeEach(function () {
         'services.microsoft.client_secret' => 'client-secret',
         'services.microsoft.mail_from' => 'sales@gateway-ds.com',
         'services.microsoft.mail_from_name' => 'Gateway Door Systems',
+    ]);
+
+    MicrosoftAccount::query()->update([
+        'tenant_id' => null,
+        'client_id' => null,
+        'client_secret_id' => null,
+        'client_secret' => null,
     ]);
 });
 
@@ -76,7 +84,7 @@ test('outbound mail keeps a readable logo and replies to the sending mailbox', f
     });
 
     app(MicrosoftGraphMailService::class)->send(
-        'buyer@example.com',
+        'buyer@gateway-ds.com',
         'Project update',
         '<p style="display:none">Hidden offer</p><img src="/images/Gateway_Door_Systems_Logo.png"><p>The opening is ready.</p>',
     );
@@ -299,6 +307,74 @@ test('bulk read returns local message ids when graph write access is denied', fu
     expect($localIds)->toBe(['message-1', 'message-2']);
 });
 
+test('a saved secret id is ignored so mail can use the server secret value', function () {
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $admin = User::factory()->create([
+        'level_id' => $level->id,
+        'role' => 'super_admin',
+        'microsoft_tenant_id' => 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        'microsoft_client_id' => 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        'microsoft_client_secret' => 'fa44d424-097c-4cd6-80f1-054ec9f5aefd',
+        'microsoft_mailbox' => 'ricardo@gateway-ds.com',
+    ]);
+
+    Http::fake([
+        'https://login.microsoftonline.com/*' => Http::response([
+            'access_token' => 'graph-token',
+            'expires_in' => 3600,
+        ], 200),
+        'https://graph.microsoft.com/*' => Http::response('', 202),
+    ]);
+
+    app(MicrosoftGraphMailService::class)
+        ->actingAs($admin)
+        ->sendText('ricardo@gateway-ds.com', 'melissa@gateway-ds.com', 'Review', 'Please review.');
+
+    Http::assertSent(function ($request) {
+        return str_contains($request->url(), 'oauth2/v2.0/token')
+            && $request['client_secret'] === 'client-secret';
+    });
+});
+
+test('microsoft retries the server secret when a saved secret is rejected', function () {
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $admin = User::factory()->create([
+        'level_id' => $level->id,
+        'role' => 'super_admin',
+        'microsoft_tenant_id' => 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        'microsoft_client_id' => 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        'microsoft_client_secret' => 'stale-secret-value~',
+        'microsoft_mailbox' => 'ricardo@gateway-ds.com',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            if (($request['client_secret'] ?? '') === 'stale-secret-value~') {
+                return Http::response([
+                    'error' => 'invalid_client',
+                    'error_description' => 'Invalid client secret provided.',
+                ], 401);
+            }
+
+            return Http::response([
+                'access_token' => 'graph-token',
+                'expires_in' => 3600,
+            ], 200);
+        }
+
+        return Http::response('', 202);
+    });
+
+    app(MicrosoftGraphMailService::class)
+        ->actingAs($admin)
+        ->sendText('ricardo@gateway-ds.com', 'melissa@gateway-ds.com', 'Review', 'Please review.');
+
+    Http::assertSent(fn ($request) => str_contains($request->url(), 'oauth2/v2.0/token')
+        && $request['client_secret'] === 'stale-secret-value~');
+    Http::assertSent(fn ($request) => str_contains($request->url(), 'oauth2/v2.0/token')
+        && $request['client_secret'] === 'client-secret');
+});
+
 test('a super admin sends mail with that persons microsoft credentials', function () {
     $level = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
     $admin = User::factory()->create([
@@ -412,4 +488,70 @@ test('a microsoft outage opens the circuit so later requests fail immediately', 
         ->toThrow(MicrosoftGraphException::class, 'Other features are still available');
 
     Http::assertSentCount(2);
+});
+
+test('recent unread mail keeps the real messages after bounce notices', function () {
+    $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('sales@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=unread-real';
+
+    Http::fake(function ($request) use ($next) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response([
+                'access_token' => 'graph-token',
+                'expires_in' => 3600,
+            ]);
+        }
+
+        if (str_contains($request->url(), 'unread-real')) {
+            return Http::response(['value' => [[
+                'id' => 'msg-real',
+                'subject' => 'Need a quote',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Please price the opening',
+                'receivedDateTime' => '2026-12-22T12:00:00Z',
+                'isRead' => false,
+            ]]]);
+        }
+
+        return Http::response([
+            'value' => [[
+                'id' => 'msg-bounce',
+                'subject' => 'Undeliverable: notice',
+                'from' => ['emailAddress' => ['address' => 'postmaster@outlook.com']],
+                'bodyPreview' => 'Delivery failed',
+                'receivedDateTime' => '2026-12-21T12:00:00Z',
+                'isRead' => false,
+            ]],
+            '@odata.nextLink' => $next,
+        ]);
+    });
+
+    expect(app(MicrosoftGraphMailService::class)->recentUnread('sales@gateway-ds.com'))
+        ->toBe([[
+            'id' => App\Support\EmailPlainText::encodeMessageId('msg-real'),
+            'subject' => 'Need a quote',
+            'from' => 'Buyer <buyer@example.com>',
+            'preview' => 'Please price the opening',
+        ]]);
+});
+
+test('microsoft 365 mail is not read outside production', function () {
+    config(['services.microsoft.read_mail' => false]);
+    Http::fake();
+
+    $mail = app(MicrosoftGraphMailService::class);
+
+    expect($mail->listFolder('sales@gateway-ds.com', 'inbox'))->toBe([
+        'messages' => [],
+        'nextLink' => null,
+    ])
+        ->and($mail->unreadInboxCount('sales@gateway-ds.com'))->toBe(0)
+        ->and($mail->recentUnread('sales@gateway-ds.com'))->toBe([])
+        ->and($mail->messageTimestamps('sales@gateway-ds.com', 'inbox', new DateTimeImmutable('2026-01-01')))
+        ->toBe(['timestamps' => [], 'truncated' => false])
+        ->and($mail->setAllInboxRead('sales@gateway-ds.com', true))->toBe([]);
+
+    expect(fn () => $mail->readMessage('sales@gateway-ds.com', 'message-id'))
+        ->toThrow(MicrosoftGraphException::class, 'only read in production');
+
+    Http::assertNothingSent();
 });

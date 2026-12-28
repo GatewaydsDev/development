@@ -53,7 +53,9 @@ class ProjectController extends Controller
         $search = trim((string) $request->query('search', ''));
         $status = $request->integer('status');
 
-        $projects = ProjectOverview::query()
+        $projects = ProjectOverview::query();
+        ProjectAccess::limitToAccessible($projects, $user, 'project_overview.id');
+        $projects = $projects
             ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
                 ->where('name', 'like', "%{$search}%")
                 ->orWhere('project_number', 'like', "%{$search}%")
@@ -123,6 +125,7 @@ class ProjectController extends Controller
     {
         $project = $this->findProject($project);
         $user = $this->authorizeProject($request, 'view-projects');
+        $this->authorize('open', $project);
 
         return response()->json([
             'project' => $this->projectPayload($project, $user),
@@ -134,6 +137,7 @@ class ProjectController extends Controller
     {
         $project = $this->findProject($project);
         $user = $this->authorizeProject($request, 'view-projects');
+        $this->authorize('open', $project);
 
         return ProjectDocument::for($project, $user)->pdfResponse();
     }
@@ -142,6 +146,7 @@ class ProjectController extends Controller
     {
         $project = $this->findProject($project);
         $user = $this->authorizeProject($request, 'view-projects');
+        $this->authorize('open', $project);
 
         return ProjectDocument::for($project, $user)->wordResponse();
     }
@@ -150,6 +155,7 @@ class ProjectController extends Controller
     {
         $project = $this->findProject($project);
         $user = $this->authorizeProject($request, 'update-projects');
+        $this->authorize('open', $project);
         $validated = $this->admin()->validatedProject($request, $project);
 
         DB::transaction(function () use ($request, $project, $validated): void {
@@ -170,7 +176,8 @@ class ProjectController extends Controller
     public function destroy(Request $request, string $project): JsonResponse
     {
         $project = $this->findProject($project);
-        $this->authorizeProject($request, 'delete-projects');
+        $user = $this->authorizeProject($request, 'delete-projects');
+        $this->authorize('open', $project);
 
         $project->delete();
 
@@ -210,6 +217,10 @@ class ProjectController extends Controller
             'update' => UserPrivileges::allows($user, 'update-projects'),
             'delete' => UserPrivileges::allows($user, 'delete-projects'),
             'viewSensitiveFields' => ProjectAccess::canViewSensitiveFields($user),
+            'viewCompanies' => ProjectAccess::canViewCompanies($user),
+            'viewAddendums' => ProjectAccess::canViewAddendums($user),
+            'viewPrices' => ProjectAccess::canViewPrices($user),
+            'viewRevisions' => ProjectAccess::canViewRevisions($user),
         ];
     }
 
@@ -220,11 +231,14 @@ class ProjectController extends Controller
     {
         $project->load([
             'assignee:id,name',
+            'accessUsers.level:id,name',
             'creator:id,name',
             'contractors.contacts',
             'scopes.product',
             'scopes.service',
             'revisions.user:id,name',
+            'bidDates.user:id,name',
+            'addendums.user:id,name',
             'status',
         ]);
 

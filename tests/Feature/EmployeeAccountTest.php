@@ -1,9 +1,11 @@
 <?php
 
+use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Employee;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Support\EmployeeAccess;
+use App\Support\UserLevelCatalog;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -23,7 +25,7 @@ test('super admins can create a user level and choose its access', function () {
 
     $this->actingAs($superAdmin)
         ->post(route('admin.access-control.levels.store'), [
-            'name' => 'Employee',
+            'name' => 'Shop Employee',
             'grant_mobile' => true,
             'permissions' => [
                 'view-dashboard' => true,
@@ -34,7 +36,7 @@ test('super admins can create a user level and choose its access', function () {
         ->assertSessionHasNoErrors()
         ->assertRedirect();
 
-    $level = UserLevel::query()->where('name', 'Employee')->firstOrFail();
+    $level = UserLevel::query()->where('name', 'Shop Employee')->firstOrFail();
 
     expect($level->hasPermission('view-dashboard'))->toBeTrue()
         ->and($level->hasPermission('manage-profile'))->toBeTrue()
@@ -98,7 +100,7 @@ test('a super admin can add a user level from the user form dropdown', function 
     $this->actingAs($superAdmin)
         ->from(route('admin.users.create'))
         ->post(route('admin.access-control.levels.store'), [
-            'name' => 'Employee',
+            'name' => 'Shop Employee',
             'grant_mobile' => true,
             'permissions' => [
                 'view-dashboard' => true,
@@ -107,7 +109,7 @@ test('a super admin can add a user level from the user form dropdown', function 
         ])
         ->assertRedirect(route('admin.users.create'));
 
-    $level = UserLevel::query()->where('name', 'Employee')->firstOrFail();
+    $level = UserLevel::query()->where('name', 'Shop Employee')->firstOrFail();
 
     expect($level->hasPermission('view-dashboard'))->toBeTrue()
         ->and($level->hasPermission('view-employees'))->toBeFalse();
@@ -115,14 +117,14 @@ test('a super admin can add a user level from the user form dropdown', function 
 
 test('an employee login can use a user level chosen from the dropdown', function () {
     $admin = accountSuperAdmin();
-    $level = UserLevel::query()->create([
-        'name' => 'Employee',
+    $level = UserLevel::query()->firstOrCreate(['name' => 'Employee']);
+    $level->forceFill([
         'permissions' => [
             'view-dashboard' => true,
             'manage-profile' => true,
             'view-employees' => false,
         ],
-    ]);
+    ])->save();
 
     $this->actingAs($admin)
         ->post(route('admin.employees.store'), [
@@ -131,8 +133,8 @@ test('an employee login can use a user level chosen from the dropdown', function
             'email' => 'riley@example.com',
             'employment_status' => Employee::STATUS_ACTIVE,
             'account_level_id' => $level->id,
-            'account_password' => 'password',
-            'account_password_confirmation' => 'password',
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('admin.employees.index'));
@@ -165,8 +167,8 @@ test('creating an employee creates an employee login', function () {
             'email' => 'jordan@example.com',
             'employment_status' => Employee::STATUS_ACTIVE,
             'account_role' => 'employee',
-            'account_password' => 'password',
-            'account_password_confirmation' => 'password',
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('admin.employees.index'));
@@ -178,7 +180,7 @@ test('creating an employee creates an employee login', function () {
         '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/',
     )->and(route('admin.employees.edit', $employee))->toContain($employee->uuid)
         ->and($user->level?->name)->toBe(UserLevel::EMPLOYEE)
-        ->and(Hash::check('password', $user->password))->toBeTrue()
+        ->and(Hash::check('Gateway-Pass1!', $user->password))->toBeTrue()
         ->and($user->hasPermission('view-dashboard'))->toBeTrue()
         ->and($user->hasPermission('view-employees'))->toBeFalse()
         ->and(EmployeeAccess::canView($user))->toBeFalse();
@@ -198,8 +200,8 @@ test('a foreman employee login can see only the crew designated to them', functi
             'email' => 'alex.foreman@example.com',
             'employment_status' => Employee::STATUS_ACTIVE,
             'account_role' => 'foreman',
-            'account_password' => 'password',
-            'account_password_confirmation' => 'password',
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertSessionHasNoErrors();
 
@@ -231,13 +233,13 @@ test('a foreman employee login can see only the crew designated to them', functi
 
 test('updating an employee keeps the current email when a login already uses it', function () {
     $admin = accountSuperAdmin();
-    $level = UserLevel::query()->create([
-        'name' => 'Employee',
+    $level = UserLevel::query()->firstOrCreate(['name' => 'Employee']);
+    $level->forceFill([
         'permissions' => [
             'view-dashboard' => true,
             'manage-profile' => true,
         ],
-    ]);
+    ])->save();
     $login = User::factory()->create([
         'name' => 'Jose Nunes',
         'email' => 'jose@email.com',
@@ -271,13 +273,13 @@ test('updating an employee keeps the current email when a login already uses it'
 
 test('updating an employee rejects an email changed to one already in use', function () {
     $admin = accountSuperAdmin();
-    $level = UserLevel::query()->create([
-        'name' => 'Employee',
+    $level = UserLevel::query()->firstOrCreate(['name' => 'Employee']);
+    $level->forceFill([
         'permissions' => [
             'view-dashboard' => true,
             'manage-profile' => true,
         ],
-    ]);
+    ])->save();
     User::factory()->create([
         'email' => 'taken@email.com',
         'level_id' => $level->id,
@@ -297,8 +299,8 @@ test('updating an employee rejects an email changed to one already in use', func
             'email' => 'taken@email.com',
             'employment_status' => Employee::STATUS_ACTIVE,
             'account_level_id' => $level->id,
-            'account_password' => 'password',
-            'account_password_confirmation' => 'password',
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertRedirect(route('admin.employees.edit', $employee))
         ->assertSessionHasErrors('email');
@@ -352,4 +354,45 @@ test('employee email availability is reported when the field is checked', functi
         ]))
         ->assertOk()
         ->assertJsonPath('available', true);
+});
+
+test('a new employee who belongs to a client company can sign in as Client Viewer', function () {
+    UserLevelCatalog::seed();
+    $admin = accountSuperAdmin();
+    $viewer = UserLevel::query()->where('name', UserLevel::CLIENT_VIEWER)->firstOrFail();
+    $company = ContactCompany::query()->create([
+        'name' => 'Harbor Client Co',
+        'company_type' => 'client',
+        'is_client' => true,
+        'client_portal_enabled' => true,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.employees.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Employees/Create')
+            ->has('clientLevels')
+            ->where('clientLevels', fn ($levels) => collect($levels)->contains(fn ($level) => ($level['name'] ?? null) === UserLevel::CLIENT_VIEWER)));
+
+    $this->actingAs($admin)
+        ->post(route('admin.employees.store'), [
+            'first_name' => 'Casey',
+            'last_name' => 'Viewer',
+            'email' => 'casey.viewer@example.com',
+            'employment_status' => Employee::STATUS_ACTIVE,
+            'contact_company_id' => $company->id,
+            'account_level_id' => $viewer->id,
+            'account_password' => 'Gateway-Pass1!',
+            'account_password_confirmation' => 'Gateway-Pass1!',
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('admin.employees.index'));
+
+    $employee = Employee::query()->where('email', 'casey.viewer@example.com')->firstOrFail();
+
+    expect($employee->contact_company_id)->toBe($company->id)
+        ->and($employee->user?->level_id)->toBe($viewer->id)
+        ->and($employee->user?->contact_company_id)->toBe($company->id);
 });

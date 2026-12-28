@@ -13,13 +13,17 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call(UserLevelSeeder::class);
+        $this->call([
+            UserLevelSeeder::class,
+            OshaSectionSeeder::class,
+            PricingClassSeeder::class,
+        ]);
 
         // User::factory(10)->create();
 
         User::factory()->create([
             'name' => 'Test User',
-            'email' => 'test@example.com',
+            'email' => (string) config('mail.fixtures.recipient', 'noreply@sink.test'),
         ]);
     }
 }

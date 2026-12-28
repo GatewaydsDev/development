@@ -12,6 +12,7 @@ import {
     Maximize2Icon,
     Minimize2Icon,
     MousePointer2Icon,
+    CopyIcon,
     PenLineIcon,
     RotateCwIcon,
     SquareDashedIcon,
@@ -27,7 +28,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 
 export type MarkDraft = {
     number: string;
-    type: 'door' | 'window';
+    type: string;
     width: string;
     height: string;
     notes: string;
@@ -67,7 +68,10 @@ type Props = {
     documentId: number | null;
     onDocument: (id: number) => void;
     onUpload?: () => void;
+    uploadLabel?: string;
     onScan?: () => void;
+    onAnalyze?: () => void;
+    onOpeningsPage?: () => void;
     uploading?: boolean;
     onUndo?: () => void;
     canUndo?: boolean;
@@ -116,6 +120,8 @@ const tools: { id: CountTool; label: string; key: string; icon: typeof DoorOpenI
 const outlineTools: { id: CountTool; label: string; key: string; icon: typeof DoorOpenIcon }[] = [
     { id: 'pen', label: 'Pen', key: 'P', icon: PenLineIcon },
     { id: 'box', label: 'Box', key: 'B', icon: SquareDashedIcon },
+    { id: 'copy', label: 'Copy', key: 'C', icon: CopyIcon },
+    { id: 'openings', label: 'Openings', key: 'O', icon: DoorOpenIcon },
 ];
 
 export default function DrawingPalette(props: Props) {
@@ -216,9 +222,13 @@ export default function DrawingPalette(props: Props) {
         ? `Click the sheet to place ${props.nextMark}`
         : props.tool === 'pen'
             ? 'Drag around a door or window. The colored line stays on the sheet.'
-            : props.tool === 'box'
+                : props.tool === 'box'
                 ? `Drag a box around a ${props.boxKind}. It is counted as number ${props.nextMark || 'the next mark'}.`
-                : props.tool === 'hand'
+                : props.tool === 'copy'
+                    ? 'Drag around the part to copy, such as door hardware sets. The text in that area is saved as a section.'
+                    : props.tool === 'openings'
+                        ? 'Drag around a schedule, or use this whole page. Then name the openings as a door, a window, or any other type.'
+                    : props.tool === 'hand'
                     ? 'Drag the sheet. Hold Space for the hand from any tool.'
                     : props.tool === 'remove'
                         ? 'Click a mark or an outline to remove it.'
@@ -374,6 +384,15 @@ export default function DrawingPalette(props: Props) {
                                     ))}
                                 </div>
                             ) : null}
+                            {props.tool === 'openings' && props.onOpeningsPage ? (
+                                <button
+                                    type="button"
+                                    className="mt-2 flex h-9 w-full items-center justify-center rounded-lg border border-[#16324F] bg-white text-xs font-semibold text-[#16324F] hover:bg-[#eef3f8]"
+                                    onClick={props.onOpeningsPage}
+                                >
+                                    Use this whole page
+                                </button>
+                            ) : null}
                             {props.tool === 'pen' ? (
                                 <div className="mt-2 flex items-center gap-1.5" role="group" aria-label="Outline color">
                                     {markupInks.map((color) => (
@@ -471,13 +490,18 @@ export default function DrawingPalette(props: Props) {
                             {props.onUpload ? (
                                 <Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={props.uploading} onClick={props.onUpload}>
                                     <UploadIcon data-icon="inline-start" />
-                                    {props.uploading ? 'Scanning…' : 'Upload'}
+                                    {props.uploading ? 'Uploading…' : (props.uploadLabel ?? 'Upload')}
                                 </Button>
                             ) : null}
                             {props.onScan ? (
                                 <Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={props.uploading} onClick={props.onScan}>
                                     <ScanSearchIcon data-icon="inline-start" />
                                     Scan
+                                </Button>
+                            ) : null}
+                            {props.onAnalyze ? (
+                                <Button type="button" size="sm" variant="outline" className="col-span-2 h-8 px-2 text-xs" onClick={props.onAnalyze}>
+                                    Analyze drawing
                                 </Button>
                             ) : null}
                         </div>
@@ -535,10 +559,11 @@ export default function DrawingPalette(props: Props) {
                                     aria-label="Opening type"
                                     value={props.mark.type}
                                     className="h-8 rounded-md border border-[#d5deea] bg-white px-2 text-sm font-medium normal-case tracking-normal"
-                                    onChange={(event) => props.onMarkChange({ type: event.target.value === 'window' ? 'window' : 'door' })}
+                                    onChange={(event) => props.onMarkChange({ type: event.target.value })}
                                 >
                                     <option value="door">Door</option>
                                     <option value="window">Window</option>
+                                    {props.mark.type !== 'door' && props.mark.type !== 'window' ? <option value={props.mark.type}>{props.mark.type}</option> : null}
                                 </select>
                             </label>
                             <div className="grid grid-cols-2 gap-2">

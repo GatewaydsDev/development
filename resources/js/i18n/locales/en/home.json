@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Specialty Doors & Windows — Supply and Installation",
-    "description": "Door and window solutions for commercial, industrial, and specialty projects. Gateway Door Systems supplies and installs across the tri-state area."
+    "title": "Specialty Doors & Windows in NY, NJ & PA",
+    "description": "Supply and installation of specialty doors, windows, SCIF rooms, RF doors, and Kaba Mas X-10 and LKM10K locks in New York, New Jersey, and Pennsylvania."
   },
   "serviceArea": {
     "banner": "Proudly serving the tri-state area: NY · NJ · PA"
@@ -12,7 +12,13 @@
       "support": "Door and window solutions for commercial, industrial, and specialty projects. Proudly serving the tri-state area.",
       "quote": "Request a Quote",
       "explore": "Explore Doors & Windows",
-      "imageAlt": "Illustration of a commercial door with a narrow vision panel"
+      "imageAlt": "Illustration of a commercial door with a narrow vision panel",
+      "welcome": "Welcome to Gateway Door Systems",
+      "hotspots": {
+        "vision": "Vision panel",
+        "lock": "High-security lock",
+        "frame": "Heavy-duty frame"
+      }
     },
     "strip": {
       "specialty": "Specialty door and window solutions",
@@ -50,10 +56,43 @@
         "description": "Dock levelers, seals, shelters, and related equipment at the loading dock."
       }
     },
+    "supplies": {
+      "title": "Locks we supply and install",
+      "description": "High-security locks supplied and installed with the opening. The pictures are original drawings of the lock type, not manufacturer photographs.",
+      "details": "See the certification",
+      "kabaMasX10": {
+        "title": "Kaba Mas X-10",
+        "description": "Electromechanical combination lock for GSA and SCIF openings. Gateway is factory-certified to install and service the FF-L-2740B X-10.",
+        "imageAlt": "Drawing of a door with a combination lock dial"
+      },
+      "lkm10k": {
+        "title": "Lockmasters LKM10K",
+        "description": "LockOne LKM10K series for FF-L-2890C secure openings, including panic and push/pull models. Gateway holds the Lockmasters factory credential.",
+        "imageAlt": "Drawing of a door with a lever lock and latch"
+      }
+    },
     "manufacturers": {
       "title": "Manufacturers",
       "description": "We supply and install products from Allegion, Krieger, and Lockmasters. Gateway is Lockmasters certified and works with Lockmasters.",
       "note": "Specific Allegion brand lines are confirmed with each project. Approved brand logos are not published here."
+    },
+    "government": {
+      "title": "Government & Defense Experience",
+      "intro": "Gateway Door Systems supports federal, state, and municipal projects across New York, New Jersey, and Pennsylvania. We work alongside general contractors and facility managers on sensitive, controlled-access, and mission-critical openings—including military, naval, and government facilities.",
+      "standardsTitle": "Standards & Specs",
+      "standardsText": "Factory-certified installation for FF-L-2740B (Kaba Mas X-10) and FF-L-2890C (LKM10K) hardware, RF-shielded openings, and SCIF room construction.",
+      "privacyTitle": "Privacy & Security",
+      "privacyText": "To respect facility security requirements and client confidentiality, specific project locations, agency names, and installation photographs are not published publicly.",
+      "procurementTitle": "Procurement Ready",
+      "procurementText": "Registration details for federal purchasing can be added here.",
+      "cageLabel": "CAGE Code",
+      "ueiLabel": "UEI",
+      "naicsLabel": "Primary NAICS",
+      "cage": "",
+      "uei": "",
+      "naics": "",
+      "pending": "To be added",
+      "button": "Request a Project Review"
     },
     "projects": {
       "title": "Projects",

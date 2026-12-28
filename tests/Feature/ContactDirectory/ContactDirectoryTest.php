@@ -36,6 +36,30 @@ beforeEach(function () {
     ]);
 });
 
+it('lists every phone number and email address on a contact', function () {
+    $contact = ContactDirectoryContact::create([
+        'first_name' => 'Many methods',
+        'contact_type' => 'customer',
+        'owner_id' => $this->admin->id,
+    ]);
+    $contact->phoneNumbers()->createMany([
+        ['phone_number' => '+15705550100', 'country' => 'US', 'label' => 'office', 'is_primary' => true],
+        ['phone_number' => '+15705550199', 'country' => 'US', 'label' => 'mobile', 'is_primary' => false],
+    ]);
+    $contact->emailAddresses()->createMany([
+        ['email_address' => 'office@example.com', 'label' => 'office', 'is_primary' => true],
+        ['email_address' => 'accounts@example.com', 'label' => 'billing', 'is_primary' => false],
+    ]);
+
+    actingAs($this->admin)->get(route('contact-directory.contacts.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->has('contacts.data.0.phone_numbers', 2)
+            ->has('contacts.data.0.email_addresses', 2)
+            ->where('contacts.data.0.phone_numbers.0.label', 'office')
+            ->where('contacts.data.0.email_addresses.1.email_address', 'accounts@example.com'));
+});
+
 it('shows new contacts before they have a follow-up', function () {
     $contact = ContactDirectoryContact::create([
         'first_name' => 'New supplier',

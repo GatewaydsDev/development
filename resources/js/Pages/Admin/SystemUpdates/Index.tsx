@@ -19,6 +19,7 @@ import {
     DialogTitle,
 } from '@/Components/ui/dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import ListSearchInput from '@/Components/ListSearchInput';
 import { Head, router, useForm } from '@inertiajs/react';
 import {
     CheckIcon,
@@ -27,7 +28,6 @@ import {
     GitCommitHorizontalIcon,
     LockIcon,
     PlusIcon,
-    SearchIcon,
     ShareIcon,
     SparklesIcon,
     Trash2Icon,
@@ -186,7 +186,7 @@ function AddUpdateForm({
                     onChange={(e) => form.setData('details', e.target.value)}
                 />
             </div>
-            <div className="flex gap-2 md:col-span-2">
+            <div className="flex flex-wrap gap-2 md:col-span-2">
                 <Button type="submit" disabled={form.processing}>
                     Add update
                 </Button>
@@ -346,16 +346,12 @@ export default function Index({
                         </div>
                     </div>
 
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                        <div className="relative flex-1">
-                            <SearchIcon className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                            <input
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Search updates"
-                                className={`${inputClass} pl-9`}
-                            />
-                        </div>
+                    <div className="flex min-w-0 max-w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                        <ListSearchInput
+                            value={search}
+                            onChange={setSearch}
+                            placeholder="Search updates"
+                        />
                         {canManage && (
                             <Button
                                 type="button"
@@ -374,7 +370,7 @@ export default function Index({
                                 key={item ?? 'all'}
                                 type="button"
                                 onClick={() => setCategory(item)}
-                                className={`rounded-full border px-3 py-1 text-sm transition ${
+                                className={`min-h-11 rounded-full border px-3 py-2 text-sm transition ${
                                     category === item
                                         ? 'border-emerald-600 bg-emerald-600 text-white'
                                         : 'border-border bg-background hover:bg-muted'
@@ -397,7 +393,7 @@ export default function Index({
                             <span className="text-sm font-medium">
                                 {selected.length} selected
                             </span>
-                            <div className="flex gap-2">
+                            <div className="flex flex-wrap gap-2">
                                 <Button
                                     type="button"
                                     size="sm"

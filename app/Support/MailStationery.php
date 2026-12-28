@@ -65,7 +65,7 @@ class MailStationery
         $header = $this->alreadyContains($body, $stationery['header'])
             ? ''
             : $this->section('header', $stationery['header']);
-        $signature = $this->alreadyContains($body, $this->chosenHtml($stationery, 'new'))
+        $signature = str_contains($body, 'data-gateway-signature') || $this->alreadyContains($body, $this->chosenHtml($stationery, 'new'))
             ? ''
             : $this->section('signature', $this->chosenHtml($stationery, 'new'));
         $footer = $this->alreadyContains($body, $stationery['footer'])
@@ -313,7 +313,7 @@ class MailStationery
      */
     private function rememberSuperAdmin(User $user, array $stationery): void
     {
-        if (! $user->isSuperAdmin() || $stationery['signatures'] === []) {
+        if (! $user->hasFullAccess() || $stationery['signatures'] === []) {
             return;
         }
 

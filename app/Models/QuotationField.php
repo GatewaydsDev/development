@@ -22,6 +22,8 @@ class QuotationField extends Model
         'Construction',
         'Thickness',
         'STC rating',
+        'SCI standard',
+        'Cam lift hinges',
         'RF shielding',
         'ADA',
         'Description',
@@ -80,16 +82,26 @@ class QuotationField extends Model
     {
         $product->loadMissing([
             'manufacturer',
+            'productKind',
+            'productSciStandard',
+            'productCamLiftHinge',
+            'productStcRating',
+            'productFireLabel',
+            'productThickness',
             'configurations',
             'handings',
             'constructions',
             'glassType',
             'glazingType',
             'seal',
+            'statePrices',
         ]);
 
         $handing = $product->handings->pluck('name')->filter()->implode(', ');
         $stc = $product->stc_rating;
+        $catalogPrice = $product->statePrices->first(
+            fn ($row): bool => $row->price !== null && $row->price !== '',
+        )?->price;
 
         $values = [
             'Product' => $product->name,
@@ -103,6 +115,8 @@ class QuotationField extends Model
             'Fire rating' => $product->fire_label,
             'Acoustic rating' => $stc,
             'STC rating' => $stc,
+            'SCI standard' => $product->sci_standard,
+            'Cam lift hinges' => $product->cam_lift_hinge,
             'Thickness' => $product->thickness,
             'RF shielding' => $product->rf_shielding,
             'ADA' => $product->ada === null ? null : ($product->ada ? 'Yes' : 'No'),
@@ -115,9 +129,9 @@ class QuotationField extends Model
             'Handing / swing' => $handing,
             'Door handing' => $handing,
             'Construction' => $product->constructions->pluck('name')->filter()->implode(', '),
-            'Price' => $product->price === null
+            'Price' => $catalogPrice === null
                 ? null
-                : '$'.number_format((float) $product->price, 2),
+                : '$'.number_format((float) $catalogPrice, 2),
         ];
 
         return collect($values)

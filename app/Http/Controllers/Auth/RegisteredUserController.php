@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\Auth;
 
-use Closure;
 use App\Http\Controllers\Controller;
 use App\Models\RegistrationRequest;
 use App\Models\User;
 use App\Support\RegistrationApproval;
 use App\Support\RobotChallenge;
 use App\Support\Turnstile;
+use Closure;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,7 +35,7 @@ class RegisteredUserController extends Controller
                 : null,
             'requested' => session('registration_requested'),
             'turnstileSiteKey' => Turnstile::enabled() ? Turnstile::siteKey() : null,
-            'robotChallenge' => RobotChallenge::enabled() ? RobotChallenge::make() : null,
+            'robotChallenge' => RobotChallenge::publicPayload(RobotChallenge::enabled() ? RobotChallenge::make() : null),
         ]);
     }
 
@@ -64,7 +64,7 @@ class RegisteredUserController extends Controller
 
         if (! RobotChallenge::passes($request->input('challenge_token'), $request->input('challenge_answer'))) {
             throw ValidationException::withMessages([
-                'captcha' => 'The robot check answer was wrong or expired. Please try again.',
+                'captcha' => 'The robot check was incomplete or expired. Click every matching tile and try again.',
             ]);
         }
 
@@ -135,7 +135,7 @@ class RegisteredUserController extends Controller
             'password' => [
                 'required',
                 'confirmed',
-                Rules\Password::min(8)->mixedCase()->numbers()->symbols(),
+                Rules\Password::defaults(),
                 function (string $attribute, mixed $value, Closure $fail) use ($registration): void {
                     $local = strtolower(strstr($registration->email, '@', true) ?: '');
 

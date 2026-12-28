@@ -29,6 +29,7 @@ class ClientCompanyTeam
         bool $allProjects,
         array $projectIds,
         ?User $by,
+        ?UserLevel $level = null,
     ): array {
         $email = Str::lower(trim($email));
         $user = User::withTrashed()->where('email', $email)->first();
@@ -37,8 +38,12 @@ class ClientCompanyTeam
             throw ValidationException::withMessages(['email' => 'This account has been removed. Ask an administrator.']);
         }
 
-        if ($user && ! in_array($user->level?->name, [UserLevel::CLIENT, UserLevel::CLIENT_MANAGER], true)) {
+        if ($user && ! $user->level?->isClientLevel()) {
             throw ValidationException::withMessages(['email' => 'This email already belongs to a team account and cannot be added as a client.']);
+        }
+
+        if ($level) {
+            $manager = UserLevel::managesClientTeam($level->name);
         }
 
         if ($user && $user->clientCompanies()->exists()) {
@@ -46,21 +51,23 @@ class ClientCompanyTeam
         }
 
         $manager = $manager || $master;
+        $assigned = $level ?? ClientPortalAccess::levelFor($manager);
+        UserMemberships::assertLevelAllowed($assigned, true);
         $created = false;
 
-        DB::transaction(function () use (&$user, &$created, $company, $name, $email, $manager, $master, $allProjects, $projectIds, $by): void {
+        DB::transaction(function () use (&$user, &$created, $company, $name, $email, $manager, $master, $allProjects, $projectIds, $by, $assigned): void {
             if (! $user) {
                 $user = User::create([
                     'name' => $name,
                     'email' => $email,
-                    'level_id' => ClientPortalAccess::levelFor($manager)->id,
+                    'level_id' => $assigned->id,
                     'role' => 'client',
                     'password' => Hash::make(Str::random(40)),
                 ]);
                 $user->forceFill(['email_verified_at' => now()])->save();
                 $created = true;
             } else {
-                $user->forceFill(['level_id' => ClientPortalAccess::levelFor($manager)->id])->save();
+                $user->forceFill(['level_id' => $assigned->id])->save();
             }
 
             if ($master) {
@@ -76,6 +83,7 @@ class ClientCompanyTeam
             ]);
 
             self::syncProjects($company, $user, $manager || $allProjects ? [] : $projectIds);
+            UserMemberships::syncClient($user, $company, $assigned);
         });
 
         return [
@@ -89,9 +97,12 @@ class ClientCompanyTeam
      * Places an existing user in a company (moving them from any other one), or
      * takes them out of every company when $company is null.
      */
-    public static function place(?ClientCompany $company, User $user, bool $master, ?User $by): void
+    /**
+     * @param  array{all_projects?: bool, project_uuids?: list<string>, can_view_progress?: bool, can_view_photos?: bool, can_view_videos?: bool}  $access
+     */
+    public static function place(?ClientCompany $company, User $user, bool $master, ?User $by, array $access = []): void
     {
-        DB::transaction(function () use ($company, $user, $master, $by): void {
+        DB::transaction(function () use ($company, $user, $master, $by, $access): void {
             $current = ClientPortalAccess::company($user);
 
             if ($current && (! $company || $current->id !== $company->id)) {
@@ -99,6 +110,8 @@ class ClientCompanyTeam
             }
 
             if (! $company) {
+                UserMemberships::syncClient($user, null);
+
                 return;
             }
 
@@ -110,17 +123,39 @@ class ClientCompanyTeam
                     ->update(['is_master' => false]);
             }
 
-            if ($company->users()->whereKey($user->id)->exists()) {
-                $company->users()->updateExistingPivot($user->id, ['is_master' => $master]);
+            $allProjects = array_key_exists('all_projects', $access) ? (bool) $access['all_projects'] : true;
+            $pivot = [
+                'is_master' => $master,
+                'all_projects' => $master || $allProjects,
+                'can_view_progress' => array_key_exists('can_view_progress', $access) ? (bool) $access['can_view_progress'] : true,
+                'can_view_photos' => array_key_exists('can_view_photos', $access) ? (bool) $access['can_view_photos'] : true,
+                'can_view_videos' => array_key_exists('can_view_videos', $access) ? (bool) $access['can_view_videos'] : true,
+            ];
 
-                return;
+            if ($company->users()->whereKey($user->id)->exists()) {
+                $company->users()->updateExistingPivot($user->id, $pivot);
+                $user->loadMissing('level');
+                if ($user->level) {
+                    UserMemberships::syncClient($user, $company, $user->level);
+                }
+            } else {
+                $company->users()->attach($user->id, [
+                    ...$pivot,
+                    'invited_by' => $by?->id,
+                ]);
             }
 
-            $company->users()->attach($user->id, [
-                'is_master' => $master,
-                'all_projects' => true,
-                'invited_by' => $by?->id,
-            ]);
+            $projectIds = [];
+            if (! ($master || $allProjects)) {
+                $uuids = $access['project_uuids'] ?? [];
+                $projectIds = $company->linkedProjects()->whereIn('uuid', $uuids)->pluck('id')->all();
+            }
+            self::syncProjects($company, $user, $projectIds);
+
+            $user->loadMissing('level');
+            if ($user->level) {
+                UserMemberships::syncClient($user, $company, $user->level);
+            }
         });
     }
 
@@ -130,17 +165,21 @@ class ClientCompanyTeam
     public static function update(ClientCompany $company, User $member, bool $manager, bool $allProjects, array $projectIds): void
     {
         DB::transaction(function () use ($company, $member, $manager, $allProjects, $projectIds): void {
-            $member->forceFill(['level_id' => ClientPortalAccess::levelFor($manager)->id])->save();
+            $level = ClientPortalAccess::levelFor($manager);
+            UserMemberships::assertLevelAllowed($level, true);
+            $member->forceFill(['level_id' => $level->id])->save();
             $company->users()->updateExistingPivot($member->id, ['all_projects' => $manager || $allProjects]);
             self::syncProjects($company, $member, $manager || $allProjects ? [] : $projectIds);
+            UserMemberships::syncClient($member, $company, $level);
         });
     }
 
     public static function remove(ClientCompany $company, User $member): void
     {
         DB::transaction(function () use ($company, $member): void {
-            $member->clientProjects()->detach($company->projects()->pluck('id')->all());
+            $member->clientProjects()->detach($company->linkedProjects()->pluck('id')->all());
             $company->users()->detach($member->id);
+            UserMemberships::syncClient($member, null);
         });
     }
 
@@ -149,7 +188,7 @@ class ClientCompanyTeam
      */
     private static function syncProjects(ClientCompany $company, User $member, array $projectIds): void
     {
-        $companyProjectIds = $company->projects()->pluck('id');
+        $companyProjectIds = $company->linkedProjects()->pluck('id');
         $member->clientProjects()->detach($companyProjectIds->all());
         $member->clientProjects()->attach(
             $companyProjectIds->intersect($projectIds)->values()->all(),

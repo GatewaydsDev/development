@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasNdaUsers;
 use App\Models\Concerns\HasUuidRouteKey;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,7 +11,7 @@ use Illuminate\Support\Str;
 
 class Takeoff extends Model
 {
-    use HasUuidRouteKey;
+    use HasNdaUsers, HasUuidRouteKey;
 
     protected $fillable = [
         'uuid',
@@ -24,7 +25,16 @@ class Takeoff extends Model
         'pricing_method',
         'markup_rate',
         'margin_rate',
+        'install_pricing_method',
+        'install_markup_rate',
+        'install_margin_rate',
+        'transaction_fee_applicable',
         'notes',
+        'is_nda',
+        'nda_signed_at',
+        'nda_expires_at',
+        'nda_notes',
+        'spec_fields',
         'created_by',
         'updated_by',
         'approved_by',
@@ -36,7 +46,14 @@ class Takeoff extends Model
         return [
             'markup_rate' => 'decimal:6',
             'margin_rate' => 'decimal:6',
+            'install_markup_rate' => 'decimal:6',
+            'install_margin_rate' => 'decimal:6',
+            'transaction_fee_applicable' => 'boolean',
+            'is_nda' => 'boolean',
+            'nda_signed_at' => 'date',
+            'nda_expires_at' => 'date',
             'approved_at' => 'datetime',
+            'spec_fields' => 'array',
             'revision_number' => 'integer',
         ];
     }
@@ -73,6 +90,11 @@ class Takeoff extends Model
         return $this->hasMany(TakeoffMarkup::class)->orderBy('id');
     }
 
+    public function sections(): HasMany
+    {
+        return $this->hasMany(TakeoffSection::class)->orderByDesc('id');
+    }
+
     public function openings(): HasMany
     {
         return $this->hasMany(TakeoffOpening::class)->orderBy('sort_order')->orderBy('id');
@@ -93,6 +115,28 @@ class Takeoff extends Model
         return $this->hasMany(TakeoffSupplierQuote::class)->orderBy('id');
     }
 
+    protected function childRouteBindingRelationshipName($childType): string
+    {
+        return match ($childType) {
+            'quote' => 'supplierQuotes',
+            'package' => 'rfqPackages',
+            default => parent::childRouteBindingRelationshipName($childType),
+        };
+    }
+
+    public function supplierQuotations(): HasMany
+    {
+        return $this->hasMany(SupplierQuotation::class)
+            ->orderByRaw("case when quote_number is null or quote_number = '' then 1 else 0 end")
+            ->orderBy('quote_number')
+            ->orderBy('id');
+    }
+
+    public function revisionEntries(): HasMany
+    {
+        return $this->hasMany(TakeoffRevisionEntry::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     public function audits(): HasMany
     {
         return $this->hasMany(TakeoffAudit::class)->latest('id');
@@ -101,6 +145,11 @@ class Takeoff extends Model
     public function quotationLines(): HasMany
     {
         return $this->hasMany(TakeoffQuotationLine::class);
+    }
+
+    public function rfqPackages(): HasMany
+    {
+        return $this->hasMany(TakeoffRfqPackage::class)->orderBy('id');
     }
 
     public function rootId(): int

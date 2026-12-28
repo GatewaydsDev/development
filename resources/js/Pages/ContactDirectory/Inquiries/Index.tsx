@@ -1,3 +1,5 @@
+import { ManagementHeader } from '@/Components/ManagementIndex';
+import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Link, router, usePage } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
@@ -10,7 +12,7 @@ import {
     CardTitle,
 } from '@/Components/ui/card';
 import SimpleSelect from '@/Components/ContactDirectory/SimpleSelect';
-import TextInput from '@/Components/TextInput';
+import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import { cn } from '@/lib/utils';
 import type { PageProps } from '@/types';
 
@@ -56,12 +58,7 @@ type Suggestion = {
     severity: string;
 };
 
-type Paginated<T> = {
-    data: T[];
-    current_page: number;
-    last_page: number;
-    total: number;
-};
+type Paginated<T> = Paginator & { data: T[] };
 
 type Props = PageProps<{
     filters: {
@@ -135,7 +132,19 @@ export default function InquiriesIndex({
     };
 
     return (
-        <AuthenticatedLayout stickyTitle="Inquiries">
+        <AuthenticatedLayout
+            header={(
+                <ManagementHeader
+                    section="Contacts & follow-ups"
+                    title="Inquiries"
+                    action={canManage ? (
+                        <Button asChild variant="create">
+                            <Link href={route('contact-directory.inquiries.create')}>Add new</Link>
+                        </Button>
+                    ) : null}
+                />
+            )}
+        >
             <div className="space-y-6 px-4 py-6 lg:px-8">
                 {flash?.success && (
                     <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
@@ -143,26 +152,14 @@ export default function InquiriesIndex({
                     </div>
                 )}
 
-                {canManage && (
-                    <div className="flex justify-end">
-                        <Button asChild>
-                            <Link href={route('contact-directory.inquiries.create')}>New inquiry</Link>
-                        </Button>
-                    </div>
-                )}
-
                 <form onSubmit={submitSearch} className="flex flex-wrap items-end gap-3">
-                    <div className="min-w-0 flex-1">
-                        <label className="mb-1 block text-sm font-medium text-foreground">
-                            Search
-                        </label>
-                        <TextInput
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                            placeholder="Search by title, contact or supplier reference"
-                            aria-label="Search inquiries"
-                        />
-                    </div>
+                    <ListSearchInput
+                        value={search}
+                        onChange={setSearch}
+                        onClear={() => applyFilters({ search: '' })}
+                        placeholder="Search by title, contact or supplier reference"
+                        ariaLabel="Search inquiries"
+                    />
                     <SimpleSelect
                         label="Status"
                         value={filters.status ?? ''}
@@ -218,7 +215,7 @@ export default function InquiriesIndex({
                         onChange={(value) => applyFilters({ project_id: value })}
                         className="w-[180px]"
                     />
-                    <Button type="submit">Search</Button>
+                    <Button type="submit" className={listSearchButtonClassName}>Search</Button>
                     <Button
                         type="button"
                         variant="outline"
@@ -373,6 +370,7 @@ export default function InquiriesIndex({
                             </CardContent>
                         </Card>
                     ))}
+                    <PaginationNav paginator={inquiries} itemLabel="inquiries" />
                 </div>
             </div>
         </AuthenticatedLayout>

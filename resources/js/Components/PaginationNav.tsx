@@ -1,4 +1,5 @@
 import { Button } from '@/Components/ui/button';
+import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
 import {
     ChevronLeftIcon,
@@ -25,7 +26,7 @@ export type Paginator = {
     last_page_url?: string | null;
     next_page_url?: string | null;
     prev_page_url?: string | null;
-    links: PaginationLink[];
+    links?: PaginationLink[];
 };
 
 function decodeLabel(label: string): string {
@@ -48,7 +49,9 @@ function isNextLabel(label: string): boolean {
     return /^next$/i.test(decodeLabel(label));
 }
 
-function withPage(url: string | null | undefined, page: number): string | null {
+const pageParamNames = ['inquiries_page', 'activities_page', 'follow_ups_page', 'contacts_page', 'auth_page', 'page'];
+
+function pagePath(url: string | null | undefined): string | null {
     if (!url) {
         return null;
     }
@@ -60,11 +63,53 @@ function withPage(url: string | null | undefined, page: number): string | null {
                 ? window.location.origin
                 : 'http://localhost',
         );
-        parsed.searchParams.set('page', String(page));
 
         return `${parsed.pathname}${parsed.search}${parsed.hash}`;
     } catch {
         return url;
+    }
+}
+
+function withPage(url: string | null | undefined, page: number, pageName = 'page'): string | null {
+    const path = pagePath(url);
+
+    if (!path) {
+        return null;
+    }
+
+    try {
+        const parsed = new URL(
+            path,
+            typeof window !== 'undefined'
+                ? window.location.origin
+                : 'http://localhost',
+        );
+        parsed.searchParams.set(pageName, String(page));
+
+        return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+        return path;
+    }
+}
+
+function pageNameFrom(url: string | null | undefined): string {
+    const path = pagePath(url);
+
+    if (!path) {
+        return 'page';
+    }
+
+    try {
+        const parsed = new URL(
+            path,
+            typeof window !== 'undefined'
+                ? window.location.origin
+                : 'http://localhost',
+        );
+
+        return pageParamNames.find((name) => parsed.searchParams.has(name)) ?? 'page';
+    } catch {
+        return 'page';
     }
 }
 
@@ -101,7 +146,7 @@ function NavButton({
 
     return (
         <Button variant="outline" size="sm" asChild>
-            <Link href={href} preserveScroll preserveState>
+            <Link href={href} preserveScroll>
                 {content}
             </Link>
         </Button>
@@ -111,20 +156,30 @@ function NavButton({
 export default function PaginationNav({
     paginator,
     itemLabel,
+    pageSize,
+    prominent = false,
+    pageName: pageNameProp,
 }: {
     paginator: Paginator;
     itemLabel: string;
+    pageSize?: {
+        value: number;
+        options: number[];
+        onChange: (value: number) => void;
+    };
+    prominent?: boolean;
+    pageName?: string;
 }) {
-    const pageLinks = paginator.links.filter(
+    const pageLinks = (paginator.links ?? []).filter(
         (link) => !isPreviousLabel(link.label) && !isNextLabel(link.label),
     );
     const previousUrl =
         paginator.prev_page_url ??
-        paginator.links.find((link) => isPreviousLabel(link.label))?.url ??
+        (paginator.links ?? []).find((link) => isPreviousLabel(link.label))?.url ??
         null;
     const nextUrl =
         paginator.next_page_url ??
-        paginator.links.find((link) => isNextLabel(link.label))?.url ??
+        (paginator.links ?? []).find((link) => isNextLabel(link.label))?.url ??
         null;
     const anyUrl =
         paginator.first_page_url ??
@@ -134,22 +189,67 @@ export default function PaginationNav({
         pageLinks.find((link) => link.url)?.url ??
         previousUrl ??
         nextUrl;
+    const pageName = pageNameProp ?? pageNameFrom(anyUrl);
+    const currentPage = Number(paginator.current_page);
     const firstUrl =
-        paginator.current_page > 1
-            ? (paginator.first_page_url ?? withPage(anyUrl, 1))
+        currentPage > 1
+            ? pagePath(paginator.first_page_url ?? withPage(anyUrl, 1, pageName))
             : null;
     const lastUrl =
-        paginator.current_page < paginator.last_page
-            ? (paginator.last_page_url ??
-              withPage(anyUrl, paginator.last_page))
+        currentPage < paginator.last_page
+            ? pagePath(paginator.last_page_url ?? withPage(anyUrl, paginator.last_page, pageName))
             : null;
 
+    const summary = (
+        <p
+            className={cn(
+                'min-w-0 text-sm leading-6 text-muted-foreground',
+                prominent &&
+                    'w-full text-lg font-medium leading-8 text-foreground',
+            )}
+        >
+            Showing {paginator.from ?? 0} to {paginator.to ?? 0} of{' '}
+            {paginator.total} {itemLabel}
+        </p>
+    );
+
     return (
-        <div className="mt-5 flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-                Showing {paginator.from ?? 0} to {paginator.to ?? 0} of{' '}
-                {paginator.total} {itemLabel}
-            </p>
+        <div
+            className={cn(
+                'mt-5 flex min-w-0 max-w-full flex-col gap-3 border-t border-border pt-5',
+                !prominent && 'sm:flex-row sm:flex-wrap sm:items-center sm:justify-between',
+            )}
+        >
+            {prominent ? summary : null}
+            <div
+                className={cn(
+                    'flex flex-wrap items-center gap-3',
+                    prominent && 'sm:justify-between',
+                )}
+            >
+                {prominent ? null : summary}
+                {pageSize ? (
+                    <select
+                        aria-label={`${itemLabel} per page`}
+                        value={pageSize.value}
+                        onChange={(event) =>
+                            pageSize.onChange(Number(event.target.value))
+                        }
+                        className={cn(
+                            'shrink-0 rounded-md border border-border bg-background text-foreground',
+                            prominent
+                                ? 'h-12 w-56 px-3 pr-10 text-lg font-medium leading-7'
+                                : 'h-10 w-48 px-3 text-sm leading-6',
+                        )}
+                    >
+                        {pageSize.options.map((option) => (
+                            <option key={option} value={option}>
+                                {option} per page
+                            </option>
+                        ))}
+                    </select>
+                ) : null}
+            </div>
             <nav
                 aria-label="Pagination"
                 className="flex flex-wrap items-center gap-2"
@@ -161,15 +261,22 @@ export default function PaginationNav({
                     disabled={!firstUrl}
                 />
                 <NavButton
-                    href={previousUrl}
+                    href={pagePath(previousUrl)}
                     label="Previous"
                     icon={ChevronLeftIcon}
                     disabled={!previousUrl}
                 />
                 {pageLinks.map((link, index) => {
                     const label = decodeLabel(link.label);
+                    const pageNumber = Number(label);
+                    const active = Number.isInteger(pageNumber)
+                        ? pageNumber === currentPage
+                        : link.active;
+                    const href = Number.isInteger(pageNumber)
+                        ? withPage(link.url ?? anyUrl, pageNumber, pageName)
+                        : pagePath(link.url);
 
-                    if (!link.url) {
+                    if (!href) {
                         return (
                             <Button
                                 key={`${label}-${index}`}
@@ -185,18 +292,19 @@ export default function PaginationNav({
                     return (
                         <Button
                             key={`${label}-${index}`}
-                            variant={link.active ? 'default' : 'outline'}
+                            variant={active ? 'default' : 'outline'}
                             size="sm"
+                            aria-current={active ? 'page' : undefined}
                             asChild
                         >
-                            <Link href={link.url} preserveScroll preserveState>
+                            <Link href={href} preserveScroll>
                                 {label}
                             </Link>
                         </Button>
                     );
                 })}
                 <NavButton
-                    href={nextUrl}
+                    href={pagePath(nextUrl)}
                     label="Next"
                     icon={ChevronRightIcon}
                     disabled={!nextUrl}

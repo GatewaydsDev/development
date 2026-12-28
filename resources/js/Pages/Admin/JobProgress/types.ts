@@ -10,6 +10,7 @@ export type JobSchedule = {
         project_number: string | null;
     } | null;
     foreman: string | null;
+    project_manager: string | null;
 };
 
 export type JobSummary = {

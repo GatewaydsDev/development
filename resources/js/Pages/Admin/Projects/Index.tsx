@@ -1,6 +1,9 @@
+import { isoToMaskedDate } from '@/Components/DateMaskInput';
 import { useProjectListRefresh } from '@/hooks/useProjectListRefresh';
+import { ManagementStats } from '@/Components/ManagementIndex';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import ActionHint from '@/Components/ActionHint';
+import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import DirectoryFieldLabel from '@/Components/DirectoryFieldLabel';
 import PaginationNav from '@/Components/PaginationNav';
 import { Badge } from '@/Components/ui/badge';
@@ -12,22 +15,26 @@ import {
     CardHeader,
     CardTitle,
 } from '@/Components/ui/card';
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { formatCurrency } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import { PageProps } from '@/types';
+import { NdaBadge } from '@/Components/NdaFields';
 import {
     BriefcaseIcon,
     EditIcon,
     EyeIcon,
+    FileSpreadsheetIcon,
     FileTextIcon,
     FileTypeIcon,
     PlusIcon,
     PrinterIcon,
     SearchIcon,
 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+    bidDaysLeftLabel,
+    formatBidTime,
     type ProjectOptions,
     type ProjectsPaginator,
 } from './types';
@@ -36,7 +43,9 @@ type IndexProps = {
     filters: {
         search?: string;
         status?: string;
+        project_manager?: string;
         highlight?: string | null;
+        per_page?: number;
     };
     options: ProjectOptions;
     projects: ProjectsPaginator;
@@ -46,6 +55,12 @@ type IndexProps = {
         in_quotation: number;
         in_bid: number;
         in_takeoff: number;
+        to_bid: number;
+        to_bid_amount: string | null;
+        won: number;
+        won_amount: string | null;
+        lost: number;
+        lost_amount: string | null;
     };
     listVersion: string;
 };
@@ -87,14 +102,34 @@ export default function Index({
     summary,
     listVersion,
 }: IndexProps) {
-    const { auth } = usePage<PageProps>().props;
-    const canViewBids = Boolean(auth.can?.viewBids);
-    const canViewQuotations = Boolean(auth.can?.viewQuotations);
-    const canViewTakeoffs = Boolean(auth.can?.viewTakeoffs);
-    const canViewSchedules = Boolean(auth.can?.viewEmployees);
     const [search, setSearch] = useState(filters.search ?? '');
     const [status, setStatus] = useState(filters.status ?? '');
+    const [projectManager, setProjectManager] = useState(
+        filters.project_manager ?? '',
+    );
     const highlightedProjectUuid = filters.highlight ?? null;
+    const pageSize = [5, 10, 25, 50].includes(Number(projects.per_page ?? filters.per_page))
+        ? Number(projects.per_page ?? filters.per_page)
+        : 10;
+    const listQuery = {
+        search,
+        status,
+        project_manager: projectManager,
+        ...(pageSize === 10 ? {} : { per_page: pageSize }),
+    };
+    const tableFrameRef = useRef<HTMLDivElement>(null);
+    const tableBodyRef = useRef<HTMLDivElement>(null);
+    const tableHeaderRef = useRef<HTMLDivElement>(null);
+    const [tableHeader, setTableHeader] = useState({
+        pinned: false,
+        top: 76,
+        left: 0,
+        width: 0,
+        scrollLeft: 0,
+        projectWidth: 240,
+        contentWidth: 0,
+        height: 52,
+    });
 
     useEffect(() => {
         if (!highlightedProjectUuid) {
@@ -108,12 +143,77 @@ export default function Index({
 
     useProjectListRefresh(listVersion, ['projects', 'summary', 'listVersion']);
 
+    useEffect(() => {
+        const frame = tableFrameRef.current;
+        const body = tableBodyRef.current;
+
+        if (!frame || !body) {
+            return;
+        }
+
+        const update = () => {
+            const stickyTop = Number.parseFloat(
+                getComputedStyle(document.documentElement).getPropertyValue('--app-sticky-top'),
+            );
+            const top = Number.isFinite(stickyTop) ? stickyTop : 76;
+            const frameRect = frame.getBoundingClientRect();
+            const bodyRect = body.getBoundingClientRect();
+            const height = tableHeaderRef.current?.offsetHeight ?? 52;
+            const projectWidth = body.querySelector<HTMLElement>('[data-project-column]')?.getBoundingClientRect().width ?? 240;
+            const wide = window.matchMedia('(min-width: 80rem)').matches;
+            const pinned = wide && frameRect.top < top && frameRect.bottom > top + height;
+
+            setTableHeader((current) => {
+                const next = {
+                    pinned,
+                    top,
+                    left: bodyRect.left,
+                    width: bodyRect.width,
+                    scrollLeft: body.scrollLeft,
+                    projectWidth,
+                    contentWidth: body.scrollWidth,
+                    height,
+                };
+
+                if (
+                    current.pinned === next.pinned
+                    && Math.abs(current.top - next.top) < 0.5
+                    && Math.abs(current.left - next.left) < 0.5
+                    && Math.abs(current.width - next.width) < 0.5
+                    && Math.abs(current.scrollLeft - next.scrollLeft) < 0.5
+                    && Math.abs(current.projectWidth - next.projectWidth) < 0.5
+                    && Math.abs(current.contentWidth - next.contentWidth) < 0.5
+                    && Math.abs(current.height - next.height) < 0.5
+                ) {
+                    return current;
+                }
+
+                return next;
+            });
+        };
+
+        update();
+        window.addEventListener('scroll', update, { passive: true });
+        window.addEventListener('resize', update);
+        body.addEventListener('scroll', update, { passive: true });
+        const observer = new ResizeObserver(update);
+        observer.observe(frame);
+        observer.observe(body);
+
+        return () => {
+            window.removeEventListener('scroll', update);
+            window.removeEventListener('resize', update);
+            body.removeEventListener('scroll', update);
+            observer.disconnect();
+        };
+    }, [projects.current_page, projects.data.length]);
+
     const submit = (event: FormEvent) => {
         event.preventDefault();
 
         router.get(
             route('admin.projects.index'),
-            { search, status },
+            listQuery,
             {
                 preserveState: true,
                 replace: true,
@@ -124,17 +224,18 @@ export default function Index({
     const exportQuery = {
         search: search || undefined,
         status: status || undefined,
+        project_manager: projectManager || undefined,
     };
 
     const projectRowGridClassName =
-        'w-full xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.8fr)_minmax(0,7rem)_minmax(0,6rem)_12.5rem]';
+        'w-full xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.95fr)_minmax(22rem,1.35fr)_minmax(12rem,1fr)_minmax(0,0.7fr)_minmax(0,7rem)_minmax(0,6rem)_12.5rem]';
 
     return (
         <AuthenticatedLayout
             fullWidth
             header={
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
+                <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+                    <div className="min-w-0">
                         <nav className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                             <span>Administration</span>
                             <span>/</span>
@@ -145,14 +246,65 @@ export default function Index({
                         </h2>
                     </div>
 
-                    {options.can.create && (
-                        <Button asChild variant="create" className="w-full sm:w-auto">
-                            <Link href={route('admin.projects.create')}>
-                                <PlusIcon className="size-4" />
-                                Add project
-                            </Link>
-                        </Button>
-                    )}
+                    <div className="flex w-full min-w-0 flex-col gap-2 lg:w-auto lg:max-w-full lg:flex-row lg:flex-wrap lg:items-center lg:justify-end">
+                        <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-4 lg:flex lg:w-auto lg:flex-wrap">
+                            <Button variant="outline" className="h-11 w-full min-w-0 whitespace-nowrap border-slate-200 px-2 text-slate-700 hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900/50 sm:px-3 lg:h-9 lg:w-auto" asChild>
+                                <a
+                                    href={route(
+                                        'admin.projects.print',
+                                        exportQuery,
+                                    )}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    <PrinterIcon className="size-4 shrink-0" />
+                                    Print
+                                </a>
+                            </Button>
+                            <Button variant="outline" className="h-11 w-full min-w-0 whitespace-nowrap border-rose-200 px-2 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:border-rose-800/60 dark:text-rose-400 dark:hover:bg-rose-950/40 sm:px-3 lg:h-9 lg:w-auto" asChild>
+                                <a
+                                    href={route(
+                                        'admin.projects.export.pdf',
+                                        exportQuery,
+                                    )}
+                                >
+                                    <FileTextIcon className="size-4 shrink-0" />
+                                    PDF
+                                </a>
+                            </Button>
+                            <Button variant="outline" className="h-11 w-full min-w-0 whitespace-nowrap border-blue-200 px-2 text-blue-600 hover:bg-blue-50 hover:text-blue-700 dark:border-blue-800/60 dark:text-blue-400 dark:hover:bg-blue-950/40 sm:px-3 lg:h-9 lg:w-auto" asChild>
+                                <a
+                                    href={route(
+                                        'admin.projects.export.word',
+                                        exportQuery,
+                                    )}
+                                >
+                                    <FileTypeIcon className="size-4 shrink-0" />
+                                    Word
+                                </a>
+                            </Button>
+                            <Button variant="outline" className="h-11 w-full min-w-0 whitespace-nowrap border-emerald-200 px-2 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-800/60 dark:text-emerald-300 dark:hover:bg-emerald-950/40 sm:px-3 lg:h-9 lg:w-auto" asChild>
+                                <a
+                                    href={route(
+                                        'admin.projects.export.csv',
+                                        exportQuery,
+                                    )}
+                                >
+                                    <FileSpreadsheetIcon className="size-4 shrink-0" />
+                                    CSV
+                                </a>
+                            </Button>
+                        </div>
+
+                        {options.can.create && (
+                            <Button asChild variant="create" className="h-11 w-full shrink-0 lg:h-9 lg:w-auto">
+                                <Link href={route('admin.projects.create')}>
+                                    <PlusIcon className="size-4" />
+                                    Add project
+                                </Link>
+                            </Button>
+                        )}
+                    </div>
                 </div>
             }
         >
@@ -160,61 +312,80 @@ export default function Index({
 
             <div className="py-3 sm:py-8">
                 <div className="flex w-full flex-col gap-4 px-3 sm:gap-6 sm:px-6 lg:px-8">
-                    <div className="grid w-full grid-cols-2 items-stretch gap-2 sm:gap-3 xl:grid-cols-4">
-                        <ProjectTotal
-                            label="Total"
-                            value={summary.total}
-                            amount={summary.amount}
-                            className="col-span-2 border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-100 sm:col-span-1"
-                            ruleClassName="border-emerald-200 dark:border-emerald-800"
-                        />
-                        <ProjectTotal
-                            label="Current projects in quotation"
-                            value={summary.in_quotation}
-                            className="border-indigo-300 bg-indigo-50 text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-100"
-                        />
-                        <ProjectTotal
-                            label="Current projects in bid"
-                            value={summary.in_bid}
-                            className="border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-100"
-                        />
-                        <ProjectTotal
-                            label="Current projects in takeoff"
-                            value={summary.in_takeoff}
-                            className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100"
-                        />
-                    </div>
+                    <ManagementStats
+                        groups={[
+                            {
+                                title: 'Projects',
+                                hint: `${summary.total} ${summary.total === 1 ? 'project' : 'projects'}`,
+                                items: [
+                                    { label: 'Total', value: summary.total, note: summary.amount ? formatCurrency(summary.amount) : null },
+                                    { label: 'In quotation', value: summary.in_quotation },
+                                    { label: 'In bid', value: summary.in_bid },
+                                    { label: 'In takeoff', value: summary.in_takeoff },
+                                ],
+                            },
+                            {
+                                title: 'Outcome',
+                                hint: 'Current totals',
+                                items: [
+                                    { label: 'To bid', value: summary.to_bid, note: summary.to_bid_amount ? formatCurrency(summary.to_bid_amount) : null },
+                                    { label: 'Won', value: summary.won, note: summary.won_amount ? formatCurrency(summary.won_amount) : null },
+                                    { label: 'Lost', value: summary.lost, note: summary.lost_amount ? formatCurrency(summary.lost_amount) : null },
+                                ],
+                            },
+                        ]}
+                    />
 
                     <Card className="border-sky-200 bg-sky-50/70 shadow-sm max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900 dark:bg-sky-950/30">
-                        <CardHeader className="gap-4 p-3 sm:p-6 md:grid-cols-[1fr_auto] md:items-center">
+                        <CardHeader className="gap-4 p-3 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start">
                             <div>
                                 <CardTitle>Project directory</CardTitle>
                                 <CardDescription>
                                     Search, review, and update project records.
                                 </CardDescription>
                             </div>
-                            <div className="flex w-full flex-col gap-2 sm:w-auto">
+                            <div className="flex w-full min-w-0 max-w-full flex-col gap-2">
                                 <form
                                     onSubmit={submit}
-                                    className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
+                                    className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
                                 >
-                                    <div className="relative w-full">
-                                        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                                        <input
-                                            value={search}
-                                            onChange={(event) =>
-                                                setSearch(event.target.value)
-                                            }
-                                            placeholder="Search projects"
-                                            className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm text-foreground sm:w-64"
-                                        />
-                                    </div>
+                                    <ListSearchInput
+                                        value={search}
+                                        onChange={setSearch}
+                                        onClear={() =>
+                                            router.get(
+                                                route('admin.projects.index'),
+                                                {
+                                                    status,
+                                                    project_manager: projectManager,
+                                                    ...(pageSize === 10 ? {} : { per_page: pageSize }),
+                                                },
+                                                { preserveState: true, replace: true },
+                                            )
+                                        }
+                                        placeholder="Search name, number, or manager"
+                                    />
+                                    <select
+                                        value={projectManager}
+                                        onChange={(event) =>
+                                            setProjectManager(event.target.value)
+                                        }
+                                        aria-label="Project manager"
+                                        className="h-11 w-full min-w-0 max-w-full shrink-0 rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto sm:min-w-[14rem] sm:max-w-sm"
+                                    >
+                                        <option value="">All project managers</option>
+                                        {(options.projectManagers ?? []).map((manager) => (
+                                            <option key={manager.id} value={manager.id}>
+                                                {manager.name}
+                                            </option>
+                                        ))}
+                                    </select>
                                     <select
                                         value={status}
                                         onChange={(event) =>
                                             setStatus(event.target.value)
                                         }
-                                        className="h-11 w-full min-w-[8.5rem] rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto"
+                                        className="h-11 w-full min-w-0 max-w-full shrink-0 rounded-md border border-border bg-background px-4 text-sm text-foreground sm:w-auto sm:min-w-[12rem] sm:max-w-xs"
                                     >
                                         <option value="">All statuses</option>
                                         {options.statuses.map((item) => (
@@ -226,68 +397,64 @@ export default function Index({
                                             </option>
                                         ))}
                                     </select>
-                                    <Button type="submit" variant="outline" className="min-h-11 w-full sm:w-auto">
+                                    <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                                         <SearchIcon data-icon="inline-start" />
                                         Search
                                     </Button>
                                 </form>
-                                <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:justify-end">
-                                    <Button variant="outline" className="min-w-0 px-2" asChild>
-                                        <a
-                                            href={route(
-                                                'admin.projects.print',
-                                                exportQuery,
-                                            )}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                        >
-                                            <PrinterIcon className="size-4" />
-                                            Print
-                                        </a>
-                                    </Button>
-                                    <Button variant="outline" className="min-w-0 px-2" asChild>
-                                        <a
-                                            href={route(
-                                                'admin.projects.export.pdf',
-                                                exportQuery,
-                                            )}
-                                        >
-                                            <FileTextIcon className="size-4" />
-                                            PDF
-                                        </a>
-                                    </Button>
-                                    <Button variant="outline" className="min-w-0 px-2 text-xs sm:text-sm" asChild>
-                                        <a
-                                            href={route(
-                                                'admin.projects.export.word',
-                                                exportQuery,
-                                            )}
-                                        >
-                                            <FileTextIcon className="size-4" />
-                                            Word 2026
-                                        </a>
-                                    </Button>
-                                </div>
                             </div>
                         </CardHeader>
 
                         <CardContent className="p-2 pt-0 sm:p-6 sm:pt-0">
-                            <div className="rounded-lg border border-emerald-200 bg-card max-xl:border-0 max-xl:bg-transparent dark:border-emerald-900">
-                                <div className="grid gap-3 xl:block xl:min-w-[92rem]">
-                                <div
-                                    className={cn(
-                                        'hidden items-center gap-6 border-b border-emerald-200 bg-emerald-50 px-5 py-4 text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 xl:grid',
-                                        projectRowGridClassName,
-                                    )}
-                                >
-                                    <div>Project</div>
-                                    <div>Contractors</div>
-                                    <div>Quotation, bid, takeoff, schedule</div>
-                                    <div>Bid scope</div>
-                                    <div>Status</div>
-                                    <div>Priority</div>
-                                    <div className="text-right">Actions</div>
+                            <div ref={tableFrameRef} className="rounded-lg border border-emerald-200 bg-card max-xl:border-0 max-xl:bg-transparent dark:border-emerald-900">
+                                <div className="hidden xl:block" style={tableHeader.pinned ? { height: tableHeader.height } : undefined}>
+                                    {(() => {
+                                        const headerBar = (
+                                            <div
+                                                ref={tableHeaderRef}
+                                                className={`z-30 overflow-hidden border-b border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200 ${tableHeader.pinned ? 'shadow-md' : ''}`}
+                                                style={tableHeader.pinned ? {
+                                                    position: 'fixed',
+                                                    top: tableHeader.top,
+                                                    left: tableHeader.left,
+                                                    width: tableHeader.width,
+                                                } : undefined}
+                                            >
+                                                <div className="relative">
+                                                    <div
+                                                        className={cn(
+                                                            'grid items-center gap-6 py-4 pr-5 text-xs font-semibold uppercase tracking-wide',
+                                                            projectRowGridClassName,
+                                                        )}
+                                                        style={{
+                                                            marginLeft: -tableHeader.scrollLeft,
+                                                            width: tableHeader.contentWidth || undefined,
+                                                        }}
+                                                    >
+                                                        <div className="invisible pl-5">Project</div>
+                                                        <div>Contractors</div>
+                                                        <div className="whitespace-nowrap tracking-normal">Quotation, bid, takeoff, schedule</div>
+                                                        <div>Bid dates</div>
+                                                        <div>Bid scope</div>
+                                                        <div>Status</div>
+                                                        <div>Priority</div>
+                                                        <div className="text-right">Actions</div>
+                                                    </div>
+                                                    <div
+                                                        className="absolute inset-y-0 left-0 z-10 flex items-center bg-emerald-50 pl-5 text-xs font-semibold uppercase tracking-wide shadow-[1rem_0_0_0_#ecfdf5] dark:bg-emerald-950 dark:shadow-[1rem_0_0_0_#022c22]"
+                                                        style={{ width: tableHeader.projectWidth }}
+                                                    >
+                                                        Project
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+
+                                        return tableHeader.pinned ? createPortal(headerBar, document.body) : headerBar;
+                                    })()}
                                 </div>
+                                <div ref={tableBodyRef} className="overflow-x-auto overscroll-x-contain">
+                                <div className="grid gap-3 xl:block xl:min-w-[112rem]">
 
                                 {projects.data.length > 0 ? (
                                     projects.data.map((project) => (
@@ -295,30 +462,64 @@ export default function Index({
                                             id={`project-row-${project.uuid}`}
                                             key={project.id}
                                             className={cn(
-                                                'grid gap-4 rounded-xl border border-border bg-card p-4 shadow-sm md:grid-cols-2 xl:min-h-24 xl:rounded-none xl:border-x-0 xl:border-t-0 xl:border-b xl:px-5 xl:py-6 xl:shadow-none xl:last:border-b-0 xl:items-start xl:gap-6',
+                                                'group relative grid gap-4 rounded-xl border border-border bg-card p-4 shadow-sm md:grid-cols-2 xl:min-h-24 xl:items-start xl:gap-6 xl:rounded-none xl:border-x-0 xl:border-t-0 xl:border-b xl:py-6 xl:pr-5 xl:shadow-none xl:last:border-b-0',
                                                 projectRowGridClassName,
+                                                options.can.update &&
+                                                    'cursor-pointer hover:bg-muted/40',
                                                 highlightedProjectUuid ===
                                                     project.uuid &&
                                                     'bg-emerald-50 dark:bg-emerald-950/30',
                                             )}
                                         >
-                                            <div className="flex min-w-0 flex-col gap-1">
+                                            {options.can.update && (
+                                                <Link
+                                                    href={route(
+                                                        'admin.projects.edit',
+                                                        project.uuid,
+                                                    )}
+                                                    aria-label={`Edit ${project.name}`}
+                                                    className="absolute inset-0 rounded-[inherit]"
+                                                />
+                                            )}
+                                            <div
+                                                data-project-column
+                                                className={cn(
+                                                    'relative flex min-w-0 flex-col gap-1 xl:sticky xl:left-0 xl:z-20 xl:self-stretch xl:pl-5',
+                                                    highlightedProjectUuid === project.uuid
+                                                        ? 'xl:bg-emerald-50 xl:shadow-[1rem_0_0_0_#ecfdf5] dark:xl:bg-emerald-950 dark:xl:shadow-[1rem_0_0_0_#022c22]'
+                                                        : 'xl:bg-card xl:shadow-[1rem_0_0_0_var(--card)] xl:group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] xl:group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_40%,var(--card))]',
+                                                )}
+                                            >
+                                                {options.can.update && (
+                                                    <Link
+                                                        href={route('admin.projects.edit', project.uuid)}
+                                                        tabIndex={-1}
+                                                        aria-hidden="true"
+                                                        className="absolute inset-0 z-30"
+                                                    />
+                                                )}
                                                 <DirectoryFieldLabel hideFrom="xl">
                                                     Project
                                                 </DirectoryFieldLabel>
-                                                <p className="break-words text-base font-semibold text-foreground xl:truncate xl:text-sm xl:font-medium">
-                                                    {project.name}
+                                                <p className="flex flex-wrap items-center gap-2 break-words text-base font-semibold text-foreground xl:text-sm xl:font-medium">
+                                                    <span className="xl:truncate">{project.name}</span>
+                                                    {project.nda ? <NdaBadge /> : null}
                                                 </p>
                                                 <p className="break-words text-sm text-muted-foreground xl:truncate">
                                                     {project.project_number ||
                                                         'No project number'}
+                                                </p>
+                                                <p className="break-words text-sm text-muted-foreground xl:truncate">
+                                                    Project manager:{' '}
+                                                    {project.project_manager?.name ||
+                                                        'Unassigned'}
                                                 </p>
                                             </div>
                                             <div className="min-w-0 text-sm text-muted-foreground">
                                                 <DirectoryFieldLabel hideFrom="xl">
                                                     Contractors
                                                 </DirectoryFieldLabel>
-                                                {project.companies?.length ? (
+                                                {options.can.viewCompanies && project.companies?.length ? (
                                                     <p className="mb-2 break-words font-medium text-foreground xl:truncate">
                                                         {project.companies.map((company) => company.name).join(', ')}
                                                     </p>
@@ -351,42 +552,45 @@ export default function Index({
                                                     <p>No contractor</p>
                                                 )}
                                             </div>
-                                            <div className="flex min-w-0 flex-col gap-2">
+                                            <div className="min-w-0">
                                                 <DirectoryFieldLabel hideFrom="xl">
-                                                    Quotation, bid, takeoff, schedule
+                                                    {options.can.viewAddendums
+                                                        ? 'Quotation, bid, takeoff, schedule, addendums'
+                                                        : 'Quotation, bid, takeoff, schedule'}
                                                 </DirectoryFieldLabel>
+                                                <div className="grid grid-cols-2 gap-1.5 xl:grid-cols-4">
                                                 <LinkedRecord
                                                     label="Quotation"
                                                     name={project.quotation?.number || project.quotation?.title}
                                                     status={project.quotation?.status_label}
                                                     href={
-                                                        canViewQuotations && project.quotation
-                                                            ? route('admin.quotations.show', project.quotation.uuid)
+                                                        project.quotation
+                                                            ? projectSectionHref(project.uuid, 'quotation')
                                                             : null
                                                     }
-                                                    className="border-indigo-200 bg-indigo-50 text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
+                                                    className="border-indigo-600 bg-indigo-100 text-indigo-950 dark:border-indigo-400 dark:bg-indigo-950 dark:text-indigo-50"
                                                 />
                                                 <LinkedRecord
                                                     label="Bid"
                                                     name={project.bid ? (project.bids_count && project.bids_count > 1 ? `Latest of ${project.bids_count}` : 'Bid') : null}
                                                     status={project.bid?.status}
                                                     href={
-                                                        canViewBids && project.bid
-                                                            ? route('admin.bids.show', project.bid.uuid)
+                                                        project.bid
+                                                            ? projectSectionHref(project.uuid, 'bid')
                                                             : null
                                                     }
-                                                    className="border-sky-200 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100"
+                                                    className="border-sky-600 bg-sky-100 text-sky-950 dark:border-sky-400 dark:bg-sky-950 dark:text-sky-50"
                                                 />
                                                 <LinkedRecord
                                                     label="Takeoff"
                                                     name={project.takeoff?.title}
                                                     status={project.takeoff?.status_label}
                                                     href={
-                                                        canViewTakeoffs && project.takeoff
-                                                            ? route('admin.takeoffs.show', project.takeoff.uuid)
+                                                        project.takeoff
+                                                            ? projectSectionHref(project.uuid, 'takeoff')
                                                             : null
                                                     }
-                                                    className="border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+                                                    className="border-amber-600 bg-amber-100 text-amber-950 dark:border-amber-400 dark:bg-amber-950 dark:text-amber-50"
                                                 />
                                                 <LinkedRecord
                                                     label="Schedule"
@@ -397,12 +601,74 @@ export default function Index({
                                                     }
                                                     status={project.work_schedule?.status_label}
                                                     href={
-                                                        canViewSchedules && project.work_schedule
-                                                            ? route('admin.employee-schedules.edit', project.work_schedule.uuid)
+                                                        project.work_schedule
+                                                            ? projectSectionHref(project.uuid, 'schedule')
                                                             : null
                                                     }
-                                                    className="border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100"
+                                                    className="border-emerald-600 bg-emerald-100 text-emerald-950 dark:border-emerald-400 dark:bg-emerald-950 dark:text-emerald-50"
                                                 />
+                                                {options.can.viewAddendums && project.addendums && project.addendums.length > 0 ? (
+                                                    <Link
+                                                        href={projectSectionHref(project.uuid, 'addendums')}
+                                                        className="relative z-10 col-span-2 flex flex-col gap-1 rounded-md border-2 border-violet-600 bg-violet-100 px-2 py-1.5 text-violet-950 hover:brightness-95 dark:border-violet-400 dark:bg-violet-950 dark:text-violet-50 xl:col-span-4"
+                                                    >
+                                                        <span className="text-[10px] font-bold uppercase leading-tight tracking-wide">
+                                                            Addendums
+                                                        </span>
+                                                        <ul className="flex flex-col gap-0.5">
+                                                            {project.addendums.map((addendum) => (
+                                                                <li key={addendum.id ?? addendum.number} className="text-xs font-medium leading-tight">
+                                                                    No. {addendum.number}
+                                                                    {' · '}
+                                                                    {isoToMaskedDate(addendum.issued_on ?? '') || 'No date'}
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    </Link>
+                                                ) : null}
+                                                </div>
+                                            </div>
+                                            <div className="min-w-0">
+                                                <DirectoryFieldLabel hideFrom="xl">
+                                                    Bid dates
+                                                </DirectoryFieldLabel>
+                                                {project.bid_dates && project.bid_dates.length > 0 ? (
+                                                    <Link
+                                                        href={projectSectionHref(project.uuid, 'bid-dates')}
+                                                        className="relative z-10 flex flex-col gap-2 text-sm hover:text-foreground"
+                                                    >
+                                                        {project.bid_dates.map((bidDate, index) => (
+                                                            <div key={bidDate.id ?? bidDate.bid_date ?? index}>
+                                                                <p className="font-medium text-foreground">
+                                                                    {index === 0 ? 'Current · ' : ''}
+                                                                    {isoToMaskedDate(bidDate.bid_date ?? '') ||
+                                                                        'Not set'}
+                                                                    {formatBidTime(bidDate.bid_time)
+                                                                        ? ` · ${formatBidTime(bidDate.bid_time)}`
+                                                                        : ''}
+                                                                </p>
+                                                                {bidDaysLeftLabel(
+                                                                    bidDate.bid_date,
+                                                                    bidDate.bid_time,
+                                                                ) ? (
+                                                                    <p className="text-sm font-medium text-emerald-800 dark:text-emerald-200">
+                                                                        {bidDaysLeftLabel(
+                                                                            bidDate.bid_date,
+                                                                            bidDate.bid_time,
+                                                                        )}
+                                                                    </p>
+                                                                ) : null}
+                                                                <p className="break-words text-muted-foreground">
+                                                                    {bidDate.notes || 'No notes.'}
+                                                                </p>
+                                                            </div>
+                                                        ))}
+                                                    </Link>
+                                                ) : (
+                                                    <p className="text-sm text-muted-foreground">
+                                                        No bid date
+                                                    </p>
+                                                )}
                                             </div>
                                             <div className="min-w-0">
                                                 <DirectoryFieldLabel hideFrom="xl">
@@ -482,7 +748,7 @@ export default function Index({
                                                 <DirectoryFieldLabel hideFrom="xl">
                                                     Actions
                                                 </DirectoryFieldLabel>
-                                                <div className="grid grid-cols-5 gap-2 xl:flex xl:flex-nowrap xl:items-center xl:justify-end xl:gap-1.5 [&>*]:shrink-0">
+                                                <div className="relative z-10 grid grid-cols-5 gap-2 xl:flex xl:flex-nowrap xl:items-center xl:justify-end xl:gap-1.5 [&>*]:shrink-0">
                                                 <ActionHint hint="Print this project">
                                                     <Button
                                                         variant="outline"
@@ -595,10 +861,29 @@ export default function Index({
                                 )}
                                 </div>
                             </div>
+                            </div>
 
                             <PaginationNav
                                 paginator={projects}
                                 itemLabel="projects"
+                                pageSize={{
+                                    value: projects.per_page ?? pageSize,
+                                    options: [5, 10, 25, 50],
+                                    onChange: (value) => {
+                                        router.get(
+                                            route('admin.projects.index'),
+                                            {
+                                                ...listQuery,
+                                                per_page: value === 10 ? undefined : value,
+                                            },
+                                            {
+                                                preserveState: true,
+                                                preserveScroll: true,
+                                                replace: true,
+                                            },
+                                        );
+                                    },
+                                }}
                             />
                         </CardContent>
                     </Card>
@@ -608,30 +893,8 @@ export default function Index({
     );
 }
 
-function ProjectTotal({
-    label,
-    value,
-    amount,
-    className,
-    ruleClassName,
-}: {
-    label: string;
-    value: number;
-    amount?: string | null;
-    className: string;
-    ruleClassName?: string;
-}) {
-    return (
-        <div className={cn('flex flex-col gap-1 rounded-lg border-l-4 px-3 py-2.5', className)}>
-            <p className="text-sm font-semibold leading-snug">{label}</p>
-            <p className="text-right text-xl font-semibold tabular-nums leading-none">{value}</p>
-            {amount != null && (
-                <p className={cn('border-t pt-1.5 text-right text-sm font-semibold tabular-nums', ruleClassName)}>
-                    {formatCurrency(amount)}
-                </p>
-            )}
-        </div>
-    );
+function projectSectionHref(uuid: string, section: string): string {
+    return `${route('admin.projects.show', uuid)}?section=${section}`;
 }
 
 function LinkedRecord({
@@ -647,32 +910,41 @@ function LinkedRecord({
     href?: string | null;
     className: string;
 }) {
+    const present = Boolean(name);
     const content = (
-        <span className="flex min-w-0 items-center justify-between gap-2">
-            <span className="min-w-0">
-                <span className="block text-[11px] font-semibold uppercase tracking-wide opacity-70">
+        <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="flex min-w-0 items-center gap-1">
+                <span
+                    className={cn(
+                        'size-1.5 shrink-0 rounded-full',
+                        present ? 'bg-current' : 'bg-muted-foreground/40',
+                    )}
+                    aria-hidden
+                />
+                <span className="truncate text-[10px] font-bold uppercase leading-tight tracking-wide">
                     {label}
                 </span>
-                <span className="block truncate text-sm font-medium">
-                    {name || `No ${label.toLowerCase()}`}
-                </span>
             </span>
-            {status ? (
-                <Badge variant="outline" className="h-auto shrink-0 whitespace-normal bg-background/80 py-0.5">
-                    {status}
-                </Badge>
+            <span className={cn('truncate text-xs font-medium leading-tight', !present && 'italic')}>
+                {name || 'None'}
+            </span>
+            {present && status ? (
+                <span className="truncate text-[10px] font-semibold leading-tight">{status}</span>
             ) : null}
         </span>
     );
 
-    const boxClassName = cn('block rounded-md border px-2.5 py-1.5', className);
+    const boxClassName = cn(
+        'block min-w-0 rounded-md border-2 px-2 py-1',
+        present ? className : 'border-dashed border-border bg-muted/50 text-muted-foreground',
+    );
 
     if (!name || !href) {
         return <div className={boxClassName}>{content}</div>;
     }
 
     return (
-        <Link href={href} className={cn(boxClassName, 'hover:brightness-95')}>
+        <Link href={href} className={cn(boxClassName, 'relative z-10 hover:brightness-95')}>
             {content}
         </Link>
     );

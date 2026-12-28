@@ -9,12 +9,12 @@ class SystemUpdateAccess
 {
     public static function canManage(User $user): bool
     {
-        return $user->isSuperAdmin();
+        return $user->hasPermission('view-system-updates');
     }
 
     public static function canView(User $user): bool
     {
-        return $user->isSuperAdmin()
+        return $user->hasPermission('view-system-updates')
             || ($user->level_id !== null && SystemUpdate::query()->recent()->visibleTo($user)->exists());
     }
 }

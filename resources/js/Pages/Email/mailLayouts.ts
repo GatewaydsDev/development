@@ -98,6 +98,56 @@ function layoutLabel(layout: MailLayoutId): string {
     return '';
 }
 
+export function layoutForTemplate(template: { name: string; category: string; body: string }): MailLayoutId {
+    const own = template.body.match(/data-gateway-mail="(blank|letter|note|announcement|project|followUp)"/i)?.[1];
+
+    if (own === 'blank' || own === 'letter' || own === 'note' || own === 'announcement' || own === 'project' || own === 'followUp') {
+        return own;
+    }
+
+    const text = `${template.name} ${template.category}`.toLowerCase();
+
+    if (text.includes('follow')) {
+        return 'followUp';
+    }
+
+    if (text.includes('project')) {
+        return 'project';
+    }
+
+    if (text.includes('announce')) {
+        return 'announcement';
+    }
+
+    if (/\bnote\b/.test(text)) {
+        return 'note';
+    }
+
+    return 'letter';
+}
+
+export function hasTemplateLayout(html: string): boolean {
+    return html.includes('data-gateway-mail');
+}
+
+function previewHtml(html: string): string {
+    return html
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+        .replace(/<script\b[^>]*>/gi, '')
+        .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(/javascript\s*:/gi, '');
+}
+
+export function templateDocument(html: string): string {
+    const trimmed = previewHtml(html.trim());
+
+    if (/<html[\s>]/i.test(trimmed)) {
+        return trimmed;
+    }
+
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:16px;">${trimmed}</body></html>`;
+}
+
 export function buildLayout(
     layout: MailLayoutId,
     stationery: MailStationeryData,

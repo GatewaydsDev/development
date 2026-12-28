@@ -24,6 +24,26 @@ class SeoController extends Controller
                 'changefreq' => 'monthly',
                 'priority' => '0.8',
             ],
+            [
+                'loc' => url('/contact'),
+                'changefreq' => 'monthly',
+                'priority' => '0.8',
+            ],
+            [
+                'loc' => url('/register-request'),
+                'changefreq' => 'monthly',
+                'priority' => '0.6',
+            ],
+            [
+                'loc' => url('/privacy-policy'),
+                'changefreq' => 'yearly',
+                'priority' => '0.4',
+            ],
+            [
+                'loc' => url('/terms-and-conditions'),
+                'changefreq' => 'yearly',
+                'priority' => '0.4',
+            ],
         ];
 
         foreach (array_keys(config('public_service_groups')) as $slug) {
@@ -74,7 +94,13 @@ class SeoController extends Controller
             'Disallow: /verify-email',
             'Disallow: /confirm-password',
             'Disallow: /notifications',
-            'Disallow: /send-sms',
+            'Disallow: /api/webhooks',
+            'Disallow: /portal',
+            'Disallow: /email',
+            'Disallow: /internal-chat',
+            'Disallow: /contact-directory',
+            'Disallow: /presence',
+            'Disallow: /appearance',
             '',
             'Sitemap: '.url('/sitemap.xml'),
         ];

@@ -1,5 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormActionFab from '@/Components/FormActionFab';
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import PhoneInput from '@/Components/PhoneInput';
@@ -18,16 +19,36 @@ import {
     stateInitialsInputClassName,
 } from '@/lib/stateInitials';
 import { cn } from '@/lib/utils';
-import { Head, useForm } from '@inertiajs/react';
+import { PageProps } from '@/types';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
+import NdaFields, { emptyNda, ndaDate, type NdaUserOption } from '@/Components/NdaFields';
+import { NdaBadge, NdaBanner } from '@/Components/NdaFields';
 import { ImageIcon, Trash2Icon } from 'lucide-react';
 import { ChangeEvent, FormEventHandler, useEffect, useState } from 'react';
 
 const maxLogoSizeBytes = 2 * 1024 * 1024;
 
+function companyUrl(value: string | null | undefined): string {
+    const trimmed = (value ?? '').trim();
+
+    if (trimmed === '' || /^https?:\/\/$/i.test(trimmed)) {
+        return 'https://';
+    }
+
+    if (/^https?:\/\//i.test(trimmed)) {
+        return trimmed;
+    }
+
+    return `https://${trimmed.replace(/^\/+/, '')}`;
+}
+
 type Company = {
     id: number;
     uuid: string;
     name: string;
+    company_type?: string | null;
+    is_client?: boolean;
+    client_portal_enabled?: boolean;
     speciality: string | null;
     legal_name: string | null;
     logo_url: string | null;
@@ -44,10 +65,16 @@ type Company = {
     contact_url: string | null;
     notes: string | null;
     is_active: boolean;
+    is_nda?: boolean;
+    nda_signed_at?: string | null;
+    nda_expires_at?: string | null;
+    nda_notes?: string | null;
+    nda_user_ids?: number[];
 };
 
 type ShowProps = {
     company: Company | null;
+    ndaUsers?: NdaUserOption[];
 };
 
 type CompanyFormData = {
@@ -67,11 +94,20 @@ type CompanyFormData = {
     contact_url: string;
     notes: string;
     is_active: boolean;
+    is_nda: boolean;
+    nda_signed_at: string;
+    nda_expires_at: string;
+    nda_notes: string;
+    nda_user_ids: number[];
     logo: File | null;
     remove_logo: boolean;
 };
 
-export default function Show({ company }: ShowProps) {
+export default function Show({ company, ndaUsers = [] }: ShowProps) {
+    const page = usePage<PageProps>().props;
+    const can = page.auth?.can ?? {};
+    const canSave = company ? Boolean(can.updateCompany) : Boolean(can.createCompany);
+    const canDelete = Boolean(company && can.deleteCompany);
     const [localLogoPreviewUrl, setLocalLogoPreviewUrl] = useState<string | null>(
         null,
     );
@@ -91,10 +127,16 @@ export default function Show({ company }: ShowProps) {
             state: coerceStateInitials(company?.state),
             postal_code: company?.postal_code ?? '',
             country: company?.country ?? '',
-            website_url: company?.website_url ?? '',
+            website_url: companyUrl(company?.website_url),
             contact_url: company?.contact_url ?? '',
             notes: company?.notes ?? '',
             is_active: company?.is_active ?? true,
+            ...emptyNda(),
+            is_nda: Boolean(company?.is_nda),
+            nda_signed_at: ndaDate(company?.nda_signed_at),
+            nda_expires_at: ndaDate(company?.nda_expires_at),
+            nda_notes: company?.nda_notes ?? '',
+            nda_user_ids: company?.nda_user_ids ?? [],
             logo: null,
             remove_logo: false,
         });
@@ -112,10 +154,15 @@ export default function Show({ company }: ShowProps) {
     const submit: FormEventHandler = (event) => {
         event.preventDefault();
 
-        post(route('admin.company.store'), {
-            forceFormData: true,
-            preserveScroll: true,
-        });
+        post(
+            company
+                ? route('admin.company.update', company.uuid)
+                : route('admin.company.store'),
+            {
+                forceFormData: true,
+                preserveScroll: true,
+            },
+        );
     };
 
     const selectLogo = (event: ChangeEvent<HTMLInputElement>) => {
@@ -169,8 +216,9 @@ export default function Show({ company }: ShowProps) {
                         <span>/</span>
                         <span className="text-foreground">Company</span>
                     </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                    <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
                         Company profile
+                        {company?.is_nda ? <NdaBadge /> : null}
                     </h2>
                 </div>
             }
@@ -187,9 +235,15 @@ export default function Show({ company }: ShowProps) {
                                     : 'Add company data'}
                             </CardTitle>
                             <CardDescription>
-                                This is the single company record used across
-                                the application.
+                                This is the parent company record used across
+                                the application. Client companies keep a separate portal type.
                             </CardDescription>
+                            {company?.company_type ? (
+                                <p className="text-sm text-muted-foreground">
+                                    Company type: <span className="font-medium text-foreground">{company.company_type}</span>
+                                    {company.is_client ? ' · Client portal company' : ''}
+                                </p>
+                            ) : null}
                         </CardHeader>
                         <CardContent>
                             <form
@@ -197,16 +251,51 @@ export default function Show({ company }: ShowProps) {
                                 onSubmit={submit}
                                 className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6"
                             >
-                                <FormActionFab
-                                    form="company-profile-form"
-                                    cancelHref={route('dashboard')}
-                                    saveLabel={
-                                        company
-                                            ? 'Save company data'
-                                            : 'Add company data'
-                                    }
-                                    disabled={processing}
-                                />
+                                {canSave ? (
+                                    <FormActionFab
+                                        form="company-profile-form"
+                                        cancelHref={
+                                            can.viewDashboard
+                                                ? route('dashboard')
+                                                : route('admin.company.show')
+                                        }
+                                        saveLabel={
+                                            company
+                                                ? 'Save company data'
+                                                : 'Add company data'
+                                        }
+                                        disabled={processing}
+                                    />
+                                ) : null}
+                                {canDelete ? (
+                                    <div className="flex justify-end">
+                                        <button
+                                            type="button"
+                                            className="inline-flex min-h-11 items-center gap-2 rounded-md border border-red-300 px-3 text-sm font-medium text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                                            onClick={() => {
+                                                if (
+                                                    window.confirm(
+                                                        'Delete this company profile?',
+                                                    )
+                                                ) {
+                                                    router.delete(
+                                                        route(
+                                                            'admin.company.destroy',
+                                                            company.uuid,
+                                                        ),
+                                                    );
+                                                }
+                                            }}
+                                        >
+                                            <Trash2Icon className="size-4" />
+                                            Delete company
+                                        </button>
+                                    </div>
+                                ) : null}
+                                <fieldset
+                                    disabled={!canSave}
+                                    className="contents"
+                                >
                                 <div className="grid min-w-0 gap-5">
                                     <div className="flex flex-col gap-2">
                                         <InputLabel
@@ -246,6 +335,21 @@ export default function Show({ company }: ShowProps) {
                                         />
                                         <InputError message={errors.speciality} />
                                     </div>
+
+                                    {company?.is_nda ? <NdaBanner /> : null}
+                                    <NdaFields
+                                        value={{
+                                            is_nda: data.is_nda,
+                                            nda_signed_at: data.nda_signed_at,
+                                            nda_expires_at: data.nda_expires_at,
+                                            nda_notes: data.nda_notes,
+                                            nda_user_ids: data.nda_user_ids,
+                                        }}
+                                        users={ndaUsers}
+                                        currentUserId={page.auth?.user?.id ?? null}
+                                        errors={errors}
+                                        onChange={(next) => setData({ ...data, ...next })}
+                                    />
 
                                     <div className="flex flex-col gap-2">
                                         <InputLabel
@@ -289,11 +393,34 @@ export default function Show({ company }: ShowProps) {
                                         />
                                         <InputError message={errors.email} />
                                     </div>
+
+                                    <div className="flex flex-col gap-2">
+                                        <InputLabel
+                                            htmlFor="website_url"
+                                            value="Company URL"
+                                            className="text-emerald-700 dark:text-emerald-300"
+                                        />
+                                        <TextInput
+                                            id="website_url"
+                                            type="url"
+                                            value={data.website_url}
+                                            className={inputClassName}
+                                            onChange={(event) =>
+                                                setData(
+                                                    'website_url',
+                                                    companyUrl(event.target.value),
+                                                )
+                                            }
+                                        />
+                                        <InputError
+                                            message={errors.website_url}
+                                        />
+                                    </div>
                                 </div>
 
                                 <div className="rounded-xl border border-border bg-background p-4 sm:p-5">
                                     <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-                                        <div className="group/logo flex size-64 shrink-0 items-center justify-center self-start overflow-hidden rounded-2xl border border-border bg-muted/40 transition duration-700 ease-out hover:border-emerald-500/30 hover:shadow-lg hover:shadow-emerald-950/10 sm:size-72 lg:size-80">
+                                        <div className="group/logo flex aspect-square w-full max-w-64 shrink-0 items-center justify-center self-start overflow-hidden rounded-2xl border border-border bg-muted/40 transition duration-700 ease-out hover:border-emerald-500/30 hover:shadow-lg hover:shadow-emerald-950/10 sm:size-72 lg:size-80">
                                             {logoPreviewUrl && failedLogoUrl !== logoPreviewUrl ? (
                                                 <img
                                                     key={logoPreviewUrl}
@@ -417,16 +544,33 @@ export default function Show({ company }: ShowProps) {
                                             value="Address line 1"
                                             className="text-emerald-700 dark:text-emerald-300"
                                         />
-                                        <TextInput
+                                        <AddressAutocomplete
                                             id="address_line_1"
                                             value={data.address_line_1}
                                             className={inputClassName}
-                                            onChange={(event) =>
-                                                setData(
-                                                    'address_line_1',
-                                                    event.target.value,
-                                                )
-                                            }
+                                            autofill={{
+                                                street: 'address_line_1',
+                                                city: 'city',
+                                                state: 'state',
+                                                postcode: 'postal_code',
+                                                country: 'country',
+                                            }}
+                                            onChange={(value) => setData('address_line_1', value)}
+                                            onSelect={(suggestion) => {
+                                                setData('address_line_1', suggestion.address_line1 || suggestion.label);
+                                                if (suggestion.city) {
+                                                    setData('city', suggestion.city);
+                                                }
+                                                if (suggestion.state) {
+                                                    setData('state', normalizeStateInitials(suggestion.state));
+                                                }
+                                                if (suggestion.postcode) {
+                                                    setData('postal_code', normalizePostalCode(suggestion.postcode));
+                                                }
+                                                if (suggestion.country) {
+                                                    setData('country', suggestion.country);
+                                                }
+                                            }}
                                         />
                                         <InputError
                                             message={errors.address_line_1}
@@ -555,52 +699,27 @@ export default function Show({ company }: ShowProps) {
                                     </div>
                                 </div>
 
-                                <div className="grid gap-5 sm:grid-cols-2">
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="website_url"
-                                            value="Website URL"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <TextInput
-                                            id="website_url"
-                                            type="url"
-                                            value={data.website_url}
-                                            className={inputClassName}
-                                            onChange={(event) =>
-                                                setData(
-                                                    'website_url',
-                                                    event.target.value,
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={errors.website_url}
-                                        />
-                                    </div>
-
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="contact_url"
-                                            value="Contact URL"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <TextInput
-                                            id="contact_url"
-                                            type="url"
-                                            value={data.contact_url}
-                                            className={inputClassName}
-                                            onChange={(event) =>
-                                                setData(
-                                                    'contact_url',
-                                                    event.target.value,
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={errors.contact_url}
-                                        />
-                                    </div>
+                                <div className="flex flex-col gap-2">
+                                    <InputLabel
+                                        htmlFor="contact_url"
+                                        value="Contact URL"
+                                        className="text-emerald-700 dark:text-emerald-300"
+                                    />
+                                    <TextInput
+                                        id="contact_url"
+                                        type="url"
+                                        value={data.contact_url}
+                                        className={inputClassName}
+                                        onChange={(event) =>
+                                            setData(
+                                                'contact_url',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+                                    <InputError
+                                        message={errors.contact_url}
+                                    />
                                 </div>
 
                                 <div className="flex flex-col gap-2">
@@ -637,6 +756,7 @@ export default function Show({ company }: ShowProps) {
                                     />
                                     Active company record
                                 </label>
+                                </fieldset>
                             </form>
                         </CardContent>
                     </Card>

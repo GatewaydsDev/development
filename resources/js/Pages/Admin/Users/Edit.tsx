@@ -1,5 +1,6 @@
 import ClientCompanyUsers, { type ClientCompanyTeamData } from '@/Components/ClientCompanyUsers';
 import type { CreatableOption } from '@/Components/CreatableSelect';
+import { FormPageHeader } from '@/Components/FormPage';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import UserForm, {
     type UserDefaultsData,
@@ -7,7 +8,7 @@ import UserForm, {
 import UserPermissionOverrides, {
     type UserAccessPermission,
 } from '@/Pages/Admin/Users/Partials/UserPermissionOverrides';
-import { Head, Link } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 
 type Level = {
     id: number;
@@ -25,6 +26,8 @@ type ManagedUser = {
     id: number;
     uuid: string;
     name: string;
+    company_id?: number | null;
+    company_name?: string | null;
     job_title?: string | null;
     email: string;
     microsoft_mailbox?: string | null;
@@ -35,13 +38,18 @@ type ManagedUser = {
     avatar_url: string | null;
     initials: string;
     date_of_birth: string | null;
+    timezone?: string | null;
+    employee_uuid?: string | null;
     language_id: number | null;
     preferred_language: Language | null;
     level_id: number | null;
+    user_scope?: 'system' | 'internal' | 'client';
+    client_all_projects?: boolean;
+    client_project_uuids?: string[];
     status?: string;
     can_change_status?: boolean;
     level: Level | null;
-    emails?: Array<{ email: string; is_primary: boolean }>;
+    emails?: Array<{ email: string; is_primary: boolean; is_two_factor?: boolean }>;
     phones?: Array<{
         phone: string;
         country?: string;
@@ -58,14 +66,27 @@ type EditProps = {
     languages: Language[];
     accessPermissions?: UserAccessPermission[];
     canCreateUserLevel?: boolean;
+    canManageClientUsers?: boolean;
     canManageIndividualPermissions?: boolean;
     canAssignMailbox?: boolean;
+    microsoftUsernames?: string[];
     superAdminLevelNames?: string[];
     positions?: CreatableOption[];
     userDefaults?: UserDefaultsData | null;
-    clientCompanies?: { uuid: string; name: string }[];
+    clientCompanies?: { uuid: string; name: string; projects?: { uuid: string; name: string }[] }[];
+    companies?: { id: number; name: string; company_type?: string | null; is_client?: boolean; client_portal_enabled?: boolean }[];
+    parentCompany?: { id: number; name: string; company_type: string; contact_company_id?: number | null } | null;
+    employees?: {
+        uuid: string;
+        name: string;
+        email?: string | null;
+        job_title?: string | null;
+        status_label: string;
+    }[];
+    additionalLevelIds?: number[];
     clientCompany?: ClientCompanyTeamData | null;
     managedUser: ManagedUser;
+    timezones?: { id: string; country: string; city: string; label: string }[];
 };
 
 export default function Edit({
@@ -73,38 +94,32 @@ export default function Edit({
     languages,
     accessPermissions = [],
     canCreateUserLevel = false,
+    canManageClientUsers = false,
     canManageIndividualPermissions = false,
     canAssignMailbox = false,
+    microsoftUsernames = [],
     superAdminLevelNames,
     positions = [],
     userDefaults = null,
     clientCompanies = [],
+    companies = [],
+    parentCompany = null,
+    employees = [],
+    additionalLevelIds = [],
     clientCompany = null,
     managedUser,
+    timezones = [],
 }: EditProps) {
     return (
         <AuthenticatedLayout
             header={
-                <div>
-                    <nav
-                        aria-label="Breadcrumb"
-                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
-                    >
-                        <span>Administration</span>
-                        <span>/</span>
-                        <Link
-                            href={route('admin.users.index')}
-                            className="transition hover:text-foreground"
-                        >
-                            Users
-                        </Link>
-                        <span>/</span>
-                        <span className="text-foreground">Edit</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Edit user
-                    </h2>
-                </div>
+                <FormPageHeader
+                    section="Administration"
+                    resource="Users"
+                    resourceHref={route('admin.users.index')}
+                    current="Edit"
+                    title="Edit user"
+                />
             }
         >
             <Head title={`Edit ${managedUser.name}`} />
@@ -117,17 +132,25 @@ export default function Edit({
                         languages={languages}
                         accessPermissions={accessPermissions}
                         canCreateUserLevel={canCreateUserLevel}
+                        canManageClientUsers={canManageClientUsers}
+                        canManageIndividualPermissions={canManageIndividualPermissions}
                         canAssignMailbox={canAssignMailbox}
+                        microsoftUsernames={microsoftUsernames}
                         superAdminLevelNames={superAdminLevelNames}
                         canChangeStatus={managedUser.can_change_status ?? false}
                         positions={positions}
+                        timezones={timezones}
                         userDefaults={userDefaults}
                         clientCompanies={clientCompanies}
+                        companies={companies}
+                        parentCompany={parentCompany}
+                        employees={employees}
+                        additionalLevelIds={additionalLevelIds}
                         microsoftSecretSaved={
                             managedUser.microsoft_client_secret_saved ?? false
                         }
                         title={`Update ${managedUser.name}`}
-                        description="Review profile details, contact emails and phone numbers, access level, and password settings for this user."
+                        description="Review profile details, then update user scope, company, user level, contact emails, phone numbers, and password settings for this user."
                         action={route('admin.users.update', managedUser.uuid)}
                         method="patch"
                         submitLabel="Save changes"
@@ -146,6 +169,8 @@ export default function Edit({
                             microsoft_client_secret_id:
                                 managedUser.microsoft_client_secret_id ?? '',
                             date_of_birth: managedUser.date_of_birth ?? '',
+                            timezone: managedUser.timezone ?? '',
+                            employee_uuid: managedUser.employee_uuid ?? '',
                             language_id: managedUser.language_id
                                 ? String(managedUser.language_id)
                                 : '',
@@ -153,13 +178,22 @@ export default function Edit({
                             level_id: managedUser.level_id
                                 ? String(managedUser.level_id)
                                 : '',
+                            user_scope: managedUser.user_scope,
                             client_company_uuid: clientCompany?.uuid ?? '',
                             client_company_master: clientCompany?.is_master ?? false,
+                            client_all_projects: managedUser.client_all_projects ?? true,
+                            client_project_uuids: managedUser.client_project_uuids ?? [],
+                            permission_overrides: managedUser.permission_overrides ?? {},
+                            mobile_permission_overrides: managedUser.mobile_permission_overrides ?? {},
+                            company_id: managedUser.company_id
+                                ? String(managedUser.company_id)
+                                : '',
+                            company_name: managedUser.company_name ?? '',
                             emails: managedUser.emails ?? [],
                             phones: managedUser.phones ?? [],
                         }}
                     />
-                    {canManageIndividualPermissions && managedUser.level && (
+                    {canManageIndividualPermissions && managedUser.level && managedUser.user_scope !== 'client' && (
                         <UserPermissionOverrides
                             userUuid={managedUser.uuid}
                             userName={managedUser.name}

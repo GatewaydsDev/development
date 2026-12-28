@@ -18,9 +18,25 @@ import {
     CardHeader,
     CardTitle,
 } from '@/Components/ui/card';
+import FormSection from '@/Components/ContactDirectory/FormSection';
+import { notesToHtml } from '@/lib/notesHtml';
+import { isScifConfigurationDoor } from '@/lib/productSpecs';
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
-import { EditIcon, FileTextIcon, PackageIcon, TrashIcon } from 'lucide-react';
+import {
+    AppWindowIcon,
+    ArrowLeftRightIcon,
+    AudioLinesIcon,
+    Columns3Icon,
+    EditIcon,
+    FrameIcon,
+    PackageIcon,
+    PaintbrushIcon,
+    PanelTopIcon,
+    RectangleHorizontalIcon,
+    TrashIcon,
+    UnfoldHorizontalIcon,
+} from 'lucide-react';
 import {
     applyMarkup,
     applyTax,
@@ -31,6 +47,7 @@ import {
     isAssemblyProduct,
     isWindowProduct,
     kindLabel,
+    operationLabel,
     type ProductOptions,
     type ProductPayload,
 } from './types';
@@ -60,16 +77,8 @@ function DetailItem({
 }
 
 export default function Show({ product, options }: ShowProps) {
-    const sellPrice = applyMarkup(product.price, product.markup_percent);
-    const minSellPrice = applyMarkup(
-        product.price,
-        product.min_markup_percent,
-    );
-    const taxRate = product.tax_rate ?? null;
-    const sellTax = applyTax(sellPrice, taxRate);
-    const sellTotal = applyTaxTotal(sellPrice, taxRate);
-    const minSellTax = applyTax(minSellPrice, taxRate);
-    const minSellTotal = applyTaxTotal(minSellPrice, taxRate);
+    const isDoor = product.kind === 'door' || product.type?.kind === 'door';
+    const scifConfigurationDoor = isScifConfigurationDoor(product.subcategory?.name);
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
     const removeProduct = () => {
         router.delete(route('admin.products.destroy', product.uuid));
@@ -165,13 +174,135 @@ export default function Show({ product, options }: ShowProps) {
                                     value={product.manufacturer?.name}
                                 />
                                 <DetailItem
+                                    label="Category"
+                                    value={product.category?.name}
+                                />
+                                <DetailItem
+                                    label="Subcategory"
+                                    value={product.subcategory?.name}
+                                />
+                                <DetailItem
                                     label="Type"
                                     value={
                                         product.type?.name ||
                                         kindLabel(product.kind)
                                     }
                                 />
-                                {(product.state_prices ?? []).length > 0 ? (
+                                <DetailItem
+                                    label="Created"
+                                    value={
+                                        product.created_on
+                                            ? `${product.created_on}${product.created_by_name ? ` by ${product.created_by_name}` : ''}`
+                                            : product.created_by_name
+                                    }
+                                />
+                                <DetailItem
+                                    label="Updated"
+                                    value={
+                                        product.updated_on
+                                            ? `${product.updated_on}${product.updated_by_name ? ` by ${product.updated_by_name}` : ''}`
+                                            : product.updated_by_name
+                                    }
+                                />
+                                {(product.operations ?? []).length > 0 ? (
+                                    <div className="rounded-lg border border-border bg-background p-4 md:col-span-2">
+                                        <p className="text-sm font-medium text-muted-foreground">
+                                            History
+                                        </p>
+                                        <ul className="mt-2 flex flex-col gap-1 text-sm text-foreground">
+                                            {product.operations?.map((entry) => (
+                                                <li key={entry.id}>
+                                                    {operationLabel(entry.operation)}
+                                                    {entry.happened_on
+                                                        ? ` ${entry.happened_on}`
+                                                        : ''}
+                                                    {entry.user_name
+                                                        ? ` by ${entry.user_name}`
+                                                        : ''}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                ) : null}
+                                {isWindowProduct(product) ? (
+                                    <>
+                                        <DetailItem
+                                            label="STC"
+                                            value={(product.window_stc_ratings ?? [])
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                        <DetailItem
+                                            label="Thickness"
+                                            value={(
+                                                product.window_thicknesses ?? []
+                                            )
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                        <DetailItem
+                                            label="Weight"
+                                            value={(product.window_weights ?? [])
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                        <DetailItem
+                                            label="Area Tested"
+                                            value={product.area_tested}
+                                        />
+                                        <DetailItem
+                                            label="Class Type"
+                                            value={(
+                                                product.window_class_types ?? []
+                                            )
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                        <DetailItem
+                                            label="Finishes"
+                                            value={(product.finishes ?? [])
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                        <DetailItem
+                                            label="Glass"
+                                            value={(product.window_glasses ?? [])
+                                                .map((item) => item.name)
+                                                .join(', ')}
+                                        />
+                                    </>
+                                ) : null}
+                                {isDoor ? (
+                                    <>
+                                        <DetailItem label="SKU" value={product.sku} />
+                                        {scifConfigurationDoor ? (
+                                            <DetailItem
+                                                label="SCIF Standard"
+                                                value={product.sci_standard}
+                                            />
+                                        ) : null}
+                                        <DetailItem
+                                            label={
+                                                scifConfigurationDoor
+                                                    ? 'Ratings'
+                                                    : 'STC Rating'
+                                            }
+                                            value={product.stc_rating}
+                                        />
+                                        <DetailItem
+                                            label="ADA Compliant"
+                                            value={
+                                                product.ada === true
+                                                    ? 'Yes'
+                                                    : product.ada === false
+                                                      ? 'No'
+                                                      : null
+                                            }
+                                        />
+                                        <DetailItem label="Fire Label" value={product.fire_label} />
+                                        <DetailItem label="Thickness" value={product.thickness} />
+                                    </>
+                                ) : (product.state_prices ?? []).length > 0 ? (
                                     <div className="md:col-span-2 flex flex-col gap-3">
                                         <p className="text-sm font-medium text-muted-foreground">
                                             State prices
@@ -303,180 +434,12 @@ export default function Show({ product, options }: ShowProps) {
                                             )}
                                         </div>
                                     </div>
-                                ) : (
-                                    <>
-                                <DetailItem
-                                    label="Price"
-                                    value={
-                                        product.price
-                                            ? formatCurrency(product.price)
-                                            : null
-                                    }
-                                />
-                                <DetailItem
-                                    label="Sell markup"
-                                    value={
-                                        product.markup_percent
-                                            ? `${product.markup_percent}%`
-                                            : null
-                                    }
-                                />
-                                <DetailItem
-                                    label="Minimum markup"
-                                    value={
-                                        product.min_markup_percent
-                                            ? `${product.min_markup_percent}%`
-                                            : null
-                                    }
-                                />
-                                <DetailItem
-                                    label="Sell price"
-                                    value={
-                                        sellPrice === null
-                                            ? null
-                                            : formatCurrency(sellPrice)
-                                    }
-                                />
-                                <DetailItem
-                                    label="Minimum sell price"
-                                    value={
-                                        minSellPrice === null
-                                            ? null
-                                            : formatCurrency(minSellPrice)
-                                    }
-                                />
-                                <DetailItem
-                                    label="State tax"
-                                    value={
-                                        product.tax_state
-                                            ? `${product.tax_state.name}${
-                                                  product.tax_rate != null ||
-                                                  product.tax_state.rate !=
-                                                      null
-                                                      ? ` (${product.tax_rate ?? product.tax_state.rate}%)`
-                                                      : ''
-                                              }`
-                                            : null
-                                    }
-                                />
-                                <DetailItem
-                                    label="Sell tax"
-                                    value={
-                                        sellTax === null
-                                            ? null
-                                            : formatCurrency(sellTax)
-                                    }
-                                />
-                                <DetailItem
-                                    label="Sell price with tax"
-                                    value={
-                                        sellTotal === null
-                                            ? null
-                                            : formatCurrency(sellTotal)
-                                    }
-                                />
-                                <DetailItem
-                                    label="Minimum sell tax"
-                                    value={
-                                        minSellTax === null
-                                            ? null
-                                            : formatCurrency(minSellTax)
-                                    }
-                                />
-                                <DetailItem
-                                    label="Minimum sell price with tax"
-                                    value={
-                                        minSellTotal === null
-                                            ? null
-                                            : formatCurrency(minSellTotal)
-                                    }
-                                />
-                                    </>
-                                )}
+                                ) : null}
                             </dl>
                         </CardContent>
                     </Card>
 
-                    {isWindowProduct(product) ? (
-                        <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
-                            <CardHeader>
-                                <CardTitle>Window information</CardTitle>
-                                <CardDescription>
-                                    Ratings, glass details, specification file,
-                                    and parts for this window.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="flex flex-col gap-4">
-                                <dl className="grid gap-4 md:grid-cols-2">
-                                    <DetailItem
-                                        label="STC Rating"
-                                        value={product.stc_rating}
-                                    />
-                                    <DetailItem
-                                        label="Weight"
-                                        value={product.weight}
-                                    />
-                                    <DetailItem
-                                        label="Thickness"
-                                        value={product.thickness}
-                                    />
-                                    <DetailItem
-                                        label="Glass Type"
-                                        value={product.glass_type?.name}
-                                    />
-                                    <DetailItem
-                                        label="Area Tested"
-                                        value={product.area_tested}
-                                    />
-                                    <DetailItem
-                                        label="Seal"
-                                        value={product.seal?.name}
-                                    />
-                                    <DetailItem
-                                        label="Glazing Type"
-                                        value={product.glazing_type?.name}
-                                    />
-                                </dl>
-                                {product.spec_pdf_url ? (
-                                    <a
-                                        href={product.spec_pdf_url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex items-center gap-2 text-sm font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
-                                    >
-                                        <FileTextIcon className="size-4" />
-                                        {product.spec_pdf_name ||
-                                            'Specification PDF'}
-                                    </a>
-                                ) : (
-                                    <p className="text-sm text-muted-foreground">
-                                        No specification PDF uploaded.
-                                    </p>
-                                )}
-                                <div className="flex flex-col gap-2">
-                                    <p className="text-sm font-medium text-muted-foreground">
-                                        Parts
-                                    </p>
-                                    <div className="flex flex-wrap gap-2">
-                                        {product.parts.length > 0 ? (
-                                            product.parts.map((part) => (
-                                                <Badge
-                                                    key={part.id}
-                                                    variant="outline"
-                                                >
-                                                    {part.name}
-                                                </Badge>
-                                            ))
-                                        ) : (
-                                            <p className="text-sm text-muted-foreground">
-                                                No parts attached yet.
-                                            </p>
-                                        )}
-                                    </div>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    ) : isAssemblyProduct(product) ? (
+                    {isWindowProduct(product) ? null : isAssemblyProduct(product) && !isDoor ? (
                         <Card className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
                             <CardHeader>
                                 <CardTitle>
@@ -586,54 +549,244 @@ export default function Show({ product, options }: ShowProps) {
                                         value={product.thickness}
                                     />
                                 </dl>
-                                {product.spec_pdf_url ? (
-                                    <a
-                                        href={product.spec_pdf_url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex items-center gap-2 text-sm font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
-                                    >
-                                        <FileTextIcon className="size-4" />
-                                        {product.spec_pdf_name ||
-                                            `${product.type?.name || kindLabel(product.kind)} information PDF`}
-                                    </a>
-                                ) : (
-                                    <p className="text-sm text-muted-foreground">
-                                        No specification PDF uploaded.
-                                    </p>
-                                )}
                             </CardContent>
                         </Card>
                     ) : null}
 
-                    {isAssemblyProduct(product) &&
-                    !isWindowProduct(product) ? (
-                        <Card className="border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30">
-                            <CardHeader>
-                                <CardTitle>Parts</CardTitle>
-                                <CardDescription>
-                                    Reusable parts attached to this{' '}
-                                    {(
-                                        product.type?.name ||
-                                        kindLabel(product.kind)
-                                    ).toLowerCase()}
-                                    .
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="flex flex-wrap gap-2">
-                                {product.parts.length > 0 ? (
-                                    product.parts.map((part) => (
-                                        <Badge key={part.id} variant="outline">
-                                            {part.name}
-                                        </Badge>
-                                    ))
+                    {isDoor ? (
+                        <>
+                            <FormSection
+                                icon={Columns3Icon}
+                                title="Configurations"
+                                description="Available in single, uneven paired, and double door assemblies. Two-panel options come with an astragal or removable mullion."
+                                tone="sky"
+                            >
+                                {(product.configurations ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.configurations?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
                                 ) : (
                                     <p className="text-sm text-muted-foreground">
-                                        No parts attached yet.
+                                        No configurations added yet.
                                     </p>
                                 )}
-                            </CardContent>
-                        </Card>
+                            </FormSection>
+                            {scifConfigurationDoor ? (
+                                <FormSection
+                                    icon={UnfoldHorizontalIcon}
+                                    title="Cam Lift Hinges"
+                                    description="One cam lift hinge for this door."
+                                    tone="sky"
+                                >
+                                    {product.cam_lift_hinge ? (
+                                        <p className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground">
+                                            {product.cam_lift_hinge}
+                                        </p>
+                                    ) : (
+                                        <p className="text-sm text-muted-foreground">
+                                            No cam lift hinge added yet.
+                                        </p>
+                                    )}
+                                </FormSection>
+                            ) : null}
+                            {scifConfigurationDoor ? null : (
+                            <FormSection
+                                icon={ArrowLeftRightIcon}
+                                title="Handing"
+                                description="Left hand, right hand, and reverse swings. A door can be offered in more than one handing."
+                                tone="amber"
+                            >
+                                {(product.handings ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.handings?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        No handings added yet.
+                                    </p>
+                                )}
+                            </FormSection>
+                            )}
+                            <FormSection
+                                icon={FrameIcon}
+                                title="Frame"
+                                description="Innovative frame design includes slip-in with trim, Z anchor, nailing straps, T anchor, and punch & dimple."
+                                tone="amber"
+                            >
+                                {(product.frames ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.frames?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        No frames added yet.
+                                    </p>
+                                )}
+                            </FormSection>
+                            <FormSection
+                                icon={PanelTopIcon}
+                                title="Door panel"
+                                description="Typical 1¾″ thick panel with seamless edge on top and sides, and adjustable door bottom. ADA-compliant for push/pull maximum force."
+                                tone="violet"
+                            >
+                                {(product.panels ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.panels?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        No door panels added yet.
+                                    </p>
+                                )}
+                            </FormSection>
+                            <FormSection
+                                icon={PaintbrushIcon}
+                                title="Custom finishes"
+                                description="Wood veneer available. See separate cut sheet for details."
+                                tone="emerald"
+                            >
+                                {(product.finishes ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.finishes?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        No finishes added yet.
+                                    </p>
+                                )}
+                            </FormSection>
+                            {scifConfigurationDoor ? null : (
+                            <FormSection
+                                icon={UnfoldHorizontalIcon}
+                                title="Standard hinge"
+                                description="Krieger’s standard hinge comes with doors rated up to STC 45; option to add an electrified hinge."
+                                tone="sky"
+                            >
+                                {(product.hinges ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.hinges?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        No hinges added yet.
+                                    </p>
+                                )}
+                            </FormSection>
+                            )}
+                            <FormSection
+                                icon={AudioLinesIcon}
+                                title="Sound seal"
+                                description="Unique seal system includes NC3 perimeter seal and NC2 door bottom seal for optimal sound control, even on uneven floors."
+                                tone="amber"
+                            >
+                                {(product.sound_seals ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.sound_seals?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        No sound seals added yet.
+                                    </p>
+                                )}
+                            </FormSection>
+                            {scifConfigurationDoor ? null : (
+                            <FormSection
+                                icon={AppWindowIcon}
+                                title="Vision lights"
+                                description="Available with fully customizable vision lights, side lights, and transoms."
+                                tone="violet"
+                            >
+                                {(product.vision_lights ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.vision_lights?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        No vision lights added yet.
+                                    </p>
+                                )}
+                            </FormSection>
+                            )}
+                            <FormSection
+                                icon={RectangleHorizontalIcon}
+                                title="Threshold"
+                                description="Krieger’s ¼″ aluminum threshold meets ADA requirements and guarantees the acoustical rating."
+                                tone="emerald"
+                            >
+                                {(product.thresholds ?? []).length > 0 ? (
+                                    <ul className="flex flex-col gap-2">
+                                        {product.thresholds?.map((item) => (
+                                            <li
+                                                key={item.id}
+                                                className="rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground"
+                                            >
+                                                {item.name}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        No thresholds added yet.
+                                    </p>
+                                )}
+                            </FormSection>
+                        </>
                     ) : !isAssemblyProduct(product) ? (
                         <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
                             <CardHeader>
@@ -675,21 +828,21 @@ export default function Show({ product, options }: ShowProps) {
 
                     <Card className="border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30">
                         <CardHeader>
-                            <CardTitle>Additional information</CardTitle>
+                            <CardTitle>Additional description/notes</CardTitle>
                         </CardHeader>
                         <CardContent>
-                            <dl className="grid gap-4 md:grid-cols-2">
-                                {isAssemblyProduct(product) && (
-                                    <DetailItem
-                                        label="Description"
-                                        value={product.description}
-                                    />
-                                )}
-                                <DetailItem
-                                    label="Notes"
-                                    value={product.notes}
+                            {product.description ? (
+                                <div
+                                    className="prose prose-sm max-w-none text-foreground dark:prose-invert"
+                                    dangerouslySetInnerHTML={{
+                                        __html: notesToHtml(product.description),
+                                    }}
                                 />
-                            </dl>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    No additional description or notes yet.
+                                </p>
+                            )}
                         </CardContent>
                     </Card>
                 </div>

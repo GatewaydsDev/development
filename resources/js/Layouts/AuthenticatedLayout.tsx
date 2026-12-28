@@ -7,9 +7,13 @@ import PushNotificationButton from '@/Components/PushNotificationButton';
 import FollowUpReminders from '@/Components/FollowUpReminders';
 import ContactFollowUpReminders from '@/Components/ContactFollowUpReminders';
 import TabUnreadBadge from '@/Components/TabUnreadBadge';
+import AiAssistant from '@/Components/AiAssistant';
+import LegalFooterLinks from '@/Components/LegalFooterLinks';
+import DailySecurityQuiz from '@/Components/DailySecurityQuiz';
 import InternalChat from '@/Components/InternalChat';
-import DashboardSnapDrawer from '@/Components/DashboardSnapDrawer';
+import QuickSearch, { QuickSearchButton } from '@/Components/QuickSearch';
 import NavLink from '@/Components/NavLink';
+import PermissionWatcher from '@/Components/PermissionWatcher';
 import {
     RevisionAssignmentListener,
     RevisionAssignmentsMenu,
@@ -17,6 +21,7 @@ import {
 import LogoutConfirmDialog from '@/Components/LogoutConfirmDialog';
 import ThemeModeToggle from '@/Components/ThemeModeToggle';
 import UnreadMailButton from '@/Components/UnreadMailButton';
+import AccessContextSwitcher from '@/Components/AccessContextSwitcher';
 import UserAvatar from '@/Components/UserAvatar';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -30,21 +35,22 @@ import {
     DropdownMenuTrigger,
 } from '@/Components/ui/dropdown-menu';
 
-import { openSnapDrawer } from '@/lib/shortcuts';
-import { useUnreadMail } from '@/lib/unreadMail';
 import { PageProps } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
 import {
     BellIcon,
+    Eye,
+    EyeOff,
+    LockKeyhole,
     SparklesIcon,
     MailOpenIcon,
     LogOutIcon,
     XIcon,
-    ZapIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+    FormEvent,
     PropsWithChildren,
     ReactNode,
     useEffect,
@@ -52,6 +58,159 @@ import {
     useRef,
     useState,
 } from 'react';
+
+function xsrfToken(): string {
+    const raw = document.cookie
+        .split('; ')
+        .find((item) => item.startsWith('XSRF-TOKEN='))
+        ?.slice('XSRF-TOKEN='.length);
+
+    return raw ? decodeURIComponent(raw) : '';
+}
+
+function SessionLockScreen({
+    name,
+    avatarUrl,
+    onUnlock,
+}: {
+    name: string;
+    avatarUrl?: string | null;
+    onUnlock: () => void;
+}) {
+    const [password, setPassword] = useState('');
+    const [visible, setVisible] = useState(false);
+    const [processing, setProcessing] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
+    const [error, setError] = useState('');
+
+    const submit = async (event: FormEvent) => {
+        event.preventDefault();
+        setProcessing(true);
+        setError('');
+
+        try {
+            const response = await fetch(route('session.unlock'), {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-XSRF-TOKEN': xsrfToken(),
+                },
+                body: JSON.stringify({ password }),
+            });
+
+            if (response.status === 204) {
+                setPassword('');
+                onUnlock();
+
+                return;
+            }
+
+            const body = (await response.json().catch(() => null)) as {
+                message?: string;
+                errors?: { password?: string[] };
+            } | null;
+
+            if (response.status === 401) {
+                window.location.assign(route('login'));
+
+                return;
+            }
+
+            setError(
+                body?.errors?.password?.[0] ??
+                    body?.message ??
+                    'That password did not unlock the workspace.',
+            );
+        } catch {
+            setError('The workspace could not be unlocked. Try again.');
+        } finally {
+            setProcessing(false);
+        }
+    };
+
+    return (
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="session-lock-title"
+            className="pointer-events-auto fixed inset-0 z-[300] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xl"
+        >
+            <form
+                onSubmit={submit}
+                autoComplete="off"
+                className="w-full max-w-sm rounded-2xl border border-white/10 bg-card px-6 py-7 text-card-foreground shadow-2xl"
+            >
+                <div className="flex items-center gap-3">
+                    <UserAvatar name={name} avatarUrl={avatarUrl} className="size-12 text-base" />
+                    <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">{name}</p>
+                        <p className="text-xs text-muted-foreground">Signed in</p>
+                    </div>
+                </div>
+                <div className="mt-5 flex size-11 items-center justify-center rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300">
+                    <LockKeyhole className="size-5" aria-hidden="true" />
+                </div>
+                <h2 id="session-lock-title" className="mt-3 text-lg font-semibold text-foreground">
+                    Workspace locked
+                </h2>
+                <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
+                    This screen was covered after a period of inactivity. Enter your password to continue. Three incorrect passwords sign you out.
+                </p>
+                <label htmlFor="session-lock-password" className="mt-5 block text-sm font-medium text-foreground">
+                    Password
+                </label>
+                <div className="relative mt-1.5">
+                    <input
+                        id="session-lock-password"
+                        type="text"
+                        name="session-lock-secret"
+                        value={password}
+                        autoComplete="off"
+                        autoFocus
+                        data-1p-ignore="true"
+                        data-lpignore="true"
+                        data-bwignore="true"
+                        onChange={(event) => setPassword(event.target.value)}
+                        className={`block h-11 w-full rounded-md border border-border bg-background pe-11 px-3 text-foreground focus:border-ring focus:ring-ring ${visible ? '' : '[-webkit-text-security:disc]'}`}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => setVisible((current) => !current)}
+                        className="absolute inset-y-0 end-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                        aria-label={visible ? 'Hide password' : 'Show password'}
+                    >
+                        {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </button>
+                </div>
+                {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
+                <button
+                    type="submit"
+                    disabled={processing || loggingOut || password === ''}
+                    className="mt-5 inline-flex h-11 w-full items-center justify-center rounded-md bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                    {processing ? 'Checking…' : 'Continue'}
+                </button>
+                <button
+                    type="button"
+                    disabled={processing || loggingOut}
+                    onClick={() => {
+                        setLoggingOut(true);
+                        router.post(route('logout'), undefined, {
+                            onFinish: () => setLoggingOut(false),
+                        });
+                    }}
+                    className="mt-3 inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border border-red-500/50 bg-background px-4 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                >
+                    <LogOutIcon className="size-4" aria-hidden="true" />
+                    {loggingOut ? 'Signing out…' : 'Log out'}
+                </button>
+            </form>
+        </div>
+    );
+}
 
 const notificationPollInterval = 60_000;
 const idleActivityEvents = [
@@ -66,24 +225,47 @@ const idleActivityEvents = [
 export default function Authenticated({
     header,
     stickyTitle,
+    stickyActions,
+    pinnedAction,
     // Kept for API compatibility; all app pages now use the full width after the sidebar.
     fullWidth: _fullWidth = false,
+    collapseSidebar = false,
     children,
-}: PropsWithChildren<{ header?: ReactNode; stickyTitle?: string; fullWidth?: boolean }>) {
+}: PropsWithChildren<{
+    header?: ReactNode;
+    stickyTitle?: string;
+    stickyActions?: ReactNode;
+    pinnedAction?: ReactNode;
+    fullWidth?: boolean;
+    collapseSidebar?: boolean;
+}>) {
     const page = usePage<PageProps>();
     const { auth, session, flash, impersonation } = page.props;
+    const can = auth.can ?? {};
+    const appHome = can.viewDashboard
+        ? route('dashboard')
+        : can.viewClientPortal
+          ? route('portal.index')
+          : route('profile.edit');
+    const existingTakeoffMessage = [flash?.success, flash?.error].find(
+        (message): message is string =>
+            typeof message === 'string' && /takeoff/i.test(message) && message.includes('already exists'),
+    ) ?? null;
     const user = auth.user;
     const idleTimeoutMinutes = Number(session?.idleTimeoutMinutes ?? 0);
+    const sessionLockMinutes = Number(session?.sessionLockMinutes ?? 0);
     const canManageExpenses = Boolean(auth.can?.manageExpenses);
     const canManageNotifications = Boolean(auth.can?.manageNotifications);
     const notifications = auth.notifications;
     const systemUpdatesUnread = auth.systemUpdatesUnread ?? 0;
-    const unreadMail = useUnreadMail();
-    const hasUnreadMail = unreadMail > 0;
     const hasUnreadNotifications = notifications.unreadCount > 0;
     const previousUnreadCount = useRef(notifications.unreadCount);
     const idleTimeoutRef = useRef<number | null>(null);
+    const lockTimeoutRef = useRef<number | null>(null);
     const hasIdleLoggedOut = useRef(false);
+    const lockedRef = useRef(false);
+    const armIdleRef = useRef<() => void>(() => undefined);
+    const [sessionLocked, setSessionLocked] = useState(false);
     const [shouldShakeBell, setShouldShakeBell] = useState(false);
 
     const [confirmLogout, setConfirmLogout] = useState(false);
@@ -179,6 +361,20 @@ export default function Authenticated({
             ? '1'
             : '0';
     }, [sidebarCollapsed]);
+
+    useLayoutEffect(() => {
+        if (!collapseSidebar || typeof window === 'undefined') {
+            return;
+        }
+
+        const wasCollapsed = window.localStorage.getItem('sidebarCollapsed') === '1';
+        setSidebarCollapsed(true);
+        setShowingNavigationDropdown(false);
+
+        return () => {
+            setSidebarCollapsed(wasCollapsed);
+        };
+    }, [collapseSidebar]);
 
     const navRef = useRef<HTMLElement>(null);
     const headerRef = useRef<HTMLElement>(null);
@@ -298,15 +494,28 @@ export default function Authenticated({
         };
     }, [page.url, stickyTitle]);
 
+    const [centeredNotice, setCenteredNotice] = useState<string | null>(null);
+
     useEffect(() => {
-        if (flash?.success) {
+        if (flash?.success && flash.success !== existingTakeoffMessage) {
             toast.success(flash.success);
         }
 
-        if (flash?.error) {
+        if (flash?.error && flash.error !== existingTakeoffMessage) {
             toast.error(flash.error);
         }
-    }, [flash?.success, flash?.error]);
+    }, [existingTakeoffMessage, flash?.success, flash?.error]);
+
+    useEffect(() => {
+        if (!existingTakeoffMessage) {
+            return;
+        }
+
+        setCenteredNotice(existingTakeoffMessage);
+        const timer = window.setTimeout(() => setCenteredNotice(null), 8_000);
+
+        return () => window.clearTimeout(timer);
+    }, [existingTakeoffMessage]);
 
     useEffect(() => {
         if (!canManageNotifications) {
@@ -346,15 +555,28 @@ export default function Authenticated({
     }, [notifications.unreadCount]);
 
     useEffect(() => {
+        lockedRef.current = sessionLocked;
+    }, [sessionLocked]);
+
+    useEffect(() => {
         if (!user || idleTimeoutMinutes <= 0) {
             return;
         }
 
         const idleTimeoutMs = idleTimeoutMinutes * 60 * 1000;
+        const lockMs =
+            sessionLockMinutes > 0
+                ? sessionLockMinutes * 60 * 1000
+                : 0;
         const clearIdleTimeout = () => {
             if (idleTimeoutRef.current !== null) {
                 window.clearTimeout(idleTimeoutRef.current);
                 idleTimeoutRef.current = null;
+            }
+
+            if (lockTimeoutRef.current !== null) {
+                window.clearTimeout(lockTimeoutRef.current);
+                lockTimeoutRef.current = null;
             }
         };
         const logoutForInactivity = () => {
@@ -367,40 +589,63 @@ export default function Authenticated({
                 preserveScroll: false,
             });
         };
-        const resetIdleTimeout = () => {
-            if (hasIdleLoggedOut.current) {
+        const armIdle = () => {
+            if (hasIdleLoggedOut.current || lockedRef.current) {
                 return;
             }
 
             clearIdleTimeout();
+
+            if (lockMs > 0 && lockMs < idleTimeoutMs) {
+                lockTimeoutRef.current = window.setTimeout(() => {
+                    lockedRef.current = true;
+                    setSessionLocked(true);
+                }, lockMs);
+            }
+
             idleTimeoutRef.current = window.setTimeout(
                 logoutForInactivity,
                 idleTimeoutMs,
             );
         };
+        const resetIdleTimeout = () => {
+            if (lockedRef.current) {
+                return;
+            }
 
-        resetIdleTimeout();
+            armIdle();
+        };
+
+        armIdleRef.current = armIdle;
+        armIdle();
         idleActivityEvents.forEach((eventName) => {
             window.addEventListener(eventName, resetIdleTimeout, {
                 passive: true,
             });
         });
-        document.addEventListener('visibilitychange', resetIdleTimeout);
 
         return () => {
             clearIdleTimeout();
             idleActivityEvents.forEach((eventName) => {
                 window.removeEventListener(eventName, resetIdleTimeout);
             });
-            document.removeEventListener('visibilitychange', resetIdleTimeout);
         };
-    }, [idleTimeoutMinutes, user]);
+    }, [idleTimeoutMinutes, sessionLockMinutes, user]);
 
     const embedded = typeof window !== 'undefined' && window.parent !== window;
 
+    const unlockSession = () => {
+        lockedRef.current = false;
+        setSessionLocked(false);
+        armIdleRef.current();
+    };
+
     if (embedded) {
         return (
-            <div className="min-h-screen bg-muted/30 text-foreground">
+            <div className={cn('min-h-screen bg-muted/30 text-foreground', sessionLocked && 'pointer-events-none')}>
+                <Head>
+                    <meta head-key="robots" name="robots" content="noindex, nofollow" />
+                </Head>
                 {stickyTitle?.trim() && <Head title={stickyTitle.trim()} />}
                 {header ? (
                     <header className="border-b border-border bg-card">
@@ -409,15 +654,62 @@ export default function Authenticated({
                         </div>
                     </header>
                 ) : null}
-                <main className="min-w-0">{children}</main>
+                <div inert={sessionLocked ? true : undefined} aria-hidden={sessionLocked || undefined}>
+                    <main className="min-w-0">{children}</main>
+                    <footer className="border-t border-border px-4 py-4">
+                        <LegalFooterLinks className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground" />
+                    </footer>
+                </div>
+                {sessionLocked ? (
+                    <SessionLockScreen
+                        name={user.name}
+                        avatarUrl={user.avatar_url}
+                        onUnlock={unlockSession}
+                    />
+                ) : null}
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-muted/30 text-foreground">
+        <div className={cn('min-h-screen bg-muted/30 text-foreground', sessionLocked && 'pointer-events-none')}>
+            {sessionLocked ? (
+                <SessionLockScreen
+                    name={user.name}
+                    avatarUrl={user.avatar_url}
+                    onUnlock={unlockSession}
+                />
+            ) : null}
+            <Head>
+                <meta head-key="robots" name="robots" content="noindex, nofollow" />
+            </Head>
             {stickyTitle?.trim() && <Head title={stickyTitle.trim()} />}
+            {centeredNotice ? (
+                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/55 p-4">
+                    <div
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="existing-takeoff-title"
+                        className="w-full max-w-md rounded-xl border border-border bg-background px-6 py-6 text-center shadow-2xl"
+                    >
+                        <p id="existing-takeoff-title" className="text-lg font-semibold text-foreground">
+                            {centeredNotice}
+                        </p>
+                        <p className="mt-2 text-sm text-muted-foreground">
+                            The existing takeoff was not changed.
+                        </p>
+                        <button
+                            type="button"
+                            className="mt-5 inline-flex h-10 items-center rounded-full bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800"
+                            onClick={() => setCenteredNotice(null)}
+                        >
+                            Close
+                        </button>
+                    </div>
+                </div>
+            ) : null}
             <RevisionAssignmentListener userId={user.id} />
+            <PermissionWatcher userId={user.id} />
             <TabUnreadBadge />
             {canManageExpenses ? <ExpenseUpdates /> : null}
             {/* Full-height sidebar covering the whole left side (desktop) */}
@@ -434,7 +726,7 @@ export default function Authenticated({
 
             <div
                 className={cn(
-                    'flex min-h-screen flex-col transition-[padding] duration-500 ease-in-out motion-reduce:transition-none',
+                    'flex min-h-screen min-w-0 max-w-full flex-col overflow-x-clip transition-[padding] duration-500 ease-in-out motion-reduce:transition-none',
                     sidebarCollapsed ? 'lg:pl-16' : 'lg:pl-64 xl:pl-72 2xl:pl-80',
                 )}
             >
@@ -458,12 +750,12 @@ export default function Authenticated({
                     className="sticky top-0 z-50 isolate border-b border-border bg-background"
                 >
                 <div className="w-full px-4 sm:px-6 lg:px-8">
-                    <div className="flex min-w-0 items-center justify-between gap-3 overflow-visible py-2 sm:py-2.5 md:py-3 lg:gap-8">
+                    <div className="flex min-w-0 items-center justify-between gap-2 overflow-visible py-2 sm:py-2.5 md:py-3 lg:gap-8">
                         <div className="flex min-w-0 items-center gap-2">
                             {/* Mobile: brand (sidebar is off-canvas here) */}
                             <Link
-                                href={route('dashboard')}
-                                className="text-base font-bold tracking-tight text-foreground lg:hidden"
+                                href={appHome}
+                                className="min-w-0 truncate text-base font-bold tracking-tight text-foreground lg:hidden"
                             >
                                 Gateway
                             </Link>
@@ -476,45 +768,27 @@ export default function Authenticated({
                                     Home
                                 </NavLink>
 
-                                <NavLink
-                                    href={route('dashboard')}
-                                    active={route().current('dashboard')}
-                                >
-                                    Dashboard
-                                </NavLink>
-
-                                <NavLink
-                                    href={route('mailbox.index')}
-                                    active={route().current('mailbox.*')}
-                                    className={
-                                        hasUnreadMail
-                                            ? ' text-red-600 dark:text-red-400'
-                                            : ''
-                                    }
-                                >
-                                    <span className="inline-flex items-center gap-1.5">
-                                        Email
-                                        {hasUnreadMail ? (
-                                            <MailOpenIcon className="size-3.5 animate-mail-alert text-red-600 dark:text-red-400" />
-                                        ) : null}
-                                    </span>
-                                </NavLink>
-
+                                {can.viewDashboard ? (
+                                    <NavLink
+                                        href={route('dashboard')}
+                                        active={route().current('dashboard')}
+                                    >
+                                        Dashboard
+                                    </NavLink>
+                                ) : can.viewClientPortal ? (
+                                    <NavLink
+                                        href={route('portal.index')}
+                                        active={route().current('portal.index')}
+                                    >
+                                        My projects
+                                    </NavLink>
+                                ) : null}
                             </div>
                         </div>
 
                         <div className="hidden gap-2 lg:ms-6 lg:flex lg:items-center lg:gap-4">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => openSnapDrawer()}
-                                aria-label="Open fast menu"
-                                title="Fast menu (⌘K)"
-                            >
-                                <ZapIcon data-icon="inline-start" />
-                                <span className="hidden xl:inline">Fast</span>
-                            </Button>
+                            <QuickSearchButton />
+                            <AccessContextSwitcher />
                             <ThemeModeToggle />
                             <div className="flex items-center gap-1.5">
                             {systemUpdatesUnread > 0 && (
@@ -531,7 +805,7 @@ export default function Authenticated({
                                     </span>
                                 </Link>
                             )}
-                            <UnreadMailButton />
+                            {auth.companyMaster ? null : <UnreadMailButton />}
                             <PushNotificationButton />
                                                         <RevisionAssignmentsMenu />
 
@@ -646,26 +920,19 @@ export default function Authenticated({
                             </div>
                         </div>
 
-                        <div className="-me-2 flex items-center gap-2 lg:hidden">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="icon"
-                                onClick={() => openSnapDrawer()}
-                                aria-label="Open fast menu"
-                                title="Fast menu"
-                            >
-                                <ZapIcon data-icon="inline-start" />
-                            </Button>
+                        <div className="flex shrink-0 items-center gap-1 lg:hidden">
+                            <QuickSearchButton compact />
+                            <AccessContextSwitcher compact />
+                            <div id="mobile-ai-nav-slot" className="contents" />
                             <div id="mobile-chat-nav-slot" className="contents" />
-                            <UnreadMailButton />
+                            {auth.companyMaster ? null : <UnreadMailButton />}
                             <RevisionAssignmentsMenu />
                             <button
                                 type="button"
                                 aria-label="Open menu"
                                 aria-expanded={showingNavigationDropdown}
                                 onClick={() => setShowingNavigationDropdown(true)}
-                                className="inline-flex items-center justify-center rounded-md p-2 text-muted-foreground transition duration-150 ease-in-out hover:bg-muted hover:text-foreground focus:bg-muted focus:text-foreground focus:outline-none"
+                                className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground transition duration-150 ease-in-out hover:bg-muted hover:text-foreground focus:bg-muted focus:text-foreground focus:outline-none"
                             >
                                 <svg
                                     className="h-6 w-6"
@@ -714,7 +981,7 @@ export default function Authenticated({
                             <DialogPrimitive.Title className="sr-only">
                                 Main menu
                             </DialogPrimitive.Title>
-                            <div className="flex shrink-0 items-center gap-3 rounded-xl border border-border bg-card p-3">
+                            <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3">
                                 <UserAvatar
                                     name={user.name}
                                     avatarUrl={user.avatar_url}
@@ -736,7 +1003,7 @@ export default function Authenticated({
                                 <ThemeModeToggle />
                                 <DialogPrimitive.Close
                                     aria-label="Close menu"
-                                    className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                                 >
                                     <XIcon className="size-5" />
                                 </DialogPrimitive.Close>
@@ -764,7 +1031,7 @@ export default function Authenticated({
                             ref={headerRef}
                             className="border-b border-border bg-card shadow-sm"
                         >
-                            <div className={cn('mx-auto w-full px-4 py-4 sm:px-6 sm:py-6 lg:px-8')}>
+                            <div data-page-header className={cn('mx-auto w-full min-w-0 max-w-full px-4 py-4 sm:px-6 sm:py-6 lg:px-8')}>
                                 {header}
                             </div>
                         </header>
@@ -781,49 +1048,70 @@ export default function Authenticated({
                             )}
                             style={{ top: navHeight }}
                         >
-                            <div className={cn('mx-auto grid w-full gap-0.5 px-4 py-2 sm:px-6 lg:px-8')}>
-                                {headerBreadcrumb.length > 0 ? (
-                                    <nav
-                                        aria-label="Breadcrumb"
-                                        className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs font-medium text-muted-foreground"
-                                    >
-                                        {headerBreadcrumb.map((item, index) =>
-                                            item.href ? (
-                                                <Link
-                                                    key={`${item.label}-${index}`}
-                                                    href={item.href}
-                                                    className="shrink-0 transition hover:text-foreground"
-                                                >
-                                                    {item.label}
-                                                </Link>
-                                            ) : (
-                                                <span
-                                                    key={`${item.label}-${index}`}
-                                                    className={cn(
-                                                        item.label === '/'
-                                                            ? 'shrink-0'
-                                                            : 'min-w-0 truncate last:text-foreground',
-                                                    )}
-                                                >
-                                                    {item.label}
-                                                </span>
-                                            ),
-                                        )}
-                                    </nav>
+                            <div className={cn('mx-auto flex w-full flex-col gap-2 px-4 py-2 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8', pinnedAction && 'lg:pr-40')}>
+                                <div className="grid min-w-0 flex-1 gap-0.5">
+                                    {headerBreadcrumb.length > 0 ? (
+                                        <nav
+                                            aria-label="Breadcrumb"
+                                            className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs font-medium text-muted-foreground"
+                                        >
+                                            {headerBreadcrumb.map((item, index) =>
+                                                item.href ? (
+                                                    <Link
+                                                        key={`${item.label}-${index}`}
+                                                        href={item.href}
+                                                        className="shrink-0 transition hover:text-foreground"
+                                                    >
+                                                        {item.label}
+                                                    </Link>
+                                                ) : (
+                                                    <span
+                                                        key={`${item.label}-${index}`}
+                                                        className={cn(
+                                                            item.label === '/'
+                                                                ? 'shrink-0'
+                                                                : 'min-w-0 truncate last:text-foreground',
+                                                        )}
+                                                    >
+                                                        {item.label}
+                                                    </span>
+                                                ),
+                                            )}
+                                        </nav>
+                                    ) : null}
+                                    <p className="truncate text-lg font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                                        {compactTitle}
+                                    </p>
+                                </div>
+                                {stickyActions ? (
+                                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                        {stickyActions}
+                                    </div>
                                 ) : null}
-                                <p className="truncate text-lg font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                                    {compactTitle}
-                                </p>
                             </div>
                         </div>
                     )}
 
+                    {pinnedAction ? (
+                        <div
+                            className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[45] lg:bottom-auto lg:right-6 lg:top-[var(--page-nav-height)]"
+                            style={{ ['--page-nav-height' as string]: `${navHeight + 12}px` }}
+                        >
+                            {pinnedAction}
+                        </div>
+                    ) : null}
+
                     <main className="relative z-0 min-w-0 flex-1 overflow-x-clip">{children}</main>
+                    <footer className="border-t border-border px-4 py-4 sm:px-6 lg:px-8">
+                        <LegalFooterLinks className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground" />
+                    </footer>
                 </div>
             </div>
 
-            <DashboardSnapDrawer />
+            <DailySecurityQuiz />
+            <QuickSearch />
             <InternalChat />
+            {can.viewDashboard ? <AiAssistant /> : null}
         </div>
     );
 }

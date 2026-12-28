@@ -1,3 +1,5 @@
+import { ManagementHeader } from '@/Components/ManagementIndex';
+import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import FollowUpTaskList from '@/Components/ContactDirectory/FollowUpTaskList';
 import { notesToHtml } from '@/lib/notesHtml';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -9,6 +11,7 @@ import { Button } from '@/Components/ui/button';
 import { Card, CardContent } from '@/Components/ui/card';
 import { BanIcon, BellIcon, CalendarIcon, CheckIcon, ClockIcon, FileTextIcon, PencilIcon, UserIcon } from 'lucide-react';
 import SimpleSelect from '@/Components/ContactDirectory/SimpleSelect';
+import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import SplitDateTimeInput from '@/Components/SplitDateTimeInput';
 import TextInput from '@/Components/TextInput';
 import { toIsoInstant } from '@/lib/followUpTime';
@@ -34,7 +37,7 @@ type FollowUp = {
     assigned_user?: { id: number; name: string } | null;
 };
 
-type Paginated<T> = { data: T[]; current_page: number; last_page: number; total: number };
+type Paginated<T> = Paginator & { data: T[] };
 
 type Props = PageProps<{
     filters: {
@@ -157,12 +160,16 @@ export default function FollowUpsIndex({
     };
 
     return (
-        <AuthenticatedLayout stickyTitle="Follow-ups">
+        <AuthenticatedLayout
+            header={(
+                <ManagementHeader
+                    section="Contacts & follow-ups"
+                    title="Follow-ups"
+                    action={<CreateFollowUpButton contacts={contacts} users={users} />}
+                />
+            )}
+        >
             <div className="space-y-6 px-4 py-6 lg:px-8">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-sm text-muted-foreground">Schedule contact-related tasks and keep track of their next steps.</p>
-                    <CreateFollowUpButton contacts={contacts} users={users} />
-                </div>
 
                 <div className="flex flex-wrap gap-2">
                     {VIEWS.map((item) => (
@@ -187,15 +194,13 @@ export default function FollowUpsIndex({
                     onSubmit={submitSearch}
                     className="flex flex-wrap items-end gap-3 rounded-xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900 dark:bg-sky-950/30"
                 >
-                    <div className="min-w-[14rem] flex-1">
-                        <label className="mb-1 block text-sm font-medium text-sky-700 dark:text-sky-300">Search</label>
-                        <TextInput
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                            placeholder="Search follow-ups by title or contact"
-                            aria-label="Search follow-ups"
-                        />
-                    </div>
+                    <ListSearchInput
+                        value={search}
+                        onChange={setSearch}
+                        onClear={() => applyFilters({ search: '' })}
+                        placeholder="Search follow-ups by title or contact"
+                        ariaLabel="Search follow-ups"
+                    />
                     <SimpleSelect
                         label="Assigned user"
                         value={filters.assigned_user_id ?? ''}
@@ -229,7 +234,7 @@ export default function FollowUpsIndex({
                             type="date"
                             value={filters.due_from ?? ''}
                             onChange={(event) => applyFilters({ due_from: event.target.value })}
-                            className="w-[150px]"
+                            className="h-11 w-[150px]"
                         />
                     </div>
                     <div>
@@ -238,10 +243,10 @@ export default function FollowUpsIndex({
                             type="date"
                             value={filters.due_to ?? ''}
                             onChange={(event) => applyFilters({ due_to: event.target.value })}
-                            className="w-[150px]"
+                            className="h-11 w-[150px]"
                         />
                     </div>
-                    <Button type="submit" className="bg-emerald-600 text-white hover:bg-emerald-700">
+                    <Button type="submit" className={`${listSearchButtonClassName} bg-emerald-600 text-white hover:bg-emerald-700`}>
                         Search
                     </Button>
                 </form>
@@ -388,15 +393,7 @@ export default function FollowUpsIndex({
                     })}
                 </div>
 
-                {followUps.last_page > 1 && (
-                    <div className="flex items-center justify-between text-sm text-muted-foreground">
-                        <span>Page {followUps.current_page} of {followUps.last_page} · {followUps.total} follow-ups</span>
-                        <div className="flex gap-2">
-                            <Button variant="outline" size="sm" disabled={followUps.current_page <= 1} onClick={() => applyFilters({ page: String(followUps.current_page - 1) })}>Previous</Button>
-                            <Button variant="outline" size="sm" disabled={followUps.current_page >= followUps.last_page} onClick={() => applyFilters({ page: String(followUps.current_page + 1) })}>Next</Button>
-                        </div>
-                    </div>
-                )}
+                <PaginationNav paginator={followUps} itemLabel="follow-ups" />
             </div>
         </AuthenticatedLayout>
     );

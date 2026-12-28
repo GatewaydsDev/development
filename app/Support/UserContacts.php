@@ -36,6 +36,7 @@ class UserContacts
             'emails' => ['nullable', 'array', 'max:20'],
             'emails.*.email' => ['nullable', 'string', 'max:255'],
             'emails.*.is_primary' => ['nullable', 'boolean'],
+            'emails.*.is_two_factor' => ['nullable', 'boolean'],
             'phones' => ['nullable', 'array', 'max:20'],
             'phones.*.phone' => ['nullable', 'string', 'max:40'],
             'phones.*.country' => ['nullable', 'string', 'size:2'],
@@ -66,7 +67,7 @@ class UserContacts
     /**
      * @param  array<int, array<string, mixed>>  $emails
      * @param  array<int, array<string, mixed>>  $phones
-     * @return array{0: list<array{email: string, is_primary: bool}>, 1: list<array{country: string, phone: string, is_primary: bool}>}
+     * @return array{0: list<array{email: string, is_primary: bool, is_two_factor: bool}>, 1: list<array{country: string, phone: string, is_primary: bool}>}
      */
     public static function prepare(array $emails, array $phones, ?User $user): array
     {
@@ -116,6 +117,7 @@ class UserContacts
             $emailRows[] = [
                 'email' => $email,
                 'is_primary' => filter_var($row['is_primary'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                'is_two_factor' => filter_var($row['is_two_factor'] ?? false, FILTER_VALIDATE_BOOLEAN),
             ];
         }
 
@@ -172,7 +174,7 @@ class UserContacts
         }
 
         return [
-            self::withSinglePrimary($emailRows),
+            self::withSingleTwoFactor(self::withSinglePrimary($emailRows)),
             self::withSinglePrimary($phoneRows),
         ];
     }
@@ -198,6 +200,28 @@ class UserContacts
 
         foreach ($rows as $index => $row) {
             $rows[$index]['is_primary'] = $index === $primaryIndex;
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private static function withSingleTwoFactor(array $rows): array
+    {
+        $selected = null;
+
+        foreach ($rows as $index => $row) {
+            if (! empty($row['is_two_factor'])) {
+                $selected = $index;
+                break;
+            }
+        }
+
+        foreach ($rows as $index => $row) {
+            $rows[$index]['is_two_factor'] = $selected !== null && $index === $selected;
         }
 
         return $rows;

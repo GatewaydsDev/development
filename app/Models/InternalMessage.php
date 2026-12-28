@@ -13,6 +13,7 @@ class InternalMessage extends Model
         'recipient_id',
         'group_id',
         'body',
+        'reply_to_message_id',
     ];
 
     public function recipient(): BelongsTo
@@ -33,5 +34,15 @@ class InternalMessage extends Model
     public function attachments(): HasMany
     {
         return $this->hasMany(InternalMessageAttachment::class);
+    }
+
+    public function replyTo(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reply_to_message_id');
+    }
+
+    public function reactions(): HasMany
+    {
+        return $this->hasMany(InternalMessageReaction::class);
     }
 }

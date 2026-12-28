@@ -827,6 +827,10 @@ test('a quotation revision stores a super admin as the responsible user', functi
     $responsible = quotationAdmin();
     $regularLevel = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
     $regular = User::factory()->create(['level_id' => $regularLevel->id, 'name' => 'Regular Person']);
+    $namedSuperAdministrator = User::factory()->create([
+        'name' => 'Pat Super',
+        'level_id' => UserLevel::firstOrCreate(['name' => 'Super Administrator'])->id,
+    ]);
     $adminLevelUser = User::factory()->create([
         'level_id' => UserLevel::firstOrCreate(['name' => UserLevel::ADMIN])->id,
     ]);
@@ -841,8 +845,9 @@ test('a quotation revision stores a super admin as the responsible user', functi
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('options.revisionResponsibleUsers', fn ($users) => collect($users)->pluck('id')->contains($responsible->id)
-                && collect($users)->pluck('id')->contains($adminLevelUser->id)
-                && collect($users)->pluck('id')->contains($administratorUser->id)
+                && collect($users)->pluck('id')->contains($namedSuperAdministrator->id)
+                && ! collect($users)->pluck('id')->contains($adminLevelUser->id)
+                && ! collect($users)->pluck('id')->contains($administratorUser->id)
                 && ! collect($users)->pluck('id')->contains($regular->id)));
 
     $payload = fn (int $responsibleId): array => [

@@ -80,7 +80,7 @@ class QuotationRevisionReviewMail
         $lines[] = 'The quotation PDF is attached.';
 
         try {
-            app(MicrosoftGraphMailService::class)->actingAs($sender)->sendText(
+            app(MicrosoftGraphMailService::class)->actingAs($sender)->regarding($revision, 'quotation-revision')->sendText(
                 $mailbox,
                 $recipient,
                 $subject,

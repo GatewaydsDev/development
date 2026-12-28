@@ -44,8 +44,6 @@ const processItems = ['review', 'coordinate', 'install', 'verify'];
 
 export default function ServiceShow({
     serviceKey,
-    serviceSlug,
-    canonicalUrl,
 }: ServiceShowProps) {
     const { t } = useTranslation('services');
     const service = serviceDefinitionsByKey[serviceKey];
@@ -69,65 +67,11 @@ export default function ServiceShow({
     const ServiceIcon = service.Icon;
     const isRadioFrequencyDoors = serviceKey === 'radioFrequencyDoors';
     const servicePath = `services.${service.key}`;
-    const metaTitle = t(`${servicePath}.metaTitle`);
-    const metaDescription = t(`${servicePath}.metaDescription`);
     const visual = serviceVisuals[serviceKey];
     const factKeys = ['one', 'two', 'three'] as const;
     const facts = factKeys
         .map((key) => t(`${servicePath}.facts.${key}`, { defaultValue: '' }))
         .filter((text) => text !== '');
-    const imageUrl = visual.hero
-        ? new URL(visual.hero, canonicalUrl).href
-        : undefined;
-    const origin = new URL(canonicalUrl).origin;
-    const structuredData = {
-        '@context': 'https://schema.org',
-        '@graph': [
-            {
-                '@type': 'Service',
-                name: t(`${servicePath}.title`),
-                description: metaDescription,
-                serviceType: t(`${servicePath}.title`),
-                provider: {
-                    '@type': 'LocalBusiness',
-                    name: 'Gateway Door Systems',
-                    areaServed: [
-                        'New York',
-                        'New Jersey',
-                        'Pennsylvania',
-                    ],
-                },
-                url: canonicalUrl,
-                ...(imageUrl ? { image: imageUrl } : {}),
-                areaServed: ['New York', 'New Jersey', 'Pennsylvania'],
-                mainEntityOfPage: canonicalUrl,
-                identifier: serviceSlug,
-            },
-            {
-                '@type': 'BreadcrumbList',
-                itemListElement: [
-                    {
-                        '@type': 'ListItem',
-                        position: 1,
-                        name: 'Home',
-                        item: origin + '/',
-                    },
-                    {
-                        '@type': 'ListItem',
-                        position: 2,
-                        name: 'Services',
-                        item: origin + '/#services',
-                    },
-                    {
-                        '@type': 'ListItem',
-                        position: 3,
-                        name: t(`${servicePath}.title`),
-                        item: canonicalUrl,
-                    },
-                ],
-            },
-        ],
-    };
 
     const heroIntro = (
         <>
@@ -191,27 +135,6 @@ export default function ServiceShow({
 
     return (
         <PublicLayout>
-            <Head title={metaTitle}>
-                <meta name="description" content={metaDescription} />
-                <link rel="canonical" href={canonicalUrl} />
-                <meta property="og:title" content={metaTitle} />
-                <meta property="og:description" content={metaDescription} />
-                <meta property="og:type" content="website" />
-                <meta property="og:site_name" content="Gateway Door Systems" />
-                <meta property="og:url" content={canonicalUrl} />
-                {imageUrl ? (
-                    <meta property="og:image" content={imageUrl} />
-                ) : null}
-                <meta name="twitter:card" content="summary_large_image" />
-                <meta name="twitter:title" content={metaTitle} />
-                <meta name="twitter:description" content={metaDescription} />
-                {imageUrl ? (
-                    <meta name="twitter:image" content={imageUrl} />
-                ) : null}
-                <script type="application/ld+json">
-                    {JSON.stringify(structuredData)}
-                </script>
-            </Head>
 
             <section className="relative overflow-hidden border-b border-border bg-background">
                 {isRadioFrequencyDoors ? (
@@ -439,7 +362,7 @@ export default function ServiceShow({
 
             <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-24">
                 <Card className="overflow-hidden border-emerald-400/20 bg-emerald-950 text-white">
-                    <CardContent className="grid gap-6 bg-[radial-gradient(circle_at_top_left,_rgba(52,211,153,0.35),_transparent_36%),linear-gradient(135deg,_rgba(6,78,59,0.92),_rgba(6,95,70,0.72)_48%,_rgba(2,6,23,0.98))] p-6 sm:p-8 md:grid-cols-[1fr_auto] md:items-center lg:p-10">
+                    <CardContent className="grid gap-6 bg-[radial-gradient(circle_at_top_left,_rgba(52,211,153,0.35),_transparent_36%),linear-gradient(135deg,_rgba(6,78,59,0.92),_rgba(6,95,70,0.72)_48%,_rgba(2,6,23,0.98))] p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start lg:p-10">
                         <div>
                             <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-white/10">
                                 <DoorOpenIcon className="size-5" />

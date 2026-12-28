@@ -5,19 +5,27 @@ namespace App\Http\Middleware;
 use App\Models\Company;
 use App\Models\SystemUpdate;
 use App\Models\User;
+use App\Services\SecurityQuizService;
+use App\Support\AccessContext;
+use App\Support\ApplicationDatabase;
 use App\Support\BidAccess;
 use App\Support\ClientPortalAccess;
+use App\Support\ContactRequestGuard;
+use App\Support\ContactRobotCheck;
+use App\Support\Turnstile;
 use App\Support\ContractorAccess;
 use App\Support\DailyTaskAccess;
 use App\Support\EmployeeAccess;
 use App\Support\JobProgressAccess;
+use App\Support\OshaSectionAccess;
 use App\Support\ProductAccess;
 use App\Support\ProjectAccess;
+use App\Support\PublicSeo;
 use App\Support\QualityControlAssignments;
 use App\Support\QuotationAccess;
 use App\Support\QuotationRevisionAssignments;
+use App\Support\SecurityManualAccess;
 use App\Support\ServiceAccess;
-use App\Support\SystemUpdateAccess;
 use App\Support\TakeoffAccess;
 use Closure;
 use Illuminate\Http\Request;
@@ -42,6 +50,10 @@ class HandleInertiaRequests extends Middleware
      */
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->user() instanceof User && $request->user()->canManageDatabase()) {
+            cookie()->queue(cookie()->forget(ApplicationDatabase::RECOVERY_COOKIE));
+        }
+
         if ($request->user()) {
             Inertia::encryptHistory();
         }
@@ -64,6 +76,21 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        if ($request->attributes->get('application_database_missing')) {
+            return [
+                ...parent::share($request),
+                'auth' => [
+                    'user' => null,
+                    'can' => [],
+                ],
+                'flash' => [
+                    'success' => $request->session()->get('success'),
+                    'error' => $request->session()->get('error'),
+                    'importReport' => $request->session()->get('import_report'),
+                ],
+            ];
+        }
+
         $company = Company::query()
             ->where('is_active', true)
             ->latest()
@@ -74,7 +101,12 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
+                'importReport' => $request->session()->get('import_report'),
                 'counted_opening_id' => $request->session()->get('counted_opening_id'),
+                'supplier_quote_id' => $request->session()->get('supplier_quote_id'),
+                'created_openings' => $request->session()->get('created_openings'),
+                'created_markup_id' => $request->session()->get('created_markup_id'),
+                'created_section_id' => $request->session()->get('created_section_id'),
                 'importedScopeText' => $request->session()->get('imported_scope_text'),
                 'importedScopeTextTemplateId' => $request->session()->get('imported_scope_text_template_id'),
                 'importedShippingText' => $request->session()->get('imported_shipping_text'),
@@ -85,15 +117,28 @@ class HandleInertiaRequests extends Middleware
                 'importedQuotationPricingTextTemplateId' => $request->session()->get('imported_quotation_pricing_text_template_id'),
                 'importedQuotationPricingBasisText' => $request->session()->get('imported_quotation_pricing_basis_text'),
                 'importedQuotationPricingBasisTextTemplateId' => $request->session()->get('imported_quotation_pricing_basis_text_template_id'),
+                'importedEmailTemplate' => $request->session()->get('imported_email_template'),
+                'importedEmailTemplateName' => $request->session()->get('imported_email_template_name'),
+                'importedSupplierQuotationEmail' => $request->session()->get('imported_supplier_quotation_email'),
+                'importedContractEmail' => $request->session()->get('imported_contract_email'),
+                'importedSupplierQuotationEmailTemplateId' => $request->session()->get('imported_supplier_quotation_email_template_id'),
                 'createdTextField' => $request->session()->get('created_text_field'),
             ],
             'companyPhoneNumber' => $company?->contact_phone_number,
             'companyEmail' => $company?->email,
+            'contactGuard' => ContactRequestGuard::issue(),
+            'robotChallenge' => ContactRobotCheck::sharedPayload($request),
+            'turnstileSiteKey' => Turnstile::enabled() ? Turnstile::siteKey() : null,
+            'securityQuiz' => fn (): ?array => $request->user() instanceof User
+                ? app(SecurityQuizService::class)->payload($request->user(), $request)
+                : null,
+            'publicSeo' => PublicSeo::forRequest($request),
             'dailyTasksPending' => fn (): int => $request->user() instanceof User
                 ? DailyTaskAccess::pendingCount($request->user())
                 : 0,
             'session' => [
                 'idleTimeoutMinutes' => max(0, (int) config('session.idle_timeout_minutes')),
+                'sessionLockMinutes' => self::sessionLockMinutes(),
             ],
             'impersonation' => $request->user() && $request->session()->has('impersonator_id')
                 ? [
@@ -111,6 +156,14 @@ class HandleInertiaRequests extends Middleware
                 : null,
             'auth' => [
                 'user' => $request->user(),
+                'clientManagerNav' => $request->user() instanceof User && $request->user()->usesClientManagerMenu(),
+                'companyMaster' => $request->user() instanceof User && ClientPortalAccess::companyMaster($request->user()),
+                'accessContext' => $request->user() instanceof User
+                    ? AccessContext::payload($request->user())
+                    : null,
+                'permissionsRevision' => $request->user() instanceof User
+                    ? $request->user()->permissionsRevision()
+                    : null,
                 'can' => [
                     'manageUsers' => $request->user()
                         ? Gate::forUser($request->user())->any(['view-users', 'create-users', 'update-users'])
@@ -128,20 +181,54 @@ class HandleInertiaRequests extends Middleware
                     'updateUsers' => $request->user()
                         ? Gate::forUser($request->user())->allows('update-users')
                         : false,
-                    'viewUserActivity' => $request->user()?->isSuperAdmin() ?? false,
-                    'manageExpenses' => $request->user()?->isSuperAdmin() ?? false,
-                    'manageProjectControl' => $request->user()?->isSuperAdmin() ?? false,
+                    'viewUserActivity' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-user-activity')
+                        : false,
+                    'manageExpenses' => $request->user()
+                        ? Gate::forUser($request->user())->allows('manage-expenses')
+                        : false,
+                    'manageProjectControl' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-project-control')
+                        : false,
                     'openDailyTasks' => $request->user() instanceof User
                         && DailyTaskAccess::canOpen($request->user()),
+                    'viewOshaSections' => $request->user() instanceof User
+                        && OshaSectionAccess::canView($request->user()),
+                    'manageOshaSections' => $request->user() instanceof User
+                        && OshaSectionAccess::canManage($request->user()),
                     'correctRecords' => $request->user()?->canCorrectRecords() ?? false,
-                    'manageDocumentColors' => $request->user()?->isSuperAdmin() ?? false,
-                    'useInternalChat' => $request->user()?->isSuperAdmin() ?? false,
+                    'manageDocumentColors' => $request->user()
+                        ? Gate::forUser($request->user())->allows('manage-print-layouts')
+                        : false,
+                    'useInternalChat' => $request->user()
+                        ? Gate::forUser($request->user())->allows('use-internal-chat')
+                        : false,
+                    'viewMailbox' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-mailbox')
+                        : false,
+                    'manageUserDefaults' => $request->user()
+                        ? Gate::forUser($request->user())->allows('manage-user-defaults')
+                        : false,
+                    'manageMicrosoft365' => $request->user() instanceof User
+                        && $request->user()->managesMicrosoft365(),
                     'viewCompany' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-company')
+                        : false,
+                    'createCompany' => $request->user()
+                        ? Gate::forUser($request->user())->allows('create-company')
+                        : false,
+                    'updateCompany' => $request->user()
+                        ? Gate::forUser($request->user())->allows('update-company')
+                        : false,
+                    'deleteCompany' => $request->user()
+                        ? Gate::forUser($request->user())->allows('delete-company')
                         : false,
                     'manageAccess' => $request->user()
                         ? Gate::forUser($request->user())->allows('manage-access')
                         : false,
+                    'manageClientUsers' => $request->user() instanceof User
+                        && $request->user()->canManageClientUsers(),
+                    'manageUserLevels' => $request->user()?->bypassesPermissionChecks() ?? false,
                     'viewContactsDirectory' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-contacts-directory')
                         : false,
@@ -166,6 +253,18 @@ class HandleInertiaRequests extends Middleware
                     'viewProjects' => $request->user()
                         ? ProjectAccess::canView($request->user())
                         : false,
+                    'viewLeads' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-leads')
+                        : false,
+                    'viewDocumentScanner' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-document-scanner')
+                        : false,
+                    'viewContractSignings' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-contract-signings')
+                        : false,
+                    'viewContracts' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-contracts')
+                        : false,
                     'createProjects' => $request->user()
                         ? ProjectAccess::canCreate($request->user())
                         : false,
@@ -175,11 +274,26 @@ class HandleInertiaRequests extends Middleware
                     'deleteProjects' => $request->user()
                         ? ProjectAccess::canDelete($request->user())
                         : false,
+                    'viewProjectCompanies' => $request->user()
+                        ? ProjectAccess::canViewCompanies($request->user())
+                        : false,
+                    'viewProjectAddendums' => $request->user()
+                        ? ProjectAccess::canViewAddendums($request->user())
+                        : false,
+                    'viewProjectPrices' => $request->user()
+                        ? ProjectAccess::canViewPrices($request->user())
+                        : false,
+                    'viewProjectRevisions' => $request->user()
+                        ? ProjectAccess::canViewRevisions($request->user())
+                        : false,
                     'viewSensitiveProjectFields' => $request->user()
                         ? ProjectAccess::canViewSensitiveFields($request->user())
                         : false,
                     'viewBids' => $request->user()
                         ? BidAccess::canView($request->user())
+                        : false,
+                    'viewGovernmentOpportunities' => $request->user()
+                        ? Gate::forUser($request->user())->allows('view-government-opportunities')
                         : false,
                     'createBids' => $request->user()
                         ? BidAccess::canCreate($request->user())
@@ -189,6 +303,15 @@ class HandleInertiaRequests extends Middleware
                         : false,
                     'deleteBids' => $request->user()
                         ? BidAccess::canDelete($request->user())
+                        : false,
+                    'viewBidPage' => $request->user()
+                        ? BidAccess::canViewPage($request->user())
+                        : false,
+                    'viewBidStages' => $request->user()
+                        ? BidAccess::canViewStages($request->user())
+                        : false,
+                    'viewBidRevisions' => $request->user()
+                        ? BidAccess::canViewRevisions($request->user())
                         : false,
                     'viewQuotations' => $request->user()
                         ? QuotationAccess::canView($request->user())
@@ -239,10 +362,17 @@ class HandleInertiaRequests extends Middleware
                         ? ContractorAccess::canDelete($request->user())
                         : false,
                     'viewSystemUpdates' => $request->user()
-                        ? SystemUpdateAccess::canView($request->user())
+                        ? Gate::forUser($request->user())->allows('view-system-updates')
                         : false,
+                    'manageDatabase' => $request->user() instanceof User && $request->user()->canManageDatabase(),
                     'viewDashboard' => $request->user()
                         ? Gate::forUser($request->user())->allows('view-dashboard')
+                        : false,
+                    'viewSecurityManual' => $request->user() instanceof User
+                        ? SecurityManualAccess::canView($request->user())
+                        : false,
+                    'manageSecurityManual' => $request->user() instanceof User
+                        ? SecurityManualAccess::canManage($request->user())
                         : false,
                     'manageClientTeam' => $request->user()
                         ? ClientPortalAccess::canManageTeam($request->user())
@@ -298,6 +428,33 @@ class HandleInertiaRequests extends Middleware
                     'viewTakeoffPricing' => $request->user()
                         ? TakeoffAccess::canViewPricing($request->user())
                         : false,
+                    'viewTakeoffListOpenings' => $request->user()
+                        ? TakeoffAccess::canViewListOpenings($request->user())
+                        : false,
+                    'viewTakeoffListSelling' => $request->user()
+                        ? TakeoffAccess::canViewListSelling($request->user())
+                        : false,
+                    'viewTakeoffDrawings' => $request->user()
+                        ? TakeoffAccess::canViewDrawings($request->user())
+                        : false,
+                    'viewTakeoffPricingMethod' => $request->user()
+                        ? TakeoffAccess::canViewPricingMethod($request->user())
+                        : false,
+                    'viewTakeoffOpenings' => $request->user()
+                        ? TakeoffAccess::canViewOpenings($request->user())
+                        : false,
+                    'viewTakeoffOpeningQuotes' => $request->user()
+                        ? TakeoffAccess::canViewOpeningQuotes($request->user())
+                        : false,
+                    'viewTakeoffOpeningProducts' => $request->user()
+                        ? TakeoffAccess::canViewOpeningProducts($request->user())
+                        : false,
+                    'viewTakeoffSummarization' => $request->user()
+                        ? TakeoffAccess::canViewSummarization($request->user())
+                        : false,
+                    'viewTakeoffRevisions' => $request->user()
+                        ? TakeoffAccess::canViewRevisions($request->user())
+                        : false,
                     'exportTakeoffs' => $request->user()
                         ? TakeoffAccess::canExport($request->user())
                         : false,
@@ -341,5 +498,16 @@ class HandleInertiaRequests extends Middleware
                     : ['count' => 0, 'items' => []],
             ],
         ];
+    }
+
+    private static function sessionLockMinutes(): int
+    {
+        $idle = max(0, (int) config('session.idle_timeout_minutes'));
+
+        if ($idle <= 1) {
+            return 0;
+        }
+
+        return min(5, max(1, intdiv($idle, 2)));
     }
 }

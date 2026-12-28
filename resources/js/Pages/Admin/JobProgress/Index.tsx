@@ -103,6 +103,7 @@ export default function Index({ status, statuses, jobs }: Props) {
                                         </div>
                                         <CardDescription>
                                             {job.starts_on} → {job.ends_on}
+                                            {` · Project manager ${job.project_manager ?? 'Unassigned'}`}
                                             {job.foreman &&
                                                 ` · Foreman ${job.foreman}`}
                                         </CardDescription>

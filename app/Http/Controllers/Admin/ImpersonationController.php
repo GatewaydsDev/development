@@ -25,7 +25,7 @@ class ImpersonationController extends Controller
         $request->session()->put('impersonator_id', $actor->id);
 
         return redirect()
-            ->route('mailbox.index')
+            ->to($this->destination($user))
             ->with('success', 'You are now signed in as '.$user->name.'.');
     }
 
@@ -46,5 +46,32 @@ class ImpersonationController extends Controller
         return redirect()
             ->route('admin.users.index')
             ->with('success', 'You are signed in as your master account again.');
+    }
+
+    /**
+     * Open the mailbox when this account can use it. Otherwise open the
+     * first page their permissions allow.
+     */
+    private function destination(User $user): string
+    {
+        if ($user->can('view-mailbox')) {
+            return route('mailbox.index');
+        }
+
+        $routes = [
+            'view-dashboard' => 'dashboard',
+            'view-client-portal' => 'portal.index',
+            'view-projects' => 'admin.projects.index',
+            'view-my-schedule' => 'my-schedule.index',
+            'manage-profile' => 'profile.edit',
+        ];
+
+        foreach ($routes as $permission => $name) {
+            if ($user->can($permission)) {
+                return route($name);
+            }
+        }
+
+        return route('profile.edit');
     }
 }

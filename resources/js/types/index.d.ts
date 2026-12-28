@@ -3,6 +3,7 @@ export interface User {
     uuid: string;
     name: string;
     email: string;
+    profile_title?: string | null;
     email_verified_at?: string;
     avatar?: string | null;
     avatar_url?: string | null;
@@ -66,6 +67,29 @@ export type PageProps<
 > = T & {
     auth: {
         user: User;
+        clientManagerNav?: boolean;
+        companyMaster?: boolean;
+        permissionsRevision?: string | null;
+        accessContext?: {
+            levelId?: number | null;
+            levelName?: string | null;
+            scope?: string | null;
+            companyId?: number | null;
+            companyName?: string | null;
+            companyKind?: string | null;
+            actingAsSuperAdmin?: boolean;
+            holdsSuperAdmin?: boolean;
+            canSwitch?: boolean;
+            choices?: Array<{
+                user_level_id: number;
+                level_name?: string | null;
+                scope?: string | null;
+                company_id?: number | null;
+                client_company_id?: number | null;
+                company_name?: string | null;
+                is_default?: boolean;
+            }>;
+        } | null;
         can: {
             manageUsers: boolean;
             impersonateUsers?: boolean;
@@ -77,11 +101,21 @@ export type PageProps<
             manageExpenses: boolean;
             manageProjectControl?: boolean;
             openDailyTasks?: boolean;
+            viewOshaSections?: boolean;
+            manageOshaSections?: boolean;
             correctRecords?: boolean;
             manageDocumentColors: boolean;
+            viewMailbox?: boolean;
+            manageUserDefaults?: boolean;
+            manageMicrosoft365?: boolean;
             useInternalChat?: boolean;
             viewCompany: boolean;
+            createCompany?: boolean;
+            updateCompany?: boolean;
+            deleteCompany?: boolean;
             manageAccess: boolean;
+            manageClientUsers?: boolean;
+            manageUserLevels?: boolean;
             manageNotifications: boolean;
             viewContactsDirectory: boolean;
             manageContactsDirectory: boolean;
@@ -90,14 +124,26 @@ export type PageProps<
             manageEmailTemplates: boolean;
             logCommunications: boolean;
             viewProjects: boolean;
+            viewLeads: boolean;
+            viewDocumentScanner: boolean;
+            viewContractSignings: boolean;
+            viewContracts: boolean;
             createProjects: boolean;
             updateProjects: boolean;
             deleteProjects: boolean;
+            viewProjectCompanies: boolean;
+            viewProjectAddendums: boolean;
+            viewProjectPrices: boolean;
+            viewProjectRevisions: boolean;
             viewSensitiveProjectFields: boolean;
             viewBids: boolean;
+            viewGovernmentOpportunities?: boolean;
             createBids: boolean;
             updateBids: boolean;
             deleteBids: boolean;
+            viewBidPage: boolean;
+            viewBidStages: boolean;
+            viewBidRevisions: boolean;
             viewQuotations: boolean;
             createQuotations: boolean;
             updateQuotations: boolean;
@@ -126,6 +172,7 @@ export type PageProps<
         viewClientPortal?: boolean;
             viewDashboard?: boolean;
             viewSystemUpdates?: boolean;
+            manageDatabase?: boolean;
             viewEmployees: boolean;
             createEmployees: boolean;
             updateEmployees: boolean;
@@ -135,6 +182,15 @@ export type PageProps<
             updateTakeoffs: boolean;
             approveTakeoffs: boolean;
             viewTakeoffPricing: boolean;
+            viewTakeoffListOpenings: boolean;
+            viewTakeoffListSelling: boolean;
+            viewTakeoffDrawings: boolean;
+            viewTakeoffPricingMethod: boolean;
+            viewTakeoffOpenings: boolean;
+            viewTakeoffOpeningQuotes: boolean;
+            viewTakeoffOpeningProducts: boolean;
+            viewTakeoffSummarization: boolean;
+            viewTakeoffRevisions: boolean;
             exportTakeoffs: boolean;
             convertTakeoffs: boolean;
         };
@@ -150,7 +206,52 @@ export type PageProps<
     };
     session: {
         idleTimeoutMinutes: number;
+        sessionLockMinutes?: number;
     };
+    contactGuard?: string | null;
+    robotChallenge?: {
+        prompt?: string;
+        question?: string;
+        token: string;
+        tiles?: Array<{
+            id: string;
+            icon: string;
+            label: string;
+        }>;
+    } | null;
+    turnstileSiteKey?: string | null;
+    securityQuiz?: {
+        required: boolean;
+        offerRefresher?: boolean;
+        allowReplay?: boolean;
+        attemptId?: number;
+        questions?: Array<{
+            id: number;
+            code: string;
+            topic: string;
+            prompt: string;
+            answered: boolean;
+            choices: Array<{
+                id: number;
+                code: string;
+                label: string;
+            }>;
+        }>;
+        mastery?: {
+            status: string;
+            qualified: boolean;
+            completedQuizzes: number;
+            requiredQuizzes: number;
+            accuracy: number;
+            target: number;
+            topicsCovered: number;
+            topicsRequired: number;
+            topics?: Array<{
+                code: string;
+                covered: boolean;
+            }>;
+        };
+    } | null;
     realtime?: RealtimeConfig | null;
     impersonation?: {
         name: string;
@@ -160,6 +261,7 @@ export type PageProps<
         success?: string | null;
         error?: string | null;
         counted_opening_id?: number | null;
+        supplier_quote_id?: number | null;
         importedScopeText?: string | null;
         importedScopeTextTemplateId?: number | null;
         importedShippingText?: string | null;
@@ -170,6 +272,11 @@ export type PageProps<
         importedQuotationPricingTextTemplateId?: number | null;
         importedQuotationPricingBasisText?: string | null;
         importedQuotationPricingBasisTextTemplateId?: number | null;
+        importedEmailTemplate?: string | null;
+        importedEmailTemplateName?: string | null;
+        importedContractEmail?: string | null;
+        importedSupplierQuotationEmail?: string | null;
+        importedSupplierQuotationEmailTemplateId?: number | null;
         createdTextField?: {
             id: number;
             key: string;

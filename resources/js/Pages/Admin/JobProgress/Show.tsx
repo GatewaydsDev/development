@@ -157,6 +157,7 @@ export default function Show({
                     </div>
                     <p className="text-sm text-muted-foreground">
                         {job.starts_on} → {job.ends_on} · {job.status_label}
+                        {` · Project manager ${job.project_manager ?? 'Unassigned'}`}
                         {job.foreman && ` · Foreman ${job.foreman}`}
                     </p>
                 </div>

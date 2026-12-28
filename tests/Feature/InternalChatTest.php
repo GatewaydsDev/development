@@ -151,3 +151,40 @@ test('three super administrators can chat together in a group', function () {
     $this->actingAs($d)->deleteJson(route('internal-chat.groups.leave', $group['id']))->assertOk();
     $this->actingAs($d)->getJson(route('internal-chat.index', ['group' => $group['id']]))->assertNotFound();
 });
+
+test('replies and reactions stay inside the conversation', function () {
+    $sender = chatAdmin('Ricardo');
+    $reader = chatAdmin('Larry');
+    $outsider = chatAdmin('Melissa');
+
+    $created = $this->actingAs($sender)->postJson(route('internal-chat.store'), [
+        'recipient_id' => $reader->id,
+        'body' => 'Please review this drawing.',
+    ])->assertOk()->json('message');
+
+    $this->actingAs($reader)->postJson(route('internal-chat.store'), [
+        'recipient_id' => $sender->id,
+        'body' => 'Looking now.',
+        'reply_to_message_id' => $created['id'],
+    ])->assertOk()
+        ->assertJsonPath('message.reply.body', 'Please review this drawing.');
+
+    $this->actingAs($reader)->postJson(route('internal-chat.react', $created['id']), ['emoji' => '👍'])->assertOk()
+        ->assertJsonPath('reactions.0.emoji', '👍')
+        ->assertJsonPath('reactions.0.mine', true);
+
+    $this->actingAs($reader)->postJson(route('internal-chat.react', $created['id']), ['emoji' => '👍'])->assertOk()
+        ->assertJsonPath('reactions', []);
+
+    $this->actingAs($outsider)->postJson(route('internal-chat.react', $created['id']), ['emoji' => '👍'])->assertNotFound();
+    $this->actingAs($outsider)->postJson(route('internal-chat.store'), [
+        'recipient_id' => $reader->id,
+        'body' => 'I should not quote this.',
+        'reply_to_message_id' => $created['id'],
+    ])->assertNotFound();
+
+    $this->actingAs($sender)->postJson(route('internal-chat.typing'), ['with_user_id' => $reader->id])->assertOk();
+    $this->actingAs($reader)->getJson(route('internal-chat.index', ['with' => $sender->id]))
+        ->assertOk()
+        ->assertJsonPath('typing.0', 'Ricardo');
+});

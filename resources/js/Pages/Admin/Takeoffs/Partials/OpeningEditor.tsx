@@ -1,3 +1,4 @@
+import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSelect';
 import InspectorSelect from '@/Components/InspectorSelect';
 import InputError from '@/Components/InputError';
 import { Button } from '@/Components/ui/button';
@@ -5,7 +6,9 @@ import { router, usePage } from '@inertiajs/react';
 import { AppWindowIcon, DoorOpenIcon, HandIcon, MousePointer2Icon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { countMark } from '../pinLabels';
-import type { TakeoffDocument, TakeoffOpening } from '../types';
+import type { SupplierQuote, TakeoffDocument, TakeoffOpening } from '../types';
+import DrawingSpecFields from './DrawingSpecFields';
+import OpeningInclusions from './OpeningInclusions';
 import type { PdfPoint } from './PdfWorkspace';
 import type { CountTool } from './PdfWorkspace';
 
@@ -29,6 +32,8 @@ type Props = {
     onSelect: (choice: number | 'new' | null) => void;
     panel?: 'basics' | 'size' | 'specs' | 'requirements' | 'notes';
     embedded?: boolean;
+    quotes?: SupplierQuote[];
+    canConfigure?: boolean;
 };
 
 export function openingForm(opening: TakeoffOpening | null, creating: boolean) {
@@ -45,21 +50,35 @@ export function openingForm(opening: TakeoffOpening | null, creating: boolean) {
         opening_type: opening.opening_type,
         door_configuration_id: opening.door_configuration_id ? String(opening.door_configuration_id) : '',
         location: opening.location ?? '',
+        building_name: opening.building_name ?? '',
         quantity: opening.quantity,
         product_category: opening.product_category ?? '',
         width: opening.width ?? '',
         height: opening.height ?? '',
         depth: opening.depth ?? '',
+        scheduled_thickness: opening.scheduled_thickness ?? '',
+        thickness_uncertain: opening.thickness_uncertain ?? false,
         dimension_unit: opening.dimension_unit,
         frame_type: opening.frame_type ?? '',
+        frame_width: opening.frame_width ?? '',
+        frame_height: opening.frame_height ?? '',
+        frame_depth: opening.frame_depth ?? '',
         handing: opening.handing ?? '',
         hardware_set: opening.hardware_set ?? '',
         glazing: opening.glazing ?? '',
         finish: opening.finish ?? '',
+        door_panel: opening.door_panel ?? '',
+        door_hinge: opening.door_hinge ?? '',
+        sound_seal: opening.sound_seal ?? '',
+        vision_light: opening.vision_light ?? '',
+        door_threshold: opening.door_threshold ?? '',
         manufacturer: opening.manufacturer ?? '',
         product_model: opening.product_model ?? '',
         product_id: opening.product_id ? String(opening.product_id) : '',
         scope: opening.scope,
+        commercial_status: opening.commercial_status ?? 'unverified',
+        price_override: opening.price_override ?? '',
+        price_override_reason: opening.price_override_reason ?? '',
         notes: opening.notes ?? '',
         exclusions: opening.exclusions ?? '',
         assumptions: opening.assumptions ?? '',
@@ -85,6 +104,7 @@ export function openingForm(opening: TakeoffOpening | null, creating: boolean) {
         waive_technical: waived.technical ?? '',
         waive_hardware: waived.hardware ?? '',
         waive_pricing: waived.pricing ?? '',
+        waive_handing: waived.handing ?? '',
     };
 }
 
@@ -94,21 +114,35 @@ export type OpeningForm = {
     opening_type: string;
     door_configuration_id: string;
     location: string;
+    building_name: string;
     quantity: string;
     product_category: string;
     width: string;
     height: string;
     depth: string;
+    scheduled_thickness: string;
+    thickness_uncertain: boolean;
     dimension_unit: string;
     frame_type: string;
+    frame_width: string;
+    frame_height: string;
+    frame_depth: string;
     handing: string;
     hardware_set: string;
     glazing: string;
     finish: string;
+    door_panel: string;
+    door_hinge: string;
+    sound_seal: string;
+    vision_light: string;
+    door_threshold: string;
     manufacturer: string;
     product_model: string;
     product_id: string;
     scope: string;
+    commercial_status: string;
+    price_override: string;
+    price_override_reason: string;
     notes: string;
     exclusions: string;
     assumptions: string;
@@ -134,13 +168,14 @@ export type OpeningForm = {
     waive_technical: string;
     waive_hardware: string;
     waive_pricing: string;
+    waive_handing: string;
 };
 
 export function openingPayload(form: OpeningForm, updatedAt: string | null, marker: PdfPoint | null) {
     return {
         ...form,
         product_id: form.product_id || null,
-        door_configuration_id: form.opening_type === 'door' && form.door_configuration_id ? form.door_configuration_id : null,
+        door_configuration_id: form.opening_type.toLowerCase().includes('door') && form.door_configuration_id ? form.door_configuration_id : null,
         requirement_document_id: form.requirement_document_id || null,
         group_id: form.group_id || null,
         width: form.width || null,
@@ -153,6 +188,7 @@ export function openingPayload(form: OpeningForm, updatedAt: string | null, mark
             technical: form.waive_technical,
             hardware: form.waive_hardware,
             pricing: form.waive_pricing,
+            handing: form.waive_handing,
         },
         updated_at: updatedAt,
         marker: marker
@@ -172,21 +208,35 @@ const empty: OpeningForm = {
     opening_type: 'door',
     door_configuration_id: '',
     location: '',
+    building_name: '',
     quantity: '1',
     product_category: '',
     width: '',
     height: '',
     depth: '',
+    scheduled_thickness: '',
+    thickness_uncertain: false,
     dimension_unit: 'in',
     frame_type: '',
+    frame_width: '',
+    frame_height: '',
+    frame_depth: '',
     handing: '',
     hardware_set: '',
     glazing: '',
     finish: '',
+    door_panel: '',
+    door_hinge: '',
+    sound_seal: '',
+    vision_light: '',
+    door_threshold: '',
     manufacturer: '',
     product_model: '',
     product_id: '',
     scope: 'both',
+    commercial_status: 'unverified',
+    price_override: '',
+    price_override_reason: '',
     notes: '',
     exclusions: '',
     assumptions: '',
@@ -212,6 +262,7 @@ const empty: OpeningForm = {
     waive_technical: '',
     waive_hardware: '',
     waive_pricing: '',
+    waive_handing: '',
 };
 
 const inspectorInput = 'h-6 w-full bg-transparent px-1 text-[13px] text-[#1a3d8f] outline-none focus:bg-[#fff8dc] disabled:text-neutral-500';
@@ -325,13 +376,25 @@ function PropertyGroup({
 
 type CatalogChoice = { value: string; label: string };
 
+function storedOpeningType(name: string): string {
+    const lower = name.trim().toLowerCase();
+
+    if (lower === 'door' || lower === 'doors') {
+        return 'door';
+    }
+
+    if (lower === 'window' || lower === 'windows') {
+        return 'window';
+    }
+
+    return name.trim();
+}
+
 function CatalogField({
     label,
     value,
     options,
     disabled,
-    emptyLabel,
-    addLabel,
     createRoute,
     catalogKey,
     error,
@@ -341,114 +404,56 @@ function CatalogField({
     value: string;
     options: CatalogChoice[];
     disabled?: boolean;
-    emptyLabel: string;
-    addLabel: string;
     createRoute: string;
-    catalogKey: 'doorTypes' | 'openingCategories';
+    catalogKey: 'doorTypes' | 'openingCategories' | 'openingTypes';
     error?: string;
     onChange: (value: string) => void;
 }) {
-    const [adding, setAdding] = useState(false);
-    const [draft, setDraft] = useState('');
-    const [catalogError, setCatalogError] = useState('');
-    const [savingCatalog, setSavingCatalog] = useState(false);
     const listed = options.some((option) => option.value === value)
         ? options
         : value
             ? [{ value, label: value }, ...options]
             : options;
+    const seen = new Set<string>();
+    const creatableOptions: CreatableOption[] = [];
 
-    const create = () => {
-        const name = draft.trim();
-
-        if (name === '' || savingCatalog) {
+    listed.forEach((option) => {
+        if (option.value === '' || seen.has(option.value)) {
             return;
         }
 
-        const existing = options.find((option) => option.label.toLowerCase() === name.toLowerCase());
-
-        if (existing) {
-            onChange(existing.value);
-            setAdding(false);
-            setDraft('');
-            setCatalogError('');
-
-            return;
-        }
-
-        setSavingCatalog(true);
-        setCatalogError('');
-        router.post(route(createRoute), { name }, {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: (page) => {
-                const catalog = (page.props[catalogKey] ?? []) as { id?: number | null; name: string }[];
-                const created = catalog.find((item) => item.name.toLowerCase() === name.toLowerCase());
-                onChange(created
-                    ? catalogKey === 'doorTypes'
-                        ? String(created.id ?? '')
-                        : created.name
-                    : name);
-                setAdding(false);
-                setDraft('');
-            },
-            onError: (formErrors) => setCatalogError(formErrors.name ?? 'Enter a name.'),
-            onFinish: () => setSavingCatalog(false),
-        });
-    };
+        seen.add(option.value);
+        creatableOptions.push({ id: option.value, name: option.label });
+    });
 
     return (
-        <>
-            <InspectorSelect
-                aria-label={label}
-                className={inspectorSelect}
-                value={value}
-                disabled={disabled}
-                onChange={(event) => {
-                    if (event.target.value === '__new__') {
-                        setAdding(true);
+        <CreatableSelect
+            id={`inspector-${catalogKey}`}
+            label=""
+            ariaLabel={label}
+            value={value}
+            options={creatableOptions}
+            disabled={disabled}
+            allowCreate={!disabled}
+            createRoute={route(createRoute)}
+            optionsProp={catalogKey}
+            entityLabel={label.toLowerCase()}
+            placeholder="Search or add"
+            compact
+            keepTypedValue={catalogKey !== 'doorTypes'}
+            error={error}
+            inputClassName="!h-7 !min-h-0 !rounded-none !border-0 !bg-transparent !py-0 !pl-1 !pr-7 !text-[13px] !text-[#1a3d8f] !shadow-none focus:!bg-[#fff8dc] focus:!ring-0"
+            onChange={(id, option) => {
+                if (catalogKey === 'doorTypes') {
+                    onChange(id);
 
-                        return;
-                    }
+                    return;
+                }
 
-                    setAdding(false);
-                    onChange(event.target.value);
-                }}
-            >
-                <option value="">{emptyLabel}</option>
-                {listed.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-                {disabled ? null : <option value="__new__">{addLabel}</option>}
-            </InspectorSelect>
-            {adding ? (
-                <div className="flex items-center gap-1 px-1 pb-1">
-                    <input
-                        aria-label={`New ${label}`}
-                        className={inspectorInput}
-                        value={draft}
-                        disabled={savingCatalog}
-                        placeholder={`New ${label.toLowerCase()}`}
-                        onChange={(event) => setDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                                event.preventDefault();
-                                create();
-                            }
-                        }}
-                    />
-                    <button
-                        type="button"
-                        className="shrink-0 px-1 text-[12px] font-semibold text-[#1a3d8f] disabled:text-neutral-400"
-                        disabled={savingCatalog}
-                        onClick={create}
-                    >
-                        {savingCatalog ? 'Adding…' : 'Add'}
-                    </button>
-                </div>
-            ) : null}
-            <InputError message={catalogError || error} className="px-1" />
-        </>
+                const chosen = option?.name ?? id;
+                onChange(catalogKey === 'openingTypes' ? storedOpeningType(chosen) : chosen);
+            }}
+        />
     );
 }
 
@@ -496,6 +501,8 @@ export default function OpeningEditor({
     onSelect,
     panel,
     embedded = false,
+    quotes = [],
+    canConfigure = false,
 }: Props) {
     const selectionKey = creating ? 'new' : opening?.id ?? null;
     const [form, setForm] = useState<OpeningForm>(() => draft ?? openingForm(opening, creating));
@@ -507,9 +514,14 @@ export default function OpeningEditor({
     const page = usePage<{
         doorTypes?: { id: number; name: string }[];
         openingCategories?: { id: number | null; name: string }[];
+        openingTypes?: { id: number; name: string }[];
     }>();
     const doorTypes = page.props.doorTypes ?? [];
     const openingCategories = page.props.openingCategories ?? [];
+    const openingTypeOptions = (page.props.openingTypes ?? []).map((type) => ({
+        value: storedOpeningType(type.name),
+        label: type.name,
+    }));
     const editing = Boolean(opening) || creating;
 
     if (formSource !== selectionKey) {
@@ -523,7 +535,7 @@ export default function OpeningEditor({
             return;
         }
 
-        onDraft(String(selectionKey), changed ? form : null);
+        onDraft(String(selectionKey), changed || selectionKey === 'new' ? form : null);
     }, [changed, form, onDraft, selectionKey]);
 
     useEffect(() => {
@@ -702,16 +714,21 @@ export default function OpeningEditor({
                                     {text('Opening tag', 'tag')}
                                     {text('Location / floor', 'location')}
                                     <PropertyRow name="Opening">
-                                        <InspectorSelect aria-label="Opening" className={inspectorSelect} value={form.opening_type} disabled={!canEdit} onChange={(event) => {
-                                            const next = event.target.value;
-                                            set('opening_type', next);
-                                            if (next !== 'door') {
-                                                set('door_configuration_id', '');
-                                            }
-                                        }}>
-                                            <option value="door">Door</option>
-                                            <option value="window">Window</option>
-                                        </InspectorSelect>
+                                        <CatalogField
+                                            label="Opening"
+                                            value={form.opening_type}
+                                            options={openingTypeOptions}
+                                            disabled={!canEdit}
+                                            createRoute="admin.takeoffs.opening-types.store"
+                                            catalogKey="openingTypes"
+                                            error={fieldErrors.opening_type}
+                                            onChange={(value) => {
+                                                set('opening_type', value);
+                                                if (value !== 'door') {
+                                                    set('door_configuration_id', '');
+                                                }
+                                            }}
+                                        />
                                     </PropertyRow>
                                     {form.opening_type === 'door' ? (
                                         <PropertyRow name="Type">
@@ -720,8 +737,6 @@ export default function OpeningEditor({
                                                 value={form.door_configuration_id}
                                                 options={doorTypes.map((type) => ({ value: String(type.id), label: type.name }))}
                                                 disabled={!canEdit}
-                                                emptyLabel="Select a type"
-                                                addLabel="Add type…"
                                                 createRoute="admin.takeoffs.door-types.store"
                                                 catalogKey="doorTypes"
                                                 error={fieldErrors.door_configuration_id}
@@ -736,8 +751,6 @@ export default function OpeningEditor({
                                             value={form.product_category}
                                             options={openingCategories.map((category) => ({ value: category.name, label: category.name }))}
                                             disabled={!canEdit}
-                                            emptyLabel="Select a category"
-                                            addLabel="Add category…"
                                             createRoute="admin.takeoffs.opening-categories.store"
                                             catalogKey="openingCategories"
                                             error={fieldErrors.product_category}
@@ -755,7 +768,9 @@ export default function OpeningEditor({
                                 {(!panel || panel === 'size') ? <PropertyGroup name="Size" summary={sizeSummary ? `${sizeSummary} ${form.dimension_unit}` : form.dimension_unit} defaultOpen={panel === 'size' || !panel}>
                                     {text('Width', 'width')}
                                     {text('Height', 'height')}
-                                    {text('Depth', 'depth')}
+                                    <PropertyRow name="Thickness uncertain">
+                                        <InspectorCheck label="Thickness is not confirmed" checked={form.thickness_uncertain} disabled={!canEdit} onChange={(checked) => set('thickness_uncertain', checked)} />
+                                    </PropertyRow>
                                     <PropertyRow name="Unit">
                                         <InspectorSelect aria-label="Unit" className={inspectorSelect} value={form.dimension_unit} disabled={!canEdit} onChange={(event) => set('dimension_unit', event.target.value)}>
                                             <option value="in">Inches</option>
@@ -766,11 +781,28 @@ export default function OpeningEditor({
                                     </PropertyRow>
                                 </PropertyGroup> : null}
                                 {(!panel || panel === 'specs') ? <PropertyGroup name="Specs" summary={form.product_model || form.frame_type} defaultOpen={panel === 'specs'}>
-                                    {text('Frame', 'frame_type')}
+                                    <div className="px-1 py-2">
+                                        <DrawingSpecFields
+                                            takeoffUuid={takeoffUuid}
+                                            form={form}
+                                            errors={fieldErrors}
+                                            canEdit={canEdit}
+                                            onChange={(patch) => {
+                                                Object.entries(patch).forEach(([key, value]) => set(key as keyof OpeningForm, value as never));
+                                            }}
+                                        />
+                                    </div>
                                     {text('Handing', 'handing')}
-                                    {text('Hardware set', 'hardware_set')}
-                                    {text('Glazing', 'glazing')}
-                                    {text('Finish', 'finish')}
+                                    <PropertyRow name="Commercial status">
+                                        <InspectorSelect aria-label="Commercial status" className={inspectorSelect} value={form.commercial_status} disabled={!canEdit} onChange={(event) => set('commercial_status', event.target.value)}>
+                                            <option value="unverified">Unverified</option>
+                                            <option value="rfq_sent">RFQ sent</option>
+                                            <option value="quoted">Quoted</option>
+                                            <option value="approved">Approved</option>
+                                        </InspectorSelect>
+                                    </PropertyRow>
+                                    {text('Sell price override', 'price_override')}
+                                    {text('Override reason', 'price_override_reason')}
                                     {text('Product / model', 'product_model')}
                                     <PropertyRow name="Manufacturer">
                                         <input
@@ -803,12 +835,19 @@ export default function OpeningEditor({
                                             </InspectorSelect>
                                         </PropertyRow>
                                     ) : null}
+                                    {canConfigure && opening?.id ? (
+                                        <div className="px-1 py-2">
+                                            <OpeningInclusions
+                                                takeoffUuid={takeoffUuid}
+                                                openingId={opening.id}
+                                                inclusions={opening.inclusions ?? []}
+                                                quotes={quotes}
+                                                canEdit={canEdit}
+                                            />
+                                        </div>
+                                    ) : null}
                                 </PropertyGroup> : null}
                                 {(!panel || panel === 'requirements') ? <PropertyGroup name="Requirements" summary={form.verification_status} defaultOpen={panel === 'requirements'}>
-                                    {area('Acoustic / STC', 'acoustic_requirement')}
-                                    {area('RF shielding', 'rf_requirement')}
-                                    {area('Fire rating', 'fire_requirement')}
-                                    {area('Ballistic', 'ballistic_requirement')}
                                     {area('Other', 'other_requirements')}
                                     <PropertyRow name="Source document">
                                         <InspectorSelect aria-label="Source document" className={inspectorSelect} value={form.requirement_document_id} disabled={!canEdit} onChange={(event) => set('requirement_document_id', event.target.value)}>
@@ -850,6 +889,7 @@ export default function OpeningEditor({
                                     {text('Waive technical', 'waive_technical')}
                                     {text('Waive hardware', 'waive_hardware')}
                                     {text('Waive pricing', 'waive_pricing')}
+                                    {text('Waive handing', 'waive_handing')}
                                     {area('Notes', 'notes')}
                                     {area('Exclusions', 'exclusions')}
                                     {area('Assumptions', 'assumptions')}

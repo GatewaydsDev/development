@@ -2,20 +2,23 @@ import FieldAlert from '@/Components/FieldAlert';
 import InputLabel from '@/Components/InputLabel';
 import RegistrationShell from '@/Components/RegistrationShell';
 import TextInput from '@/Components/TextInput';
+import RobotClickChallenge, { type RobotChallengeData } from '@/Components/RobotClickChallenge';
 import TurnstileWidget from '@/Components/TurnstileWidget';
 import { Button } from '@/Components/ui/button';
 import { Link, useForm } from '@inertiajs/react';
 import { MailCheckIcon, MailWarningIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 type Props = {
     emailAvailability?: { email: string; taken: boolean } | null;
     requested?: { email: string; emailed: boolean } | null;
     turnstileSiteKey?: string | null;
-    robotChallenge?: { question: string; token: string } | null;
+    robotChallenge?: RobotChallengeData | null;
 };
 
 export default function Register({ emailAvailability, requested, turnstileSiteKey, robotChallenge }: Props) {
+    const { t } = useTranslation('auth');
     const [captchaReset, setCaptchaReset] = useState(0);
     const form = useForm({
         name: '',
@@ -25,10 +28,6 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
         challenge_token: robotChallenge?.token ?? '',
         challenge_answer: '',
     });
-    const captchaMissing =
-        (Boolean(turnstileSiteKey) && !form.data['cf-turnstile-response']) ||
-        (Boolean(robotChallenge) && !form.data.challenge_answer);
-
     // A fresh question arrives after every attempt.
     useEffect(() => {
         if (robotChallenge) {
@@ -41,9 +40,9 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
 
         return (
             <RegistrationShell
-                title="Sign up"
-                eyebrow="Request sent"
-                heading="Waiting for approval"
+                title={t('register.title')}
+                eyebrow={t('register.requestSent')}
+                heading={t('register.waiting')}
             >
                 <div
                     role="status"
@@ -61,13 +60,13 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
                     <div className="text-sm">
                         <p className="font-semibold">
                             {ok
-                                ? 'Your request was sent to the administrator.'
-                                : 'Your request was saved, but the email could not be sent.'}
+                                ? t('register.sentOk')
+                                : t('register.sentFail')}
                         </p>
                         <p className="mt-1 opacity-90">
                             {ok
-                                ? `When it is approved, we will email ${requested.email} a sign-up link. The link works for 8 minutes only.`
-                                : 'Please contact the administrator directly.'}
+                                ? t('register.approvalEmail', { email: requested.email })
+                                : t('register.contactAdmin')}
                         </p>
                     </div>
                 </div>
@@ -76,7 +75,7 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
                         href={route('login')}
                         className="font-medium text-foreground underline-offset-4 hover:underline"
                     >
-                        Back to sign in
+                        {t('backToSignIn')}
                     </Link>
                 </p>
             </RegistrationShell>
@@ -85,11 +84,12 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
 
     return (
         <RegistrationShell
-            title="Sign up"
-            eyebrow="Request access"
-            heading="Sign up for Gateway"
+            title={t('register.title')}
+            eyebrow={t('register.requestAccess')}
+            heading={t('register.heading')}
         >
             <form
+                noValidate
                 onSubmit={(event) => {
                     event.preventDefault();
                     form.post(route('register'), {
@@ -99,8 +99,13 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
                 }}
                 className="flex flex-col gap-5"
             >
+                {form.hasErrors && (
+                    <div role="alert" className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive">
+                        {t('correctFields')}
+                    </div>
+                )}
                 <div className="flex flex-col gap-2">
-                    <InputLabel htmlFor="name" value="Name" className="text-foreground" />
+                    <InputLabel htmlFor="name" value={t('name')} className="text-foreground" />
                     <TextInput
                         id="name"
                         className="block h-10 w-full border-border bg-background px-3 text-foreground"
@@ -109,24 +114,25 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
                         autoFocus
                         onChange={(event) => form.setData('name', event.target.value)}
                     />
-                    <FieldAlert title="Name is required" message={form.errors.name} />
+                    <FieldAlert title={t('register.nameRequired')} message={form.errors.name} />
                 </div>
 
                 <div className="flex flex-col gap-2">
-                    <InputLabel htmlFor="email" value="Email" className="text-foreground" />
+                    <InputLabel htmlFor="email" value={t('email')} className="text-foreground" />
                     <TextInput
                         id="email"
-                        type="email"
+                        type="text"
+                        inputMode="email"
                         className="block h-10 w-full border-border bg-background px-3 text-foreground"
                         value={form.data.email}
                         autoComplete="email"
                         onChange={(event) => form.setData('email', event.target.value)}
                     />
-                    <FieldAlert title="Check your email" message={form.errors.email} />
+                    <FieldAlert title={t('register.checkEmail')} message={form.errors.email} />
                 </div>
 
                 <div className="absolute -left-[9999px] h-0 w-0 overflow-hidden" aria-hidden="true">
-                    <label htmlFor="website">Leave this field empty</label>
+                    <label htmlFor="website">{t('leaveEmpty')}</label>
                     <input
                         id="website"
                         type="text"
@@ -144,47 +150,35 @@ export default function Register({ emailAvailability, requested, turnstileSiteKe
                             resetKey={captchaReset}
                             onToken={(token) => form.setData('cf-turnstile-response', token)}
                         />
-                        <FieldAlert title="Robot check" message={(form.errors as Record<string, string>).captcha} />
+                        <FieldAlert title={t('robotCheck')} message={(form.errors as Record<string, string>).captcha} />
                     </div>
                 )}
 
                 {robotChallenge && (
-                    <div className="flex flex-col gap-2">
-                        <InputLabel
-                            htmlFor="challenge_answer"
-                            value={`Robot check: ${robotChallenge.question}`}
-                            className="text-foreground"
-                        />
-                        <TextInput
-                            id="challenge_answer"
-                            className="block h-10 w-full border-border bg-background px-3 text-foreground"
-                            inputMode="numeric"
-                            autoComplete="off"
-                            value={form.data.challenge_answer}
-                            onChange={(event) => form.setData('challenge_answer', event.target.value)}
-                        />
-                        <FieldAlert title="Robot check" message={(form.errors as Record<string, string>).captcha} />
-                    </div>
+                    <RobotClickChallenge
+                        challenge={robotChallenge}
+                        value={form.data.challenge_answer}
+                        error={(form.errors as Record<string, string>).captcha}
+                        onChange={(answer) => form.setData('challenge_answer', answer)}
+                    />
                 )}
 
                 <p className="text-xs leading-5 text-muted-foreground">
-                    An administrator will review your request. If approved, you
-                    will receive an email with a link to create your password.
-                    The link is valid for 8 minutes.
+                    {t('register.reviewNote')}
                 </p>
 
-                <Button type="submit" size="lg" className="w-full" disabled={form.processing || captchaMissing}>
-                    Request access
+                <Button type="submit" size="lg" className="w-full" disabled={form.processing}>
+                    {t('register.requestAccess')}
                 </Button>
             </form>
 
             <p className="mt-8 text-sm text-muted-foreground">
-                Already have an account?{' '}
+                {t('register.haveAccount')}{' '}
                 <Link
                     href={route('login')}
                     className="font-medium text-foreground underline-offset-4 hover:underline"
                 >
-                    Sign in
+                    {t('signIn')}
                 </Link>
             </p>
         </RegistrationShell>

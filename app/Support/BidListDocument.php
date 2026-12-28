@@ -259,7 +259,9 @@ class BidListDocument
     private function groupedRows(): array
     {
         return $this->bids
-            ->groupBy(fn (Bid $bid): string => $bid->stages->last()?->type?->name ?: 'No stage')
+            ->groupBy(fn (Bid $bid): string => $this->showStages()
+                ? ($bid->stages->last()?->type?->name ?: 'No stage')
+                : 'Bids')
             ->sortKeys()
             ->map(fn (Collection $items, string $label): array => [
                 'label' => $label,
@@ -287,10 +289,17 @@ class BidListDocument
             'name' => $bid->project?->name ?: 'Untitled project',
             'project_number' => $bid->project?->project_number ?: 'No project number',
             'contractors' => $this->contractorLabel($bid),
-            'stage' => $bid->stages->last()?->type?->name ?: 'No stage',
+            'stage' => $this->showStages()
+                ? ($bid->stages->last()?->type?->name ?: 'No stage')
+                : '',
             'scope' => $scopes->isEmpty() ? 'None' : $scopes->implode(', '),
             'pricing' => '$'.number_format($bid->latestTotal(), 2),
         ];
+    }
+
+    private function showStages(): bool
+    {
+        return $this->user instanceof User && BidAccess::canViewStages($this->user);
     }
 
     private function contractorLabel(Bid $bid): string

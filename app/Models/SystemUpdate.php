@@ -48,7 +48,7 @@ class SystemUpdate extends Model
 
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
-        return $user->isSuperAdmin()
+        return $user->hasPermission('view-system-updates')
             ? $query
             : $query->whereHas('levels', fn (Builder $levels) => $levels->whereKey($user->level_id));
     }

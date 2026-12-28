@@ -1,12 +1,14 @@
 <?php
 
 use App\Exceptions\MicrosoftGraphException;
+use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\Employee;
 use App\Models\MailMessageState;
 use App\Models\MailSavedRecipient;
 use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
+use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Services\MicrosoftGraphMailService;
 use App\Services\MicrosoftGraphPageCursor;
 use App\Support\EmailPlainText;
@@ -27,10 +29,12 @@ function savedMailboxMessage($request, string $mailbox): bool
         && str_ends_with($path, '/users/'.$mailbox.'/sendMail');
 }
 
-function mailboxUser(?string $mailbox = 'ricardo@gateway-ds.com'): User
+function mailboxUser(?string $mailbox = 'ricardo@gateway-ds.com', array $attributes = []): User
 {
     return User::factory()->create([
         'microsoft_mailbox' => $mailbox,
+        'permission_overrides' => ['view-mailbox' => true],
+        ...$attributes,
     ]);
 }
 
@@ -61,6 +65,39 @@ function fakeMailboxGraph(array $pages = []): void
 
         if ($request->method() === 'GET' && str_ends_with($path, '/mailFolders/inbox')) {
             return Http::response(['id' => 'actual-inbox-folder-id']);
+        }
+
+        if (str_contains($path, '/messages/delta')) {
+            return Http::response([
+                'value' => [[
+                    'id' => 'msg-1',
+                    'conversationId' => 'conv-1',
+                    'subject' => 'Hello',
+                    'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                    'toRecipients' => [],
+                    'bodyPreview' => 'Preview text',
+                    'receivedDateTime' => '2026-10-15T15:00:00Z',
+                    'isRead' => false,
+                ]],
+                '@odata.deltaLink' => 'https://graph.microsoft.com/v1.0/users/ricardo@gateway-ds.com/mailFolders/inbox/messages/delta?$deltatoken=token-1',
+            ]);
+        }
+
+        if ($request->method() === 'POST' && str_ends_with($path, '/$batch')) {
+            return Http::response([
+                'responses' => [[
+                    'id' => '1',
+                    'status' => 200,
+                    'body' => [
+                        'id' => 'msg-1',
+                        'subject' => 'Hello',
+                        'body' => [
+                            'contentType' => 'html',
+                            'content' => '<p>Hello &amp; welcome</p>',
+                        ],
+                    ],
+                ]],
+            ]);
         }
 
         if (preg_match('#/messages/[^?]+#', $request->url()) === 1) {
@@ -362,6 +399,53 @@ test('a long microsoft attachment id can still be opened', function () {
         ]))
         ->assertOk()
         ->assertHeader('content-type', 'image/png');
+
+    $activity = UserActivity::query()->where('action', 'previewed file')->latest('id')->first();
+
+    expect($activity)->not->toBeNull()
+        ->and(strlen((string) $activity->path))->toBeLessThanOrEqual(255);
+});
+
+test('an attachment with a non-english name still downloads', function () {
+    $user = mailboxUser();
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', true);
+
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) use ($png) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response([
+                'access_token' => 'graph-token',
+                'expires_in' => 3600,
+            ]);
+        }
+
+        $path = rawurldecode((string) (parse_url($request->url(), PHP_URL_PATH) ?? ''));
+
+        if (str_contains($path, '/attachments/file-1')) {
+            return Http::response([
+                'id' => 'file-1',
+                'name' => 'Planta-ção.pdf',
+                'contentType' => 'image/png',
+                'contentBytes' => base64_encode($png),
+            ]);
+        }
+
+        return Http::response(['value' => []]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.attachment', [
+            'message' => EmailPlainText::encodeMessageId('msg-1'),
+            'attachment' => EmailPlainText::encodeMessageId('file-1'),
+        ]))
+        ->assertOk()
+        ->assertHeader('content-type', 'image/png');
 });
 
 test('guests cannot open the mailbox', function () {
@@ -371,7 +455,7 @@ test('guests cannot open the mailbox', function () {
         'attachment' => EmailPlainText::encodeMessageId('file-1'),
     ]))->assertRedirect(route('login'));
     $this->post(route('mailbox.send'), [
-        'to' => 'buyer@example.com',
+        'to' => 'buyer@gateway-ds.com',
         'subject' => 'Hello',
         'body' => 'Message',
     ])->assertRedirect(route('login'));
@@ -395,7 +479,7 @@ test('a user without a mailbox cannot read or send mail', function () {
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Hello',
             'body' => 'Message',
             'mailbox' => 'sales@gateway-ds.com',
@@ -424,7 +508,7 @@ test('a reply address can include the sender name', function () {
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'Buyer <buyer@example.com>',
+            'to' => 'Buyer <buyer@gateway-ds.com>',
             'subject' => 'Re: Project update',
             'body' => 'Thanks for the note.',
         ])
@@ -438,7 +522,7 @@ test('a reply address can include the sender name', function () {
 
         $recipient = $request->data()['message']['toRecipients'][0]['emailAddress']['address'] ?? null;
 
-        return $recipient === 'buyer@example.com';
+        return $recipient === 'buyer@gateway-ds.com';
     });
 });
 
@@ -449,7 +533,7 @@ test('mail requests use the signed-in user mailbox and ignore a submitted sender
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Project update',
             'body' => 'The opening is ready.',
             'mailbox' => 'sales@gateway-ds.com',
@@ -486,7 +570,7 @@ test('larry sends from larry mailbox and melissa sends from sales mailbox', func
 
     $this->actingAs($larry)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'From Larry',
             'body' => 'Larry mailbox.',
             'mailbox' => 'sales@gateway-ds.com',
@@ -496,7 +580,7 @@ test('larry sends from larry mailbox and melissa sends from sales mailbox', func
 
     $this->actingAs($melissa)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'From Melissa',
             'body' => 'Sales mailbox.',
             'mailbox' => 'larryd@gateway-ds.com',
@@ -517,8 +601,7 @@ test('larry sends from larry mailbox and melissa sends from sales mailbox', func
 
 test('an administrator impersonating melissa sends through her mailbox', function () {
     Queue::fake();
-    $master = mailboxUser('ricardo@gateway-ds.com');
-    $master->forceFill(['is_master' => true, 'role' => 'super_admin'])->save();
+    $master = mailboxUser('ricardo@gateway-ds.com', ['is_master' => true, 'role' => 'super_admin']);
     $melissa = mailboxUser('sales@gateway-ds.com');
     $melissa->forceFill(['name' => 'Melissa'])->save();
     fakeMailboxGraph();
@@ -530,7 +613,7 @@ test('an administrator impersonating melissa sends through her mailbox', functio
     $this->assertAuthenticatedAs($melissa);
 
     $this->post(route('mailbox.send'), [
-        'to' => 'buyer@example.com',
+        'to' => 'buyer@gateway-ds.com',
         'subject' => 'While signed in as Melissa',
         'body' => 'This must leave the sales mailbox.',
         'mailbox' => 'larryd@gateway-ds.com',
@@ -568,13 +651,12 @@ test('an administrator impersonating melissa sends through her mailbox', functio
 
 test('a super admin still sends from their own assigned mailbox', function () {
     $level = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
-    $user = mailboxUser('larryd@gateway-ds.com');
-    $user->forceFill(['level_id' => $level->id])->save();
+    $user = mailboxUser('larryd@gateway-ds.com', ['level_id' => $level->id]);
     fakeMailboxGraph();
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'From Larry',
             'body' => 'Checking the mailbox.',
             'mailbox' => 'sales@gateway-ds.com',
@@ -594,7 +676,7 @@ test('a message must contain at least 8 characters', function () {
     $this->actingAs($user)
         ->from(route('mailbox.index'))
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Short note',
             'body' => 'Hello',
         ])
@@ -604,7 +686,7 @@ test('a message must contain at least 8 characters', function () {
     $this->actingAs($user)
         ->from(route('mailbox.index'))
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Short reply',
             'body' => '<p>Hi</p><hr><p>On Monday, Buyer wrote:</p><blockquote><p>This original message is much longer than eight characters.</p></blockquote>',
         ])
@@ -615,7 +697,7 @@ test('a message must contain at least 8 characters', function () {
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Long enough',
             'body' => 'Hello yo',
         ])
@@ -662,7 +744,7 @@ test('a graph send rejection is not treated as sent', function () {
     $this->actingAs($user)
         ->from(route('mailbox.index'))
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Project update',
             'body' => 'The opening is ready.',
         ])
@@ -722,7 +804,41 @@ test('incoming mail is shown as plain text and pagination stays on the graph mai
 test('inbox status filters use graph and stay bound to their pagination cursor', function () {
     $user = mailboxUser();
     $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('ricardo@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=unread-page-2';
-    fakeMailboxGraph(['nextLink' => $next]);
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) use ($next) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 26]);
+        }
+
+        $message = [
+            'id' => 'msg-1',
+            'subject' => 'Hello',
+            'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+            'toRecipients' => [],
+            'bodyPreview' => 'Preview text',
+            'receivedDateTime' => '2026-10-15T15:00:00Z',
+            'isRead' => false,
+        ];
+
+        if ($request->url() === $next) {
+            return Http::response(['value' => [$message]]);
+        }
+
+        return Http::response([
+            'value' => array_fill(0, 25, $message),
+            '@odata.nextLink' => $next,
+        ]);
+    });
 
     $cursor = null;
 
@@ -772,6 +888,332 @@ test('inbox status filters use graph and stay bound to their pagination cursor',
         ->get(route('mailbox.index', ['folder' => 'sent', 'status' => 'read']))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('status', 'all'));
+});
+
+test('unread mail stays open when microsoft rejects the unread filter', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 1]);
+        }
+
+        if (str_contains($request->url(), 'isRead+eq+false') || str_contains($request->url(), 'isRead%20eq%20false') || str_contains($request->url(), 'isRead eq false')) {
+            return Http::response(['error' => ['code' => 'ErrorInvalidUrl', 'message' => 'The restriction or sort order is too complex for this operation.']], 400);
+        }
+
+        return Http::response(['value' => [
+            [
+                'id' => 'msg-unread',
+                'subject' => 'Needs a reply',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Please review the drawing',
+                'receivedDateTime' => '2026-12-17T15:00:00Z',
+                'isRead' => false,
+            ],
+            [
+                'id' => 'msg-read',
+                'subject' => 'Already read',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'This one was opened',
+                'receivedDateTime' => '2026-12-16T15:00:00Z',
+                'isRead' => true,
+            ],
+        ]]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['status' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('status', 'unread')
+            ->where('graphError', null)
+            ->has('messages', 1)
+            ->where('messages.0.subject', 'Needs a reply')
+            ->where('messages.0.is_read', false)
+        );
+});
+
+test('unread inbox keeps reading until the real unread messages are found', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('ricardo@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=unread-real';
+
+    Http::fake(function ($request) use ($next) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 2]);
+        }
+
+        if (str_contains($request->url(), 'unread-real')) {
+            return Http::response(['value' => [
+                [
+                    'id' => 'msg-old',
+                    'subject' => 'Older unread quote',
+                    'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                    'bodyPreview' => 'Please send pricing',
+                    'receivedDateTime' => '2026-12-20T15:00:00Z',
+                    'isRead' => false,
+                ],
+                [
+                    'id' => 'msg-new',
+                    'subject' => 'Newest unread drawing',
+                    'from' => ['emailAddress' => ['name' => 'Architect', 'address' => 'architect@example.com']],
+                    'bodyPreview' => 'See the attached opening',
+                    'receivedDateTime' => '2026-12-22T15:00:00Z',
+                    'isRead' => false,
+                ],
+            ]]);
+        }
+
+        if (str_contains($request->url(), 'isRead+eq+false') || str_contains($request->url(), 'isRead%20eq%20false') || str_contains($request->url(), 'isRead eq false')) {
+            return Http::response([
+                'value' => [[
+                    'id' => 'msg-bounce',
+                    'subject' => 'Undeliverable: notice',
+                    'from' => ['emailAddress' => ['address' => 'postmaster@outlook.com']],
+                    'bodyPreview' => 'Delivery failed',
+                    'receivedDateTime' => '2026-12-21T15:00:00Z',
+                    'isRead' => false,
+                ]],
+                '@odata.nextLink' => $next,
+            ]);
+        }
+
+        return Http::response(['value' => []]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['status' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('status', 'unread')
+            ->where('graphError', null)
+            ->has('messages', 2)
+            ->where('messages.0.subject', 'Newest unread drawing')
+            ->where('messages.0.from', 'Architect <architect@example.com>')
+            ->where('messages.1.subject', 'Older unread quote')
+        );
+});
+
+test('the unread filter query loads only unread inbox mail and hides blocked notices', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 3]);
+        }
+
+        return Http::response(['value' => [
+            [
+                'id' => 'msg-unread',
+                'subject' => 'Need a quote',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Please price the opening',
+                'receivedDateTime' => '2026-12-22T15:00:00Z',
+                'isRead' => false,
+            ],
+            [
+                'id' => 'msg-blocked',
+                'subject' => 'Undeliverable: notice',
+                'from' => ['emailAddress' => ['address' => 'postmaster@outlook.com']],
+                'bodyPreview' => 'Delivery failed',
+                'receivedDateTime' => '2026-12-22T14:00:00Z',
+                'isRead' => false,
+            ],
+            [
+                'id' => 'msg-read',
+                'subject' => 'Already opened',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Thanks',
+                'receivedDateTime' => '2026-12-21T15:00:00Z',
+                'isRead' => true,
+            ],
+        ]]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'inbox', 'filter' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('folder', 'inbox')
+            ->where('status', 'unread')
+            ->where('graphError', null)
+            ->has('messages', 1)
+            ->where('messages.0.subject', 'Need a quote')
+            ->where('messages.0.is_read', false)
+        );
+
+    Http::assertSent(function ($request) {
+        if (! str_contains($request->url(), '/mailFolders/inbox/messages')) {
+            return false;
+        }
+
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+        return str_contains((string) ($query['$filter'] ?? ''), 'isRead eq false');
+    });
+});
+
+test('an empty unread inbox stays empty instead of showing read or blocked mail', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 1]);
+        }
+
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+        if (str_contains((string) ($query['$filter'] ?? ''), 'isRead eq false')) {
+            return Http::response(['value' => [[
+                'id' => 'msg-blocked',
+                'subject' => 'Undeliverable: notice',
+                'from' => ['emailAddress' => ['address' => 'postmaster@outlook.com']],
+                'bodyPreview' => 'Delivery failed',
+                'receivedDateTime' => '2026-12-22T14:00:00Z',
+                'isRead' => false,
+            ]]]);
+        }
+
+        return Http::response(['value' => [
+            [
+                'id' => 'msg-read',
+                'subject' => 'Already opened',
+                'from' => ['emailAddress' => ['name' => 'Buyer', 'address' => 'buyer@example.com']],
+                'bodyPreview' => 'Thanks',
+                'receivedDateTime' => '2026-12-21T15:00:00Z',
+                'isRead' => true,
+            ],
+        ]]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'inbox', 'status' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('status', 'unread')
+            ->where('graphError', null)
+            ->has('messages', 0)
+        );
+});
+
+test('an unread inbox graph error stays empty and does not fall back to all mail', function () {
+    $user = mailboxUser();
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 'graph-token', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), '/mailFolders/inbox/messages')) {
+            return Http::response(['error' => ['message' => 'Mailbox unavailable']], 503);
+        }
+
+        return Http::response(['unreadItemCount' => 72, 'value' => []]);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'inbox', 'status' => 'unread']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('folder', 'inbox')
+            ->where('status', 'unread')
+            ->has('messages', 0)
+            ->where('graphError', fn ($error) => is_string($error) && $error !== '')
+        );
+});
+
+test('mailbox search looks through the subject and the message text', function () {
+    $user = mailboxUser();
+    $next = 'https://graph.microsoft.com/v1.0/users/'.rawurlencode('ricardo@gateway-ds.com').'/mailFolders/inbox/messages?$skiptoken=search-page-2';
+    fakeMailboxGraph(['nextLink' => $next]);
+
+    $cursor = null;
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['q' => 'door "invoice"']))
+        ->assertOk()
+        ->assertInertia(function (Assert $page) use (&$cursor) {
+            $page->where('query', 'door invoice')
+                ->where('folder', 'inbox');
+
+            $cursor = $page->toArray()['props']['nextCursor'];
+        });
+
+    expect($cursor)->toBeString()->not->toBe('');
+
+    Http::assertSent(function ($request) {
+        if (! str_contains($request->url(), '/mailFolders/inbox/messages')) {
+            return false;
+        }
+
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+        return ($query['$search'] ?? null) === '"door invoice"'
+            && ! array_key_exists('$orderby', $query)
+            && ! array_key_exists('$filter', $query);
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['q' => 'door invoice', 'cursor' => $cursor]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('query', 'door invoice')->where('graphError', null));
+
+    Http::assertSent(fn ($request) => $request->url() === $next);
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['cursor' => $cursor]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('query', '')
+            ->where('graphError', fn ($error) => is_string($error) && $error !== '')
+        );
 });
 
 test('a message that cannot be opened leaves the rest of the folder on screen', function () {
@@ -924,8 +1366,8 @@ test('reply all drops this mailbox and keeps a name that contains a comma', func
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'Doe, Jane <jane@example.com>',
-            'cc' => 'ricardo@gateway-ds.com, jane@example.com, Bob Smith <bob@example.com>',
+            'to' => 'Doe, Jane <jane@gateway-ds.com>',
+            'cc' => 'ricardo@gateway-ds.com, jane@gateway-ds.com, Bob Smith <bob@gateway-ds.com>',
             'subject' => 'Re: Project update',
             'body' => '<p>Replying to everyone on this thread.</p>',
         ])
@@ -941,8 +1383,8 @@ test('reply all drops this mailbox and keeps a name that contains a comma', func
         $to = array_column(array_column($message['toRecipients'], 'emailAddress'), 'address');
         $cc = array_column(array_column($message['ccRecipients'] ?? [], 'emailAddress'), 'address');
 
-        return $to === ['jane@example.com']
-            && $cc === ['bob@example.com'];
+        return $to === ['jane@gateway-ds.com']
+            && $cc === ['bob@gateway-ds.com'];
     });
 });
 
@@ -971,7 +1413,7 @@ test('an uncertain graph send is not retried', function () {
     });
 
     expect(fn () => app(MicrosoftGraphMailService::class)->send(
-        'buyer@example.com',
+        'buyer@gateway-ds.com',
         'Quote',
         '<p>Hello</p>',
     ))->toThrow(MicrosoftGraphException::class, 'not sent again');
@@ -985,7 +1427,7 @@ test('a composed message can include copies, importance, an attachment, and save
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com, sales@gateway-ds.com',
+            'to' => 'buyer@gateway-ds.com, sales@gateway-ds.com',
             'cc' => 'melissa@gateway-ds.com',
             'bcc' => 'larryd@gateway-ds.com',
             'subject' => 'Project update',
@@ -1018,7 +1460,7 @@ test('a composed message can include copies, importance, an attachment, and save
 
     expect(MailSavedRecipient::query()->where('user_id', $user->id)->pluck('email')->all())
         ->toEqualCanonicalizing([
-            'buyer@example.com',
+            'buyer@gateway-ds.com',
             'sales@gateway-ds.com',
             'melissa@gateway-ds.com',
             'larryd@gateway-ds.com',
@@ -1250,7 +1692,7 @@ test('outgoing mail writes the signature into the message and does not attach a 
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Project update',
             'body' => '<p>The opening is ready.</p>',
         ])
@@ -1307,7 +1749,7 @@ test('saved stationery is part of the message and a placed signature is not adde
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Project update',
             'body' => '<div data-gateway-mail="letter"><p>The opening is ready.</p><div data-mail-section="signature"><p>Ricardo Scarpim</p></div></div>',
         ])
@@ -1502,6 +1944,92 @@ test('blocked emails are left out of the unread count and reported separately', 
         ->assertJson(['unread' => 3, 'blocked' => 2]);
 });
 
+test('marking the inbox read does not keep blocked notices in the unread count', function () {
+    $user = mailboxUser('larryd@gateway-ds.com');
+
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    $blocked = static fn (int $index): array => [
+        'subject' => 'Undeliverable: notice '.$index,
+        'from' => ['emailAddress' => ['address' => 'postmaster@outlook.com']],
+        'isRead' => false,
+    ];
+    $firstPage = array_map($blocked, range(1, 40));
+    $secondPage = array_map($blocked, range(41, 60));
+    $next = 'https://graph.microsoft.com/v1.0/users/larryd@gateway-ds.com/mailFolders/inbox/messages?$skiptoken=blocked-page-2';
+
+    Http::fake(function ($request) use ($firstPage, $secondPage, $next) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 't', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 60]);
+        }
+
+        if (str_contains($request->url(), 'blocked-page-2')) {
+            return Http::response(['value' => $secondPage]);
+        }
+
+        if (str_contains($request->url(), 'isRead+eq+false') || str_contains($request->url(), 'isRead%20eq%20false') || str_contains($request->url(), 'isRead eq false')) {
+            return Http::response([
+                'value' => $firstPage,
+                '@odata.nextLink' => $next,
+            ]);
+        }
+
+        return Http::response(['value' => $firstPage]);
+    });
+
+    $this->actingAs($user)
+        ->getJson(route('mailbox.unread'))
+        ->assertOk()
+        ->assertJson(['unread' => 0, 'blocked' => 40]);
+});
+
+test('blocked unread notices are removed when microsoft will not filter unread mail', function () {
+    $user = mailboxUser('larryd@gateway-ds.com');
+
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+    ]);
+
+    $blocked = [
+        'subject' => 'Your message was blocked',
+        'from' => ['emailAddress' => ['address' => 'someone@example.com']],
+        'isRead' => false,
+    ];
+
+    Http::fake(function ($request) use ($blocked) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response(['access_token' => 't', 'expires_in' => 3600]);
+        }
+
+        if (str_contains($request->url(), 'unreadItemCount')) {
+            return Http::response(['unreadItemCount' => 60]);
+        }
+
+        if (str_contains($request->url(), 'isRead+eq+false') || str_contains($request->url(), 'isRead%20eq%20false') || str_contains($request->url(), 'isRead eq false')) {
+            return Http::response(['error' => ['message' => 'InefficientFilter']], 400);
+        }
+
+        return Http::response(['value' => array_fill(0, 60, $blocked)]);
+    });
+
+    $this->actingAs($user)
+        ->getJson(route('mailbox.unread'))
+        ->assertOk()
+        ->assertJson(['unread' => 0, 'blocked' => 60]);
+});
+
 test('unread email count stays at zero when the user has no mailbox', function () {
     $user = mailboxUser(null);
 
@@ -1619,7 +2147,7 @@ test('checking for unread mail does not block sending', function () {
     }
 
     $this->post(route('mailbox.send'), [
-        'to' => 'buyer@example.com',
+        'to' => 'buyer@gateway-ds.com',
         'subject' => 'Hello',
         'body' => '<p>The opening is ready.</p>',
     ])->assertRedirect(route('mailbox.index', ['folder' => 'sent']));
@@ -1633,7 +2161,7 @@ test('sending too many messages stays on the form', function () {
 
     foreach (range(1, 20) as $ignored) {
         $this->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Hello',
             'body' => '<p>The opening is ready.</p>',
         ])->assertRedirect(route('mailbox.index', ['folder' => 'sent']));
@@ -1641,10 +2169,230 @@ test('sending too many messages stays on the form', function () {
 
     $this->from(route('mailbox.index'))
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Hello',
             'body' => '<p>The opening is ready.</p>',
         ])
         ->assertRedirect(route('mailbox.index'))
         ->assertSessionHasErrors('body');
+});
+
+test('an unsent message can be saved in drafts', function () {
+    $user = mailboxUser();
+
+    $this->actingAs($user)
+        ->from(route('mailbox.index'))
+        ->post(route('mailbox.drafts.store'), [
+            'to' => '',
+            'subject' => '',
+            'body' => '',
+        ])
+        ->assertRedirect(route('mailbox.index'))
+        ->assertSessionHasErrors('body');
+
+    Cache::flush();
+    config([
+        'services.microsoft.tenant_id' => 'tenant-id',
+        'services.microsoft.client_id' => 'client-id',
+        'services.microsoft.client_secret' => 'client-secret',
+        'services.microsoft.mail_from' => 'sales@gateway-ds.com',
+    ]);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'login.microsoftonline.com')) {
+            return Http::response([
+                'access_token' => 'graph-token',
+                'expires_in' => 3600,
+            ]);
+        }
+
+        $path = rawurldecode((string) (parse_url($request->url(), PHP_URL_PATH) ?? ''));
+
+        if ($request->method() === 'POST' && str_ends_with($path, '/users/ricardo@gateway-ds.com/messages')) {
+            return Http::response(['id' => 'draft-1'], 201);
+        }
+
+        return Http::response([
+            'value' => [[
+                'id' => 'draft-1',
+                'subject' => 'Hold this',
+                'from' => ['emailAddress' => ['address' => 'ricardo@gateway-ds.com']],
+                'toRecipients' => [['emailAddress' => ['address' => 'buyer@gateway-ds.com']]],
+                'bodyPreview' => 'Not ready',
+                'receivedDateTime' => '2026-11-19T18:00:00Z',
+                'isRead' => false,
+            ]],
+        ]);
+    });
+
+    $this->actingAs($user)
+        ->post(route('mailbox.drafts.store'), [
+            'to' => 'buyer@gateway-ds.com',
+            'subject' => 'Hold this',
+            'body' => '<p>Not ready to send.</p>',
+        ])
+        ->assertRedirect(route('mailbox.index', ['folder' => 'drafts']));
+
+    Http::assertSent(function ($request): bool {
+        $path = rawurldecode((string) (parse_url($request->url(), PHP_URL_PATH) ?? ''));
+
+        return $request->method() === 'POST'
+            && str_ends_with($path, '/users/ricardo@gateway-ds.com/messages')
+            && $request['subject'] === 'Hold this';
+    });
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'drafts']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('folder', 'drafts')
+            ->where('messages.0.subject', 'Hold this'));
+});
+
+test('a mailbox user can save a private template from compose', function () {
+    $user = mailboxUser();
+
+    $this->actingAs($user)
+        ->from(route('mailbox.index'))
+        ->post(route('mailbox.templates.store'), [
+            'name' => 'Quote follow-up',
+            'subject' => 'Following up on {{project}}',
+            'body' => '<p>Hello {{name}}, checking in with {{company}}.</p>',
+        ])
+        ->assertRedirect(route('mailbox.index'))
+        ->assertSessionHas('success', 'Template saved.');
+
+    $template = EmailTemplate::query()->where('owner_id', $user->id)->first();
+
+    expect($template)->not->toBeNull()
+        ->and($template?->visibility)->toBe('private')
+        ->and($template?->category)->toBe('mailbox')
+        ->and($template?->subject)->toBe('Following up on {{project}}')
+        ->and($template?->body)->toContain('{{name}}');
+});
+
+test('a user without the mailbox cannot save a compose template', function () {
+    $user = User::factory()->create([
+        'permission_overrides' => ['view-mailbox' => false],
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('mailbox.templates.store'), [
+            'name' => 'Blocked',
+            'subject' => 'Blocked',
+            'body' => '<p>Should not save.</p>',
+        ])
+        ->assertForbidden();
+});
+
+test('template aliases fill name company and project', function () {
+    $user = mailboxUser();
+    $template = EmailTemplate::query()->create([
+        'name' => 'Alias note',
+        'category' => 'mailbox',
+        'subject' => '{{project}}',
+        'body' => '<p>Hello {{name}} at {{company}}.</p>',
+        'is_active' => true,
+        'owner_id' => $user->id,
+        'visibility' => 'private',
+    ]);
+
+    $rendered = app(EmailTemplateRenderer::class)->render($template, [
+        'contact_first_name' => 'Sam',
+        'company_name' => 'Acme Supply',
+        'project_name' => 'Lobby doors',
+    ]);
+
+    expect($rendered['subject'])->toBe('Lobby doors')
+        ->and($rendered['body'])->toContain('Sam')
+        ->and($rendered['body'])->toContain('Acme Supply');
+});
+
+test('inbox rows include the lightweight reading-pane fields', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('messages.0.subject', 'Hello')
+            ->where('messages.0.from_name', 'Buyer')
+            ->where('messages.0.from_email', 'buyer@example.com')
+            ->has('messages.0.conversation_id')
+            ->has('messages.0.preview')
+            ->has('messages.0.received_at')
+            ->has('messages.0.is_read')
+            ->has('messages.0.has_attachments')
+        );
+});
+
+test('a second open of the same message is served from the mailbox cache', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+    $messageId = EmailPlainText::encodeMessageId('msg-1');
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['message' => $messageId]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('message.body', 'Hello & welcome'));
+
+    $firstReads = collect(Http::recorded())
+        ->filter(function (array $pair): bool {
+            $path = rawurldecode((string) (parse_url($pair[0]->url(), PHP_URL_PATH) ?? ''));
+
+            return $pair[0]->method() === 'GET' && preg_match('#/messages/msg-1$#', $path) === 1;
+        })
+        ->count();
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['message' => $messageId]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('message.body', 'Hello & welcome')
+            ->where('message.html', fn ($html) => is_string($html) && ! str_contains($html, '<script'))
+        );
+
+    $secondReads = collect(Http::recorded())
+        ->filter(function (array $pair): bool {
+            $path = rawurldecode((string) (parse_url($pair[0]->url(), PHP_URL_PATH) ?? ''));
+
+            return $pair[0]->method() === 'GET' && preg_match('#/messages/msg-1$#', $path) === 1;
+        })
+        ->count();
+
+    expect($firstReads)->toBeGreaterThan(0)
+        ->and($secondReads)->toBe($firstReads);
+});
+
+test('the json reading pane returns a cached body and blocks external images', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+    $messageId = EmailPlainText::encodeMessageId('msg-1');
+
+    $this->actingAs($user)
+        ->getJson(route('mailbox.message', ['message' => $messageId, 'folder' => 'inbox']))
+        ->assertOk()
+        ->assertJsonPath('body', 'Hello & welcome')
+        ->assertJsonPath('blocked_images', true);
+
+    $this->actingAs($user)
+        ->getJson(route('mailbox.message', ['message' => $messageId, 'folder' => 'inbox']))
+        ->assertOk()
+        ->assertJsonPath('cached', true);
+});
+
+test('mailbox refresh can run a delta sync and a full sync', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+
+    $this->actingAs($user)
+        ->postJson(route('mailbox.sync'), ['folder' => 'inbox'])
+        ->assertOk()
+        ->assertJsonPath('messages.0.subject', 'Hello');
+
+    $this->actingAs($user)
+        ->postJson(route('mailbox.sync'), ['folder' => 'inbox', 'full' => true])
+        ->assertOk()
+        ->assertJsonPath('full', true);
 });

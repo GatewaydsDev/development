@@ -1,5 +1,6 @@
+import { FormPageHeader } from '@/Components/FormPage';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import ProjectForm from './Partials/ProjectForm';
 import type { ProjectOptions } from './types';
 
@@ -11,39 +12,28 @@ export default function Create({ options }: CreateProps) {
     return (
         <AuthenticatedLayout
             fullWidth
+            collapseSidebar
             header={
-                <div>
-                    <nav
-                        aria-label="Breadcrumb"
-                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
-                    >
-                        <span>Administration</span>
-                        <span>/</span>
-                        <Link
-                            href={route('admin.projects.index')}
-                            className="transition hover:text-foreground"
-                        >
-                            Projects
-                        </Link>
-                        <span>/</span>
-                        <span className="text-foreground">Add</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Add project
-                    </h2>
-                </div>
+                <FormPageHeader
+                    section="Administration"
+                    resource="Projects"
+                    resourceHref={route('admin.projects.index')}
+                    current="Add new"
+                    title="Add new project"
+                />
             }
         >
             <Head title="Add Project" />
 
             <div className="py-6 sm:py-8">
-                <div className="w-full px-4 sm:px-6 lg:px-8">
+                <div className="flex w-full flex-col gap-4 px-4 sm:px-6 lg:px-8">
                     <ProjectForm
                         action={route('admin.projects.store')}
                         submitLabel="Create project"
                         title="Project information"
-                        description="Create a project with name, status, assignment, contractors, scopes, and revisions."
+                        description="Save the project after the lead is recorded and the introduction email has asked for the drawings and addendums. Open a step card beside each section to see that part of the process."
                         options={options}
+                        showCreateSteps
                     />
                 </div>
             </div>

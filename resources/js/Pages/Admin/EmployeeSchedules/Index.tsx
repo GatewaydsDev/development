@@ -1,4 +1,5 @@
 import CertificationBadge from '@/Components/CertificationBadge';
+import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import PaginationNav from '@/Components/PaginationNav';
 import {
     AlertDialog,
@@ -45,6 +46,7 @@ import {
     SearchIcon,
     ShieldCheckIcon,
     Trash2Icon,
+    UserRoundIcon,
     UsersRoundIcon,
 } from 'lucide-react';
 import { FormEvent, useEffect, useRef, useState } from 'react';
@@ -77,13 +79,16 @@ type IndexProps = {
         date: string;
         search: string;
         status: string;
+        project_manager: string;
     };
     statuses: ScheduleStatusOption[];
+    projectManagers: Array<{ id: number; name: string }>;
     schedules: SchedulePaginator;
     can: {
         create: boolean;
         update: boolean;
         delete: boolean;
+        assignProjectManager: boolean;
     };
 };
 
@@ -321,9 +326,69 @@ function RoleField({
     );
 }
 
-export default function Index({ filters, statuses, schedules, can, roleOptions }: IndexProps) {
+function ProjectManagerField({
+    schedule,
+    managers,
+    canAssign,
+}: {
+    schedule: SchedulePayload;
+    managers: Array<{ id: number; name: string }>;
+    canAssign: boolean;
+}) {
+    const current = schedule.project?.project_manager ?? null;
+    const options =
+        current && !managers.some((manager) => manager.id === current.id)
+            ? [current, ...managers]
+            : managers;
+
+    if (!canAssign || !schedule.project) {
+        return (
+            <p className="mt-1 text-sm text-foreground">
+                {current?.name ?? 'Unassigned'}
+            </p>
+        );
+    }
+
+    return (
+        <select
+            aria-label={`Project manager for ${schedule.project.name}`}
+            value={current?.id ?? ''}
+            onChange={(event) => {
+                router.patch(
+                    `${route('admin.projects.show', schedule.project.uuid)}/project-manager`,
+                    {
+                        project_manager_id:
+                            event.target.value === ''
+                                ? null
+                                : Number(event.target.value),
+                    },
+                    { preserveScroll: true },
+                );
+            }}
+            className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
+        >
+            <option value="">Unassigned</option>
+            {options.map((manager) => (
+                <option key={manager.id} value={manager.id}>
+                    {manager.name}
+                </option>
+            ))}
+        </select>
+    );
+}
+
+export default function Index({
+    filters,
+    statuses,
+    projectManagers,
+    schedules,
+    can,
+    roleOptions,
+}: IndexProps) {
     const [pendingRole, setPendingRole] = useState<PendingRole | null>(null);
     const dateRef = useRef<HTMLInputElement>(null);
+    const searchFormRef = useRef<HTMLFormElement>(null);
+    const [searchText, setSearchText] = useState(filters.search);
     const [ratesUuid, setRatesUuid] = useState<string | null>(null);
     const [rates, setRates] = useState<RatesData | null>(null);
     const [ratesFailed, setRatesFailed] = useState(false);
@@ -394,6 +459,7 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
             {
                 date: String(formData.get('date') ?? ''),
                 status: String(formData.get('status') ?? ''),
+                project_manager: String(formData.get('project_manager') ?? ''),
                 search: String(formData.get('search') ?? ''),
             },
             { preserveState: false },
@@ -409,8 +475,8 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                             Work schedule
                         </h2>
                         <p className="text-sm text-muted-foreground">
-                            Jobs covering the selected date, with a start and
-                            end date, a status, and the crew attending.
+                            Jobs covering the selected date, with the project
+                            manager, foreman, and crew attending.
                         </p>
                     </div>
                     {can.create && (
@@ -430,23 +496,24 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                     <Card className="shadow-sm">
                         <CardContent className="pt-6">
                             <form
+                                ref={searchFormRef}
                                 onSubmit={search}
-                                className="grid gap-3 lg:grid-cols-[11rem_14rem_minmax(0,1fr)_auto]"
+                                className="flex flex-wrap items-center gap-2"
                             >
-                                <div className="flex h-9 overflow-hidden rounded-md border border-border bg-background">
+                                <div className="flex h-11 w-full overflow-hidden rounded-md border border-border bg-background sm:w-44">
                                     <input
                                         ref={dateRef}
                                         name="date"
                                         type="date"
                                         defaultValue={filters.date}
                                         aria-label="Date within the schedule"
-                                        className="h-9 min-w-0 flex-1 bg-transparent px-2 text-sm text-foreground focus:outline-none dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:hidden"
+                                        className="h-11 min-w-0 flex-1 appearance-none border-0 bg-transparent px-2 text-sm text-foreground shadow-none outline-none ring-0 focus:outline-none focus:ring-0 dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:hidden"
                                     />
                                     <button
                                         type="button"
                                         onClick={openDatePicker}
                                         aria-label="Choose date"
-                                        className="flex w-9 items-center justify-center border-l border-border text-muted-foreground hover:bg-muted/60"
+                                        className="flex w-11 items-center justify-center border-l border-border text-muted-foreground hover:bg-muted/60"
                                     >
                                         <CalendarDaysIcon className="size-4" />
                                     </button>
@@ -455,7 +522,7 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                                     name="status"
                                     defaultValue={filters.status}
                                     aria-label="Status"
-                                    className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
+                                    className="h-11 w-full min-w-0 shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring sm:w-auto sm:min-w-[12rem]"
                                 >
                                     <option value="">All statuses</option>
                                     {statuses.map((status) => (
@@ -464,13 +531,42 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                                         </option>
                                     ))}
                                 </select>
-                                <input
+                                <select
+                                    name="project_manager"
+                                    defaultValue={filters.project_manager}
+                                    aria-label="Project manager"
+                                    className="h-11 w-full min-w-0 shrink-0 rounded-md border border-border bg-background px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring sm:w-auto sm:min-w-[16rem]"
+                                >
+                                    <option value="">All project managers</option>
+                                    {projectManagers.map((manager) => (
+                                        <option key={manager.id} value={manager.id}>
+                                            {manager.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                <ListSearchInput
                                     name="search"
-                                    defaultValue={filters.search}
-                                    placeholder="Search job, foreman, or employee"
-                                    className="h-9 flex-1 rounded-md border border-border bg-background px-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
+                                    value={searchText}
+                                    onChange={setSearchText}
+                                        onClear={() => {
+                                        const form = searchFormRef.current;
+                                        const data = form ? new FormData(form) : new FormData();
+
+                                        setSearchText('');
+                                        router.get(
+                                            route('admin.employee-schedules.index'),
+                                            {
+                                                date: String(data.get('date') ?? ''),
+                                                status: String(data.get('status') ?? ''),
+                                                project_manager: String(data.get('project_manager') ?? ''),
+                                                search: '',
+                                            },
+                                            { preserveState: false },
+                                        );
+                                    }}
+                                    placeholder="Search job, manager, foreman, or employee"
                                 />
-                                <Button type="submit" variant="outline" size="sm" className="self-center">
+                                <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                                     <SearchIcon data-icon="inline-start" />
                                     Search
                                 </Button>
@@ -521,6 +617,13 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                                                 </span>
                                             </p>
                                         )}
+                                        <p className="mt-1 text-sm text-muted-foreground">
+                                            Project manager:{' '}
+                                            <span className="font-medium text-foreground">
+                                                {schedule.project?.project_manager?.name ??
+                                                    'Unassigned'}
+                                            </span>
+                                        </p>
                                         </div>
                                     </div>
                                     <div className="flex gap-1.5">
@@ -574,7 +677,7 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                                         )}
                                     </div>
                                 </CardHeader>
-                                <CardContent className="grid gap-4 lg:grid-cols-4">
+                                <CardContent className="grid gap-4 lg:grid-cols-5">
                                     <div>
                                         <FieldLabel
                                             icon={CalendarDaysIcon}
@@ -630,6 +733,21 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                                             />
                                         </div>
                                     )}
+                                    {schedule.project && (
+                                        <div>
+                                            <FieldLabel
+                                                icon={UserRoundIcon}
+                                                tone="bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300"
+                                            >
+                                                Project manager
+                                            </FieldLabel>
+                                            <ProjectManagerField
+                                                schedule={schedule}
+                                                managers={projectManagers}
+                                                canAssign={can.assignProjectManager}
+                                            />
+                                        </div>
+                                    )}
                                     <div>
                                         <FieldLabel
                                             icon={HardHatIcon}
@@ -652,7 +770,7 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                                             </p>
                                         )}
                                     </div>
-                                    <div className="lg:col-span-4">
+                                    <div className="lg:col-span-5">
                                         <FieldLabel
                                             icon={UsersRoundIcon}
                                             tone="bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
@@ -736,7 +854,7 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                                             </table>
                                         </div>
                                     </div>
-                                    <div className="lg:col-span-4">
+                                    <div className="lg:col-span-5">
                                         <FieldLabel
                                             icon={ListChecksIcon}
                                             tone="bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300"
@@ -838,7 +956,7 @@ export default function Index({ filters, statuses, schedules, can, roleOptions }
                                     </div>
                                     {schedule.notes && (
                                         <div
-                                            className="rich-text-content text-sm text-muted-foreground lg:col-span-4"
+                                            className="rich-text-content text-sm text-muted-foreground lg:col-span-5"
                                             dangerouslySetInnerHTML={{
                                                 __html: schedule.notes,
                                             }}

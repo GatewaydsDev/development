@@ -4,8 +4,10 @@ import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { arrangePinLabels, calloutBox, clampCallout, countMark, type PinAnchor } from '../pinLabels';
-import type { SheetMarkup, TakeoffDocument, TakeoffOpening } from '../types';
+import type { SheetMarkup, TakeoffDocument, TakeoffOpening, TakeoffSheetSection } from '../types';
 import DrawingPalette, { type MarkDraft } from './DrawingPalette';
+import DrawingScanOverlay from './DrawingScanOverlay';
+import type { ScanDetection } from './useDrawingScan';
 
 GlobalWorkerOptions.workerSrc = worker;
 
@@ -18,7 +20,24 @@ function isCountBox(marker: { x2?: string | null; y2?: string | null }): marker 
     return marker.x2 != null && marker.x2 !== '' && marker.y2 != null && marker.y2 !== '';
 }
 type PinPosition = { anchorLeft: number; anchorTop: number; left: number; top: number; width: number; height: number };
-type CountTool = 'door' | 'window' | 'select' | 'hand' | 'remove' | 'pen' | 'box';
+type CountTool = 'door' | 'window' | 'select' | 'hand' | 'remove' | 'pen' | 'box' | 'copy' | 'openings';
+type TraceKind = 'pen' | 'box' | 'copy' | 'openings';
+
+function isAreaTrace(kind: string): kind is 'box' | 'copy' | 'openings' {
+    return kind === 'box' || kind === 'copy' || kind === 'openings';
+}
+
+function openingTypeLabel(type: string): string {
+    if (type === 'window') {
+        return 'Window';
+    }
+
+    if (type === 'door') {
+        return 'Door';
+    }
+
+    return type || 'Selection';
+}
 
 export type { CountTool };
 
@@ -41,12 +60,12 @@ function markupKey(markup: Pick<SheetMarkup, 'kind' | 'color' | 'document_id' | 
     ].join('|');
 }
 
-function tracePath(points: { x: number; y: number }[], kind: 'pen' | 'box'): string {
+function tracePath(points: { x: number; y: number }[], kind: TraceKind): string {
     if (points.length === 0) {
         return '';
     }
 
-    if (kind === 'box') {
+    if (isAreaTrace(kind)) {
         const start = points[0];
         const end = points[points.length - 1];
         const x = Math.min(start.x, end.x);
@@ -116,10 +135,22 @@ export function savedCountTool(): CountTool {
 
 const drawingToolsKey = 'gateway.takeoff-drawing-tools';
 
+type SavedSheetScroll = {
+    x: number;
+    y: number;
+};
+
+type SavedDocumentView = {
+    page: number;
+    rotation: number;
+    zoom?: number;
+    scroll?: Record<string, SavedSheetScroll>;
+};
+
 type SavedDrawingTools = {
     zoom: number;
     tool: CountTool;
-    byDocument: Record<string, { page: number; rotation: number }>;
+    byDocument: Record<string, SavedDocumentView>;
 };
 
 function readDrawingTools(): SavedDrawingTools {
@@ -130,10 +161,44 @@ function readDrawingTools(): SavedDrawingTools {
         const zoom = Number(parsed?.zoom);
         const tool = parsed?.tool;
 
+        const byDocument: Record<string, SavedDocumentView> = {};
+
+        if (parsed?.byDocument && typeof parsed.byDocument === 'object') {
+            Object.entries(parsed.byDocument).forEach(([id, view]) => {
+                if (!view || typeof view !== 'object') {
+                    return;
+                }
+
+                const savedZoom = Number(view.zoom);
+                const scroll: Record<string, SavedSheetScroll> = {};
+
+                if (view.scroll && typeof view.scroll === 'object') {
+                    Object.entries(view.scroll).forEach(([sheet, point]) => {
+                        const x = Number(point?.x);
+                        const y = Number(point?.y);
+
+                        if (Number.isFinite(x) && Number.isFinite(y)) {
+                            scroll[sheet] = {
+                                x: Math.min(1, Math.max(0, x)),
+                                y: Math.min(1, Math.max(0, y)),
+                            };
+                        }
+                    });
+                }
+
+                byDocument[id] = {
+                    page: Number(view.page) >= 1 ? Number(view.page) : 1,
+                    rotation: [0, 90, 180, 270].includes(Number(view.rotation)) ? Number(view.rotation) : 0,
+                    zoom: Number.isFinite(savedZoom) && savedZoom >= 0.05 && savedZoom <= 8 ? savedZoom : undefined,
+                    scroll,
+                };
+            });
+        }
+
         return {
             zoom: Number.isFinite(zoom) && zoom >= 0.05 && zoom <= 8 ? zoom : 1,
-            tool: tool === 'window' || tool === 'select' || tool === 'hand' || tool === 'remove' || tool === 'pen' || tool === 'box' || tool === 'door' ? tool : 'door',
-            byDocument: parsed?.byDocument && typeof parsed.byDocument === 'object' ? parsed.byDocument : {},
+            tool: tool === 'window' || tool === 'select' || tool === 'hand' || tool === 'remove' || tool === 'pen' || tool === 'box' || tool === 'copy' || tool === 'openings' || tool === 'door' ? tool : 'door',
+            byDocument,
         };
     } catch {
         return empty;
@@ -146,6 +211,27 @@ function writeDrawingTools(tools: SavedDrawingTools) {
     } catch {
         // Private browsing can reject storage. The tools still work for this visit.
     }
+}
+
+function sheetScrollRatio(scroller: HTMLElement): SavedSheetScroll {
+    const maxX = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    const maxY = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+
+    return {
+        x: maxX > 0 ? Math.min(1, Math.max(0, scroller.scrollLeft / maxX)) : 0,
+        y: maxY > 0 ? Math.min(1, Math.max(0, scroller.scrollTop / maxY)) : 0,
+    };
+}
+
+function applySheetScroll(scroller: HTMLElement, scroll: SavedSheetScroll | undefined) {
+    if (!scroll) {
+        return;
+    }
+
+    const maxX = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    const maxY = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    scroller.scrollLeft = scroll.x * maxX;
+    scroller.scrollTop = scroll.y * maxY;
 }
 
 type Props = {
@@ -163,12 +249,15 @@ type Props = {
     onRemove: (markerId: number) => void;
     onDelete: (openingId: number) => void;
     onUpload?: (file: File) => void;
+    onReplace?: () => void;
+    uploadNotice?: string | null;
     onScan?: () => void;
+    onAnalyze?: () => void;
     uploading?: boolean;
     uploadError?: string | null;
     tool: CountTool;
     onToolChange: (tool: CountTool) => void;
-    onSaveDetails?: (openingId: number, details: { opening_type: 'door' | 'window'; width: string; height: string; notes: string; callout: string | null }) => void;
+    onSaveDetails?: (openingId: number, details: { opening_type: string; width: string; height: string; notes: string; callout: string | null }) => void;
     onUndo?: () => void;
     canUndo?: boolean;
     onSaveRotation?: (documentId: number, rotation: number) => void;
@@ -176,9 +265,25 @@ type Props = {
     review?: { tag: string; page: number; x: number; y: number } | null;
     onMarkup?: (markup: { documentId: number; page: number; kind: 'pen' | 'box'; color: string; points: { x: number; y: number }[] }) => void;
     onDeleteMarkup?: (markupId: number) => void;
+    onRemoveOpeningMark?: (markupId: number) => void;
+    sections?: TakeoffSheetSection[];
+    focusedSection?: { id: number; page: number; documentId: number } | null;
+    onCopyRegion?: (region: { documentId: number; page: number; x: number; y: number; x2: number; y2: number }) => void;
+    onOpeningsRegion?: (region: { documentId: number; page: number; x: number; y: number; x2: number; y2: number }) => void;
+    openingsBox?: { documentId: number; page: number; x: number; y: number; x2: number; y2: number; openingType: string } | null;
+    onDeleteSection?: (sectionId: number) => void;
     inspector?: ReactNode;
     paletteView?: 'drawing' | 'inspector';
     onPaletteView?: (view: 'drawing' | 'inspector') => void;
+    onPageChange?: (page: number) => void;
+    scan?: {
+        active: boolean;
+        step: string;
+        categories: string[];
+        boxes: ScanDetection[];
+        highlight: boolean;
+        onCancel: () => void;
+    } | null;
 };
 
 export default function PdfWorkspace({
@@ -196,7 +301,10 @@ export default function PdfWorkspace({
     onRemove,
     onDelete,
     onUpload,
+    onReplace,
+    uploadNotice = null,
     onScan,
+    onAnalyze,
     uploading = false,
     uploadError = null,
     tool,
@@ -209,9 +317,18 @@ export default function PdfWorkspace({
     review = null,
     onMarkup,
     onDeleteMarkup,
+    onRemoveOpeningMark,
+    sections = [],
+    focusedSection = null,
+    onCopyRegion,
+    onOpeningsRegion,
+    openingsBox = null,
+    onDeleteSection,
     inspector = null,
     paletteView = 'drawing',
     onPaletteView,
+    onPageChange,
+    scan = null,
 }: Props) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const peekRef = useRef<HTMLCanvasElement>(null);
@@ -221,7 +338,8 @@ export default function PdfWorkspace({
     const stageRef = useRef<HTMLDivElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
     const zoomRef = useRef(1);
-    const fitSheetRef = useRef<(mode: 'page' | 'width' | 'actual') => boolean>(() => false);
+    const fitSheetRef = useRef<(mode: 'page' | 'width' | 'actual', lock?: boolean) => boolean>(() => false);
+    const zoomLocked = useRef(false);
     const fittedFullscreenKey = useRef('');
     const fittedStageKey = useRef('');
     const straightenRef = useRef(0);
@@ -233,12 +351,28 @@ export default function PdfWorkspace({
     const skipToolWrite = useRef(true);
     const [page, setPage] = useState(1);
     const [pageCount, setPageCount] = useState(1);
-    const [zoom, setZoom] = useState(savedTools.current.zoom);
+    const [zoom, setZoom] = useState(() => {
+        const id = selectedDocumentId ?? documents[0]?.id;
+        const view = id != null ? savedTools.current.byDocument[String(id)] : undefined;
+
+        if (view?.zoom !== undefined) {
+            zoomLocked.current = true;
+            zoomRef.current = view.zoom;
+
+            return view.zoom;
+        }
+
+        zoomRef.current = savedTools.current.zoom;
+
+        return savedTools.current.zoom;
+    });
     const [rotation, setRotation] = useState(0);
     const [error, setError] = useState<string | null>(null);
     const [positions, setPositions] = useState<Record<number, PinPosition>>({});
     const positionsRef = useRef(positions);
     const draggingRef = useRef(false);
+    const rememberScrollRef = useRef<() => void>(() => {});
+    const scrollSaveTimer = useRef<number | null>(null);
     const skipRename = useRef(false);
     const [renamingId, setRenamingId] = useState<number | null>(null);
     const [renameDraft, setRenameDraft] = useState('');
@@ -252,7 +386,7 @@ export default function PdfWorkspace({
     const [contrast, setContrast] = useState(1);
     const [dim, setDim] = useState(0);
     const [split, setSplit] = useState(false);
-    const [minimap, setMinimap] = useState(true);
+    const [minimap, setMinimap] = useState(false);
     const [pointer, setPointer] = useState<{ x: number; y: number; localX: number; localY: number } | null>(null);
     const [markDraft, setMarkDraft] = useState<MarkDraft | null>(null);
     const [ink, setInk] = useState('#F97316');
@@ -261,11 +395,15 @@ export default function PdfWorkspace({
     const [boxNudge, setBoxNudge] = useState<{ id: number; dx: number; dy: number } | null>(null);
     const [localMarkups, setLocalMarkups] = useState<SheetMarkup[]>([]);
     const [markupPaths, setMarkupPaths] = useState<{ id: number; kind: 'pen' | 'box'; color: string; points: { x: number; y: number }[] }[]>([]);
-    const [trace, setTrace] = useState<{ kind: 'pen' | 'box'; color: string; points: { x: number; y: number }[]; pixels: { x: number; y: number }[] } | null>(null);
+    const [trace, setTrace] = useState<{ kind: TraceKind; color: string; points: { x: number; y: number }[]; pixels: { x: number; y: number }[] } | null>(null);
     const traceRef = useRef(trace);
     const [sheetVersion, setSheetVersion] = useState(0);
     const document = documents.find((item) => item.id === selectedDocumentId) ?? documents[0] ?? null;
     const panning = tool === 'hand' || spaceHeld;
+
+    useEffect(() => {
+        onPageChange?.(page);
+    }, [page, onPageChange]);
 
     useEffect(() => {
         traceRef.current = trace;
@@ -299,6 +437,12 @@ export default function PdfWorkspace({
         zoomRef.current = zoom;
     }, [zoom]);
 
+    useEffect(() => () => {
+        if (scrollSaveTimer.current !== null) {
+            window.clearTimeout(scrollSaveTimer.current);
+        }
+    }, []);
+
     useEffect(() => {
         const keys = new Set(markups.map(markupKey));
         setLocalMarkups((current) => current.filter((markup) => !keys.has(markupKey(markup))));
@@ -314,7 +458,7 @@ export default function PdfWorkspace({
             return;
         }
 
-        const visible = [...markups, ...localMarkups].filter((markup) => markup.document_id === document.id && markup.page === page);
+        const visible = [...markups, ...localMarkups].filter((markup) => markup.kind !== 'openings' && markup.document_id === document.id && markup.page === page);
         setMarkupPaths(visible.map((markup) => ({
             id: markup.id,
             kind: markup.kind,
@@ -340,10 +484,25 @@ export default function PdfWorkspace({
         const nextPage = saved?.page && saved.page >= 1 ? saved.page : 1;
         const storedRotation = Number(document.rotation);
         const nextRotation = [0, 90, 180, 270].includes(storedRotation) ? storedRotation : 0;
+        const nextZoom = saved?.zoom;
         skipToolWrite.current = true;
+        zoomLocked.current = nextZoom !== undefined;
         setPage(nextPage);
         setRotation(nextRotation);
+
+        if (nextZoom !== undefined) {
+            zoomRef.current = nextZoom;
+            setZoom(nextZoom);
+        }
     }, [document?.id]);
+
+    useEffect(() => {
+        if (!focusedSection || focusedSection.documentId !== document?.id || focusedSection.page < 1) {
+            return;
+        }
+
+        setPage(focusedSection.page);
+    }, [focusedSection?.id, focusedSection?.page, focusedSection?.documentId, document?.id]);
 
     useEffect(() => {
         if (skipToolWrite.current) {
@@ -356,7 +515,13 @@ export default function PdfWorkspace({
         const byDocument = { ...current.byDocument };
 
         if (document?.id) {
-            byDocument[String(document.id)] = { page, rotation };
+            const savedView = byDocument[String(document.id)];
+            byDocument[String(document.id)] = {
+                page,
+                rotation,
+                zoom: zoomLocked.current ? zoom : savedView?.zoom,
+                scroll: savedView?.scroll,
+            };
         }
 
         writeDrawingTools({ zoom, tool, byDocument });
@@ -421,6 +586,15 @@ export default function PdfWorkspace({
                     zoomAnchor.current = null;
                     scroller.scrollLeft = anchor.contentX * anchor.scale - anchor.viewX;
                     scroller.scrollTop = anchor.contentY * anchor.scale - anchor.viewY;
+                } else if (scroller) {
+                    const savedScroll = readDrawingTools().byDocument[String(document.id)]?.scroll?.[String(page)];
+
+                    if (savedScroll) {
+                        window.requestAnimationFrame(() => {
+                            applySheetScroll(scroller, savedScroll);
+                            rememberScrollRef.current();
+                        });
+                    }
                 }
 
                 const anchors: PinAnchor[] = [];
@@ -568,17 +742,22 @@ export default function PdfWorkspace({
         event.stopPropagation();
         const target = event.currentTarget;
         delete target.dataset.moved;
-        target.setPointerCapture(event.pointerId);
         draggingRef.current = true;
         const marker = openings.flatMap((opening) => opening.markers).find((item) => item.id === markerId);
         const boxed = marker ? isCountBox(marker) : false;
         const start = positionsRef.current[markerId];
+        const originX = event.clientX;
+        const originY = event.clientY;
 
         const move = (moveEvent: PointerEvent) => {
             const canvas = canvasRef.current;
 
-            if (!canvas || !positionsRef.current[markerId]) {
+            if (!canvas || !positionsRef.current[markerId] || Math.hypot(moveEvent.clientX - originX, moveEvent.clientY - originY) < 4) {
                 return;
+            }
+
+            if (!target.hasPointerCapture(moveEvent.pointerId)) {
+                target.setPointerCapture(moveEvent.pointerId);
             }
 
             target.dataset.moved = '1';
@@ -664,9 +843,26 @@ export default function PdfWorkspace({
         }
     };
 
-    const changeZoom = (next: number, clientX?: number, clientY?: number) => {
+    const changeZoom = (next: number, clientX?: number, clientY?: number, lock = true) => {
         const current = zoomRef.current;
         const clamped = Math.min(8, Math.max(0.05, Number(next.toFixed(3))));
+
+        if (lock) {
+            zoomLocked.current = true;
+            const currentTools = readDrawingTools();
+            const byDocument = { ...currentTools.byDocument };
+
+            if (document?.id) {
+                const savedView = byDocument[String(document.id)];
+                byDocument[String(document.id)] = {
+                    page: savedView?.page ?? page,
+                    rotation: savedView?.rotation ?? rotation,
+                    zoom: clamped,
+                    scroll: savedView?.scroll,
+                };
+                writeDrawingTools({ zoom: clamped, tool, byDocument });
+            }
+        }
 
         if (clamped === current) {
             return;
@@ -689,9 +885,13 @@ export default function PdfWorkspace({
         setZoom(clamped);
     };
 
-    const fitSheet = (mode: 'page' | 'width' | 'actual') => {
+    const fitSheet = (mode: 'page' | 'width' | 'actual', lock = true) => {
+        if (!lock && zoomLocked.current) {
+            return true;
+        }
+
         if (mode === 'actual') {
-            changeZoom(1);
+            changeZoom(1, undefined, undefined, lock);
 
             return true;
         }
@@ -700,8 +900,11 @@ export default function PdfWorkspace({
         const base = pageSizeRef.current;
 
         const stage = stageRef.current;
-        const measuredWidth = scroller.clientWidth >= 80 ? scroller.clientWidth : (stage?.clientWidth ?? 0);
-        const measuredHeight = scroller.clientHeight >= 80 ? scroller.clientHeight : (stage?.clientHeight ?? 0);
+        const columnWidth = stage?.clientWidth ?? 0;
+        const measuredWidth = columnWidth >= 80 ? columnWidth : (scroller && scroller.clientWidth >= 80 ? scroller.clientWidth : 0);
+        const measuredHeight = focus
+            ? (scroller && scroller.clientHeight >= 80 ? scroller.clientHeight : (stage?.clientHeight ?? 0))
+            : Math.max(320, window.innerHeight - 180);
 
         if (!scroller || base.width <= 1 || base.height <= 1 || measuredWidth < 80 || measuredHeight < 80) {
             return false;
@@ -714,9 +917,27 @@ export default function PdfWorkspace({
         const availableWidth = Math.max(1, measuredWidth - pad);
         const availableHeight = Math.max(1, measuredHeight - pad);
         const next = mode === 'width' ? availableWidth / width : Math.min(availableWidth / width, availableHeight / height);
-        changeZoom(next);
-        scroller.scrollLeft = 0;
-        scroller.scrollTop = 0;
+        changeZoom(next, undefined, undefined, lock);
+        const savedScroll = lock ? undefined : readDrawingTools().byDocument[String(document?.id)]?.scroll?.[String(page)];
+
+        if (savedScroll) {
+            window.requestAnimationFrame(() => applySheetScroll(scroller, savedScroll));
+        } else {
+            scroller.scrollLeft = 0;
+            scroller.scrollTop = 0;
+        }
+
+        if (lock && document?.id) {
+            const current = readDrawingTools();
+            const savedView = current.byDocument[String(document.id)];
+
+            if (savedView?.scroll) {
+                const scroll = { ...savedView.scroll };
+                delete scroll[String(page)];
+                current.byDocument[String(document.id)] = { ...savedView, scroll };
+                writeDrawingTools(current);
+            }
+        }
 
         return true;
     };
@@ -784,7 +1005,9 @@ export default function PdfWorkspace({
 
         const key = `${document?.id ?? 0}:${page}:${rotation}:${chrome.top}:${chrome.left}:${stageBox.width}x${stageBox.height}`;
 
-        if (fittedFullscreenKey.current === key) {
+        if (zoomLocked.current || fittedFullscreenKey.current === key) {
+            fittedFullscreenKey.current = key;
+
             return;
         }
 
@@ -793,7 +1016,7 @@ export default function PdfWorkspace({
         const attempt = () => {
             tries += 1;
 
-            if (fitSheetRef.current('page')) {
+            if (fitSheetRef.current('page', false)) {
                 fittedFullscreenKey.current = key;
 
                 return;
@@ -815,7 +1038,9 @@ export default function PdfWorkspace({
 
         const key = `${document?.id ?? 0}:${page}:${rotation}:${stageBox.width}x${stageBox.height}`;
 
-        if (fittedStageKey.current === key) {
+        if (zoomLocked.current || fittedStageKey.current === key) {
+            fittedStageKey.current = key;
+
             return;
         }
 
@@ -824,7 +1049,7 @@ export default function PdfWorkspace({
         const attempt = () => {
             tries += 1;
 
-            if (fitSheetRef.current('page')) {
+            if (fitSheetRef.current('page', false)) {
                 fittedStageKey.current = key;
 
                 return;
@@ -890,7 +1115,8 @@ export default function PdfWorkspace({
             }
 
             const key = event.key.toLowerCase();
-            const tools: Record<string, CountTool> = { d: 'door', w: 'window', v: 'select', h: 'hand', x: 'remove', p: 'pen', b: 'box' };
+
+            const tools: Record<string, CountTool> = { d: 'door', w: 'window', v: 'select', h: 'hand', x: 'remove', p: 'pen', b: 'box', c: 'copy', o: 'openings' };
 
             if (canEdit && tools[key]) {
                 onToolChange(tools[key]);
@@ -1028,7 +1254,7 @@ export default function PdfWorkspace({
         const line = openings.findIndex((opening) => opening.id === selectedOpening.id) + 1;
         setMarkDraft({
             number: countMark(selectedOpening.callout, Math.max(line, 1)),
-            type: selectedOpening.opening_type === 'window' ? 'window' : 'door',
+            type: selectedOpening.opening_type || 'door',
             width: selectedOpening.width ?? '',
             height: selectedOpening.height ?? '',
             notes: selectedOpening.notes ?? '',
@@ -1067,6 +1293,41 @@ export default function PdfWorkspace({
         });
     };
 
+    const rememberSheetScroll = () => {
+        const scroller = scrollerRef.current;
+
+        if (!scroller || !document?.id) {
+            return;
+        }
+
+        const current = readDrawingTools();
+        const savedView = current.byDocument[String(document.id)] ?? {
+            page,
+            rotation,
+        };
+        const scroll = { ...(savedView.scroll ?? {}) };
+        scroll[String(page)] = sheetScrollRatio(scroller);
+        current.byDocument[String(document.id)] = {
+            ...savedView,
+            page,
+            rotation,
+            scroll,
+        };
+        writeDrawingTools(current);
+    };
+    rememberScrollRef.current = rememberSheetScroll;
+
+    const queueSheetScroll = () => {
+        if (scrollSaveTimer.current !== null) {
+            window.clearTimeout(scrollSaveTimer.current);
+        }
+
+        scrollSaveTimer.current = window.setTimeout(() => {
+            scrollSaveTimer.current = null;
+            rememberSheetScroll();
+        }, 180);
+    };
+
     const beginPan = (event: ReactPointerEvent<HTMLElement>) => {
         if (!panning) {
             return;
@@ -1092,6 +1353,7 @@ export default function PdfWorkspace({
         const up = () => {
             target.removeEventListener('pointermove', move);
             target.removeEventListener('pointerup', up);
+            rememberSheetScroll();
         };
         target.addEventListener('pointermove', move);
         target.addEventListener('pointerup', up);
@@ -1110,6 +1372,7 @@ export default function PdfWorkspace({
         const ratioY = (event.clientY - map.top) / map.height;
         scroller.scrollLeft = ratioX * canvas.offsetWidth - scroller.clientWidth / 2;
         scroller.scrollTop = ratioY * canvas.offsetHeight - scroller.clientHeight / 2;
+        rememberSheetScroll();
     };
 
     const doorCount = openings.filter((opening) => opening.opening_type !== 'window').length;
@@ -1173,7 +1436,120 @@ export default function PdfWorkspace({
 
     const choosePdf = () => fileRef.current?.click();
     const placing = tool === 'door' || tool === 'window';
-    const tracing = tool === 'pen' || tool === 'box';
+    const tracing = tool === 'pen' || tool === 'box' || tool === 'copy' || tool === 'openings';
+    const savedSections = sections.flatMap((section) => {
+        if (!document || section.document_id !== document.id || section.page !== page) {
+            return [];
+        }
+
+        const a = sheetPoint(section.x, section.y);
+        const b = sheetPoint(section.x2, section.y2);
+
+        if (!a || !b) {
+            return [];
+        }
+
+        return [{ ...section, a, b }];
+    });
+    const savedOpeningMarks = markups.flatMap((markup) => {
+        if (markup.kind !== 'openings' || !document || markup.document_id !== document.id || markup.page !== page || markup.points.length < 2) {
+            return [];
+        }
+
+        const start = markup.points[0];
+        const end = markup.points[markup.points.length - 1];
+        const a = sheetPoint(start.x, start.y);
+        const b = sheetPoint(end.x, end.y);
+
+        if (!a || !b) {
+            return [];
+        }
+
+        return [{ ...markup, a, b }];
+    });
+    const openingsOutline = (() => {
+        if (!openingsBox || !document || openingsBox.documentId !== document.id || openingsBox.page !== page) {
+            return null;
+        }
+
+        const a = sheetPoint(openingsBox.x, openingsBox.y);
+        const b = sheetPoint(openingsBox.x2, openingsBox.y2);
+
+        if (!a || !b) {
+            return null;
+        }
+
+        return { a, b, openingType: openingsBox.openingType };
+    })();
+    const selectedOnDrawing = (() => {
+        if (selectedOpeningId == null) {
+            return null;
+        }
+
+        const match = markers.find(({ opening }) => opening.id === selectedOpeningId);
+
+        if (!match) {
+            return null;
+        }
+
+        const marker = match.marker;
+
+        if (isCountBox(marker)) {
+            const a = sheetPoint(Number(marker.x), Number(marker.y));
+            const b = sheetPoint(Number(marker.x2), Number(marker.y2));
+
+            if (!a || !b) {
+                return null;
+            }
+
+            const x = Math.min(a.x, b.x);
+            const y = Math.min(a.y, b.y);
+
+            return {
+                row: { x, y, width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) },
+                column: null as { x: number; y: number; width: number; height: number } | null,
+            };
+        }
+
+        const anchor = sheetPoint(Number(marker.x), Number(marker.y));
+
+        if (!anchor) {
+            return null;
+        }
+
+        const box = savedOpeningMarks.find((markup) => (markup.opening_ids ?? []).includes(selectedOpeningId));
+        const left = box ? Math.min(box.a.x, box.b.x) : Math.max(0, anchor.x - 72);
+        const right = box ? Math.max(box.a.x, box.b.x) : anchor.x + 240;
+        const top = box ? Math.min(box.a.y, box.b.y) : Math.max(0, anchor.y - 16);
+        const bottom = box ? Math.max(box.a.y, box.b.y) : anchor.y + 16;
+        const peers = (box ? markers.filter(({ opening }) => (box.opening_ids ?? []).includes(opening.id)) : [match])
+            .map(({ marker: peer }) => sheetPoint(Number(peer.x), Number(peer.y)))
+            .filter((point): point is { x: number; y: number } => point !== null)
+            .sort((first, second) => first.y - second.y);
+        const index = peers.findIndex((point) => Math.abs(point.y - anchor.y) < 1.5);
+        const before = index > 0 ? peers[index - 1].y : undefined;
+        const after = index >= 0 && index < peers.length - 1 ? peers[index + 1].y : undefined;
+        const fallback = Math.max(14, Math.min(34, (bottom - top) / Math.max(peers.length, 1)));
+        const rowTop = Math.max(top, anchor.y - (before == null ? fallback / 2 : Math.abs(anchor.y - before) / 2));
+        const rowBottom = Math.min(bottom, anchor.y + (after == null ? fallback / 2 : Math.abs(after - anchor.y) / 2));
+        const columnWidth = Math.max(28, Math.min(84, (right - left) * 0.16));
+        const columnLeft = Math.max(left, Math.min(anchor.x - columnWidth / 2, right - columnWidth));
+
+        return {
+            row: {
+                x: left,
+                y: rowTop,
+                width: Math.max(0, right - left),
+                height: Math.max(10, rowBottom - rowTop),
+            },
+            column: {
+                x: columnLeft,
+                y: top,
+                width: columnWidth,
+                height: Math.max(0, bottom - top),
+            },
+        };
+    })();
 
     const rememberMarkup = (kind: 'pen' | 'box', points: { x: number; y: number }[]) => {
         if (!document || points.length < 2) {
@@ -1212,7 +1588,7 @@ export default function PdfWorkspace({
             return;
         }
 
-        if (current.kind === 'box') {
+        if (isAreaTrace(current.kind)) {
             const start = current.points[0];
             const end = current.points[current.points.length - 1];
 
@@ -1227,6 +1603,26 @@ export default function PdfWorkspace({
                 x2: round(Math.max(start.x, end.x)),
                 y2: round(Math.max(start.y, end.y)),
             };
+            if (current.kind === 'copy') {
+                onCopyRegion?.({
+                    documentId: document.id,
+                    page,
+                    ...box,
+                });
+
+                return;
+            }
+
+            if (current.kind === 'openings') {
+                onOpeningsRegion?.({
+                    documentId: document.id,
+                    page,
+                    ...box,
+                });
+
+                return;
+            }
+
             setPendingBoxes((items) => [...items, {
                 ...box,
                 id: -Date.now(),
@@ -1268,8 +1664,8 @@ export default function PdfWorkspace({
         event.stopPropagation();
         event.currentTarget.setPointerCapture(event.pointerId);
         const next = {
-            kind: tool as 'pen' | 'box',
-            color: ink,
+            kind: tool as TraceKind,
+            color: tool === 'copy' ? '#059669' : tool === 'openings' ? '#4f46e5' : ink,
             points: [{ x: point.x, y: point.y }],
             pixels: [pixel],
         };
@@ -1291,7 +1687,7 @@ export default function PdfWorkspace({
             return;
         }
 
-        if (current.kind === 'box') {
+        if (isAreaTrace(current.kind)) {
             const next = {
                 ...current,
                 points: [current.points[0], { x: point.x, y: point.y }],
@@ -1357,16 +1753,21 @@ export default function PdfWorkspace({
     const stage = (
         <div
             ref={stageRef}
+            data-dense-ui=""
             className={focus
                 ? 'fixed z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[#1b2128]'
-                : 'relative z-0 flex h-[calc(100dvh-var(--app-sticky-top,4.75rem)-4.5rem)] min-h-[32rem] min-w-0 flex-col overflow-hidden'}
+                : 'relative z-0 flex w-full min-w-0 flex-col overflow-hidden'}
             style={focus ? {
                 top: chrome.top,
                 left: chrome.left,
                 width: `calc(100vw - ${chrome.left}px)`,
                 height: `calc(100dvh - ${chrome.top}px)`,
                 zIndex: 10,
-            } : undefined}
+            } : {
+                height: sheetPixels.height > 0 ? sheetPixels.height + 24 : '32rem',
+                maxHeight: 'calc(100dvh - var(--app-sticky-top, 4.75rem) - 4.5rem)',
+                minHeight: '12rem',
+            }}
         >
             <input
                 ref={fileRef}
@@ -1384,6 +1785,7 @@ export default function PdfWorkspace({
             />
             {error ? <p className="px-3 pt-3 text-sm text-destructive">{error}</p> : null}
             {uploadError ? <p className="px-3 pt-3 text-sm text-destructive">{uploadError}</p> : null}
+            {uploadNotice ? <p className="px-3 pt-3 text-sm text-muted-foreground">{uploadNotice}</p> : null}
             {!document ? (
                 <div className="m-3 flex min-w-0 flex-1 flex-col items-start gap-3 rounded-md border border-dashed bg-white p-6">
                     <p className="text-sm text-muted-foreground">Upload the drawing, then click each door or window on the sheet to build the scope.</p>
@@ -1397,10 +1799,11 @@ export default function PdfWorkspace({
             <div className="relative min-h-0 min-w-0 flex-1">
                 <div
                     ref={scrollerRef}
-                    className={`absolute inset-0 overflow-auto bg-[#d7dee6] ${panning ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                    className={`absolute inset-0 overflow-x-auto overflow-y-auto bg-[#d7dee6] ${panning ? 'cursor-grab active:cursor-grabbing' : ''}`}
                     onPointerDown={beginPan}
+                    onScroll={queueSheetScroll}
                     onPointerMove={(event) => {
-                        const rect = stageRef.current?.getBoundingClientRect();
+                        const rect = scrollerRef.current?.getBoundingClientRect();
 
                         if (!rect) {
                             return;
@@ -1415,8 +1818,9 @@ export default function PdfWorkspace({
                     }}
                     onPointerLeave={() => setPointer(null)}
                 >
-                <div className={split ? 'flex items-start gap-6 p-4' : 'grid min-h-full min-w-full p-1'}>
-                <div className="relative m-auto" style={straighten === 0 ? undefined : { transform: `rotate(${straighten}deg)` }}>
+                <div className={split ? 'flex items-start gap-6 p-4' : 'flex min-h-full w-max min-w-full items-start py-3'}>
+                {split ? null : <div className="w-[26rem] shrink-0" aria-hidden />}
+                <div className="relative w-max max-w-none" style={straighten === 0 ? undefined : { transform: `rotate(${straighten}deg)` }}>
                     <canvas
                         ref={canvasRef}
                         style={{
@@ -1452,7 +1856,11 @@ export default function PdfWorkspace({
                         }}
                     />
                     <div className="pointer-events-none absolute inset-0 z-[1] bg-black" style={{ opacity: dim }} />
-                    <svg className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
+                    <svg
+                        className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible"
+                        viewBox={sheetPixels.width > 0 && sheetPixels.height > 0 ? `0 0 ${sheetPixels.width} ${sheetPixels.height}` : undefined}
+                        preserveAspectRatio="none"
+                    >
                         <defs>
                             <marker id="takeoff-count-arrow" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">
                                 <path d="M0 0 L10 5 L0 10 Z" fill="#111827" />
@@ -1525,6 +1933,97 @@ export default function PdfWorkspace({
                                 strokeDasharray={markup.kind === 'box' ? '7 5' : undefined}
                             />
                         ))}
+                        {openingsOutline ? (
+                            <g>
+                                <path
+                                    d={tracePath([openingsOutline.a, openingsOutline.b], 'box')}
+                                    fill="rgba(5,150,105,0.08)"
+                                    stroke="#059669"
+                                    strokeWidth="2"
+                                    strokeDasharray="6 4"
+                                    strokeLinejoin="round"
+                                />
+                                {openingsOutline.openingType ? (
+                                    <text
+                                        x={Math.min(openingsOutline.a.x, openingsOutline.b.x) + 6}
+                                        y={Math.min(openingsOutline.a.y, openingsOutline.b.y) + 16}
+                                        fill="#047857"
+                                        fontSize="13"
+                                        fontWeight="700"
+                                    >
+                                        {openingTypeLabel(openingsOutline.openingType)}
+                                    </text>
+                                ) : null}
+                            </g>
+                        ) : null}
+                        {savedOpeningMarks.map((markup) => (
+                            <g key={`opening-mark-${markup.id}`}>
+                                <path
+                                    d={tracePath([markup.a, markup.b], 'box')}
+                                    fill="rgba(79,70,229,0.12)"
+                                    stroke="#4f46e5"
+                                    strokeWidth="2.5"
+                                    strokeDasharray="6 4"
+                                    strokeLinejoin="round"
+                                />
+                                <text
+                                    x={Math.min(markup.a.x, markup.b.x) + 6}
+                                    y={Math.min(markup.a.y, markup.b.y) + 16}
+                                    fill="#3730a3"
+                                    fontSize="13"
+                                    fontWeight="700"
+                                >
+                                    {markup.label || 'Selection'}
+                                </text>
+                            </g>
+                        ))}
+                        {savedSections.map((section) => {
+                            const chosen = section.id === focusedSection?.id;
+
+                            return (
+                            <g key={`section-${section.id}`}>
+                                <path
+                                    d={tracePath([section.a, section.b], 'box')}
+                                    fill={chosen ? 'rgba(217,119,6,0.18)' : 'rgba(5,150,105,0.08)'}
+                                    stroke={chosen ? '#b45309' : '#059669'}
+                                    strokeWidth={chosen ? 3.5 : 2}
+                                    strokeDasharray="6 4"
+                                    strokeLinejoin="round"
+                                />
+                                <text
+                                    x={Math.min(section.a.x, section.b.x) + 6}
+                                    y={Math.min(section.a.y, section.b.y) + 16}
+                                    fill={chosen ? '#92400e' : '#047857'}
+                                    fontSize="13"
+                                    fontWeight="700"
+                                >
+                                    {section.title}
+                                </text>
+                            </g>
+                            );
+                        })}
+                        {selectedOnDrawing ? (
+                            <g data-opening-highlight="true">
+                                {selectedOnDrawing.column ? (
+                                    <rect
+                                        x={selectedOnDrawing.column.x}
+                                        y={selectedOnDrawing.column.y}
+                                        width={selectedOnDrawing.column.width}
+                                        height={selectedOnDrawing.column.height}
+                                        fill="rgba(217,119,6,0.18)"
+                                    />
+                                ) : null}
+                                <rect
+                                    x={selectedOnDrawing.row.x}
+                                    y={selectedOnDrawing.row.y}
+                                    width={selectedOnDrawing.row.width}
+                                    height={selectedOnDrawing.row.height}
+                                    fill="rgba(217,119,6,0.34)"
+                                    stroke="#b45309"
+                                    strokeWidth="1.5"
+                                />
+                            </g>
+                        ) : null}
                         {trace ? (
                             <path
                                 d={tracePath(trace.pixels, trace.kind)}
@@ -1533,10 +2032,40 @@ export default function PdfWorkspace({
                                 strokeWidth="2.5"
                                 strokeLinecap="round"
                                 strokeLinejoin="round"
-                                strokeDasharray={trace.kind === 'box' ? '7 5' : undefined}
+                                strokeDasharray={isAreaTrace(trace.kind) ? '7 5' : undefined}
                             />
                         ) : null}
                     </svg>
+                    {canEdit && (onRemoveOpeningMark || onDeleteMarkup) ? savedOpeningMarks.map((markup) => (
+                        <button
+                            key={`opening-mark-remove-${markup.id}`}
+                            type="button"
+                            className="absolute z-30 flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-sm font-semibold text-red-700 shadow ring-1 ring-red-200 hover:bg-red-50"
+                            style={{ left: Math.max(markup.a.x, markup.b.x), top: Math.min(markup.a.y, markup.b.y) }}
+                            aria-label={`Remove ${markup.label || 'selection'} mark`}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                (onRemoveOpeningMark ?? onDeleteMarkup)?.(markup.id);
+                            }}
+                        >
+                            ×
+                        </button>
+                    )) : null}
+                    {canEdit && onDeleteSection ? savedSections.map((section) => (
+                        <button
+                            key={`section-remove-${section.id}`}
+                            type="button"
+                            className="absolute z-30 flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-sm font-semibold text-red-700 shadow ring-1 ring-red-200 hover:bg-red-50"
+                            style={{ left: Math.max(section.a.x, section.b.x), top: Math.min(section.a.y, section.b.y) }}
+                            aria-label={`Remove ${section.title}`}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                onDeleteSection(section.id);
+                            }}
+                        >
+                            ×
+                        </button>
+                    )) : null}
                     {markers.map(({ marker, opening }) => {
                         const position = positions[marker.id];
 
@@ -1567,6 +2096,10 @@ export default function PdfWorkspace({
                                 onPointerDown={(event) => {
                                     if (renaming || (event.target as HTMLElement).closest('[data-remove-mark], [data-callout-input]')) {
                                         return;
+                                    }
+
+                                    if (tool !== 'remove') {
+                                        onSelectOpening(opening.id);
                                     }
 
                                     beginDrag(event, marker.id, 'label');
@@ -1711,7 +2244,18 @@ export default function PdfWorkspace({
                             />
                         );
                     })}
+                    {scan ? (
+                        <DrawingScanOverlay
+                            active={scan.active}
+                            step={scan.step}
+                            categories={scan.categories}
+                            boxes={scan.boxes}
+                            highlight={scan.highlight}
+                            onCancel={scan.onCancel}
+                        />
+                    ) : null}
                 </div>
+                {split ? null : <div className="w-[26rem] shrink-0" aria-hidden />}
                 {split && page < pageCount ? (
                     <button type="button" className="shrink-0 rounded-md border border-white/70 bg-white/80 p-2 text-left shadow" onClick={() => setPage((current) => Math.min(pageCount, current + 1))}>
                         <canvas ref={peekRef} className="max-w-[42vw] bg-white" />
@@ -1729,8 +2273,8 @@ export default function PdfWorkspace({
                     onPage={setPage}
                     zoom={zoom}
                     onZoomBy={(factor) => {
-                        const stage = stageRef.current?.getBoundingClientRect();
-                        changeZoom(zoomRef.current * factor, stage ? stage.left + stage.width / 2 : undefined, stage ? stage.top + stage.height / 2 : undefined);
+                        const frame = scrollerRef.current?.getBoundingClientRect();
+                        changeZoom(zoomRef.current * factor, frame ? frame.left + frame.width / 2 : undefined, frame ? frame.top + frame.height / 2 : undefined);
                     }}
                     onFit={fitSheet}
                     onRotate={rotateSheet}
@@ -1753,8 +2297,18 @@ export default function PdfWorkspace({
                     }))}
                     documentId={document.id}
                     onDocument={onSelectDocument}
-                    onUpload={canEdit && onUpload ? choosePdf : undefined}
+                    onUpload={canEdit && document && onReplace ? onReplace : (canEdit && onUpload ? choosePdf : undefined)}
+                    uploadLabel={document && onReplace ? 'Replace PDF' : undefined}
                     onScan={canEdit && onScan ? onScan : undefined}
+                    onAnalyze={canEdit && onAnalyze ? onAnalyze : undefined}
+                    onOpeningsPage={canEdit && onOpeningsRegion && document ? () => onOpeningsRegion({
+                        documentId: document.id,
+                        page,
+                        x: 0,
+                        y: 0,
+                        x2: 1,
+                        y2: 1,
+                    }) : undefined}
                     uploading={uploading}
                     onUndo={onUndo}
                     canUndo={canUndo}

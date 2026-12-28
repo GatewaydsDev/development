@@ -34,7 +34,7 @@ export default function PublicActionFab({
         <>
         <div
             className={cn(
-                'fixed inset-x-0 bottom-0 z-40 hidden items-stretch gap-2 border-t border-white/10 bg-[#111827]/95 px-4 py-2 shadow-[0_-8px_24px_rgba(0,0,0,0.18)] backdrop-blur md:flex',
+                'fixed inset-x-0 bottom-0 z-40 hidden items-stretch gap-2 border-t border-white/10 bg-[#111827]/95 px-4 py-2 shadow-[0_-8px_24px_rgba(0,0,0,0.18)] backdrop-blur [@media(min-width:768px)_and_(min-height:541px)]:flex',
                 forceFab && '!hidden',
                 className,
             )}
@@ -67,8 +67,8 @@ export default function PublicActionFab({
         </div>
         <div
             className={cn(
-                'fixed bottom-6 right-4 z-40 flex-col items-end gap-3',
-                forceFab ? 'flex' : 'hidden md:hidden max-md:flex',
+                'fixed bottom-6 right-4 z-40 flex-col items-end gap-3 landscape:bottom-3 landscape:right-3',
+                forceFab ? 'flex' : 'flex [@media(min-width:768px)_and_(min-height:541px)]:hidden',
                 className,
             )}
             onMouseEnter={() => setIsOpen(true)}

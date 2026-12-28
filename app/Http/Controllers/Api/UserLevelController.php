@@ -91,7 +91,7 @@ class UserLevelController extends Controller
     {
         $user = $request->user();
 
-        abort_unless($user instanceof User && $user->isSuperAdmin(), 403);
+        abort_unless($user instanceof User && $user->hasFullAccess(), 403);
 
         return $user;
     }

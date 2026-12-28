@@ -11,6 +11,7 @@ import {
     AlertDialogDescription,
     AlertDialogFooter,
     AlertDialogHeader,
+    AlertDialogMedia,
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
 import { dropdownMaxHeight, dropdownOpensUp } from '@/lib/dropdownMenuFrame';
@@ -22,7 +23,7 @@ import {
     stateInitialsInputClassName,
 } from '@/lib/stateInitials';
 import { router } from '@inertiajs/react';
-import { CheckIcon, ChevronDownIcon, PlusIcon } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon, CircleFadingPlusIcon, PlusIcon } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { z } from 'zod';
@@ -69,6 +70,13 @@ type CreatableSelectProps = {
     onUseWithoutSaving?: (name: string) => void;
     autoFocus?: boolean;
     onOpen?: () => void;
+    disabled?: boolean;
+    inputClassName?: string;
+    ariaLabel?: string;
+    keepTypedValue?: boolean;
+    popup?: boolean;
+    confirmOnLeave?: boolean;
+    savedUnder?: string;
 };
 
 const nameSchema = z
@@ -121,9 +129,18 @@ export default function CreatableSelect({
     onUseWithoutSaving,
     autoFocus = false,
     onOpen,
+    disabled = false,
+    inputClassName,
+    ariaLabel,
+    keepTypedValue = false,
+    popup = false,
+    confirmOnLeave = false,
+    savedUnder,
 }: CreatableSelectProps) {
     const listboxId = useId();
+    const selectedLabelRef = useRef('');
     const containerRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const commitQueryRef = useRef<() => void>(() => {});
@@ -153,6 +170,7 @@ export default function CreatableSelect({
 
     const normalizedQuery = query.trim();
     const selectedName = selectedLabel;
+    selectedLabelRef.current = selectedLabel;
     const exactMatch = options.find((option) =>
         optionMatchesQuery(option, normalizedQuery),
     );
@@ -211,13 +229,13 @@ export default function CreatableSelect({
         }
 
         const updateMenuPosition = () => {
-            const input = inputRef.current;
+            const anchor = popup ? triggerRef.current : inputRef.current;
 
-            if (!input) {
+            if (!anchor) {
                 return;
             }
 
-            const rect = input.getBoundingClientRect();
+            const rect = anchor.getBoundingClientRect();
 
             if (openDirectionRef.current === null) {
                 openDirectionRef.current = dropdownOpensUp(rect) ? 'up' : 'down';
@@ -274,7 +292,15 @@ export default function CreatableSelect({
             window.removeEventListener('resize', updateMenuPosition);
             window.removeEventListener('scroll', updateMenuPosition, true);
         };
-    }, [isOpen, filtered.length, menuMinWidth, stateInitials, wrapOptions]);
+    }, [isOpen, filtered.length, menuMinWidth, popup, stateInitials, wrapOptions]);
+
+    useEffect(() => {
+        if (!popup || !isOpen || menuStyle.visibility === 'hidden') {
+            return;
+        }
+
+        inputRef.current?.focus();
+    }, [isOpen, menuStyle.visibility, popup]);
 
     const optionLabel = (option: CreatableOption) => {
         const details = [
@@ -345,7 +371,24 @@ export default function CreatableSelect({
         }
 
         if (exactMatch && !exactMatchAlreadyAdded) {
-            choose(exactMatch);
+            if (String(exactMatch.id) !== value) {
+                choose(exactMatch);
+            } else {
+                setHasTyped(false);
+                setIsOpen(false);
+            }
+
+            return;
+        }
+
+        if (keepTypedValue && normalizedQuery !== '') {
+            if (normalizedQuery !== value && normalizedQuery !== selectedName) {
+                onChange(normalizedQuery, { id: normalizedQuery, name: normalizedQuery });
+            }
+
+            setHasTyped(false);
+            setIsOpen(false);
+
             return;
         }
 
@@ -367,6 +410,33 @@ export default function CreatableSelect({
 
     commitQueryRef.current = () => commitQuery();
 
+    const leavePopup = () => {
+        if (exactMatch && !exactMatchAlreadyAdded) {
+            if (String(exactMatch.id) !== value) {
+                choose(exactMatch);
+            } else {
+                setHasTyped(false);
+                setIsOpen(false);
+            }
+
+            return;
+        }
+
+        if (confirmOnLeave && canCreate) {
+            askToCreate(normalizedQuery);
+            return;
+        }
+
+        setHasTyped(false);
+        setQuery(selectedLabelRef.current);
+        setIsOpen(false);
+    };
+
+    const leavePopupRef = useRef(leavePopup);
+    leavePopupRef.current = leavePopup;
+    const popupOpenRef = useRef(isOpen);
+    popupOpenRef.current = isOpen;
+
     useEffect(() => {
         const handlePointerDown = (event: PointerEvent) => {
             const target = event.target as Node | null;
@@ -379,21 +449,25 @@ export default function CreatableSelect({
                 return;
             }
 
-            setIsOpen((open) => {
-                if (open) {
-                    commitQueryRef.current();
-                }
+            if (!popupOpenRef.current) {
+                return;
+            }
 
-                return false;
-            });
+            if (popup) {
+                leavePopupRef.current();
+                return;
+            }
+
+            commitQueryRef.current();
+            setIsOpen(false);
         };
 
-        document.addEventListener('pointerdown', handlePointerDown);
+        document.addEventListener('pointerdown', handlePointerDown, true);
 
         return () => {
-            document.removeEventListener('pointerdown', handlePointerDown);
+            document.removeEventListener('pointerdown', handlePointerDown, true);
         };
-    }, []);
+    }, [popup]);
 
     const confirmCreate = () => {
         if (pendingName === '') {
@@ -448,9 +522,31 @@ export default function CreatableSelect({
                                         ...(catalog?.products ?? []),
                                         ...(catalog?.parts ?? []),
                                     ];
-                            const created = list.find((option) =>
-                                optionMatchesQuery(option, pendingName),
-                            );
+                            const parentId = createExtras.product_category_id;
+                            const created = list.find((option) => {
+                                if (!optionMatchesQuery(option, pendingName)) {
+                                    return false;
+                                }
+
+                                if (
+                                    !parentId ||
+                                    !('product_category_id' in option)
+                                ) {
+                                    return true;
+                                }
+
+                                return (
+                                    String(
+                                        (
+                                            option as CreatableOption & {
+                                                product_category_id?:
+                                                    | number
+                                                    | string;
+                                            }
+                                        ).product_category_id,
+                                    ) === String(parentId)
+                                );
+                            });
 
                             if (created) {
                                 onChange(String(created.id), created);
@@ -514,17 +610,64 @@ export default function CreatableSelect({
                     {labelAction}
                 </div>
             ) : null}
-            {hint ? (
-                <p className="text-sm text-muted-foreground">{hint}</p>
-            ) : null}
             <div className={cn('relative min-w-0 w-full', stateInitials && 'w-fit')}>
+                {popup ? (
+                    <button
+                        ref={triggerRef}
+                        id={id}
+                        type="button"
+                        role="combobox"
+                        aria-label={ariaLabel || undefined}
+                        aria-expanded={isOpen}
+                        aria-controls={listboxId}
+                        aria-haspopup="listbox"
+                        disabled={disabled}
+                        className={cn(
+                            'flex h-11 w-full min-w-0 items-center rounded-md border border-border bg-background px-3 pr-10 text-left text-base text-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring sm:text-sm',
+                            !selectedLabel && 'text-muted-foreground',
+                            inputClassName,
+                        )}
+                        onClick={() => {
+                            if (disabled) {
+                                return;
+                            }
+
+                            if (isOpen) {
+                                leavePopup();
+                                return;
+                            }
+
+                            onOpen?.();
+                            setQuery('');
+                            setHasTyped(false);
+                            setIsOpen(true);
+                            window.requestAnimationFrame(() => {
+                                inputRef.current?.focus();
+                            });
+                        }}
+                    >
+                        <span className="min-w-0 truncate">
+                            {selectedLabel || placeholder}
+                        </span>
+                        <ChevronDownIcon
+                            className={cn(
+                                'pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground transition',
+                                isOpen && 'rotate-180',
+                            )}
+                            aria-hidden
+                        />
+                    </button>
+                ) : (
+                    <>
                 <TextInput
                     ref={inputRef}
                     id={id}
                     role="combobox"
+                    aria-label={ariaLabel || undefined}
                     aria-autocomplete="list"
                     aria-expanded={isOpen}
                     aria-controls={listboxId}
+                    disabled={disabled}
                     value={query}
                     autoFocus={autoFocus}
                     autoComplete="off"
@@ -539,8 +682,13 @@ export default function CreatableSelect({
                     className={cn(
                         'h-11 w-full min-w-0 border-border bg-background pr-10 text-base text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring sm:text-sm',
                         stateInitials && stateInitialsInputClassName,
+                        inputClassName,
                     )}
                     onFocus={() => {
+                        if (disabled) {
+                            return;
+                        }
+
                         onOpen?.();
                         setHasTyped(false);
                         setIsOpen(true);
@@ -607,16 +755,88 @@ export default function CreatableSelect({
                         aria-hidden
                     />
                 )}
+                    </>
+                )}
             </div>
             {isOpen &&
                 createPortal(
+                    <>
+                    {popup ? (
+                        <div
+                            className="fixed inset-0 z-[70] cursor-default"
+                            onPointerDown={(event) => {
+                                event.preventDefault();
+                            }}
+                        />
+                    ) : null}
                     <div
                         ref={listRef}
                         id={listboxId}
                         role="listbox"
                         style={menuStyle}
-                        className="overflow-auto rounded-md border border-border bg-background py-1 shadow-lg"
+                        className={cn(
+                            'overflow-auto rounded-md border border-border bg-background py-1 shadow-lg',
+                            popup && 'z-[80] py-0',
+                        )}
                     >
+                        {popup ? (
+                            <div className="sticky top-0 z-10 border-b border-border bg-background p-2">
+                                <TextInput
+                                    ref={inputRef}
+                                    id={`${id}-search`}
+                                    role="searchbox"
+                                    aria-label={`Search ${entityLabel}`}
+                                    aria-autocomplete="list"
+                                    aria-expanded={isOpen}
+                                    aria-controls={listboxId}
+                                    value={query}
+                                    autoFocus
+                                    isFocused
+                                    autoComplete="off"
+                                    placeholder={allowCreate ? `Search or add a ${entityLabel}` : `Search ${entityLabel}`}
+                                    className="h-10 w-full border-border bg-background text-sm"
+                                    onChange={(event) => {
+                                        setQuery(event.target.value);
+                                        setHasTyped(true);
+                                    }}
+                                    onKeyDown={(event) => {
+                                        if (event.key === 'ArrowDown') {
+                                            event.preventDefault();
+                                            highlightOption(
+                                                highlightedIndex + 1,
+                                            );
+                                            return;
+                                        }
+
+                                        if (event.key === 'ArrowUp') {
+                                            event.preventDefault();
+                                            highlightOption(highlightedIndex - 1);
+                                            return;
+                                        }
+
+                                        if (event.key === 'Enter') {
+                                            event.preventDefault();
+
+                                            if (optionCount > 0) {
+                                                applyHighlighted();
+                                                return;
+                                            }
+
+                                            if (canCreate) {
+                                                askToCreate(normalizedQuery);
+                                            }
+
+                                            return;
+                                        }
+
+                                        if (event.key === 'Escape') {
+                                            event.preventDefault();
+                                            leavePopup();
+                                        }
+                                    }}
+                                />
+                            </div>
+                        ) : null}
                         {filtered.map((option, index) => {
                             const optionId = String(option.id);
                             const isSelected = optionId === value;
@@ -787,9 +1007,13 @@ export default function CreatableSelect({
                                 </button>
                             </div>
                         ) : null}
-                    </div>,
+                    </div>
+                    </>,
                     document.body,
                 )}
+            {hint ? (
+                <p className="text-sm text-muted-foreground">{hint}</p>
+            ) : null}
             <InputError
                 message={
                     error ||
@@ -799,6 +1023,7 @@ export default function CreatableSelect({
                 }
             />
             {canCreate &&
+            !popup &&
             !showCreateFooter &&
             !compact &&
             !isDialogOpen &&
@@ -816,9 +1041,13 @@ export default function CreatableSelect({
             <AlertDialog
                 open={isDialogOpen}
                 onOpenChange={(open) => {
+                    if (isSaving) {
+                        return;
+                    }
+
                     setIsDialogOpen(open);
 
-                    if (!open && !isSaving) {
+                    if (!open) {
                         setPendingName('');
                         setPendingRate('');
                         setDescription('');
@@ -826,14 +1055,20 @@ export default function CreatableSelect({
                     }
                 }}
             >
-                <AlertDialogContent className="border-emerald-200 dark:border-emerald-900/70">
+                <AlertDialogContent className="max-w-xs bg-popover p-4 text-popover-foreground sm:max-w-sm sm:p-4">
                     <AlertDialogHeader>
+                        <AlertDialogMedia>
+                            <CircleFadingPlusIcon />
+                        </AlertDialogMedia>
                         <AlertDialogTitle>
-                            Create this {entityLabel}?
+                            {savedUnder
+                                ? `Add this ${entityLabel}?`
+                                : `Create this ${entityLabel}?`}
                         </AlertDialogTitle>
                         <AlertDialogDescription>
-                            “{pendingName}” is not in the list yet. Create it so
-                            it can be reused later?
+                            {savedUnder
+                                ? `“${pendingName}” will be added under ${savedUnder}.`
+                                : `“${pendingName}” is not in the list yet. Create it so it can be reused later?`}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     {withDescription ? (
@@ -841,7 +1076,6 @@ export default function CreatableSelect({
                             <InputLabel
                                 htmlFor={`${id}-description`}
                                 value="Description"
-                                className="text-emerald-700 dark:text-emerald-300"
                             />
                             <textarea
                                 id={`${id}-description`}
@@ -860,7 +1094,6 @@ export default function CreatableSelect({
                             <InputLabel
                                 htmlFor={`${id}-rate`}
                                 value="Tax percent"
-                                className="text-emerald-700 dark:text-emerald-300"
                             />
                             <MaskedDecimalInput
                                 id={`${id}-rate`}
@@ -907,7 +1140,9 @@ export default function CreatableSelect({
                         >
                             {isSaving
                                 ? 'Saving...'
-                                : `Yes, create ${entityLabel}`}
+                                : savedUnder
+                                  ? `Yes, add ${entityLabel}`
+                                  : `Yes, create ${entityLabel}`}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

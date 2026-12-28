@@ -211,15 +211,12 @@ class BidCatalogController extends Controller
     {
         $this->authorizeCatalog($request);
 
-        [$name, $body, $kind] = $this->validatedTextTemplate($request);
+        [$name, $body, $kind, $subject, $category] = $this->validatedTextTemplate($request);
 
-        $existing = BidTextTemplate::query()
-            ->where('kind', $kind)
-            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
-            ->first();
+        $existing = $this->templateNamed($kind, $name, $category);
 
         if ($existing) {
-            $existing->update(['body' => $body]);
+            $existing->update(['body' => $body, 'subject' => $subject, 'category' => $category]);
 
             return back()->with('success', $this->textTemplateSavedMessage($kind, updated: true));
         }
@@ -227,6 +224,8 @@ class BidCatalogController extends Controller
         BidTextTemplate::create([
             'kind' => $kind,
             'name' => $name,
+            'subject' => $subject,
+            'category' => $category,
             'body' => $body,
         ]);
 
@@ -237,13 +236,9 @@ class BidCatalogController extends Controller
     {
         $this->authorizeCatalog($request);
 
-        [$name, $body, $kind] = $this->validatedTextTemplate($request);
+        [$name, $body, $kind, $subject, $category] = $this->validatedTextTemplate($request);
 
-        $duplicate = BidTextTemplate::query()
-            ->where('kind', $kind)
-            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
-            ->whereKeyNot($bidTextTemplate->id)
-            ->exists();
+        $duplicate = $this->templateNamed($kind, $name, $category)?->isNot($bidTextTemplate) ?? false;
 
         if ($duplicate) {
             return back()->withErrors([
@@ -252,6 +247,7 @@ class BidCatalogController extends Controller
                     BidTextTemplate::KIND_QUOTATION_PROPOSAL => 'Another saved quotation already uses this name.',
                     BidTextTemplate::KIND_QUOTATION_PRICING => 'Another saved pricing and conditions text already uses this name.',
                     BidTextTemplate::KIND_QUOTATION_PRICING_BASIS => 'Another saved pricing basis text already uses this name.',
+                    BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => 'Another saved supplier quotation email already uses this name.',
                     default => 'Another saved scope text already uses this name.',
                 },
             ]);
@@ -260,10 +256,21 @@ class BidCatalogController extends Controller
         $bidTextTemplate->update([
             'kind' => $kind,
             'name' => $name,
+            'subject' => $subject,
+            'category' => $category,
             'body' => $body,
         ]);
 
         return back()->with('success', $this->textTemplateSavedMessage($kind, updated: true));
+    }
+
+    public function destroyTextTemplate(Request $request, BidTextTemplate $bidTextTemplate): RedirectResponse
+    {
+        $this->authorizeCatalog($request);
+        $kind = (string) $bidTextTemplate->kind;
+        $bidTextTemplate->delete();
+
+        return back()->with('success', $this->textTemplateRemovedMessage($kind));
     }
 
     public function importTextTemplate(Request $request): RedirectResponse
@@ -297,22 +304,23 @@ class BidCatalogController extends Controller
         }
 
         $kind = $this->textTemplateKind($request);
+        $category = $kind === BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL
+            ? $this->emailCategory($request)
+            : '';
         $save = $request->boolean('save', true);
         $templateId = null;
 
         if ($save) {
-            $existing = BidTextTemplate::query()
-                ->where('kind', $kind)
-                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
-                ->first();
+            $existing = $this->templateNamed($kind, $name, $category);
 
             if ($existing) {
-                $existing->update(['body' => $body]);
+                $existing->update(['body' => $body, 'category' => $category]);
                 $templateId = $existing->id;
             } else {
                 $templateId = BidTextTemplate::create([
                     'kind' => $kind,
                     'name' => $name,
+                    'category' => $category,
                     'body' => $body,
                 ])->id;
             }
@@ -333,7 +341,8 @@ class BidCatalogController extends Controller
             BidAccess::canCreate($request->user())
             || BidAccess::canUpdate($request->user())
             || QuotationAccess::canCreate($request->user())
-            || QuotationAccess::canUpdate($request->user()),
+            || QuotationAccess::canUpdate($request->user())
+            || ($request->user() instanceof User && $request->user()->hasPermission('view-takeoff-pricing')),
             403,
         );
     }
@@ -355,18 +364,47 @@ class BidCatalogController extends Controller
         return $existing ? null : $name;
     }
 
+    private function templateNamed(string $kind, string $name, ?string $category): ?BidTextTemplate
+    {
+        return BidTextTemplate::query()
+            ->where('kind', $kind)
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+            ->when(
+                $kind === BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL,
+                fn ($query) => $query->where('category', $category),
+            )
+            ->first();
+    }
+
+    private function emailCategory(Request $request): string
+    {
+        $category = trim((string) $request->input('category', ''));
+
+        if (mb_strlen($category) > 80) {
+            throw ValidationException::withMessages([
+                'category' => 'The email category may not be greater than 80 characters.',
+            ]);
+        }
+
+        return $category !== '' ? $category : BidTextTemplate::CATEGORY_SUPPLIER_REQUEST;
+    }
+
     /**
-     * @return array{0: string, 1: string, 2: string}
+     * @return array{0: string, 1: string, 2: string, 3: ?string, 4: ?string}
      */
     private function validatedTextTemplate(Request $request): array
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'subject' => ['nullable', 'string', 'max:255'],
             'body' => ['nullable', 'string', 'max:250000'],
             'kind' => ['nullable', 'string', Rule::in(BidTextTemplate::KINDS)],
         ]);
 
         $kind = $this->textTemplateKind($request);
+        $category = $kind === BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL
+            ? $this->emailCategory($request)
+            : '';
         $body = BidApplicationText::sanitize($validated['body'] ?? null);
 
         if ($body === null) {
@@ -379,6 +417,8 @@ class BidCatalogController extends Controller
                     ?: BidTextTemplate::DEFAULT_QUOTATION_PRICING_BODY,
                 BidTextTemplate::KIND_QUOTATION_PRICING_BASIS => BidApplicationText::sanitize(BidTextTemplate::DEFAULT_QUOTATION_PRICING_BASIS_BODY)
                     ?: BidTextTemplate::DEFAULT_QUOTATION_PRICING_BASIS_BODY,
+                BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => BidApplicationText::sanitize(BidTextTemplate::DEFAULT_SUPPLIER_QUOTATION_EMAIL_BODY)
+                    ?: BidTextTemplate::DEFAULT_SUPPLIER_QUOTATION_EMAIL_BODY,
                 default => BidApplicationText::sanitize(BidTextTemplate::DEFAULT_SCOPE_BODY)
                     ?: BidTextTemplate::DEFAULT_SCOPE_BODY,
             };
@@ -390,7 +430,9 @@ class BidCatalogController extends Controller
             ]);
         }
 
-        return [trim($validated['name']), $body, $kind];
+        $subject = trim((string) ($validated['subject'] ?? ''));
+
+        return [trim($validated['name']), $body, $kind, $subject !== '' ? $subject : null, $category];
     }
 
     private function textTemplateSavedMessage(string $kind, bool $updated): string
@@ -402,7 +444,20 @@ class BidCatalogController extends Controller
             BidTextTemplate::KIND_QUOTATION_PROPOSAL => "Quotation text {$action} successfully.",
             BidTextTemplate::KIND_QUOTATION_PRICING => "Pricing and conditions text {$action} successfully.",
             BidTextTemplate::KIND_QUOTATION_PRICING_BASIS => "Pricing basis text {$action} successfully.",
+            BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => "Supplier quotation email {$action} successfully.",
             default => "Scope text {$action} successfully.",
+        };
+    }
+
+    private function textTemplateRemovedMessage(string $kind): string
+    {
+        return match ($kind) {
+            BidTextTemplate::KIND_SHIPPING => 'Shipping and handling text removed.',
+            BidTextTemplate::KIND_QUOTATION_PROPOSAL => 'Quotation text removed.',
+            BidTextTemplate::KIND_QUOTATION_PRICING => 'Pricing and conditions text removed.',
+            BidTextTemplate::KIND_QUOTATION_PRICING_BASIS => 'Pricing basis text removed.',
+            BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => 'Supplier quotation email removed.',
+            default => 'Scope text removed.',
         };
     }
 
@@ -446,6 +501,13 @@ class BidCatalogController extends Controller
                     : 'Pricing basis text imported. Save it if you want to reuse it on other quotations.',
                 'textKey' => 'imported_quotation_pricing_basis_text',
                 'idKey' => 'imported_quotation_pricing_basis_text_template_id',
+            ],
+            BidTextTemplate::KIND_SUPPLIER_QUOTATION_EMAIL => [
+                'success' => $saved
+                    ? 'Supplier quotation email imported and saved.'
+                    : 'Supplier quotation email imported. Save it if you want to reuse it.',
+                'textKey' => 'imported_supplier_quotation_email',
+                'idKey' => 'imported_supplier_quotation_email_template_id',
             ],
             default => [
                 'success' => $saved

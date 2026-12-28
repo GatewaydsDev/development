@@ -27,10 +27,10 @@ export default function Create({ employees, defaultWeekStart, schedules }: Creat
                             Attendance
                         </Link>
                         <span>/</span>
-                        <span className="text-foreground">Add</span>
+                        <span className="text-foreground">Add new</span>
                     </nav>
                     <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Add attendance week
+                        Add new attendance week
                     </h2>
                 </div>
             }

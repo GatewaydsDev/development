@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasUuidRouteKey;
+use App\Support\SupplierQuotationOverview;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
@@ -24,21 +26,35 @@ class TakeoffOpening extends Model
         'opening_type',
         'door_configuration_id',
         'location',
+        'building_name',
         'quantity',
         'product_category',
         'width',
         'height',
         'depth',
+        'scheduled_thickness',
+        'thickness_uncertain',
         'dimension_unit',
         'frame_type',
+        'frame_width',
+        'frame_height',
+        'frame_depth',
         'handing',
         'hardware_set',
         'glazing',
         'finish',
+        'door_panel',
+        'door_hinge',
+        'sound_seal',
+        'vision_light',
+        'door_threshold',
         'manufacturer',
         'product_model',
         'product_id',
         'scope',
+        'commercial_status',
+        'price_override',
+        'price_override_reason',
         'notes',
         'exclusions',
         'assumptions',
@@ -72,10 +88,15 @@ class TakeoffOpening extends Model
             'is_bulk' => 'boolean',
             'counted_tag' => 'boolean',
             'needs_review' => 'boolean',
+            'thickness_uncertain' => 'boolean',
             'quantity' => 'decimal:2',
             'width' => 'decimal:3',
             'height' => 'decimal:3',
             'depth' => 'decimal:3',
+            'frame_width' => 'decimal:3',
+            'frame_height' => 'decimal:3',
+            'frame_depth' => 'decimal:3',
+            'price_override' => 'decimal:2',
             'waived_checks' => 'array',
             'template_snapshot' => 'array',
             'verified_at' => 'datetime',
@@ -86,6 +107,10 @@ class TakeoffOpening extends Model
     {
         static::creating(function (TakeoffOpening $opening): void {
             $opening->uuid ??= (string) Str::uuid();
+        });
+
+        static::deleting(function (TakeoffOpening $opening): void {
+            ProjectControlOpening::query()->where('takeoff_opening_id', $opening->id)->delete();
         });
     }
 
@@ -137,6 +162,18 @@ class TakeoffOpening extends Model
     public function costs(): HasMany
     {
         return $this->hasMany(TakeoffCost::class, 'opening_id')->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function inclusions(): HasMany
+    {
+        return $this->hasMany(TakeoffOpeningInclusion::class, 'opening_id')->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function supplierQuotations(): BelongsToMany
+    {
+        return $this->belongsToMany(SupplierQuotation::class, SupplierQuotationOverview::table('supplier_quotation_openings'))
+            ->withPivot('decision')
+            ->withTimestamps();
     }
 
     public function label(): string

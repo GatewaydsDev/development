@@ -7,8 +7,10 @@ use App\Models\User;
 use App\Models\UserLevel;
 use App\Notifications\NewContactSubmissionNotification;
 use App\Services\MicrosoftGraphMailService;
-use App\Services\TwilioSmsService;
+use App\Services\Sms\SmsSender;
+use Illuminate\Support\Facades\Crypt;
 use Inertia\Testing\AssertableInertia as Assert;
+use Tests\Support\ArraySmsSender;
 
 function fakeMicrosoftGraphMail(): MicrosoftGraphMailService
 {
@@ -51,8 +53,9 @@ test('contact form submissions are saved before notifications are sent', functio
             'organization' => 'Builder Co',
             'project_type' => 'blast',
             'message' => 'We need a secure specialty door installation.',
-            'source_url' => 'https://gatewaydoors.test/#quote',
+            'source_url' => url('/#quote'),
             'website' => '',
+            'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
         ->assertSessionHas('contact.success', true);
@@ -66,7 +69,7 @@ test('contact form submissions are saved before notifications are sent', functio
         ->and($submission->organization)->toBe('Builder Co')
         ->and($submission->project_type)->toBe('blast')
         ->and($submission->message)->toBe('We need a secure specialty door installation.')
-        ->and($submission->source_url)->toBe('https://gatewaydoors.test/#quote')
+        ->and($submission->source_url)->toBe(url('/#quote'))
         ->and($submission->ip_address)->toBe('203.0.113.10')
         ->and($submission->user_agent)->toBe('Gateway Browser');
 
@@ -104,6 +107,7 @@ test('contact notifications fall back to the active company email', function () 
             'message' => 'Please contact me about a door project.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
+            'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
         ->assertSessionHas('contact.success', true);
@@ -131,6 +135,7 @@ test('contact emails fall back to the microsoft mailbox when no company email is
             'message' => 'Please contact me about a door project.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
+            'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
         ->assertSessionHas('contact.success', true);
@@ -161,6 +166,7 @@ test('contact emails go to the sales mailbox even when a company email is saved'
             'message' => 'Please contact me about a secure door project.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
+            'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
         ->assertSessionHas('contact.success', true)
@@ -218,6 +224,7 @@ test('a quote is sent with the saved sales microsoft account', function () {
             'message' => 'Please send a quote for a secure door.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
+            'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
         ->assertSessionHas('contact.success', true);
@@ -271,6 +278,7 @@ test('contact form notifications go only to the sales mailbox user', function ()
             'message' => 'We need forced entry door help.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
+            'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
         ->assertSessionHas('contact.success', true);
@@ -290,22 +298,10 @@ test('validated contact form submissions send sms notifications', function () {
     fakeMicrosoftGraphMail();
     config([
         'contact.recipient' => 'leads@gatewaydoors.test',
-        'services.twilio.to' => '+15551234567',
+        'services.twilio.to' => '(555) 123-4567',
     ]);
-    $fakeSms = new class extends TwilioSmsService
-    {
-        /**
-         * @var array<int, array{to: string, message: string}>
-         */
-        public array $messages = [];
-
-        public function send(string $to, string $message): void
-        {
-            $this->messages[] = compact('to', 'message');
-        }
-    };
-
-    $this->app->instance(TwilioSmsService::class, $fakeSms);
+    $fakeSms = new ArraySmsSender;
+    $this->app->instance(SmsSender::class, $fakeSms);
 
     $this
         ->post(route('contact.store'), [
@@ -317,6 +313,7 @@ test('validated contact form submissions send sms notifications', function () {
             'message' => 'Please send information about blast doors.',
             'source_url' => 'https://gatewaydoors.test/',
             'website' => '',
+            'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
         ])
         ->assertRedirect()
         ->assertSessionHas('contact.success', true);
@@ -424,4 +421,62 @@ test('users without notification access cannot open the notification center', fu
     $this->actingAs($user)
         ->get(route('notifications.index'))
         ->assertForbidden();
+});
+
+test('a quote request drops injected line breaks and outside links', function () {
+    $mail = fakeMicrosoftGraphMail();
+    config(['contact.recipient' => 'leads@gatewaydoors.test']);
+
+    $this
+        ->post(route('contact.store'), [
+            'name' => "Jane\r\nBcc: bad@evil.test",
+            'email' => 'jane@example.com',
+            'message' => "Need a door.\n<script>alert(1)</script>",
+            'source_url' => 'https://evil.example/phish',
+            'website' => '',
+            'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('contact.success', true);
+
+    $submission = ContactSubmission::query()->where('email', 'jane@example.com')->firstOrFail();
+
+    expect($submission->name)->toBe('Jane Bcc: bad@evil.test')
+        ->and($submission->name)->not->toContain("\n")
+        ->and($submission->message)->toBe("Need a door.\nalert(1)")
+        ->and($submission->source_url)->toBeNull()
+        ->and($mail->messages[0]['subject'])->toBe('New secure door contact request from Jane Bcc: bad@evil.test')
+        ->and($mail->messages[0]['html'])->not->toContain('evil.example')
+        ->and($mail->messages[0]['html'])->not->toContain('<script>');
+});
+
+test('a quote request ignores a filled honeypot and a rushed submission', function () {
+    $mail = fakeMicrosoftGraphMail();
+    config(['contact.recipient' => 'leads@gatewaydoors.test']);
+
+    $this
+        ->post(route('contact.store'), [
+            'name' => 'Bot',
+            'email' => 'bot@example.com',
+            'message' => 'Buy doors now.',
+            'website' => 'https://spam.example',
+            'contact_guard' => Crypt::encryptString((string) now()->subSeconds(5)->getTimestamp()),
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('contact.success', true);
+
+    expect(ContactSubmission::query()->count())->toBe(0)
+        ->and($mail->messages)->toBeEmpty();
+
+    $this
+        ->post(route('contact.store'), [
+            'name' => 'Rushed Person',
+            'email' => 'rushed@example.com',
+            'message' => 'Need a door.',
+            'website' => '',
+            'contact_guard' => Crypt::encryptString((string) now()->getTimestamp()),
+        ])
+        ->assertSessionHasErrors('contact_guard');
+
+    expect(ContactSubmission::query()->count())->toBe(0);
 });

@@ -9,28 +9,46 @@ use App\Models\OpeningCategory;
 use App\Models\Product;
 use App\Models\Project;
 use App\Models\Quotation;
+use App\Models\SupplierQuotation;
+use App\Models\SupplierQuotationItem;
+use App\Models\SupplierQuotationOpeningLine;
 use App\Models\Takeoff;
-use App\Models\TakeoffAssemblyTemplate;
+use App\Models\TakeoffForm;
 use App\Models\TakeoffOpening;
+use App\Models\TakeoffOpeningType;
+use App\Models\TakeoffOverview;
+use App\Models\TakeoffRevisionEntry;
+use App\Models\TaxState;
 use App\Models\User;
+use App\Services\UserActivityLogger;
+use App\Support\NdaAccess;
+use App\Support\ProjectAccess;
 use App\Support\ProjectControlTakeoff;
+use App\Support\SupplierQuotationOverview;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffConversion;
 use App\Support\TakeoffCsv;
 use App\Support\TakeoffMoney;
 use App\Support\TakeoffNamer;
+use App\Support\TakeoffOverviewHydrator;
 use App\Support\TakeoffPdfScope;
 use App\Support\TakeoffPresenter;
+use App\Support\TakeoffRelease;
 use App\Support\TakeoffScopeImporter;
+use App\Support\TakeoffViews;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TakeoffController extends Controller
 {
@@ -45,22 +63,7 @@ class TakeoffController extends Controller
             'project_id' => ['nullable', 'integer'],
         ]);
 
-        $takeoffs = Takeoff::query()
-            ->with(['project:id,name,project_number', 'openings.costs', 'groups.costs', 'groups.openings'])
-            ->when($filters['search'] ?? null, function ($query, string $search): void {
-                $query->where(function ($query) use ($search): void {
-                    $query->where('title', 'like', '%'.$search.'%')
-                        ->orWhereHas('project', function ($query) use ($search): void {
-                            $query->where('name', 'like', '%'.$search.'%')
-                                ->orWhere('project_number', 'like', '%'.$search.'%');
-                        });
-                });
-            })
-            ->when($filters['status'] ?? null, fn ($query, string $status) => $query->where('status', $status))
-            ->when($filters['project_id'] ?? null, fn ($query, int $projectId) => $query->where('project_id', $projectId))
-            ->latest('updated_at')
-            ->paginate(20)
-            ->withQueryString();
+        $takeoffs = $this->takeoffPage($filters, $user);
 
         return Inertia::render('Admin/Takeoffs/Index', [
             'filters' => [
@@ -68,8 +71,8 @@ class TakeoffController extends Controller
                 'status' => $filters['status'] ?? '',
                 'project_id' => $filters['project_id'] ?? '',
             ],
-            'takeoffs' => $takeoffs->through(fn (Takeoff $takeoff): array => TakeoffPresenter::summary($takeoff, $user)),
-            'projects' => Project::query()->orderBy('name')->get(['id', 'name', 'project_number']),
+            'takeoffs' => $takeoffs,
+            'projects' => TakeoffViews::projects(),
             'can' => $this->abilities($user),
         ]);
     }
@@ -78,23 +81,37 @@ class TakeoffController extends Controller
     {
         abort_unless(TakeoffAccess::canCreate($this->takeoffUser($request)), 403);
 
+        $projects = TakeoffViews::projects();
+        $flagged = array_flip(NdaAccess::flaggedProjectIds(array_map(fn (array $project): int => (int) $project['id'], $projects)));
+
         return Inertia::render('Admin/Takeoffs/Create', [
-            'projects' => Project::query()->orderBy('name')->get(['id', 'name', 'project_number']),
+            'projects' => array_map(function (array $project) use ($flagged): array {
+                $project['nda'] = isset($flagged[(int) $project['id']]);
+
+                return $project;
+            }, $projects),
             'projectId' => $request->integer('project_id') ?: null,
+            'ndaUsers' => NdaAccess::staff(),
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request): RedirectResponse|StreamedResponse
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canCreate($user), 403);
         TakeoffPdfScope::assertUploaded($request->file('file'));
 
+        if ($request->input('project_id') === '') {
+            $request->merge(['project_id' => null]);
+        }
+
+        NdaAccess::prepare($request);
         $data = $request->validate([
-            'project_id' => ['required', 'integer', 'exists:projects,id'],
+            'project_id' => ['nullable', 'integer', 'exists:projects,id'],
             'title' => ['nullable', 'string', 'max:255'],
-            'notes' => ['nullable', 'string', 'max:5000'],
-            'file' => ['nullable', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            'notes' => ['nullable', 'string', 'max:60000'],
+            'file' => ['nullable', 'file', 'mimes:pdf', 'mimetypes:application/pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            ...NdaAccess::rules(),
         ]);
 
         $file = $request->file('file');
@@ -103,18 +120,138 @@ class TakeoffController extends Controller
             TakeoffPdfScope::assertPdf($file);
         }
 
-        $project = Project::query()->findOrFail($data['project_id']);
+        if (! str_contains((string) $request->header('Accept'), 'text/event-stream')) {
+            return $this->createTakeoff($data, $file, $user);
+        }
+
+        return response()->stream(function () use ($data, $file, $user): void {
+            @ini_set('zlib.output_compression', '0');
+            @ini_set('implicit_flush', '1');
+
+            try {
+                $redirect = $this->createTakeoff($data, $file, $user, function (int $percent, string $label): void {
+                    $this->emitTakeoffProgress($percent, $label);
+                });
+                $error = session('error');
+                $failed = is_string($error) && $error !== '';
+                $this->emitTakeoffProgress(
+                    100,
+                    $failed ? $error : 'Opening the takeoff',
+                    true,
+                    $failed ? $error : (is_string(session('success')) ? session('success') : null),
+                    $failed ? null : $redirect->getTargetUrl(),
+                    $failed,
+                );
+            } catch (ValidationException $exception) {
+                $message = collect($exception->errors())->flatten()->first();
+                $message = is_string($message) && $message !== '' ? $message : 'The takeoff could not be saved.';
+                $this->emitTakeoffProgress(100, $message, true, $message, null, true, $exception->errors());
+            } catch (\Throwable $exception) {
+                report($exception);
+                $this->emitTakeoffProgress(100, 'The takeoff could not be saved.', true, 'The takeoff could not be saved.', null, true);
+            }
+        }, 200, [
+            'Content-Type' => 'text/event-stream',
+            'Cache-Control' => 'no-cache, no-store',
+            'X-Accel-Buffering' => 'no',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function createTakeoff(array $data, ?UploadedFile $file, User $user, ?callable $report = null): RedirectResponse
+    {
+        $report ??= static function (int $percent, string $label): void {};
+        $createdProject = null;
+        $projectInfo = [
+            'name' => null,
+            'address' => null,
+            'city' => null,
+            'state' => null,
+            'postal_code' => null,
+            'notes' => null,
+        ];
+        $preparedScope = null;
+
+        if ($file) {
+            $preparedScope = TakeoffPdfScope::read($file->getPathname(), $report);
+            $projectInfo = $preparedScope['project'] ?? $projectInfo;
+        } else {
+            $report(8, 'Checking the project');
+        }
+
+        if (filled($data['project_id'] ?? null)) {
+            $project = Project::query()->findOrFail($data['project_id']);
+        } elseif ($file && ProjectAccess::canCreate($user)) {
+            $name = trim((string) ($projectInfo['name'] ?? ''));
+
+            if ($name === '') {
+                $name = TakeoffNamer::projectNameFromFilename($file->getClientOriginalName());
+            }
+
+            $existingProject = Project::query()
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+                ->first();
+
+            if ($existingProject) {
+                $project = $existingProject;
+            } else {
+                $createdProject = Project::query()->create([
+                    'name' => $name,
+                    'priority' => 'normal',
+                    'site_address_line_1' => $projectInfo['address'] ?? null,
+                    'site_city' => $projectInfo['city'] ?? null,
+                    'site_state' => $projectInfo['state'] ?? null,
+                    'site_postal_code' => $projectInfo['postal_code'] ?? null,
+                    'site_country' => filled($projectInfo['city'] ?? null) || filled($projectInfo['state'] ?? null)
+                        ? 'United States'
+                        : null,
+                    'internal_notes' => $projectInfo['notes'] ?? null,
+                    'created_by' => $user->id,
+                    'is_nda' => NdaAccess::houseIsNda(),
+                ]);
+                $project = $createdProject;
+            }
+        } else {
+            throw ValidationException::withMessages([
+                'project_id' => $file
+                    ? 'Select a project.'
+                    : 'Select a project, or upload a drawing and a project is created from the file name.',
+            ]);
+        }
+        $existingTakeoff = Takeoff::query()
+            ->where('project_id', $project->id)
+            ->latest('id')
+            ->first();
+
+        if ($existingTakeoff) {
+            return redirect()->route('admin.takeoffs.show', [
+                'takeoff' => $existingTakeoff,
+                'already' => 1,
+            ]);
+        }
+
         $providedTitle = trim((string) ($data['title'] ?? ''));
+        $titleIsProjectName = $createdProject !== null && $providedTitle === '';
+        $report($file ? 98 : 70, 'Saving the takeoff');
         $takeoff = Takeoff::query()->create([
             'project_id' => $project->id,
-            'title' => $providedTitle !== '' ? $providedTitle : TakeoffNamer::title($project),
+            'title' => $titleIsProjectName
+                ? $project->name
+                : ($providedTitle !== '' ? $providedTitle : TakeoffNamer::title($project)),
             'notes' => $data['notes'] ?? null,
             'status' => 'draft',
             'pricing_method' => 'markup',
             'markup_rate' => '0.000000',
             'created_by' => $user->id,
             'updated_by' => $user->id,
+            ...$this->takeoffNdaAttributes($request, $data, $project),
         ]);
+
+        if ($request->exists('nda_user_ids')) {
+            NdaAccess::sync($takeoff, is_array($data['nda_user_ids'] ?? null) ? $data['nda_user_ids'] : []);
+        }
 
         $scope = ['openings' => [], 'notes' => []];
         $import = ['created' => [], 'skipped' => 0, 'markers_added' => 0];
@@ -124,6 +261,7 @@ class TakeoffController extends Controller
 
             if (! is_string($path)) {
                 $takeoff->delete();
+                $createdProject?->delete();
 
                 return back()->with('error', 'The drawing could not be stored.');
             }
@@ -136,15 +274,17 @@ class TakeoffController extends Controller
                 'document_type' => 'drawing',
                 'uploaded_by' => $user->id,
             ]);
+            $report(99, 'Saving the drawing');
             $attached = TakeoffScopeImporter::attach(
                 $takeoff,
                 $document,
                 Storage::disk(config('takeoffs.disk'))->path($path),
+                $preparedScope,
             );
             $scope = $attached['scope'];
             $import = $attached['import'];
 
-            if ($providedTitle === '') {
+            if ($providedTitle === '' && ! $titleIsProjectName) {
                 $takeoff->forceFill([
                     'title' => TakeoffNamer::title($project, $scope, $takeoff->id),
                 ])->save();
@@ -164,50 +304,82 @@ class TakeoffController extends Controller
             ->with('success', TakeoffScopeImporter::createdMessage($file !== null, $import, $scope));
     }
 
+    /**
+     * @param  array<string, list<string>>  $errors
+     */
+    private function emitTakeoffProgress(int $percent, string $label, bool $done = false, ?string $message = null, ?string $redirect = null, bool $error = false, array $errors = []): void
+    {
+        $payload = [
+            'percent' => max(0, min(100, $percent)),
+            'label' => $label,
+            'done' => $done,
+            'message' => $message,
+            'redirect' => $redirect,
+            'error' => $error,
+        ];
+
+        if ($errors !== []) {
+            $payload['errors'] = $errors;
+        }
+
+        echo 'data: '.json_encode($payload, JSON_UNESCAPED_UNICODE)."\n";
+        echo ': '.str_repeat(' ', 2048)."\n\n";
+
+        if (ob_get_level() > 0) {
+            @ob_flush();
+        }
+
+        flush();
+    }
+
     public function show(Request $request, Takeoff $takeoff): InertiaResponse
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canView($user), 403);
+        abort_unless(NdaAccess::allows($user, $takeoff), 403);
+        NdaAccess::logView($user, $request, $takeoff);
+
+        if (TakeoffViews::ready()) {
+            $overview = TakeoffOverview::query()->find($takeoff->id);
+
+            if ($overview) {
+                app(TakeoffOverviewHydrator::class)->apply($takeoff, $overview);
+            }
+
+            $form = TakeoffForm::query()->find($takeoff->id);
+
+            if ($form) {
+                app(TakeoffOverviewHydrator::class)->applyForm($takeoff, $form);
+            }
+        }
 
         $quotations = TakeoffAccess::canConvert($user)
-            ? Quotation::query()
-                ->where('project_id', $takeoff->project_id)
-                ->orderByDesc('id')
-                ->get(['id', 'uuid', 'quotation_number', 'title', 'status'])
+            ? collect(TakeoffViews::quotations((int) $takeoff->project_id))
             : collect();
+
+        $takeoff->loadMissing('project');
 
         return Inertia::render('Admin/Takeoffs/Show', [
             'takeoff' => TakeoffPresenter::detail($takeoff, $user),
-            'templates' => TakeoffAssemblyTemplate::query()->orderBy('name')->get()->map(fn (TakeoffAssemblyTemplate $template): array => [
-                'id' => $template->id,
-                'name' => $template->name,
-                'opening_type' => $template->opening_type,
-                'product_category' => $template->product_category,
-                'frame_type' => $template->frame_type,
-                'hardware_set' => $template->hardware_set,
-                'glazing' => $template->glazing,
-                'finish' => $template->finish,
-                'manufacturer' => $template->manufacturer,
-                'product_model' => $template->product_model,
-                'default_costs' => $template->default_costs ?? [],
-            ])->values()->all(),
-            'quotations' => $quotations->map(fn (Quotation $quotation): array => [
-                'id' => $quotation->id,
-                'number' => $quotation->quotation_number,
-                'title' => $quotation->title,
-                'status' => $quotation->status,
-            ])->values()->all(),
+            'supplierQuotations' => TakeoffAccess::canViewPricing($user) ? $this->supplierQuotations($takeoff) : [],
+            'alreadyExistsMessage' => $request->boolean('already')
+                ? 'A takeoff for “'.($takeoff->project?->name ?: 'this project').'” already exists.'
+                : null,
+            'templates' => TakeoffViews::templates(),
+            'quotations' => $quotations->values()->all(),
             'can' => $this->abilities($user),
-            'doorTypes' => DoorConfiguration::query()
-                ->orderBy('name')
-                ->get(['id', 'name'])
-                ->map(fn (DoorConfiguration $type): array => [
-                    'id' => $type->id,
-                    'name' => $type->name,
-                ])
-                ->values()
-                ->all(),
+            'costProducts' => $this->costProducts(),
+            'priceStates' => TaxState::query()->orderBy('name')->get(['id', 'name', 'rate'])->map(fn (TaxState $state): array => [
+                'id' => $state->id,
+                'name' => $state->name,
+                'abbreviation' => $state->abbreviation(),
+                'rate' => $state->rate !== null && $state->rate !== '' ? (string) $state->rate : null,
+            ])->values()->all(),
+            'priceStateId' => $this->projectPriceStateId($takeoff),
+            'doorTypes' => TakeoffViews::doorTypes(),
             'openingCategories' => OpeningCategory::choices(),
+            'openingTypes' => TakeoffOpeningType::choices(),
+            'ndaUsers' => NdaAccess::staff(),
         ]);
     }
 
@@ -215,17 +387,41 @@ class TakeoffController extends Controller
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canUpdate($user), 403);
+        abort_unless(NdaAccess::allows($user, $takeoff), 403);
 
+        NdaAccess::prepare($request);
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'revision_number' => ['sometimes', 'integer', 'min:1', 'max:9999'],
             'revision_label' => ['sometimes', 'nullable', 'string', 'max:40'],
-            'notes' => ['nullable', 'string', 'max:5000'],
+            'revisions' => ['sometimes', 'array'],
+            'revisions.*.id' => ['nullable', 'integer'],
+            'revisions.*.number' => ['required', 'integer', 'min:1', 'max:9999'],
+            'revisions.*.status' => ['required', Rule::in(config('takeoffs.statuses'))],
+            'revisions.*.notes' => ['nullable', 'string', 'max:5000'],
+            'revisions.*.revised_on' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:60000'],
             'status' => ['required', Rule::in(config('takeoffs.statuses'))],
             'pricing_method' => ['nullable', Rule::in(config('takeoffs.pricing_methods'))],
             'markup_percent' => ['nullable', 'numeric', 'min:0', 'max:1000'],
             'margin_percent' => ['nullable', 'numeric', 'min:0', 'max:99.99'],
+            'install_pricing_method' => ['nullable', Rule::in(config('takeoffs.pricing_methods'))],
+            'install_markup_percent' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+            'install_margin_percent' => ['nullable', 'numeric', 'min:0', 'max:99.99'],
+            'transaction_fee_applicable' => ['nullable', 'boolean'],
+            ...NdaAccess::rules(),
         ]);
+
+        $revisionRows = TakeoffAccess::canViewRevisions($user) ? $request->input('revisions') : null;
+
+        if (is_array($revisionRows) && $revisionRows !== []) {
+            $latest = $revisionRows[array_key_last($revisionRows)];
+
+            if (is_array($latest)) {
+                $data['status'] = $latest['status'];
+                $data['revision_number'] = (int) $latest['number'];
+            }
+        }
 
         if ($takeoff->status === 'archived' && $data['status'] !== 'draft') {
             abort(403, 'Reopen an archived takeoff as a draft before editing it.');
@@ -241,7 +437,9 @@ class TakeoffController extends Controller
             abort_unless(TakeoffAccess::canApprove($user), 403);
         }
 
-        $openingDrafts = app(TakeoffWorkspaceController::class)->validatedOpeningDrafts($takeoff, $user, $request->input('openings', []));
+        $openingDrafts = TakeoffAccess::canViewOpenings($user)
+            ? app(TakeoffWorkspaceController::class)->validatedOpeningDrafts($takeoff, $user, $request->input('openings', []))
+            : [];
 
         if ($openingDrafts !== [] && $takeoff->status === 'approved' && $data['status'] === 'approved') {
             $data['status'] = 'in_review';
@@ -252,6 +450,13 @@ class TakeoffController extends Controller
             'notes' => $data['notes'] ?? null,
             'status' => $data['status'],
         ];
+
+        if (array_key_exists('is_nda', $data)) {
+            $changes = [
+                ...$changes,
+                ...NdaAccess::attributes($data),
+            ];
+        }
 
         if (array_key_exists('revision_number', $data)) {
             $changes['revision_number'] = $data['revision_number'];
@@ -272,7 +477,7 @@ class TakeoffController extends Controller
             $changes['approved_at'] = null;
         }
 
-        if (TakeoffAccess::canViewPricing($user) && isset($data['pricing_method'])) {
+        if (TakeoffAccess::canViewPricing($user) && TakeoffAccess::canViewPricingMethod($user) && isset($data['pricing_method'])) {
             $method = $data['pricing_method'];
             $changes['pricing_method'] = $method;
 
@@ -289,10 +494,48 @@ class TakeoffController extends Controller
                 $changes['markup_rate'] = TakeoffMoney::rate($data['markup_percent'] ?? 0);
                 $changes['margin_rate'] = null;
             }
+
+            if ($request->filled('install_markup_percent') && $request->filled('install_margin_percent')) {
+                throw ValidationException::withMessages([
+                    'install_pricing_method' => 'Use an install markup or an install margin, not both.',
+                ]);
+            }
+
+            $installMethod = $data['install_pricing_method'] ?? $takeoff->install_pricing_method ?? 'markup';
+            $changes['install_pricing_method'] = $installMethod;
+            $changes['transaction_fee_applicable'] = $request->boolean('transaction_fee_applicable');
+
+            if ($installMethod === 'margin' && $request->filled('install_margin_percent')) {
+                $changes['install_margin_rate'] = TakeoffMoney::rate($data['install_margin_percent']);
+                $changes['install_markup_rate'] = null;
+            } elseif ($request->filled('install_markup_percent')) {
+                $changes['install_markup_rate'] = TakeoffMoney::rate($data['install_markup_percent']);
+                $changes['install_margin_rate'] = null;
+            } else {
+                $changes['install_markup_rate'] = null;
+                $changes['install_margin_rate'] = null;
+            }
         }
 
-        $takeoff->fill($changes)->save();
-        $savedOpenings = app(TakeoffWorkspaceController::class)->storeOpeningDrafts($takeoff, $openingDrafts);
+        $savedOpenings = 0;
+
+        DB::transaction(function () use ($takeoff, $changes, $openingDrafts, $user, $request, &$savedOpenings): void {
+            $takeoff->fill($changes)->save();
+
+            if ($request->exists('nda_user_ids')) {
+                NdaAccess::sync($takeoff, is_array($data['nda_user_ids'] ?? null) ? $data['nda_user_ids'] : []);
+            }
+
+            if (TakeoffAccess::canViewRevisions($user) && $request->exists('revisions')) {
+                $this->syncRevisionEntries($takeoff, $user, $request->input('revisions', []));
+            }
+
+            $savedOpenings = app(TakeoffWorkspaceController::class)->storeOpeningDrafts($takeoff, $openingDrafts);
+
+            if ($takeoff->status === 'approved') {
+                TakeoffRelease::assertReady($takeoff->fresh());
+            }
+        });
         $action = $data['status'] === 'approved' && $takeoff->wasChanged('approved_at')
             ? 'takeoff.approved'
             : 'takeoff.updated';
@@ -303,13 +546,112 @@ class TakeoffController extends Controller
                 : 'Takeoff details were updated.');
         $takeoff->record($user, $action, $summary, ['status' => $takeoff->status]);
 
-        return back()->with('success', $summary);
+        return redirect()
+            ->route('admin.takeoffs.index')
+            ->with('success', $summary);
+    }
+
+    /**
+     * The list reads the current page only. The full takeoff view stays on the takeoff page.
+     *
+     * @param  array{search?: string, status?: string, project_id?: int}  $filters
+     */
+    private function takeoffPage(array $filters, User $user): LengthAwarePaginator
+    {
+        return Takeoff::query()
+            ->select([
+                'id',
+                'uuid',
+                'project_id',
+                'title',
+                'status',
+                'revision_number',
+                'revision_label',
+                'pricing_method',
+                'markup_rate',
+                'margin_rate',
+                'install_pricing_method',
+                'install_markup_rate',
+                'install_margin_rate',
+                'transaction_fee_applicable',
+                'is_nda',
+                'updated_at',
+            ])
+            ->with([
+                'project:id,name,project_number,is_nda',
+                'openings.costs',
+                'openings.inclusions.product:id,name',
+                'openings.group.costs',
+                'openings.supplierQuotations',
+                'groups.costs',
+                'groups.openings.inclusions',
+                'groups.openings.supplierQuotations',
+                'supplierQuotes',
+            ])
+            ->when($filters['search'] ?? null, function ($query, string $search): void {
+                $query->where(function ($query) use ($search): void {
+                    $query->where('title', 'like', '%'.$search.'%')
+                        ->orWhereHas('project', function ($query) use ($search): void {
+                            $query->where('name', 'like', '%'.$search.'%')
+                                ->orWhere('project_number', 'like', '%'.$search.'%');
+                        });
+                });
+            })
+            ->when($filters['status'] ?? null, fn ($query, string $status) => $query->where('status', $status))
+            ->when($filters['project_id'] ?? null, fn ($query, int $projectId) => $query->where('project_id', $projectId))
+            ->tap(fn ($query) => NdaAccess::constrainTakeoffs($query, $user))
+            ->latest('updated_at')
+            ->paginate(20)
+            ->withQueryString()
+            ->through(fn (Takeoff $takeoff): array => TakeoffPresenter::summary($takeoff, $user));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function syncRevisionEntries(Takeoff $takeoff, User $user, array $rows): void
+    {
+        $keep = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $attributes = [
+                'number' => (int) $row['number'],
+                'status' => (string) $row['status'],
+                'notes' => filled($row['notes'] ?? null) ? (string) $row['notes'] : null,
+                'revised_on' => filled($row['revised_on'] ?? null) ? $row['revised_on'] : null,
+                'sort_order' => $index + 1,
+            ];
+            $existing = filled($row['id'] ?? null)
+                ? $takeoff->revisionEntries()->whereKey($row['id'])->first()
+                : null;
+
+            if ($existing instanceof TakeoffRevisionEntry) {
+                $existing->update($attributes);
+                $keep[] = $existing->id;
+
+                continue;
+            }
+
+            $created = $takeoff->revisionEntries()->create([
+                ...$attributes,
+                'revised_by' => $user->name,
+                'user_id' => $user->id,
+            ]);
+            $keep[] = $created->id;
+        }
+
+        $takeoff->revisionEntries()->when($keep !== [], fn ($query) => $query->whereNotIn('id', $keep))->delete();
     }
 
     public function destroy(Request $request, Takeoff $takeoff): RedirectResponse
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canDelete($user), 403);
+        abort_unless(NdaAccess::allows($user, $takeoff), 403);
 
         if ($takeoff->quotationLines()->exists()) {
             return back()->with('error', 'This takeoff was transferred to a quotation. Archive it instead of deleting it.');
@@ -324,6 +666,11 @@ class TakeoffController extends Controller
     {
         $user = $this->takeoffUser($request);
         abort_unless(TakeoffAccess::canExport($user), 403);
+        abort_unless(NdaAccess::allows($user, $takeoff), 403);
+        app(UserActivityLogger::class)->logFileAccess($user, $request, 'download', $takeoff, [
+            'export' => 'csv',
+            ...NdaAccess::fileMetadata($takeoff),
+        ]);
 
         $rows = $takeoff->openings()->orderBy('sort_order')->orderBy('id')->get()->map(function (TakeoffOpening $opening): array {
             return [
@@ -458,13 +805,140 @@ class TakeoffController extends Controller
         return back();
     }
 
+    public function storeOpeningType(Request $request): RedirectResponse
+    {
+        abort_unless(TakeoffAccess::canUpdate($this->takeoffUser($request)), 403);
+
+        $name = trim($request->validate([
+            'name' => ['required', 'string', 'max:80'],
+        ])['name']);
+
+        TakeoffOpeningType::remember($name);
+
+        return back();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function costProducts(): array
+    {
+        return Product::query()
+            ->with([
+                'manufacturer:id,name',
+                'category:id,name',
+                'subcategory:id,name',
+                'statePrices:id,product_id,tax_state_id,tax_rate,price',
+                'configurations:id,name',
+                'handings:id,name',
+                'frames:id,name',
+                'panels:id,name',
+                'finishes:id,name',
+                'hinges:id,name',
+                'soundSeals:id,name',
+                'visionLights:id,name',
+                'thresholds:id,name',
+                'constructions:id,name',
+                'glassType:id,name',
+                'glazingType:id,name',
+                'seal:id,name',
+                'productKind:id,name',
+                'productSciStandard:id,name',
+                'productCamLiftHinge:id,name',
+                'productStcRating:id,name',
+                'productFireLabel:id,name',
+                'productThickness:id,name',
+            ])
+            ->orderBy('name')
+            ->limit(400)
+            ->get([
+                'id',
+                'name',
+                'sku',
+                'abbreviation',
+                'manufacturer_id',
+                'product_category_id',
+                'product_subcategory_id',
+                'kind_id',
+                'fire_label_id',
+                'sci_standard_id',
+                'cam_lift_hinge_id',
+                'stc_rating_id',
+                'ada',
+                'rf_shielding',
+                'thickness_id',
+                'window_glass_type_id',
+                'window_glazing_type_id',
+                'window_seal_id',
+            ])
+            ->map(function (Product $product): array {
+                $names = fn ($rows): array => $rows->map(fn ($row): array => [
+                    'id' => $row->id,
+                    'name' => $row->name,
+                ])->values()->all();
+
+                return [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'sku' => $product->sku,
+                    'abbreviation' => $product->abbreviation,
+                    'kind' => $product->kind,
+                    'supplier_name' => $product->manufacturer?->name,
+                    'category_name' => $product->category?->name,
+                    'subcategory_name' => $product->subcategory?->name,
+                    'fire_label' => $product->fire_label,
+                    'sci_standard' => $product->sci_standard,
+                    'cam_lift_hinge' => $product->cam_lift_hinge,
+                    'stc_rating' => $product->stc_rating,
+                    'ada' => $product->ada === null ? null : (bool) $product->ada,
+                    'rf_shielding' => $product->rf_shielding,
+                    'thickness' => $product->thickness !== null && $product->thickness !== '' ? (string) $product->thickness : null,
+                    'glass_type' => $product->glassType?->name,
+                    'glazing_type' => $product->glazingType?->name,
+                    'seal' => $product->seal?->name,
+                    'configurations' => $names($product->configurations),
+                    'handings' => $names($product->handings),
+                    'frames' => $names($product->frames),
+                    'panels' => $names($product->panels),
+                    'finishes' => $names($product->finishes),
+                    'hinges' => $names($product->hinges),
+                    'sound_seals' => $names($product->soundSeals),
+                    'vision_lights' => $names($product->visionLights),
+                    'thresholds' => $names($product->thresholds),
+                    'constructions' => $names($product->constructions),
+                    'state_prices' => $product->statePrices->map(fn ($row): array => [
+                        'tax_state_id' => (int) $row->tax_state_id,
+                        'unit_price' => $row->price !== null && $row->price !== '' ? (string) $row->price : null,
+                        'tax_rate' => $row->tax_rate !== null && $row->tax_rate !== '' ? (string) $row->tax_rate : null,
+                    ])->values()->all(),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    private function projectPriceStateId(Takeoff $takeoff): ?int
+    {
+        $takeoff->loadMissing('project:id,site_state');
+        $siteState = strtoupper(trim((string) ($takeoff->project?->site_state ?? '')));
+
+        if ($siteState === '') {
+            return null;
+        }
+
+        $stateName = TaxState::ABBREVIATIONS[$siteState] ?? $takeoff->project?->site_state;
+        $stateId = TaxState::query()->where('name', $stateName)->value('id');
+
+        return $stateId ? (int) $stateId : null;
+    }
+
     public function products(Request $request): JsonResponse
     {
         abort_unless(TakeoffAccess::canView($this->takeoffUser($request)), 403);
         $term = trim((string) $request->query('q', ''));
 
         $products = Product::query()
-            ->with('manufacturer:id,name')
+            ->with(['manufacturer:id,name', 'productKind:id,name'])
             ->when($term !== '', function ($query) use ($term): void {
                 $query->where(function ($query) use ($term): void {
                     $query->where('name', 'like', '%'.$term.'%')
@@ -473,7 +947,7 @@ class TakeoffController extends Controller
             })
             ->orderBy('name')
             ->limit(20)
-            ->get(['id', 'name', 'manufacturer_id', 'kind']);
+            ->get(['id', 'name', 'manufacturer_id', 'kind_id']);
 
         return response()->json($products->map(fn (Product $product): array => [
             'id' => $product->id,
@@ -539,6 +1013,15 @@ class TakeoffController extends Controller
             'pricing' => TakeoffAccess::canViewPricing($user),
             'export' => TakeoffAccess::canExport($user),
             'convert' => TakeoffAccess::canConvert($user),
+            'viewListOpenings' => TakeoffAccess::canViewListOpenings($user),
+            'viewListSelling' => TakeoffAccess::canViewListSelling($user),
+            'viewDrawings' => TakeoffAccess::canViewDrawings($user),
+            'viewPricingMethod' => TakeoffAccess::canViewPricingMethod($user),
+            'viewOpenings' => TakeoffAccess::canViewOpenings($user),
+            'viewOpeningQuotes' => TakeoffAccess::canViewOpeningQuotes($user),
+            'viewOpeningProducts' => TakeoffAccess::canViewOpeningProducts($user),
+            'viewSummarization' => TakeoffAccess::canViewSummarization($user),
+            'viewRevisions' => TakeoffAccess::canViewRevisions($user),
         ];
     }
 
@@ -595,5 +1078,66 @@ class TakeoffController extends Controller
         }
 
         return $messages;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function supplierQuotations(Takeoff $takeoff): array
+    {
+        if (SupplierQuotationOverview::available()) {
+            return SupplierQuotationOverview::forTakeoff((int) $takeoff->id);
+        }
+
+        $quotations = $takeoff->supplierQuotations()
+            ->with(['items.product:id,name', 'supplier.company:id,name', 'revisions', 'openings'])
+            ->get();
+        $lines = SupplierQuotationOpeningLine::groupedFor($quotations->map(fn (SupplierQuotation $quotation): int => (int) $quotation->id)->all());
+
+        return $quotations
+            ->map(fn (SupplierQuotation $quotation): array => [
+                'id' => $quotation->id,
+                'uuid' => $quotation->uuid,
+                'supplier_name' => $quotation->supplier?->supplierLabel() ?: $quotation->supplier_name,
+                'quote_number' => $quotation->quote_number,
+                'revision_label' => $quotation->revisions->pluck('label')->filter()->implode(', ') ?: $quotation->revision_label,
+                'quote_date' => $quotation->quote_date?->toDateString(),
+                'expires_at' => $quotation->expires_at?->toDateString(),
+                'expired' => $quotation->expired(),
+                'opening_id' => null,
+                'opening_ids' => $quotation->openings->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
+                'opening_decisions' => $quotation->openings->mapWithKeys(fn (TakeoffOpening $opening): array => [
+                    (int) $opening->id => $opening->pivot->decision ?? 'pending',
+                ])->all(),
+                'opening_label' => null,
+                'group_id' => null,
+                'included_scope' => $quotation->included_scope,
+                'exclusions' => $quotation->exclusions,
+                'pricing_notes' => $quotation->pricing_notes,
+                'accepted_at' => null,
+                'has_attachment' => filled($quotation->storage_path),
+                'original_filename' => $quotation->original_filename,
+                'opening_lines' => $lines[(int) $quotation->id] ?? [],
+                'products' => $quotation->items->map(fn (SupplierQuotationItem $item): array => [
+                    'product_id' => $item->product_id,
+                    'product_name' => $item->product?->name,
+                    'unit_price' => $item->unit_price !== null ? (string) $item->unit_price : null,
+                    'notes' => $item->notes,
+                ])->values()->all(),
+            ])
+            ->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function takeoffNdaAttributes(Request $request, array $data, Project $project): array
+    {
+        if (! $request->exists('is_nda')) {
+            return ['is_nda' => NdaAccess::covered($project)];
+        }
+
+        return NdaAccess::attributes($data);
     }
 }

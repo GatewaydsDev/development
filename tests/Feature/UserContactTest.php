@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\MicrosoftAccount;
 use App\Models\Profession;
 use App\Models\User;
 use App\Models\UserEmail;
@@ -16,8 +17,8 @@ test('a user can store many emails and phone numbers with one primary of each', 
             'name' => 'Melissa Sales',
             'email' => 'melissa.login@example.com',
             'level_id' => $adminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
             'emails' => [
                 ['email' => 'sales@gateway-ds.com', 'is_primary' => true],
                 ['email' => 'melissa.desk@example.com', 'is_primary' => false],
@@ -79,8 +80,8 @@ test('contact emails stay unique and a list keeps a single primary', function ()
             'name' => 'Duplicate Contact',
             'email' => 'fresh.login@example.com',
             'level_id' => $adminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
             'emails' => [
                 ['email' => $other->email, 'is_primary' => true],
             ],
@@ -99,8 +100,8 @@ test('contact emails stay unique and a list keeps a single primary', function ()
             'name' => 'Primary Contact',
             'email' => 'primary.login@example.com',
             'level_id' => $adminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
             'emails' => [
                 ['email' => 'first@example.com', 'is_primary' => true],
                 ['email' => 'second@example.com', 'is_primary' => true],
@@ -113,6 +114,58 @@ test('contact emails stay unique and a list keeps a single primary', function ()
 
     expect($user->emails()->where('is_primary', true)->count())->toBe(1)
         ->and($user->emails()->where('is_primary', true)->value('email'))->toBe('first@example.com');
+});
+
+test('only one contact email can be selected for two-step verification', function () {
+    $superAdmin = userWithLevel(UserLevel::SUPER_ADMIN);
+    $adminLevel = UserLevel::firstOrCreate(['name' => UserLevel::ADMIN]);
+
+    $this->actingAs($superAdmin)
+        ->post(route('admin.users.store'), [
+            'name' => 'Two Step Contact',
+            'email' => 'twostep.login@example.com',
+            'level_id' => $adminLevel->id,
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
+            'emails' => [
+                ['email' => 'desk@example.com', 'is_primary' => true, 'is_two_factor' => true],
+                ['email' => 'codes@example.com', 'is_primary' => false, 'is_two_factor' => true],
+            ],
+            'phones' => [],
+        ])
+        ->assertRedirect(route('admin.users.index', absolute: false));
+
+    $user = User::query()->where('email', 'twostep.login@example.com')->firstOrFail();
+
+    expect($user->emails()->where('is_two_factor', true)->count())->toBe(1)
+        ->and($user->emails()->where('is_two_factor', true)->value('email'))->toBe('desk@example.com');
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.users.edit', $user))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('managedUser.emails.0.email', 'desk@example.com')
+            ->where('managedUser.emails.0.is_two_factor', true)
+            ->where('managedUser.emails.1.email', 'codes@example.com')
+            ->where('managedUser.emails.1.is_two_factor', false)
+        );
+
+    $this->actingAs($superAdmin)
+        ->patch(route('admin.users.update', $user), [
+            'name' => 'Two Step Contact',
+            'email' => 'twostep.login@example.com',
+            'level_id' => $adminLevel->id,
+            'password' => '',
+            'password_confirmation' => '',
+            'emails' => [
+                ['email' => 'desk@example.com', 'is_primary' => true, 'is_two_factor' => false],
+                ['email' => 'codes@example.com', 'is_primary' => false, 'is_two_factor' => true],
+            ],
+            'phones' => [],
+        ])
+        ->assertRedirect(route('admin.users.index', absolute: false));
+
+    expect($user->emails()->where('is_two_factor', true)->value('email'))->toBe('codes@example.com');
 });
 
 test('a super admin assigns a microsoft mailbox from user management', function () {
@@ -135,8 +188,8 @@ test('a super admin assigns a microsoft mailbox from user management', function 
             'name' => 'Ricardo',
             'email' => 'ricardo.login@example.com',
             'level_id' => $adminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
             'microsoft_mailbox' => 'Ricardo@gateway-ds.com',
         ])
         ->assertRedirect(route('admin.users.index', absolute: false));
@@ -181,8 +234,8 @@ test('a super admin assigns a microsoft mailbox from user management', function 
             'name' => 'Melissa',
             'email' => 'melissa.login@example.com',
             'level_id' => $adminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
             'microsoft_mailbox' => 'sales@gateway-ds.com',
         ])
         ->assertRedirect(route('admin.users.create'))
@@ -201,18 +254,22 @@ test('microsoft credentials are stored for a super administrator and kept off th
     $adminLevel = UserLevel::firstOrCreate(['name' => UserLevel::ADMIN]);
     $secret = 'super-admin-secret-value';
 
+    MicrosoftAccount::query()->where('username', 'ricardo@gateway-ds.com')->first()?->forceFill([
+        'mailbox' => 'ricardo@gateway-ds.com',
+        'tenant_id' => 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        'client_id' => 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        'client_secret_id' => 'fa44d424-097c-4cd6-80f1-054ec9f5aefd',
+        'client_secret' => $secret,
+    ])->save();
+
     $this->actingAs($superAdmin)
         ->post(route('admin.users.store'), [
             'name' => 'Ricardo',
             'email' => 'ricardo.admin@example.com',
             'level_id' => $superAdminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
             'microsoft_mailbox' => 'ricardo@gateway-ds.com',
-            'microsoft_tenant_id' => 'AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA',
-            'microsoft_client_id' => 'BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB',
-            'microsoft_client_secret_id' => 'FA44D424-097C-4CD6-80F1-054EC9F5AEFD',
-            'microsoft_client_secret' => $secret,
         ])
         ->assertRedirect(route('admin.users.index', absolute: false));
 
@@ -243,10 +300,7 @@ test('microsoft credentials are stored for a super administrator and kept off th
             'level_id' => $superAdminLevel->id,
             'password' => '',
             'password_confirmation' => '',
-            'microsoft_tenant_id' => 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-            'microsoft_client_id' => 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-            'microsoft_client_secret_id' => 'fa44d424-097c-4cd6-80f1-054ec9f5aefd',
-            'microsoft_client_secret' => '',
+            'microsoft_mailbox' => 'ricardo@gateway-ds.com',
         ])
         ->assertRedirect(route('admin.users.index', absolute: false));
 
@@ -258,8 +312,8 @@ test('microsoft credentials are stored for a super administrator and kept off th
             'name' => 'Office Admin',
             'email' => 'office.admin@example.com',
             'level_id' => $adminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
             'microsoft_client_secret' => $secret,
             'microsoft_client_secret_id' => 'fa44d424-097c-4cd6-80f1-054ec9f5aefd',
         ])

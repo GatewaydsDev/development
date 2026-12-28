@@ -1,7 +1,11 @@
 <?php
 
+use App\Models\Company;
+use App\Models\ContactDirectory\ContactCompany;
 use App\Models\User;
+use App\Models\UserEmail;
 use App\Models\UserLevel;
+use App\Models\UserPhone;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function userWithLevel(string $levelName): User
@@ -45,8 +49,8 @@ test('super admins can create users', function () {
             'name' => 'New Gateway Admin',
             'email' => 'new-admin@example.com',
             'level_id' => $adminLevel->id,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
         ])
         ->assertRedirect(route('admin.users.index', absolute: false));
 
@@ -106,7 +110,7 @@ test('super_admin role can view the users list', function () {
         ->assertOk();
 });
 
-test('custom user permissions cannot grant user crud access without super admin level', function () {
+test('granted user permissions open the user pages and denied permissions keep them closed', function () {
     $level = UserLevel::firstOrCreate(['name' => 'List Only']);
     $level->forceFill([
         'permissions' => [
@@ -116,7 +120,6 @@ test('custom user permissions cannot grant user crud access without super admin 
             'create-users' => true,
             'update-users' => true,
             'manage-access' => false,
-            'manage-projects' => false,
         ],
     ])->save();
 
@@ -125,17 +128,31 @@ test('custom user permissions cannot grant user crud access without super admin 
 
     $this->actingAs($user)
         ->get(route('admin.users.index'))
-        ->assertForbidden();
+        ->assertOk();
 
     $this->actingAs($user)
         ->get(route('admin.users.create'))
-        ->assertForbidden();
+        ->assertOk();
 
     $this->actingAs($user)
         ->get(route('admin.users.edit', $managedUser))
+        ->assertOk();
+
+    $level->forceFill([
+        'permissions' => [
+            'view-dashboard' => true,
+            'manage-profile' => true,
+            'view-users' => false,
+            'create-users' => false,
+            'update-users' => false,
+        ],
+    ])->save();
+    $user->unsetRelation('level');
+
+    $this->actingAs($user)
+        ->get(route('admin.users.index'))
         ->assertForbidden();
 });
-
 
 test('a super admin can save a user through the spoofed form post', function () {
     $superAdmin = userWithLevel(UserLevel::SUPER_ADMIN);
@@ -163,13 +180,13 @@ test('a super admin archives a user and the archive cascades', function () {
 
     expect(User::find($target->id))->toBeNull()
         ->and(User::withTrashed()->find($target->id))->not->toBeNull()
-        ->and(\App\Models\UserEmail::where('user_id', $target->id)->count())->toBe(0)
-        ->and(\App\Models\UserEmail::withTrashed()->where('user_id', $target->id)->count())->toBe(1)
-        ->and(\App\Models\UserPhone::where('user_id', $target->id)->count())->toBe(0);
+        ->and(UserEmail::where('user_id', $target->id)->count())->toBe(0)
+        ->and(UserEmail::withTrashed()->where('user_id', $target->id)->count())->toBe(1)
+        ->and(UserPhone::where('user_id', $target->id)->count())->toBe(0);
 
     User::withTrashed()->find($target->id)->restore();
 
-    expect(\App\Models\UserEmail::where('user_id', $target->id)->count())->toBe(1);
+    expect(UserEmail::where('user_id', $target->id)->count())->toBe(1);
 });
 
 test('only super admins can archive and never themselves or other super admins', function () {
@@ -204,4 +221,93 @@ test('a user sharing the owner name is editable by the owner account', function 
     $other = User::factory()->create(['email' => 'rscarpim1973@gmail.com', 'name' => 'Ricardo Scarpim', 'level_id' => $owner->level_id]);
 
     $this->actingAs($owner)->get(route('admin.users.edit', $other))->assertOk();
+});
+
+test('an existing company is stored by id and an unknown name stays as text', function () {
+    $superAdmin = userWithLevel(UserLevel::SUPER_ADMIN);
+    $level = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $company = ContactCompany::query()->create(['name' => 'Harbor Doors']);
+    $directoryCount = ContactCompany::query()->count();
+    $profileCount = Company::query()->count();
+
+    $this->actingAs($superAdmin)
+        ->post(route('admin.users.store'), [
+            'name' => 'Linked Person',
+            'email' => 'linked-person@example.com',
+            'company_id' => $company->id,
+            'company_name' => 'Harbor Doors',
+            'level_id' => $level->id,
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
+        ])
+        ->assertRedirect();
+
+    $linked = User::query()->where('email', 'linked-person@example.com')->first();
+    expect($linked?->contact_company_id)->toBe($company->id)
+        ->and($linked?->company_name)->toBe('Harbor Doors');
+
+    $this->actingAs($superAdmin)
+        ->post(route('admin.users.store'), [
+            'name' => 'Outside Person',
+            'email' => 'outside-person@example.com',
+            'company_id' => '',
+            'company_name' => 'Not In The System',
+            'level_id' => $level->id,
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
+        ])
+        ->assertRedirect();
+
+    $outside = User::query()->where('email', 'outside-person@example.com')->first();
+    expect($outside?->contact_company_id)->toBeNull()
+        ->and($outside?->company_name)->toBe('Not In The System')
+        ->and(ContactCompany::query()->count())->toBe($directoryCount)
+        ->and(Company::query()->count())->toBe($profileCount)
+        ->and(ContactCompany::query()->where('name', 'Not In The System')->exists())->toBeFalse();
+
+    $this->actingAs($superAdmin)
+        ->patch(route('admin.users.update', $linked), [
+            'name' => 'Linked Person',
+            'email' => 'linked-person@example.com',
+            'company_id' => '',
+            'company_name' => 'harbor doors',
+            'level_id' => $level->id,
+            'password' => '',
+            'password_confirmation' => '',
+        ])
+        ->assertRedirect();
+
+    expect($linked->fresh())
+        ->contact_company_id->toBe($company->id)
+        ->company_name->toBe('Harbor Doors');
+});
+
+test('a super sales manager can view users but cannot administer them', function () {
+    $level = UserLevel::query()->firstOrCreate(['name' => UserLevel::SUPER_SALES_MANAGER]);
+    $level->forceFill([
+        'permissions' => array_merge($level->defaultPermissions(), [
+            'manage-access' => true,
+            'view-user-activity' => true,
+            'create-users' => true,
+            'update-users' => true,
+            'archive-users' => true,
+        ]),
+    ])->save();
+    $manager = User::factory()->create([
+        'level_id' => $level->id,
+        'role' => 'super_sales_manager',
+        'permission_overrides' => [
+            'manage-access' => true,
+            'create-users' => true,
+            'update-users' => true,
+        ],
+    ]);
+    $target = userWithLevel(UserLevel::USER);
+
+    $this->actingAs($manager)->get(route('admin.users.index'))->assertOk();
+    $this->actingAs($manager)->get(route('admin.users.create'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.users.edit', $target))->assertForbidden();
+    $this->actingAs($manager)->delete(route('admin.users.destroy', $target))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.access-control.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('admin.user-activities.index'))->assertForbidden();
 });

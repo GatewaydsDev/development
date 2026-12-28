@@ -79,6 +79,9 @@ export type BidCapabilities = {
     create: boolean;
     update: boolean;
     delete: boolean;
+    viewPage: boolean;
+    viewStages: boolean;
+    viewRevisions: boolean;
 };
 
 export type BidQuotationLineOption = {
@@ -1007,7 +1010,7 @@ export const bidToFormData = (bid?: BidPayload): BidFormData => ({
                   stage_date: stage.stage_date ?? '',
                   notes: stage.notes ?? '',
               }))
-            : [blankStage()],
+            : [],
     scopes:
         bid?.scopes?.length
             ? bid.scopes.map((scope) => ({

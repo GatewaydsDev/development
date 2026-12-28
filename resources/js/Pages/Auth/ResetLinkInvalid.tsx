@@ -1,11 +1,14 @@
 import { Button } from '@/Components/ui/button';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link } from '@inertiajs/react';
+import { useTranslation } from 'react-i18next';
 
 export default function ResetLinkInvalid() {
+    const { t } = useTranslation('auth');
+
     return (
         <PublicLayout>
-            <Head title="Reset link expired" />
+            <Head title={t('resetInvalid.title')} />
 
             <section className="relative overflow-hidden border-b border-border bg-background">
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_hsl(var(--primary)/0.14),_transparent_34rem)]" />
@@ -16,21 +19,19 @@ export default function ResetLinkInvalid() {
                         <div className="w-full max-w-[360px]">
                             <div className="flex flex-col gap-2">
                                 <p className="text-sm font-medium text-muted-foreground">
-                                    Password recovery
+                                    {t('resetInvalid.eyebrow')}
                                 </p>
                                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                                    This link is not valid
+                                    {t('resetInvalid.heading')}
                                 </h1>
                                 <p className="text-sm leading-6 text-muted-foreground">
-                                    The reset link is missing, already used, or
-                                    older than 10 minutes. Request a new email
-                                    to choose a password.
+                                    {t('resetInvalid.body')}
                                 </p>
                             </div>
 
                             <Button asChild size="lg" className="mt-8 w-full">
                                 <Link href={route('password.request')}>
-                                    Request a new link
+                                    {t('resetInvalid.requestNew')}
                                 </Link>
                             </Button>
                         </div>
@@ -42,11 +43,10 @@ export default function ResetLinkInvalid() {
                                 Gateway Door Systems
                             </p>
                             <h2 className="mt-6 text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
-                                Request a fresh link.
+                                {t('resetInvalid.sideTitle')}
                             </h2>
                             <p className="mx-auto mt-6 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
-                                Each reset email can be used once, and only
-                                within 10 minutes of being sent.
+                                {t('resetInvalid.sideBody')}
                             </p>
                         </div>
                     </div>

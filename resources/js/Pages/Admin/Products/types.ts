@@ -1,3 +1,5 @@
+import { doorSpecSections } from './doorSpecSections';
+
 export type ProductKind = 'door' | 'window' | 'part';
 
 export type ManufacturerOption = {
@@ -16,6 +18,18 @@ export type ProductTypeOption = {
     name: string;
     allows_parts?: boolean;
     kind?: ProductKind;
+};
+
+export type ProductCategoryOption = {
+    id: number;
+    name: string;
+};
+
+export type ProductSubcategoryOption = {
+    id: number;
+    name: string;
+    product_category_id: number;
+    kind: 'door' | 'window';
 };
 
 export type DoorConstructionOption = {
@@ -70,18 +84,45 @@ export type ProductCapabilities = {
 };
 
 export type ProductOptions = {
+    categories?: ProductCategoryOption[];
+    subcategories?: ProductSubcategoryOption[];
     types?: ProductTypeOption[];
     manufacturers?: ManufacturerOption[];
     models?: ProductModelOption[];
     constructions?: DoorConstructionOption[];
     configurations?: DoorConfigurationOption[];
+    frames?: DoorConfigurationOption[];
+    panels?: DoorConfigurationOption[];
+    finishes?: DoorConfigurationOption[];
+    hinges?: DoorConfigurationOption[];
+    soundSeals?: DoorConfigurationOption[];
+    visionLights?: DoorConfigurationOption[];
+    thresholds?: DoorConfigurationOption[];
     handings?: DoorHandingOption[];
+    thicknesses?: string[];
+    sciStandards?: string[];
+    camLiftHinges?: string[];
+    stcRatings?: string[];
+    fireLabels?: string[];
     glassTypes?: WindowCatalogOption[];
     glazingTypes?: WindowCatalogOption[];
     seals?: WindowCatalogOption[];
+    windowStcRatings?: DoorConfigurationOption[];
+    windowThicknesses?: DoorConfigurationOption[];
+    windowWeights?: DoorConfigurationOption[];
+    windowClassTypes?: DoorConfigurationOption[];
     parts: ProductPartOption[];
     taxStates?: TaxStateOption[];
+    catalogImages?: ProductCatalogImageOption[];
     can: ProductCapabilities;
+};
+
+export type ProductCatalogImageOption = {
+    product_category_id: number;
+    product_subcategory_id: number;
+    manufacturer_id: number;
+    url: string;
+    preview_url?: string;
 };
 
 export type ProductPayload = {
@@ -90,23 +131,48 @@ export type ProductPayload = {
     manufacturer_id?: number | null;
     manufacturer?: ManufacturerOption | null;
     product_type_id?: number | null;
+    product_category_id?: number | null;
+    category?: ProductCategoryOption | null;
+    product_subcategory_id?: number | null;
+    subcategory?: ProductSubcategoryOption | null;
     type?: ProductTypeOption | null;
     product_model_id?: number | null;
     model?: ProductModelOption | null;
     name: string;
     abbreviation?: string | null;
+    sku?: string | null;
     configurations?: DoorConfigurationOption[];
+    frames?: DoorConfigurationOption[];
+    panels?: DoorConfigurationOption[];
+    finishes?: DoorConfigurationOption[];
+    hinges?: DoorConfigurationOption[];
+    sound_seals?: DoorConfigurationOption[];
+    vision_lights?: DoorConfigurationOption[];
+    thresholds?: DoorConfigurationOption[];
     handings?: DoorHandingOption[];
     kind: ProductKind;
     description?: string | null;
+    description_title?: string | null;
+    spec_sections?: Array<{
+        key: string;
+        title: string;
+        body: string;
+    }> | null;
     notes?: string | null;
     rf_shielding?: string | null;
+    sci_standard?: string | null;
+    cam_lift_hinge?: string | null;
     stc_rating?: string | null;
     ada?: boolean | null;
     fire_label?: string | null;
     thickness?: string | null;
     area_tested?: string | null;
     weight?: string | null;
+    window_stc_ratings?: DoorConfigurationOption[];
+    window_thicknesses?: DoorConfigurationOption[];
+    window_weights?: DoorConfigurationOption[];
+    window_class_types?: DoorConfigurationOption[];
+    window_glasses?: DoorConfigurationOption[];
     window_glass_type_id?: number | null;
     window_glazing_type_id?: number | null;
     window_seal_id?: number | null;
@@ -115,12 +181,6 @@ export type ProductPayload = {
     seal?: WindowCatalogOption | null;
     spec_pdf_url?: string | null;
     spec_pdf_name?: string | null;
-    price?: string | number | null;
-    markup_percent?: string | number | null;
-    min_markup_percent?: string | number | null;
-    tax_state_id?: number | null;
-    tax_state?: TaxStateOption | null;
-    tax_rate?: number | null;
     state_prices?: ProductStatePricePayload[];
     part_count?: number;
     door_count?: number;
@@ -131,16 +191,40 @@ export type ProductPayload = {
         name: string;
         abbreviation?: string | null;
     }>;
+    created_on?: string | null;
+    updated_on?: string | null;
+    created_by_name?: string | null;
+    updated_by_name?: string | null;
+    operations?: ProductOperationPayload[];
+};
+
+export type ProductOperationPayload = {
+    id: number;
+    operation: string;
+    user_id?: number | null;
+    user_name?: string | null;
+    happened_on?: string | null;
 };
 
 export type ProductFormData = {
     product_type_id: string;
+    product_category_id: string;
+    product_subcategory_id: string;
     manufacturer_id: string;
     name: string;
     abbreviation: string;
+    sku: string;
     description: string;
+    description_title: string;
+    spec_sections: Array<{
+        key: string;
+        title: string;
+        body: string;
+    }>;
     notes: string;
     rf_shielding: string;
+    sci_standard: string;
+    cam_lift_hinge: string;
     stc_rating: string;
     ada: string;
     fire_label: string;
@@ -150,13 +234,23 @@ export type ProductFormData = {
     window_glass_type_id: string;
     window_glazing_type_id: string;
     window_seal_id: string;
+    window_stc_ratings: Array<{
+        stc_rating_id: string;
+    }>;
+    window_thicknesses: Array<{
+        thickness_id: string;
+    }>;
+    window_weights: Array<{
+        weight_id: string;
+    }>;
+    window_class_types: Array<{
+        class_type_id: string;
+    }>;
+    window_glasses: Array<{
+        glass_type_id: string;
+    }>;
     spec_pdf: File | null;
     remove_spec_pdf: boolean;
-    price: string;
-    markup_percent: string;
-    min_markup_percent: string;
-    tax_state_id: string;
-    tax_rate: string;
     state_prices: Array<{
         tax_state_id: string;
         tax_rate: string;
@@ -166,6 +260,27 @@ export type ProductFormData = {
     }>;
     configurations: Array<{
         configuration_id: string;
+    }>;
+    frames: Array<{
+        frame_id: string;
+    }>;
+    panels: Array<{
+        panel_id: string;
+    }>;
+    finishes: Array<{
+        finish_id: string;
+    }>;
+    hinges: Array<{
+        hinge_id: string;
+    }>;
+    sound_seals: Array<{
+        sound_seal_id: string;
+    }>;
+    vision_lights: Array<{
+        vision_light_id: string;
+    }>;
+    thresholds: Array<{
+        threshold_id: string;
     }>;
     handings: Array<{
         handing_id: string;
@@ -185,6 +300,7 @@ export type ProductsPaginator = {
     from: number | null;
     to: number | null;
     total: number;
+    per_page?: number;
     links: Array<{
         url: string | null;
         label: string;
@@ -205,12 +321,52 @@ export const isWindowProduct = (
     product?: Pick<ProductPayload, 'kind' | 'type'> | null,
 ) => product?.kind === 'window' || product?.type?.kind === 'window';
 
+export const isDoorProduct = (
+    product?: Pick<ProductPayload, 'kind' | 'type'> | null,
+) => product?.kind === 'door' || product?.type?.kind === 'door';
+
 export const isAssemblyProduct = (
     product?: Pick<ProductPayload, 'kind' | 'type'> | null,
 ) =>
     Boolean(product?.type?.allows_parts) ||
     product?.kind === 'door' ||
     product?.kind === 'window';
+
+export const operationLabel = (operation: string) =>
+    operation === 'created'
+        ? 'Created'
+        : operation === 'updated'
+          ? 'Updated'
+          : operation === 'removed'
+            ? 'Removed'
+            : operation;
+
+export const productActivityLine = (
+    product: Pick<
+        ProductPayload,
+        | 'operations'
+        | 'created_on'
+        | 'updated_on'
+        | 'created_by_name'
+        | 'updated_by_name'
+    >,
+) => {
+    const latest = product.operations?.[product.operations.length - 1];
+
+    if (latest) {
+        const when =
+            latest.happened_on || product.updated_on || product.created_on;
+        const who = latest.user_name ? ` by ${latest.user_name}` : '';
+
+        return `${operationLabel(latest.operation)}${when ? ` ${when}` : ''}${who}`;
+    }
+
+    if (!product.created_on && !product.created_by_name) {
+        return null;
+    }
+
+    return `Created ${product.created_on ?? ''}${product.created_by_name ? ` by ${product.created_by_name}` : ''}`.trim();
+};
 
 export const blankPart = () => ({
     part_id: '',
@@ -257,14 +413,6 @@ export const existingModel = (
     );
 };
 
-export const defaultDoorTypeId = (types?: ProductTypeOption[]) => {
-    const doorType =
-        types?.find((type) => type.kind === 'door') ??
-        types?.find((type) => type.allows_parts);
-
-    return doorType ? String(doorType.id) : '';
-};
-
 export const adaToFormValue = (ada?: boolean | null) => {
     if (ada === true) {
         return '1';
@@ -279,13 +427,22 @@ export const adaToFormValue = (ada?: boolean | null) => {
 
 export const productToFormData = (
     product?: ProductPayload,
-    types?: ProductTypeOption[],
 ): ProductFormData => ({
     product_type_id: product?.product_type_id
         ? String(product.product_type_id)
         : product?.type?.id
           ? String(product.type.id)
-          : defaultDoorTypeId(types),
+          : '',
+    product_category_id: product?.product_category_id
+        ? String(product.product_category_id)
+        : product?.category?.id
+          ? String(product.category.id)
+          : '',
+    product_subcategory_id: product?.product_subcategory_id
+        ? String(product.product_subcategory_id)
+        : product?.subcategory?.id
+          ? String(product.subcategory.id)
+          : '',
     manufacturer_id: product?.manufacturer_id
         ? String(product.manufacturer_id)
         : product?.manufacturer?.id
@@ -293,11 +450,19 @@ export const productToFormData = (
           : '',
     name: product?.model?.name ?? product?.name ?? '',
     abbreviation: product?.abbreviation ?? '',
+    sku: product?.sku ?? '',
     description: product?.description ?? '',
+    description_title: product?.description_title ?? '',
+    spec_sections:
+        !product || product.kind === 'door' || product.type?.kind === 'door'
+            ? doorSpecSections(product?.spec_sections)
+            : [],
     notes: product?.notes ?? '',
     rf_shielding: product?.rf_shielding ?? '',
+    sci_standard: product?.sci_standard ?? '',
+    cam_lift_hinge: product?.cam_lift_hinge ?? '',
     stc_rating: product?.stc_rating ?? '',
-    ada: adaToFormValue(product?.ada),
+    ada: product ? adaToFormValue(product.ada) : '1',
     fire_label: product?.fire_label ?? '',
     thickness: product?.thickness ?? '',
     area_tested: product?.area_tested ?? '',
@@ -317,76 +482,85 @@ export const productToFormData = (
         : product?.seal?.id
           ? String(product.seal.id)
           : '',
+    window_stc_ratings: (product?.window_stc_ratings ?? []).map((item) => ({
+        stc_rating_id: String(item.id),
+    })),
+    window_thicknesses: (product?.window_thicknesses ?? []).map((item) => ({
+        thickness_id: String(item.id),
+    })),
+    window_weights: (product?.window_weights ?? []).map((item) => ({
+        weight_id: String(item.id),
+    })),
+    window_class_types: (product?.window_class_types ?? []).map((item) => ({
+        class_type_id: String(item.id),
+    })),
+    window_glasses: (product?.window_glasses ?? []).map((item) => ({
+        glass_type_id: String(item.id),
+    })),
     spec_pdf: null,
     remove_spec_pdf: false,
-    price: product?.price === null || product?.price === undefined
-        ? ''
-        : String(product.price),
-    markup_percent:
-        product?.markup_percent === null || product?.markup_percent === undefined
-            ? ''
-            : String(product.markup_percent),
-    min_markup_percent:
-        product?.min_markup_percent === null ||
-        product?.min_markup_percent === undefined
-            ? ''
-            : String(product.min_markup_percent),
-    tax_state_id: product?.tax_state_id
-        ? String(product.tax_state_id)
-        : product?.tax_state?.id
-          ? String(product.tax_state.id)
-          : '',
-    tax_rate:
-        product?.tax_rate === null || product?.tax_rate === undefined
-            ? product?.tax_state?.rate === null ||
-              product?.tax_state?.rate === undefined
-                ? ''
-                : String(product.tax_state.rate)
-            : String(product.tax_rate),
     state_prices:
-        product?.state_prices?.length
-            ? product.state_prices.map((statePrice) => ({
-                  tax_state_id: statePrice.tax_state_id
-                      ? String(statePrice.tax_state_id)
-                      : statePrice.tax_state?.id
-                        ? String(statePrice.tax_state.id)
-                        : '',
-                  tax_rate: decimalToFormValue(
-                      statePrice.tax_rate ?? statePrice.tax_state?.rate,
-                  ),
-                  price: decimalToFormValue(statePrice.price),
-                  markup_percent: decimalToFormValue(statePrice.markup_percent),
-                  min_markup_percent: decimalToFormValue(
-                      statePrice.min_markup_percent,
-                  ),
-              }))
-            : !product || isAssemblyProduct(product)
-              ? product?.price || product?.tax_state_id || product?.tax_state?.id
-                  ? [
-                        {
-                            tax_state_id: product?.tax_state_id
-                                ? String(product.tax_state_id)
-                                : product?.tax_state?.id
-                                  ? String(product.tax_state.id)
-                                  : '',
-                            tax_rate: decimalToFormValue(
-                                product?.tax_rate ?? product?.tax_state?.rate,
-                            ),
-                            price: decimalToFormValue(product?.price),
-                            markup_percent: decimalToFormValue(
-                                product?.markup_percent,
-                            ),
-                            min_markup_percent: decimalToFormValue(
-                                product?.min_markup_percent,
-                            ),
-                        },
-                    ]
-                  : [blankStatePrice()]
-              : [],
+        product?.state_prices?.map((statePrice) => ({
+            tax_state_id: statePrice.tax_state_id
+                ? String(statePrice.tax_state_id)
+                : statePrice.tax_state?.id
+                  ? String(statePrice.tax_state.id)
+                  : '',
+            tax_rate: decimalToFormValue(
+                statePrice.tax_rate ?? statePrice.tax_state?.rate,
+            ),
+            price: decimalToFormValue(statePrice.price),
+            markup_percent: decimalToFormValue(statePrice.markup_percent),
+            min_markup_percent: decimalToFormValue(
+                statePrice.min_markup_percent,
+            ),
+        })) ?? [],
     configurations:
         product?.configurations?.length
             ? product.configurations.map((configuration) => ({
                   configuration_id: String(configuration.id),
+              }))
+            : [],
+    frames:
+        product?.frames?.length
+            ? product.frames.map((frame) => ({
+                  frame_id: String(frame.id),
+              }))
+            : [],
+    panels:
+        product?.panels?.length
+            ? product.panels.map((panel) => ({
+                  panel_id: String(panel.id),
+              }))
+            : [],
+    finishes:
+        product?.finishes?.length
+            ? product.finishes.map((finish) => ({
+                  finish_id: String(finish.id),
+              }))
+            : [],
+    hinges:
+        product?.hinges?.length
+            ? product.hinges.map((hinge) => ({
+                  hinge_id: String(hinge.id),
+              }))
+            : [],
+    sound_seals:
+        product?.sound_seals?.length
+            ? product.sound_seals.map((seal) => ({
+                  sound_seal_id: String(seal.id),
+              }))
+            : [],
+    vision_lights:
+        product?.vision_lights?.length
+            ? product.vision_lights.map((light) => ({
+                  vision_light_id: String(light.id),
+              }))
+            : [],
+    thresholds:
+        product?.thresholds?.length
+            ? product.thresholds.map((threshold) => ({
+                  threshold_id: String(threshold.id),
               }))
             : [],
     handings:
@@ -400,11 +574,11 @@ export const productToFormData = (
             ? product.constructions.map((construction) => ({
                   construction_id: String(construction.id),
               }))
-            : [blankConstruction()],
+            : [],
     parts:
         product?.parts?.length
             ? product.parts.map((part) => ({
                   part_id: String(part.id),
               }))
-            : [blankPart()],
+            : [],
 });

@@ -19,13 +19,13 @@
     },
     "serviceItems": {
       "scifRoomsConstruction": "Construcción de salas SCIF",
-      "radioFrequencyDoors": "Radio Frequency doors",
-      "soundTransmission": "Sound Transmission",
-      "bullet": "Bullet",
-      "blast": "Blast",
-      "oversizedAssemblies": "Oversized Assemblies",
-      "hurricaneAndTornado": "Hurricane and tornado",
-      "forcedEntryDoors": "Forced Entry doors",
+      "radioFrequencyDoors": "Puertas de radiofrecuencia",
+      "soundTransmission": "Transmisión de sonido",
+      "bullet": "Antibalas",
+      "blast": "Antiexplosión",
+      "oversizedAssemblies": "Conjuntos sobredimensionados",
+      "hurricaneAndTornado": "Huracán y tornado",
+      "forcedEntryDoors": "Puertas contra entrada forzada",
       "hollowMetal": "Hollow metal",
       "aluminumStorefront": "Storefront de aluminio",
       "securityGrilles": "Rejas de seguridad",
@@ -115,8 +115,48 @@
       "state": "Selecciona el estado del servicio (NJ, NY o PA).",
       "country": "Selecciona un país.",
       "message": "Cuéntanos sobre el proyecto.",
-      "messageMax": "Los detalles del proyecto deben tener 5,000 caracteres o menos."
-    }
+      "messageMax": "Los detalles del proyecto deben tener 5,000 caracteres o menos.",
+      "human": "Confirma que una persona envía esta solicitud."
+    },
+    "human": "Soy una persona enviando esta solicitud, no un programa automático."
+  },
+  "contactPage": {
+    "title": "Contacto Gateway Door Systems",
+    "metaDescription": "Envía una consulta general, solicita acceso al portal, pide una cotización o inicia una revisión de proyecto con Gateway Door Systems.",
+    "eyebrow": "Contacto público",
+    "heading": "Contáctanos o solicita acceso a una cuenta",
+    "description": "Usa este formulario para comunicarte con Gateway Door Systems. Para acceso al portal, elige Registro / acceso al portal. Un administrador crea las cuentas después de revisar la solicitud.",
+    "portalHint": "¿Ya tienes una cuenta?",
+    "portalLink": "Inicio de sesión del portal de clientes",
+    "submit": "Enviar mensaje",
+    "submitting": "Enviando mensaje",
+    "successTitle": "Mensaje enviado",
+    "successDescription": "Gracias. Gateway Door Systems recibió tu mensaje y dará seguimiento.",
+    "error": "Hubo un problema al enviar tu mensaje. Inténtalo de nuevo en un momento.",
+    "fields": {
+      "name": "Nombre completo",
+      "organization": "Empresa / organización",
+      "email": "Correo electrónico",
+      "phone": "Número de teléfono",
+      "inquiryType": "Tipo de consulta",
+      "inquiryTypePlaceholder": "Selecciona un tipo de consulta",
+      "message": "Mensaje"
+    },
+    "inquiryTypes": {
+      "general": "Consulta general",
+      "registration": "Registro / acceso al portal",
+      "quote": "Solicitar una cotización",
+      "review": "Revisión de proyecto"
+    },
+    "validation": {
+      "name": "Ingresa tu nombre completo.",
+      "email": "Ingresa un correo electrónico válido.",
+      "inquiryType": "Selecciona un tipo de consulta.",
+      "message": "Ingresa tu mensaje.",
+      "messageMax": "El mensaje debe tener 5,000 caracteres o menos.",
+      "human": "Confirma que una persona envía esta solicitud."
+    },
+    "human": "Soy una persona enviando esta solicitud, no un programa automático."
   },
   "publicActions": {
     "toggle": "Abrir acciones rápidas",
@@ -130,12 +170,20 @@
     "open": "Abrir centro de ayuda",
     "close": "Cerrar centro de ayuda",
     "eyebrow": "Centro de ayuda para clientes",
-    "title": "¿Cómo podemos ayudarte?",
-    "description": "Escribe una pregunta o elige un tema rápido de ayuda.",
-    "questionLabel": "Escribe tu pregunta",
-    "questionPlaceholder": "Ejemplo: ¿cómo puedo contactarlos?",
+    "title": "¿Cómo puedo ayudarte?",
+    "description": "Pregunta sobre este sitio o elige un tema de ayuda.",
+    "questionLabel": "Haz una pregunta sobre el sitio",
+    "questionPlaceholder": "Pregunta sobre este sitio",
     "contactButton": "Contactar a nuestro equipo",
     "noResults": "Todavía no hay temas que coincidan. Contacta a nuestro equipo y te ayudaremos directamente.",
+    "topicsLabel": "Temas de ayuda",
+    "empty": "Elige un tema o haz una pregunta sobre este sitio.",
+    "thinking": "Revisando el sitio…",
+    "send": "Enviar pregunta",
+    "clear": "Borrar",
+    "disclaimer": "La ayuda solo responde preguntas sobre este sitio.",
+    "unavailable": "La ayuda del sitio no está disponible en este momento. Usa el formulario de contacto y el equipo te responderá.",
+    "secret": "Quita contraseñas, claves o identificadores oficiales antes de enviar.",
     "topics": {
       "contact": {
         "title": "¿Cómo contacto a Gateway Door Systems?",
@@ -159,7 +207,7 @@
       },
       "secureOpenings": {
         "title": "¿Qué aperturas de puertas seguras trabajan?",
-        "answer": "Gateway Door Systems trabaja construcción de salas SCIF y aperturas especiales incluyendo RF, sonido, bullet, blast, sobredimensionadas, huracanes y forced entry, además de puertas comerciales y equipo de instalaciones.",
+        "answer": "Gateway Door Systems trabaja construcción de salas SCIF y aperturas especiales incluyendo RF, sonido, antibalas, antiexplosión, sobredimensionadas, huracanes y entrada forzada, además de puertas comerciales y equipo de instalaciones.",
         "keywords": "aperturas seguras rf transmision sonido bullet blast sobredimensionadas huracan tornado forced entry scif comercial muelle"
       },
       "process": {
@@ -184,7 +232,7 @@
       },
       "portal": {
         "title": "¿Cómo accedo al portal de clientes?",
-        "answer": "Usa el portal de clientes para iniciar sesión. Si todavía no tienes acceso, crea una cuenta o contacta al equipo de Gateway Door Systems.",
+        "answer": "Usa el portal de clientes para iniciar sesión. Las cuentas las crea un administrador. Contacta al equipo de Gateway Door Systems si necesitas acceso.",
         "keywords": "portal iniciar sesion cuenta registro contraseña acceso"
       }
     }

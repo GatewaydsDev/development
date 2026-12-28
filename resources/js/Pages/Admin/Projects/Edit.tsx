@@ -1,5 +1,6 @@
+import { FormPageHeader } from '@/Components/FormPage';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import ProjectForm from './Partials/ProjectForm';
 import type { ProjectOptions, ProjectPayload } from './types';
 
@@ -12,28 +13,16 @@ export default function Edit({ project, options }: EditProps) {
     return (
         <AuthenticatedLayout
             fullWidth
+            collapseSidebar
             stickyTitle={`Edit project — ${project.name}`}
             header={
-                <div>
-                    <nav
-                        aria-label="Breadcrumb"
-                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
-                    >
-                        <span>Administration</span>
-                        <span>/</span>
-                        <Link
-                            href={route('admin.projects.index')}
-                            className="transition hover:text-foreground"
-                        >
-                            Projects
-                        </Link>
-                        <span>/</span>
-                        <span className="text-foreground">Edit</span>
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Edit project
-                    </h2>
-                </div>
+                <FormPageHeader
+                    section="Administration"
+                    resource="Projects"
+                    resourceHref={route('admin.projects.index')}
+                    current="Edit"
+                    title="Edit project"
+                />
             }
         >
             <Head title={`Edit ${project.name}`} />
@@ -45,9 +34,10 @@ export default function Edit({ project, options }: EditProps) {
                         method="patch"
                         submitLabel="Save changes"
                         title={project.name}
-                        description="Update the project name, address, contractors, scopes, text, status, and revisions."
+                        description="Update the project name, address, contractors, scopes, text, status, revisions, bid dates, and addendums."
                         options={options}
                         project={project}
+                        showCreateSteps
                     />
                 </div>
             </div>

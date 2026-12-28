@@ -26,7 +26,21 @@ test('a forbidden page explains that the account cannot open it', function () {
     $this->actingAs($user)
         ->get(route('admin.expenses.index'))
         ->assertForbidden()
-        ->assertSee('You do not have access');
+        ->assertSee('You do not have access')
+        ->assertSee('Log out');
+});
+
+test('a client who cannot open the dashboard can leave the forbidden page', function () {
+    $level = \App\Models\UserLevel::firstOrCreate(['name' => \App\Models\UserLevel::CLIENT]);
+    $level->forceFill(['permissions' => $level->defaultPermissions()])->save();
+    $user = User::factory()->create(['level_id' => $level->id]);
+
+    $this->actingAs($user)
+        ->get(route('dashboard'))
+        ->assertForbidden()
+        ->assertSee('Log out')
+        ->assertSee('Go to my projects')
+        ->assertDontSee('Go to the dashboard');
 });
 
 test('a server error hides the exception and shows the gateway screen', function () {

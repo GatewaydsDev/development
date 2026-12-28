@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Takeoff;
 use App\Models\TakeoffOpening;
+use App\Models\TakeoffOpeningInclusion;
 use App\Models\TakeoffSupplierQuote;
 use Illuminate\Support\Carbon;
 
@@ -14,11 +15,12 @@ class TakeoffReview
      */
     public static function flags(Takeoff $takeoff): array
     {
-        $takeoff->loadMissing(['openings.costs', 'openings.group.costs', 'groups.costs', 'supplierQuotes']);
+        $takeoff->loadMissing(['openings.costs', 'openings.inclusions.product:id,name', 'openings.group.costs', 'groups.costs', 'supplierQuotes']);
         $flags = [];
         $tags = [];
 
         foreach ($takeoff->openings as $opening) {
+            $opening->setRelation('takeoff', $takeoff);
             $tag = self::tag($opening->tag);
 
             if ($tag !== '') {
@@ -53,6 +55,14 @@ class TakeoffReview
                 'code' => 'expired_supplier_quote',
                 'message' => 'Supplier quote '.($quote->quote_number ?: $quote->supplier_name).' is expired.',
                 'opening_id' => $quote->opening_id,
+            ];
+        }
+
+        if ($takeoff->transaction_fee_applicable && ! self::hasFee($takeoff)) {
+            $flags[] = [
+                'code' => 'missing_transaction_fee',
+                'message' => 'A transaction fee applies and has not been added to the cost.',
+                'opening_id' => null,
             ];
         }
 
@@ -99,6 +109,28 @@ class TakeoffReview
             $flags[] = self::flag($opening, 'missing_hardware', 'Hardware set is missing for this door.');
         }
 
+        if ($opening->opening_type === 'door' && ! filled($opening->handing) && ! self::waived($waived, 'handing')) {
+            $flags[] = self::flag($opening, 'missing_handing', 'Handing is missing for this door.');
+        }
+
+        if ($opening->thickness_uncertain) {
+            $flags[] = self::flag($opening, 'thickness_uncertain', 'Scheduled thickness is marked uncertain.');
+        }
+
+        if ($opening->commercial_status !== 'approved') {
+            $flags[] = self::flag($opening, 'commercial_not_approved', 'Commercial status is not approved.');
+        }
+
+        if (! filled($opening->price_override) && ! self::acceptedQuote($opening)) {
+            $flags[] = self::flag($opening, 'missing_supplier_quote', 'An accepted supplier quote is missing.');
+        }
+
+        if ($opening->disposition === 'active' && ! self::waived($waived, 'pricing')) {
+            foreach (self::inclusionFlags($opening) as $flag) {
+                $flags[] = $flag;
+            }
+        }
+
         $hasPricing = $opening->costs->isNotEmpty() || ($opening->group && $opening->group->costs->isNotEmpty());
 
         if (! $hasPricing && ! self::waived($waived, 'pricing')) {
@@ -143,6 +175,55 @@ class TakeoffReview
     private static function tag(?string $tag): string
     {
         return mb_strtolower(trim((string) $tag));
+    }
+
+    /**
+     * @return list<array{code: string, message: string, opening_id: int}>
+     */
+    private static function inclusionFlags(TakeoffOpening $opening): array
+    {
+        $rows = $opening->inclusions;
+        $flags = [];
+
+        if ($rows->isEmpty()) {
+            $flags[] = self::flag($opening, 'inclusion_unconfirmed', 'Link the verified products and supplier prices for this opening, then confirm what is included in the bid.');
+
+            return $flags;
+        }
+
+        foreach ($rows as $row) {
+            $name = $row->product?->name ?: 'A product';
+
+            if ($row->inclusion === TakeoffOpeningInclusion::PENDING) {
+                $flags[] = self::flag($opening, 'inclusion_unconfirmed', 'Confirm whether '.$name.' is included on this opening before the bid is sent.');
+            }
+
+            if ($row->inclusion === TakeoffOpeningInclusion::INCLUDED && ($row->unit_price === null || $row->unit_price === '') && ! $row->supplier_quote_id) {
+                $flags[] = self::flag($opening, 'inclusion_missing_price', $name.' is included but has no supplier price.');
+            }
+        }
+
+        return $flags;
+    }
+
+    private static function acceptedQuote(TakeoffOpening $opening): bool
+    {
+        $quotes = $opening->takeoff?->supplierQuotes ?? collect();
+
+        return $quotes->contains(function (TakeoffSupplierQuote $quote) use ($opening): bool {
+            return $quote->accepted_at !== null
+                && ! self::expired($quote)
+                && ($quote->opening_id === null || (int) $quote->opening_id === (int) $opening->id);
+        });
+    }
+
+    private static function hasFee(Takeoff $takeoff): bool
+    {
+        $costs = $takeoff->openings
+            ->flatMap(fn (TakeoffOpening $opening) => $opening->costs)
+            ->concat($takeoff->groups->flatMap(fn ($group) => $group->costs));
+
+        return $costs->contains(fn ($cost): bool => $cost->kind === 'transaction_fee' || $cost->price_scope === 'fee');
     }
 
     private static function expired(TakeoffSupplierQuote $quote): bool

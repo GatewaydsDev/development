@@ -26,7 +26,7 @@ class UserFactory extends Factory
     {
         return [
             'name' => fake()->name(),
-            'email' => fake()->unique()->safeEmail(),
+            'email' => fake()->unique()->userName().'@'.config('mail.fixtures.domain', 'sink.test'),
             'email_verified_at' => now(),
             'level_id' => UserLevel::firstOrCreate([
                 'name' => UserLevel::USER,

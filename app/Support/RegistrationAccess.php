@@ -32,8 +32,10 @@ class RegistrationAccess
             'size:10',
             'starts_with:'.self::PREFIX,
             function (string $attribute, mixed $value, Closure $fail): void {
-                if (! array_key_exists(substr((string) $value, -1), self::ROLES)) {
-                    $fail('This access level is not configured yet.');
+                $role = self::ROLES[substr((string) $value, -1)]['role'] ?? null;
+
+                if (! in_array($role, ['user', 'visitor'], true)) {
+                    $fail('This access code cannot create an account. An administrator creates privileged accounts.');
                 }
             },
         ];

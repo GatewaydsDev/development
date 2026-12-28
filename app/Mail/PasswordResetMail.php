@@ -17,12 +17,17 @@ class PasswordResetMail extends Mailable
         public int|string|null $expiresInMinutes,
         public string $userEmail,
         public string $appName,
-    ) {}
+        public string $fromEmail = '',
+    ) {
+        if ($this->fromEmail === '') {
+            $this->fromEmail = (string) config('services.microsoft.mail_from', 'sales@gateway-ds.com');
+        }
+    }
 
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Reset your Gateway Door Systems password',
+            subject: 'password retrieve',
             tags: ['password-reset'],
             metadata: [
                 'email_type' => 'password-reset',

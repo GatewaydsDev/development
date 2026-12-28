@@ -46,7 +46,7 @@ class BidDocument
 
     protected function injectsLayoutElements(): bool
     {
-        return ! $this->hasCustomLayout();
+        return $this->showPage() && ! $this->hasCustomLayout();
     }
 
     private function hasCustomLayout(): bool
@@ -57,7 +57,7 @@ class BidDocument
 
     protected function documentLayoutId(): ?int
     {
-        return $this->bid->print_layout_id;
+        return $this->showPage() ? $this->bid->print_layout_id : null;
     }
 
     public static function for(Bid $bid, ?User $user = null): self
@@ -91,7 +91,7 @@ class BidDocument
             'mode' => $mode,
             ...BidApplicationText::quotationValues($this->bid->quotation),
             ...BidApplicationText::contractorValues($project?->contractors->first()),
-            'customLayout' => $this->hasCustomLayout(),
+            'customLayout' => $this->showPage() && $this->hasCustomLayout(),
             'includeSignature' => $this->bid->include_signature,
             'year' => now()->year,
             'generatedAt' => now(),
@@ -109,7 +109,7 @@ class BidDocument
             'wordUrl' => route('admin.bids.export.word', $this->bid),
             'showUrl' => route('admin.bids.show', $this->bid),
             'title' => $project?->name ?: 'Bid',
-            'stageLabel' => $this->currentStage()?->type?->name,
+            'stageLabel' => $this->showStages() ? $this->currentStage()?->type?->name : null,
             'bidNumber' => $project?->project_number,
             'bidDate' => $this->bidDateLabel(),
             'projectName' => $project?->name,
@@ -118,9 +118,9 @@ class BidDocument
             'projectFields' => $this->projectPrintFields(),
             'contractors' => $this->contractorRows(),
             'contractorSections' => $this->contractorPrintSections(),
-            'revisions' => $revisions = $this->revisionRows(),
+            'revisions' => $revisions = $this->showRevisions() ? $this->revisionRows() : [],
             'revisionColumns' => $this->visibleRevisionColumns($revisions),
-            'notes' => $this->displayHtml($this->bid->notes),
+            'notes' => $this->showPage() ? $this->displayHtml($this->bid->notes) : null,
             'scopeOfWorkText' => $this->displayHtml($this->bid->scope_of_work_text),
             'scopes' => $this->scopeRows(),
             'materialsTotal' => $this->money($totals['materials']),
@@ -275,7 +275,7 @@ class BidDocument
             $this->addMetaTable($section, $projectFields);
         }
 
-        $revisions = $this->revisionRows();
+        $revisions = $this->showRevisions() ? $this->revisionRows() : [];
         if ($revisions !== []) {
             $revisionColumns = $this->visibleRevisionColumns($revisions);
             $section->addTextBreak(1);
@@ -306,7 +306,7 @@ class BidDocument
             }
         }
 
-        if ($this->displayHtml($this->bid->notes)) {
+        if ($this->showPage() && $this->displayHtml($this->bid->notes)) {
             $section->addTextBreak(1);
             $section->addText('Bid information', ['bold' => true, 'size' => 13, 'color' => $this->wordColor('brand')]);
             $this->addHtml($section, $this->bid->notes);
@@ -796,9 +796,24 @@ class BidDocument
         return $this->bid->latestTotal();
     }
 
+    private function showPage(): bool
+    {
+        return $this->user instanceof User && BidAccess::canViewPage($this->user);
+    }
+
+    private function showStages(): bool
+    {
+        return $this->user instanceof User && BidAccess::canViewStages($this->user);
+    }
+
+    private function showRevisions(): bool
+    {
+        return $this->user instanceof User && BidAccess::canViewRevisions($this->user);
+    }
+
     private function currentStage(): ?BidStage
     {
-        return $this->bid->stages->last();
+        return $this->showStages() ? $this->bid->stages->last() : null;
     }
 
     private function bidDateLabel(): ?string

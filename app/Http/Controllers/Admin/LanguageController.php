@@ -13,8 +13,13 @@ class LanguageController extends Controller
 {
     public function store(Request $request): RedirectResponse
     {
+        $user = $request->user();
+
         abort_unless(
-            EmployeeAccess::canCreate($request->user()) || EmployeeAccess::canUpdate($request->user()),
+            $user?->hasPermission('create-users')
+            || $user?->hasPermission('update-users')
+            || EmployeeAccess::canCreate($user)
+            || EmployeeAccess::canUpdate($user),
             403,
         );
 

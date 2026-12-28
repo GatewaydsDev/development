@@ -1,3 +1,4 @@
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import MaskedDecimalInput from '@/Components/MaskedDecimalInput';
@@ -238,14 +239,30 @@ export default function QuickProjectDialog({
                             htmlFor="quick-project-address"
                             value="Job site address"
                         />
-                        <TextInput
+                        <AddressAutocomplete
                             id="quick-project-address"
                             value={form.site_address_line_1}
                             className={fieldClassName}
                             placeholder="Street address"
-                            onChange={(event) =>
-                                setField('site_address_line_1', event.target.value)
-                            }
+                            autofill={{
+                                street: 'quick-project-address',
+                                city: 'quick-project-city',
+                                state: 'quick-project-state',
+                                postcode: 'quick-project-postal',
+                            }}
+                            onChange={(value) => setField('site_address_line_1', value)}
+                            onSelect={(suggestion) => {
+                                setField('site_address_line_1', suggestion.address_line1 || suggestion.label);
+                                if (suggestion.city) {
+                                    setField('site_city', suggestion.city);
+                                }
+                                if (suggestion.state) {
+                                    setField('site_state', normalizeStateInitials(suggestion.state));
+                                }
+                                if (suggestion.postcode) {
+                                    setField('site_postal_code', suggestion.postcode.replace(/[^0-9-]/g, '').slice(0, 15));
+                                }
+                            }}
                         />
                         <InputError message={errors.site_address_line_1} />
                     </div>

@@ -44,6 +44,8 @@ class ProjectDocument
             'scopes.product',
             'scopes.service',
             'revisions.user:id,name',
+            'bidDates.user:id,name',
+            'addendums.user:id,name',
             'prices',
         ]);
 
@@ -83,13 +85,17 @@ class ProjectDocument
             'status' => $this->project->status?->name,
             'priority' => $this->priorityLabel(),
             'assignee' => $this->project->assignee?->name,
+            'bidDate' => $this->currentBidLabel(),
             'estimatedStart' => $this->dateLabel($this->project->estimated_start_date),
             'estimatedEnd' => $this->dateLabel($this->project->estimated_end_date),
             'showBudget' => $this->showSensitiveFields,
+            'showPrices' => $this->showPrices(),
+            'showRevisions' => $this->showRevisions(),
+            'showAddendums' => $this->showAddendums(),
             'budgetAmount' => $this->showSensitiveFields && $this->project->budget_amount !== null
                 ? $this->money($this->project->budget_amount)
                 : null,
-            'budgetPrices' => $this->showSensitiveFields
+            'budgetPrices' => $this->showPrices()
                 ? $this->project->prices
                     ->map(fn ($price): array => [
                         'label' => $price->label,
@@ -100,7 +106,9 @@ class ProjectDocument
                 : [],
             'contractors' => $this->contractorRows(),
             'scopes' => $this->scopeRows(),
-            'revisions' => $this->revisionRows(),
+            'revisions' => $this->showRevisions() ? $this->revisionRows() : [],
+            'bidDates' => $this->bidDateRows(),
+            'addendums' => $this->showAddendums() ? $this->addendumRows() : [],
             'publicNotes' => $this->plainText($this->project->public_notes),
             'internalNotes' => $this->showSensitiveFields
                 ? $this->plainText($this->project->internal_notes)
@@ -238,11 +246,12 @@ class ProjectDocument
             ['Status', $this->project->status?->name ?: '—'],
             ['Priority', $this->priorityLabel()],
             ['Assigned to', $this->project->assignee?->name ?: '—'],
+            ['Bid date', $this->currentBidLabel() ?: '—'],
             ['Estimated start', $this->dateLabel($this->project->estimated_start_date) ?: '—'],
             ['Estimated end', $this->dateLabel($this->project->estimated_end_date) ?: '—'],
         ];
 
-        if ($this->showSensitiveFields && $this->project->prices->isNotEmpty()) {
+        if ($this->showPrices() && $this->project->prices->isNotEmpty()) {
             foreach ($this->project->prices as $price) {
                 $detailRows[] = [$price->label, $this->money($price->amount)];
             }
@@ -252,8 +261,10 @@ class ProjectDocument
 
         $this->addMetaTable($section, $detailRows);
 
+        $revisions = $this->showRevisions() ? $this->revisionRows() : [];
+
+        if ($this->showRevisions()) {
         $section->addText('Revisions', ['bold' => true, 'size' => 13, 'color' => $this->wordColor('brand')]);
-        $revisions = $this->revisionRows();
         if ($revisions === []) {
             $section->addText('No revisions added yet.', ['italic' => true, 'size' => 10, 'color' => '6B7280']);
         } else {
@@ -272,6 +283,56 @@ class ProjectDocument
                 $table->addCell(2800, ['bgColor' => $bg])->addText($revision['user'], ['size' => 9]);
                 $table->addCell(4000, ['bgColor' => $bg])->addText($revision['notes'], ['size' => 9]);
             }
+        }
+        }
+
+        $section->addTextBreak(1);
+        $section->addText('Bid dates', ['bold' => true, 'size' => 13, 'color' => $this->wordColor('brand')]);
+        $bidDates = $this->bidDateRows();
+        if ($bidDates === []) {
+            $section->addText('No bid dates added yet.', ['italic' => true, 'size' => 10, 'color' => '6B7280']);
+        } else {
+            $table = $section->addTable('projectMetaTable');
+            $table->addRow(360);
+            foreach ([['Bid date', 2200], ['Notes', 5200], ['Recorded by', 3400]] as [$heading, $width]) {
+                $table->addCell($width, ['bgColor' => $this->wordColor('table_header_bg'), 'valign' => 'center'])
+                    ->addText($heading, ['bold' => true, 'color' => $this->wordColor('table_header_text'), 'size' => 9]);
+            }
+
+            foreach ($bidDates as $index => $bidDate) {
+                $bg = $index % 2 === 1 ? $this->wordColor('row_alt') : 'FFFFFF';
+                $table->addRow();
+                $table->addCell(2200, ['bgColor' => $bg])->addText($bidDate['date'], ['size' => 9]);
+                $table->addCell(5200, ['bgColor' => $bg])->addText($bidDate['notes'], ['size' => 9]);
+                $table->addCell(3400, ['bgColor' => $bg])->addText($bidDate['user'], ['size' => 9]);
+            }
+        }
+
+        $section->addTextBreak(1);
+        $addendums = $this->showAddendums() ? $this->addendumRows() : [];
+
+        if ($this->showAddendums()) {
+        $section->addText('Addendums', ['bold' => true, 'size' => 13, 'color' => $this->wordColor('brand')]);
+        if ($addendums === []) {
+            $section->addText('No addendums added yet.', ['italic' => true, 'size' => 10, 'color' => '6B7280']);
+        } else {
+            $table = $section->addTable('projectMetaTable');
+            $table->addRow(360);
+            foreach ([['Addendum', 1400], ['Issued on', 1800], ['Notes', 3200], ['Document', 2400], ['Recorded by', 2000]] as [$heading, $width]) {
+                $table->addCell($width, ['bgColor' => $this->wordColor('table_header_bg'), 'valign' => 'center'])
+                    ->addText($heading, ['bold' => true, 'color' => $this->wordColor('table_header_text'), 'size' => 9]);
+            }
+
+            foreach ($addendums as $index => $addendum) {
+                $bg = $index % 2 === 1 ? $this->wordColor('row_alt') : 'FFFFFF';
+                $table->addRow();
+                $table->addCell(1400, ['bgColor' => $bg])->addText($addendum['number'], ['size' => 9]);
+                $table->addCell(1800, ['bgColor' => $bg])->addText($addendum['date'], ['size' => 9]);
+                $table->addCell(3200, ['bgColor' => $bg])->addText($addendum['notes'], ['size' => 9]);
+                $table->addCell(2400, ['bgColor' => $bg])->addText($addendum['document'], ['size' => 9]);
+                $table->addCell(2000, ['bgColor' => $bg])->addText($addendum['user'], ['size' => 9]);
+            }
+        }
         }
 
         $section->addTextBreak(1);
@@ -408,6 +469,21 @@ class ProjectDocument
     /**
      * @return list<array{number: string, date: string, user: string, notes: string}>
      */
+    private function showPrices(): bool
+    {
+        return $this->user instanceof User && ProjectAccess::canViewPrices($this->user);
+    }
+
+    private function showRevisions(): bool
+    {
+        return $this->user instanceof User && ProjectAccess::canViewRevisions($this->user);
+    }
+
+    private function showAddendums(): bool
+    {
+        return $this->user instanceof User && ProjectAccess::canViewAddendums($this->user);
+    }
+
     private function revisionRows(): array
     {
         return $this->project->revisions
@@ -416,6 +492,38 @@ class ProjectDocument
                 'date' => $this->dateLabel($revision->revision_date) ?: 'Not set',
                 'user' => $revision->user?->name ?: 'Not set',
                 'notes' => filled($revision->notes) ? (string) $revision->notes : 'No notes added.',
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<array{date: string, notes: string, user: string}>
+     */
+    private function bidDateRows(): array
+    {
+        return $this->project->bidDates
+            ->map(fn ($bidDate): array => [
+                'date' => $this->bidDateWithTime($bidDate->bid_date, $bidDate->bid_time),
+                'notes' => filled($bidDate->notes) ? (string) $bidDate->notes : 'No notes added.',
+                'user' => $bidDate->user?->name ?: 'Not set',
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<array{number: string, date: string, notes: string, document: string, user: string}>
+     */
+    private function addendumRows(): array
+    {
+        return $this->project->addendums
+            ->map(fn ($addendum): array => [
+                'number' => (string) ($addendum->number ?: '—'),
+                'date' => $this->dateLabel($addendum->issued_on) ?: 'Not set',
+                'notes' => $this->plainText($addendum->notes) ?: 'No notes added.',
+                'document' => filled($addendum->document_name) ? (string) $addendum->document_name : 'No document',
+                'user' => $addendum->user?->name ?: 'Not set',
             ])
             ->values()
             ->all();
@@ -492,6 +600,49 @@ class ProjectDocument
 
         return $date instanceof \DateTimeInterface
             ? $date->format('F j, Y')
+            : (string) $date;
+    }
+
+    private function currentBidLabel(): ?string
+    {
+        $bidDate = $this->project->bidDates->first();
+
+        if ($bidDate === null) {
+            return null;
+        }
+
+        return $this->bidDateWithTime($bidDate->bid_date, $bidDate->bid_time);
+    }
+
+    private function bidDateWithTime(mixed $date, mixed $time): string
+    {
+        $label = $this->bidDateLabel($date) ?: 'Not set';
+        $clock = $this->clockLabel($time);
+
+        return $clock !== '' ? $label.' · '.$clock : $label;
+    }
+
+    private function clockLabel(mixed $time): string
+    {
+        if (! preg_match('/^(\d{2}):(\d{2})/', trim((string) $time), $match)) {
+            return '';
+        }
+
+        $hour = (int) $match[1];
+        $suffix = $hour >= 12 ? 'PM' : 'AM';
+        $hour12 = $hour % 12 ?: 12;
+
+        return $hour12.':'.$match[2].' '.$suffix;
+    }
+
+    private function bidDateLabel(mixed $date): ?string
+    {
+        if ($date === null || $date === '') {
+            return null;
+        }
+
+        return $date instanceof \DateTimeInterface
+            ? $date->format('m/d/Y')
             : (string) $date;
     }
 

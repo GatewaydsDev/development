@@ -1,13 +1,16 @@
 import RegistrationShell from '@/Components/RegistrationShell';
 import { Link } from '@inertiajs/react';
 import { CheckCircle2Icon, InfoIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 export default function UnlockResult({ unlocked, name, email }: { unlocked: boolean; name: string; email: string }) {
+    const { t } = useTranslation('auth');
+
     return (
         <RegistrationShell
-            title="Account unlock"
-            eyebrow="Login protection"
-            heading={unlocked ? 'Account unlocked' : 'Nothing to unlock'}
+            title={t('unlock.title')}
+            eyebrow={t('unlock.eyebrow')}
+            heading={unlocked ? t('unlock.unlocked') : t('unlock.nothing')}
         >
             <div
                 role="status"
@@ -25,14 +28,14 @@ export default function UnlockResult({ unlocked, name, email }: { unlocked: bool
                 <div className="text-sm">
                     <p className="font-semibold">
                         {unlocked
-                            ? `${name} can try to sign in again.`
-                            : 'This account is not blocked, or this link was already used.'}
+                            ? t('unlock.canSignIn', { name })
+                            : t('unlock.notBlocked')}
                     </p>
                     <p className="mt-1 break-all opacity-90">{email}</p>
                 </div>
             </div>
             <Link href={route('login')} className="mt-6 inline-block text-sm font-medium underline-offset-4 hover:underline">
-                Go to sign in
+                {t('unlock.goToSignIn')}
             </Link>
         </RegistrationShell>
     );

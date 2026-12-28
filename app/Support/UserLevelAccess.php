@@ -16,7 +16,7 @@ class UserLevelAccess
         $name = trim($name);
         self::assertNameIsAvailable($name);
 
-        $website = self::normalize($permissions);
+        $website = self::normalize($permissions, $name);
         $mobile = self::normalizeMobile($website, $mobilePermissions);
 
         return UserLevel::query()->create([
@@ -38,7 +38,7 @@ class UserLevelAccess
             ]);
         }
 
-        $website = self::normalize($permissions);
+        $website = self::normalize($permissions, $level);
         $attributes = [
             'permissions' => $website,
         ];
@@ -59,6 +59,7 @@ class UserLevelAccess
     {
         return [
             'id' => $level->id,
+            'uuid' => $level->uuid,
             'name' => $level->name,
             'locked' => $level->isSuperAdminLevel(),
             'permissions' => collect(config('access.permissions', []))
@@ -73,6 +74,8 @@ class UserLevelAccess
                     $permission => $level->hasMobilePermission($permission),
                 ])
                 ->all(),
+            'default_permissions' => $level->builtInPermissions(),
+            'default_mobile_permissions' => $level->builtInPermissions(),
         ];
     }
 
@@ -88,6 +91,7 @@ class UserLevelAccess
                 'group' => $permission['group'],
                 'description' => $permission['description'],
                 'parent_key' => $permission['parent'] ?? null,
+                'locked' => (bool) ($permission['locked'] ?? false),
             ])
             ->values()
             ->all();
@@ -117,12 +121,23 @@ class UserLevelAccess
      * @param  array<string, mixed>  $input
      * @return array<string, bool>
      */
-    public static function normalize(array $input): array
+    public static function normalize(array $input, UserLevel|string|null $level = null): array
     {
+        $client = $level instanceof UserLevel
+            ? $level->isClientLevel()
+            : (is_string($level) && (UserLevelConsolidation::isClientName($level) || str_starts_with($level, 'Client')));
+
+        if ($level instanceof UserLevel) {
+            $level->loadMissing('parent:id,name,scope');
+            $client = $client || (bool) $level->parent?->isClientLevel();
+        }
+
         return collect(config('access.permissions', []))
             ->keys()
             ->mapWithKeys(fn (string $permission): array => [
-                $permission => filter_var($input[$permission] ?? false, FILTER_VALIDATE_BOOLEAN),
+                $permission => ! (bool) config("access.permissions.{$permission}.locked")
+                    && ! ($client && in_array($permission, UserLevel::CLIENT_DENIED, true))
+                    && filter_var($input[$permission] ?? false, FILTER_VALIDATE_BOOLEAN),
             ])
             ->all();
     }

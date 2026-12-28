@@ -1,4 +1,5 @@
 import FormActionFab from '@/Components/FormActionFab';
+import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import ActionHint from '@/Components/ActionHint';
 import DirectoryFieldLabel from '@/Components/DirectoryFieldLabel';
 import PaginationNav from '@/Components/PaginationNav';
@@ -403,7 +404,7 @@ export default function Index({ filters, contacts }: IndexProps) {
                     )}
 
                     <Card className="shadow-sm">
-                        <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">
+                        <CardHeader className="gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start">
                             <div>
                                 <CardTitle>Contact directory</CardTitle>
                                 <CardDescription>
@@ -413,20 +414,21 @@ export default function Index({ filters, contacts }: IndexProps) {
                             </div>
                             <form
                                 onSubmit={submitSearch}
-                                className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
+                                className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
                             >
-                                <div className="relative">
-                                    <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                                    <input
-                                        value={search}
-                                        onChange={(event) =>
-                                            setSearch(event.target.value)
-                                        }
-                                        placeholder="Search contacts"
-                                        className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm text-foreground sm:w-64"
-                                    />
-                                </div>
-                                <Button type="submit" variant="outline" size="sm" className="self-center">
+                                <ListSearchInput
+                                    value={search}
+                                    onChange={setSearch}
+                                    onClear={() =>
+                                        router.get(
+                                            route('admin.contacts.index'),
+                                            {},
+                                            { preserveState: true, replace: true },
+                                        )
+                                    }
+                                    placeholder="Search contacts"
+                                />
+                                <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                                     <SearchIcon data-icon="inline-start" />
                                     Search
                                 </Button>

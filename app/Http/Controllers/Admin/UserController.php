@@ -4,25 +4,42 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ClientCompany;
+use App\Models\Company;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Employee;
 use App\Models\Language;
 use App\Models\LoginBlockLog;
+use App\Models\MicrosoftAccount;
 use App\Models\Profession;
 use App\Models\RegistrationRequest;
 use App\Models\User;
+use App\Models\UserActivity;
 use App\Models\UserEmail;
 use App\Models\UserLevel;
 use App\Models\UserPhone;
 use App\Support\ClientCompanyTeam;
 use App\Support\ClientPortalAccess;
+use App\Support\DirectoryClientCompany;
 use App\Support\LoginLockout;
+use App\Support\MicrosoftAccountCatalog;
+use App\Support\MicrosoftAccountLookup;
+use App\Support\MicrosoftConnectionTest;
+use App\Support\PermissionRealtime;
 use App\Support\RegistrationApproval;
+use App\Support\SessionControl;
 use App\Support\UserContacts;
 use App\Support\UserDefaults;
+use App\Support\UserEmployeeLink;
 use App\Support\UserLevelAccess;
+use App\Support\UserLevelCatalog;
+use App\Support\UserMemberships;
+use App\Support\UserProcedure;
+use App\Support\UserScopeGuard;
+use App\Support\UserTimezones;
+use App\Support\UserViews;
 use Carbon\CarbonImmutable;
 use Closure;
+use DateTimeZone;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -67,13 +84,18 @@ class UserController extends Controller
 
     public function index(Request $request): Response
     {
+        if ($fromView = UserViews::managementIndex($request)) {
+            return Inertia::render('Admin/Users/Index', $fromView);
+        }
+
         $search = (string) $request->query('search', '');
         $canSeeHistory = (bool) $request->user()?->can('update-users');
         $blockHistory = $canSeeHistory
             ? LoginBlockLog::query()->latest('blocked_at')->get()->groupBy('user_id')
             : collect();
 
-        $isSuperAdmin = (bool) $request->user()?->isSuperAdmin();
+        $canReviewRegistrations = (bool) $request->user()?->hasPermission('review-registrations');
+        $canArchiveUsers = (bool) $request->user()?->hasPermission('archive-users');
         $recentLogs = $canSeeHistory ? LoginBlockLog::query()->latest('blocked_at')->limit(25)->get() : collect();
         $logUsers = User::query()->whereIn('id', $recentLogs->pluck('user_id')->filter())->get()->keyBy('id');
 
@@ -82,12 +104,22 @@ class UserController extends Controller
             ->pluck('client_companies.name', 'client_company_users.user_id');
 
         $row = fn (User $user): array => [
-            'company_name' => $companyNames->get($user->id),
+            'company_name' => $this->userIsSuperAdmin($user)
+                ? $this->superAdminCompany()['name']
+                : ($companyNames->get($user->id) ?: $user->company_name),
             'id' => $user->id,
             'uuid' => $user->uuid,
             'name' => $user->name,
             'email' => $user->email,
-            'job_title' => $this->userIsSuperAdmin($user) ? $user->job_title : null,
+            'job_title' => $user->job_title,
+            ...$this->timezoneFields($user->timezone),
+            'employee' => $user->employee ? [
+                'uuid' => $user->employee->uuid,
+                'name' => $user->employee->fullName(),
+                'job_title' => $user->employee->job_title,
+                'status' => $user->employee->employment_status,
+                'status_label' => Employee::statusLabel($user->employee->employment_status),
+            ] : null,
             'microsoft_mailbox' => $request->user()?->managesMicrosoft365()
                 ? $user->microsoft_mailbox
                 : null,
@@ -122,13 +154,16 @@ class UserController extends Controller
             'block_history' => $canSeeHistory
                 ? ($blockHistory->get($user->id) ?? collect())->map(fn (LoginBlockLog $log): array => $this->blockLogPayload($log))->values()->all()
                 : [],
-            'created_at' => $user->created_at?->toFormattedDateString(),
-            'last_login_at' => $user->last_login_at?->format('M j, Y g:i A'),
+            'created_at' => $user->created_at?->format('m/d/Y'),
+            'last_login_at' => $user->last_login_at?->format('m/d/Y g:i A'),
             'last_login_device' => $user->last_login_device,
+            'activity' => $request->user()?->hasPermission('view-user-activity')
+                ? $this->recentActivity($user)
+                : null,
         ];
 
         return Inertia::render('Admin/Users/Index', [
-            'registrationRequests' => $isSuperAdmin
+            'registrationRequests' => $canReviewRegistrations
                 ? RegistrationRequest::query()
                     ->where('status', '!=', RegistrationRequest::COMPLETED)
                     ->orderByRaw("status = 'pending' desc")
@@ -143,13 +178,13 @@ class UserController extends Controller
                         'level' => $registration->role ? RegistrationApproval::levelLabel($registration->role) : null,
                         'role' => $registration->role,
                         'ip_address' => $registration->ip_address,
-                        'requested_at' => $registration->created_at?->format('M j, Y g:i A'),
+                        'requested_at' => $registration->created_at?->format('m/d/Y g:i A'),
                         'approve_url' => route('register.approve', $registration),
                         'deny_url' => route('register.deny', $registration),
                         'reopen_url' => route('register.reopen', $registration),
                     ])->all()
                 : [],
-            'registrationLevels' => $isSuperAdmin ? RegistrationApproval::levelOptions() : [],
+            'registrationLevels' => $canReviewRegistrations ? RegistrationApproval::levelOptions() : [],
             'blockLogs' => $recentLogs->map(function (LoginBlockLog $log) use ($request, $logUsers): array {
                 $target = $logUsers->get($log->user_id);
 
@@ -158,34 +193,43 @@ class UserController extends Controller
                     'can_change_status' => $target !== null && $this->canChangeStatus($request->user(), $target),
                 ];
             })->all(),
-            'canArchiveUsers' => $isSuperAdmin,
+            'canArchiveUsers' => $canArchiveUsers,
             'filters' => [
                 'search' => $search,
-                'archived' => $isSuperAdmin && $request->boolean('archived'),
+                'archived' => $canArchiveUsers && $request->boolean('archived'),
             ],
             'clientGroups' => $request->boolean('archived') ? [] : $this->clientGroups($request, $search, $row),
             'canManageMicrosoft' => (bool) $request->user()?->managesMicrosoft365(),
+            'statistics' => $this->directoryStats($request->user()),
             'users' => User::query()
                 ->visibleTo($request->user())
-                ->when($isSuperAdmin && $request->boolean('archived'), fn ($query) => $query->onlyTrashed())
+                ->when($canArchiveUsers && $request->boolean('archived'), fn ($query) => $query->onlyTrashed())
                 ->whereNotIn('id', DB::table('client_company_users')->select('user_id'))
                 ->with([
                     'level:id,uuid,name',
                     'preferredLanguage:id,name,abbreviation',
                     'emails' => fn ($query) => $query->where('is_primary', true),
                     'phones' => fn ($query) => $query->where('is_primary', true),
+                    'employee:id,uuid,first_name,last_name,job_title,employment_status,email',
                 ])
                 ->when($search !== '', function ($query) use ($search): void {
                     $query->where(function ($query) use ($search): void {
                         $query
                             ->where('name', 'like', "%{$search}%")
                             ->orWhere('email', 'like', "%{$search}%")
+                            ->orWhere('company_name', 'like', "%{$search}%")
+                            ->orWhere('timezone', 'like', "%{$search}%")
+                            ->orWhereHas('employee', function ($employee) use ($search): void {
+                                $employee->where('first_name', 'like', "%{$search}%")
+                                    ->orWhere('last_name', 'like', "%{$search}%")
+                                    ->orWhere('email', 'like', "%{$search}%");
+                            })
                             ->orWhereHas('emails', fn ($emails) => $emails->where('email', 'like', "%{$search}%"))
                             ->orWhereHas('phones', fn ($phones) => $phones->where('phone', 'like', "%{$search}%"));
                     });
                 })
                 ->latest()
-                ->paginate(10)
+                ->paginate($this->usersPerPage($request))
                 ->withQueryString()
                 ->through($row),
         ]);
@@ -197,13 +241,31 @@ class UserController extends Controller
             'levels' => $this->levels(),
             'languages' => $this->languages(),
             'accessPermissions' => UserLevelAccess::catalog(),
-            'canCreateUserLevel' => (bool) $request->user()?->isSuperAdmin(),
+            'canCreateUserLevel' => (bool) $request->user()?->hasPermission('manage-access'),
+            'canManageClientUsers' => (bool) $request->user()?->canManageClientUsers(),
+            'canManageIndividualPermissions' => (bool) $request->user()?->canManageClientUsers(),
             'canAssignMailbox' => (bool) $request->user()?->managesMicrosoft365(),
+            'microsoftUsernames' => $this->microsoftUsernames($request),
             'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
             'positions' => $this->positions(),
+            'timezones' => UserTimezones::choices(),
             'userDefaults' => $this->userDefaults($request),
             'clientCompanies' => $this->clientCompanies(),
+            'companies' => $this->companyChoices(),
+            'parentCompany' => $this->parentCompany(),
+            'employees' => $this->employeeChoices(),
+            'additionalLevelIds' => [],
         ]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function microsoftUsernames(Request $request): array
+    {
+        return $request->user()?->managesMicrosoft365()
+            ? MicrosoftAccountLookup::usernames()
+            : [];
     }
 
     /**
@@ -211,7 +273,7 @@ class UserController extends Controller
      */
     private function userDefaults(Request $request): array
     {
-        return [...UserDefaults::all(), 'can_manage' => (bool) $request->user()?->can('manage-access')];
+        return [...(UserViews::defaultChoices() ?? UserDefaults::all()), 'can_manage' => (bool) $request->user()?->can('manage-access')];
     }
 
     /** @return list<array{uuid: string, name: string}> */
@@ -243,7 +305,7 @@ class UserController extends Controller
                     ->map(fn (User $member): array => $row($member) + [
                         'client_role' => $member->pivot->is_master
                             ? 'master'
-                            : ($member->level?->name === UserLevel::CLIENT_MANAGER ? 'manager' : 'viewer'),
+                            : (UserLevel::managesClientTeam($member->level?->name) ? 'manager' : 'viewer'),
                     ])
                     ->values()
                     ->all(),
@@ -254,19 +316,160 @@ class UserController extends Controller
 
     private function clientCompanies(): array
     {
-        $clients = ClientCompany::query()->get(['uuid', 'name', 'contact_company_id']);
+        $clients = ClientCompany::query()
+            ->when(
+                Schema::hasColumn('client_companies', 'portal_enabled'),
+                fn ($query) => $query->where(function ($query): void {
+                    $query->where('portal_enabled', true)->orWhereNull('portal_enabled');
+                }),
+            )
+            ->when(
+                Schema::hasColumn('client_companies', 'company_type'),
+                fn ($query) => $query->where(function ($query): void {
+                    $query->where('company_type', 'client')->orWhereNull('company_type');
+                }),
+            )
+            ->when(
+                Schema::hasColumn('client_companies', 'is_client'),
+                fn ($query) => $query->where(function ($query): void {
+                    $query->where('is_client', true)->orWhereNull('is_client');
+                }),
+            )
+            ->get(['id', 'uuid', 'name', 'contact_company_id']);
         $linked = $clients->pluck('contact_company_id')->filter();
 
-        // Directory companies are listed too; one is turned into a client company when first chosen.
-        $directory = ContactCompany::query()->where('is_active', true)->whereNotIn('id', $linked)->get(['uuid', 'name']);
+        $directory = ContactCompany::query()
+            ->where('is_active', true)
+            ->whereNotIn('id', $linked)
+            ->get()
+            ->filter(fn (ContactCompany $company): bool => DirectoryClientCompany::directoryCompanyIsSelectable($company));
 
-        return $clients->map(fn (ClientCompany $company): array => ['uuid' => $company->uuid, 'name' => $company->name])
+        return $clients
+            ->filter(function (ClientCompany $company): bool {
+                if (! $company->contact_company_id) {
+                    return $company->isClient();
+                }
+
+                $directory = ContactCompany::query()->find($company->contact_company_id);
+
+                return $directory
+                    ? DirectoryClientCompany::directoryCompanyIsSelectable($directory)
+                    : $company->isClient();
+            })
+            ->map(fn (ClientCompany $company): array => [
+                'uuid' => $company->uuid,
+                'name' => $company->name,
+                'projects' => $company->linkedProjects()->orderBy('name')->get(['uuid', 'name'])
+                    ->map(fn ($project): array => ['uuid' => $project->uuid, 'name' => $project->name])
+                    ->all(),
+            ])
             ->concat($directory->map(fn (ContactCompany $company): array => [
                 'uuid' => self::DIRECTORY_PREFIX.$company->uuid,
                 'name' => $company->name,
+                'projects' => [],
             ]))
             ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
             ->values()
+            ->all();
+    }
+
+    /**
+     * @return array{id: int, name: string, company_type: string}|null
+     */
+    private function parentCompany(): ?array
+    {
+        $fallbackName = $this->superAdminCompanyName();
+
+        if (Schema::hasTable('companies')) {
+            $company = Company::query()->orderByDesc('id')->first();
+
+            if ($company) {
+                $contact = ContactCompany::query()->firstOrCreate(
+                    ['name' => $company->legal_name ?: $company->name],
+                    [
+                        'company_type' => 'parent',
+                        'is_client' => false,
+                        'client_portal_enabled' => false,
+                        'is_active' => true,
+                    ],
+                );
+
+                return [
+                    'id' => $company->id,
+                    'name' => $company->legal_name ?: $company->name,
+                    'company_type' => $company->company_type ?: 'parent',
+                    'contact_company_id' => $contact->id,
+                ];
+            }
+        }
+
+        if (! Schema::hasTable('contact_companies')) {
+            return null;
+        }
+
+        $contact = $this->superAdminContactCompany();
+
+        return [
+            'id' => $contact->id,
+            'name' => $fallbackName,
+            'company_type' => 'parent',
+            'contact_company_id' => $contact->id,
+        ];
+    }
+
+    private function superAdminCompanyName(): string
+    {
+        return 'Gateway Door Systems';
+    }
+
+    /**
+     * @return array{id: int, name: string}
+     */
+    private function superAdminCompany(): array
+    {
+        $company = $this->superAdminContactCompany();
+
+        return [
+            'id' => $company->id,
+            'name' => $this->superAdminCompanyName(),
+        ];
+    }
+
+    private function superAdminContactCompany(): ContactCompany
+    {
+        return ContactCompany::query()->firstOrCreate(
+            ['name' => $this->superAdminCompanyName()],
+            [
+                'company_type' => 'parent',
+                'is_client' => false,
+                'client_portal_enabled' => false,
+                'is_active' => true,
+            ],
+        );
+    }
+
+    /**
+     * Employees free to connect, plus the employee already connected to this user.
+     *
+     * @return list<array{uuid: string, name: string, email: string|null, job_title: string|null, department: string|null, status: string|null, status_label: string}>
+     */
+    private function employeeChoices(?User $user = null): array
+    {
+        return Employee::query()
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get(['id', 'uuid', 'first_name', 'last_name', 'email', 'job_title', 'department', 'employment_status', 'contact_company_id', 'user_id'])
+            ->map(fn (Employee $employee): array => [
+                'uuid' => $employee->uuid,
+                'name' => $employee->fullName(),
+                'email' => $employee->email,
+                'job_title' => $employee->job_title,
+                'department' => $employee->department,
+                'status' => $employee->employment_status,
+                'status_label' => Employee::statusLabel($employee->employment_status),
+                'contact_company_id' => $employee->contact_company_id,
+                'user_id' => $employee->user_id,
+            ])
             ->all();
     }
 
@@ -301,13 +504,23 @@ class UserController extends Controller
         ];
     }
 
+    private function prepareEmployeeLink(Request $request): void
+    {
+        foreach (['employee_uuid', 'employee_id'] as $field) {
+            if ($request->exists($field) && blank($request->input($field))) {
+                $request->merge([$field => null]);
+            }
+        }
+    }
+
     /** @return array<string, mixed> */
-    private function clientCompanyRules(): array
+    private function clientCompanyRules(?int $userId = null): array
     {
         return [
             'client_company_uuid' => ['nullable', 'string', function (string $attribute, mixed $value, Closure $fail): void {
                 $exists = str_starts_with($value, self::DIRECTORY_PREFIX)
-                    ? ContactCompany::where('uuid', substr($value, strlen(self::DIRECTORY_PREFIX)))->exists()
+                    ? (($directory = ContactCompany::where('uuid', substr($value, strlen(self::DIRECTORY_PREFIX)))->first())
+                        && DirectoryClientCompany::directoryCompanyIsSelectable($directory))
                     : ClientCompany::where('uuid', $value)->exists();
 
                 if (! $exists) {
@@ -316,12 +529,31 @@ class UserController extends Controller
             }],
             'client_company_name' => ['nullable', 'string', 'max:255'],
             'client_company_master' => ['sometimes', 'boolean'],
+            'client_all_projects' => ['sometimes', 'boolean'],
+            'client_project_uuids' => ['sometimes', 'array'],
+            'client_project_uuids.*' => ['uuid'],
+            'can_view_progress' => ['sometimes', 'boolean'],
+            'can_view_photos' => ['sometimes', 'boolean'],
+            'can_view_videos' => ['sometimes', 'boolean'],
+            'permission_overrides' => ['sometimes', 'array'],
+            'permission_overrides.*' => ['nullable', 'boolean'],
+            'mobile_permission_overrides' => ['sometimes', 'array'],
+            'mobile_permission_overrides.*' => ['nullable', 'boolean'],
+            'user_scope' => ['nullable', 'in:system,internal,client'],
+            'employee_uuid' => ['nullable', 'string', Rule::exists('employees', 'uuid')],
+            'employee_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('employees', 'id'),
+                Rule::unique('users', 'employee_id')->ignore($userId),
+            ],
+            'sync_from_employee' => ['sometimes', 'boolean'],
         ];
     }
 
     private function isClientLevel(UserLevel $level): bool
     {
-        return in_array($level->name, [UserLevel::CLIENT, UserLevel::CLIENT_MANAGER], true);
+        return $level->isClientLevel();
     }
 
     /** @param array<string, mixed> $validated */
@@ -331,9 +563,208 @@ class UserController extends Controller
             && blank($validated['client_company_uuid'] ?? null)
             && blank($validated['client_company_name'] ?? null)) {
             throw ValidationException::withMessages([
-                'client_company_uuid' => 'Choose the company this client belongs to, or create a new one.',
+                'client_company_uuid' => 'Choose a company marked as Client.',
             ]);
         }
+    }
+
+    /** @param array<string, mixed> $validated */
+    private function assertLevelScope(UserLevel $level, array $validated): void
+    {
+        $clientCompany = filled($validated['client_company_uuid'] ?? null) || filled($validated['client_company_name'] ?? null);
+        UserMemberships::assertLevelAllowed($level, $clientCompany || $this->isClientLevel($level));
+
+        if ($this->requestedEmployee($validated) && ($level->isClientLevel() || $level->resolvedScope() === UserLevel::SCOPE_CLIENT)) {
+            throw ValidationException::withMessages([
+                'level_id' => 'Employee access can use an internal or system level only.',
+            ]);
+        }
+
+        if ($level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL) {
+            $validated['additional_level_ids'] = [];
+        }
+
+        foreach ($validated['additional_level_ids'] ?? [] as $levelId) {
+            $extra = UserLevel::query()->find((int) $levelId);
+            if (! $extra) {
+                continue;
+            }
+
+            UserMemberships::assertStaffLevel($extra);
+
+            if ($level->isClientLevel() || $extra->isClientLevel()) {
+                throw ValidationException::withMessages([
+                    'additional_level_ids' => 'A client user can keep client levels only.',
+                ]);
+            }
+
+            $primary = $level->resolvedScope();
+            $extraScope = $extra->resolvedScope();
+            $compatible = $primary === $extraScope
+                || ($primary === UserLevel::SCOPE_SYSTEM && $extraScope === UserLevel::SCOPE_INTERNAL)
+                || ($primary === UserLevel::SCOPE_INTERNAL && $extraScope === UserLevel::SCOPE_SYSTEM);
+
+            if (! $compatible) {
+                throw ValidationException::withMessages([
+                    'additional_level_ids' => 'Additional levels must stay in a compatible scope.',
+                ]);
+            }
+        }
+
+        UserScopeGuard::assert($level, $validated);
+        UserScopeGuard::assertAdditionalLevels($level, $validated);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function clientAccessFields(User $user): array
+    {
+        $user->loadMissing('level');
+        $company = ClientPortalAccess::company($user);
+        $pivot = $company?->pivot;
+        $projectUuids = $user->clientProjects()->pluck('uuid')->all();
+
+        return [
+            'user_scope' => $user->level?->resolvedScope() ?? UserLevel::SCOPE_SYSTEM,
+            'client_all_projects' => $pivot ? (bool) $pivot->all_projects : true,
+            'client_project_uuids' => $projectUuids,
+            'can_view_progress' => $pivot ? (bool) ($pivot->can_view_progress ?? true) : true,
+            'can_view_photos' => $pivot ? (bool) ($pivot->can_view_photos ?? true) : true,
+            'can_view_videos' => $pivot ? (bool) ($pivot->can_view_videos ?? true) : true,
+        ];
+    }
+
+    private function defaultParentCompanyName(UserLevel $level, ?string $companyName): ?string
+    {
+        if ($level->isSuperAdminLevel()) {
+            return $this->superAdminCompanyName();
+        }
+
+        if ($level->resolvedScope() !== UserLevel::SCOPE_SYSTEM || filled($companyName)) {
+            return $companyName;
+        }
+
+        return $this->parentCompany()['name'] ?? $companyName;
+    }
+
+    private function canonicalAssignableLevel(UserLevel $level): UserLevel
+    {
+        $mapped = UserLevelCatalog::aliases()[$level->name] ?? null;
+
+        if (! $mapped) {
+            return $level;
+        }
+
+        return UserLevel::query()->where('name', $mapped)->first() ?? $level;
+    }
+
+    private function ensureSystemCompanyId(UserLevel $level, mixed $companyId): mixed
+    {
+        if ($level->isSuperAdminLevel()) {
+            return $this->superAdminCompany()['id'];
+        }
+
+        if ($level->resolvedScope() !== UserLevel::SCOPE_SYSTEM || filled($companyId)) {
+            return $companyId;
+        }
+
+        $parent = $this->parentCompany();
+
+        if (! $parent) {
+            return $companyId;
+        }
+
+        $company = ContactCompany::query()->firstOrCreate(
+            ['name' => $parent['name']],
+            [
+                'company_type' => 'parent',
+                'is_client' => false,
+                'client_portal_enabled' => false,
+                'is_active' => true,
+            ],
+        );
+
+        return $company->id;
+    }
+
+    /** @param array<string, mixed> $validated */
+    private function assertEmployeeLink(?User $user, array $validated): void
+    {
+        $employee = $this->requestedEmployee($validated);
+
+        if ($employee === null) {
+            return;
+        }
+
+        $companyId = $validated['company_id'] ?? null;
+
+        if (filled($companyId) && $employee->contact_company_id && (int) $employee->contact_company_id !== (int) $companyId) {
+            throw ValidationException::withMessages([
+                'employee_uuid' => 'Choose an employee who belongs to the selected company.',
+            ]);
+        }
+
+        if ($user === null) {
+            $taken = User::query()->where('employee_id', $employee->id)->exists()
+                || ($employee->user_id !== null);
+
+            if ($taken) {
+                throw ValidationException::withMessages([
+                    'employee_uuid' => 'This employee is already connected to another user.',
+                ]);
+            }
+
+            return;
+        }
+
+        UserEmployeeLink::assertAvailable($user, $employee);
+    }
+
+    /** @param array<string, mixed> $validated */
+    private function requestedEmployee(array $validated): ?Employee
+    {
+        $uuid = $validated['employee_uuid'] ?? null;
+        $id = $validated['employee_id'] ?? null;
+
+        if (blank($uuid) && blank($id)) {
+            return null;
+        }
+
+        $employee = filled($uuid)
+            ? Employee::query()->where('uuid', $uuid)->first()
+            : Employee::query()->find($id);
+
+        if ($employee === null) {
+            throw ValidationException::withMessages([
+                'employee_uuid' => 'Choose a valid employee.',
+            ]);
+        }
+
+        if (filled($id) && (int) $employee->id !== (int) $id) {
+            throw ValidationException::withMessages([
+                'employee_id' => 'The selected employee does not match that employee record.',
+            ]);
+        }
+
+        return $employee;
+    }
+
+    /** @param array<string, mixed> $validated */
+    private function syncEmployeeLink(Request $request, User $user, array $validated): void
+    {
+        if (! array_key_exists('employee_uuid', $validated) && ! array_key_exists('employee_id', $validated)) {
+            return;
+        }
+
+        $employee = $this->requestedEmployee($validated);
+
+        if ($request->boolean('sync_from_employee') && $employee !== null) {
+            UserEmployeeLink::fillEmptySignature($user, $employee);
+            $user->save();
+        }
+
+        UserEmployeeLink::sync($user, $employee, $request);
     }
 
     /** @param array<string, mixed> $validated */
@@ -351,7 +782,14 @@ class UserController extends Controller
             $company = ClientCompany::create(['name' => trim($validated['client_company_name'])]);
         } elseif (str_starts_with($uuid, self::DIRECTORY_PREFIX)) {
             $directory = ContactCompany::where('uuid', substr($uuid, strlen(self::DIRECTORY_PREFIX)))->firstOrFail();
-            $company = ClientCompany::firstOrCreate(
+
+            if (! DirectoryClientCompany::directoryCompanyIsSelectable($directory)) {
+                throw ValidationException::withMessages([
+                    'client_company_uuid' => 'Choose a company marked as Client.',
+                ]);
+            }
+
+            $company = DirectoryClientCompany::sync($directory) ?? ClientCompany::firstOrCreate(
                 ['contact_company_id' => $directory->id],
                 ['name' => $directory->name],
             );
@@ -359,11 +797,24 @@ class UserController extends Controller
             $company = ClientCompany::where('uuid', $uuid)->firstOrFail();
         }
 
+        if (! $company->portalEnabled()) {
+            throw ValidationException::withMessages([
+                'client_company_uuid' => 'Choose a client company with portal access enabled.',
+            ]);
+        }
+
         ClientCompanyTeam::place(
             $company,
             $user,
-            $level->name === UserLevel::CLIENT_MANAGER && (bool) ($validated['client_company_master'] ?? false),
+            UserLevel::managesClientTeam($level->name) && (bool) ($validated['client_company_master'] ?? false),
             $request->user(),
+            [
+                'all_projects' => (bool) ($validated['client_all_projects'] ?? true),
+                'project_uuids' => $validated['client_project_uuids'] ?? [],
+                'can_view_progress' => $level->hasPermission('view-client-job-progress'),
+                'can_view_photos' => $level->hasPermission('view-project-photos'),
+                'can_view_videos' => $level->hasPermission('view-project-videos'),
+            ],
         );
     }
 
@@ -398,19 +849,81 @@ class UserController extends Controller
         ]);
     }
 
+    public function microsoftCredentials(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->managesMicrosoft365(), 403);
+
+        $validated = $request->validate([
+            'username' => ['required', 'string', 'email', 'max:255'],
+        ]);
+
+        $credentials = MicrosoftAccountLookup::credentials($validated['username']);
+
+        if ($credentials === null) {
+            return response()->json([
+                'found' => false,
+            ]);
+        }
+
+        return response()->json([
+            'found' => true,
+            ...$credentials,
+        ]);
+    }
+
+    public function testMicrosoftConnection(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->managesMicrosoft365(), 403);
+
+        $validated = $request->validate([
+            'username' => ['nullable', 'string', 'email', 'max:255'],
+            'mailbox' => ['nullable', 'string', 'email', 'max:255'],
+            'tenant_id' => ['nullable', 'uuid'],
+            'client_id' => ['nullable', 'uuid'],
+            'client_secret' => ['nullable', 'string', 'max:255'],
+            'user_id' => ['nullable', 'integer', Rule::exists(User::class, 'id')],
+        ]);
+
+        $username = strtolower(trim((string) ($validated['username'] ?? $validated['mailbox'] ?? '')));
+        $found = $username !== '' ? MicrosoftAccountLookup::credentials($username) : null;
+        $secret = trim((string) ($validated['client_secret'] ?? ''));
+
+        if ($secret === '') {
+            $secret = MicrosoftAccountLookup::savedSecret(
+                isset($validated['user_id']) ? (int) $validated['user_id'] : null,
+                $username,
+            );
+        }
+
+        $result = MicrosoftConnectionTest::run(
+            trim((string) ($validated['tenant_id'] ?? $found['tenant_id'] ?? config('services.microsoft.tenant_id'))),
+            trim((string) ($validated['client_id'] ?? $found['client_id'] ?? config('services.microsoft.client_id'))),
+            $secret,
+            trim((string) ($validated['mailbox'] ?? $found['mailbox'] ?? $username)),
+        );
+
+        return response()->json($result, $result['ok'] ? 200 : 422);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $this->prepareMailbox($request);
         $this->prepareMicrosoftCredentials($request);
+        $this->prepareCompany($request);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'company_id' => ['nullable', 'integer', Rule::exists(ContactCompany::class, 'id')->whereNull('deleted_at')],
+            'company_name' => ['nullable', 'string', 'max:255'],
             'job_title' => ['nullable', 'string', 'max:80'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
             'avatar' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
             'date_of_birth' => ['nullable', 'date_format:m/d/Y'],
+            'timezone' => ['nullable', 'string', Rule::in(DateTimeZone::listIdentifiers())],
             'language_id' => ['nullable', 'integer', Rule::exists(Language::class, 'id')],
             'level_id' => ['required', 'integer', Rule::exists(UserLevel::class, 'id')],
+            'additional_level_ids' => ['sometimes', 'array'],
+            'additional_level_ids.*' => ['integer', Rule::exists(UserLevel::class, 'id')],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
             ...$this->clientCompanyRules(),
             ...UserContacts::rules(),
@@ -424,32 +937,71 @@ class UserController extends Controller
             null,
         );
 
-        $level = UserLevel::findOrFail($validated['level_id']);
+        $level = $this->canonicalAssignableLevel(UserLevel::findOrFail($validated['level_id']));
+        $validated['level_id'] = $level->id;
+        $this->assertActorCanAssignLevel($request->user(), $level);
         $this->assertClientCompany($level, $validated);
+        $this->assertLevelScope($level, $validated);
 
-        DB::transaction(function () use ($request, $validated, $level, $emails, $phones): void {
-            $user = User::create([
-                'name' => $validated['name'],
-                'job_title' => $level->isSuperAdminLevel()
-                    ? ($this->position($validated['job_title'] ?? null))
-                    : null,
-                'email' => $validated['email'],
-                'avatar' => $request->hasFile('avatar')
-                    ? $request->file('avatar')->store('avatars', 'public')
-                    : null,
-                'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
-                'language_id' => $validated['language_id'] ?? null,
-                'level_id' => $level->id,
-                'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
-                'password' => Hash::make($validated['password']),
-            ]);
+        if ($level->isSuperAdminLevel()) {
+            $company = $this->superAdminCompany();
+            $validated['company_id'] = $company['id'];
+            $validated['company_name'] = $company['name'];
+            $validated['employee_uuid'] = '';
+            $validated['employee_id'] = null;
+        } elseif ($level->resolvedScope() === UserLevel::SCOPE_INTERNAL) {
+            $validated['company_id'] = null;
+            $validated['company_name'] = null;
+            $validated['employee_uuid'] = '';
+            $validated['employee_id'] = null;
+        }
 
-            UserContacts::sync($user, $emails, $phones);
-            $this->syncEmployeePosition($user);
+        $validated['company_id'] = $this->ensureSystemCompanyId($level, $validated['company_id'] ?? null);
+        $this->assertEmployeeLink(null, $validated);
+        [$companyId, $companyName] = $this->linkedCompany($validated['company_id'] ?? null, $validated['company_name'] ?? null);
+        $companyName = $this->defaultParentCompanyName($level, $companyName);
+
+        DB::transaction(function () use ($request, $validated, $level, $emails, $phones, $companyId, $companyName): void {
+            $avatar = $request->hasFile('avatar')
+                ? $request->file('avatar')->store('avatars', 'public')
+                : null;
+
+            if (UserProcedure::available()) {
+                $userId = UserProcedure::call(
+                    UserProcedure::INSERT,
+                    null,
+                    $this->userProcedurePayload($request, $validated, $level, $emails, $phones, $companyId, $companyName, $avatar, Hash::make($validated['password'])),
+                );
+                $user = User::query()->findOrFail($userId);
+                if ($request->user()?->managesMicrosoft365()) {
+                    MicrosoftAccountCatalog::applyToUser($user);
+                }
+            } else {
+                $user = User::create([
+                    'name' => $validated['name'],
+                    'company_name' => $companyName,
+                    'contact_company_id' => $companyId,
+                    'job_title' => $this->position($validated['job_title'] ?? null),
+                    'email' => $validated['email'],
+                    'avatar' => $avatar,
+                    'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
+                    'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
+                    'language_id' => $validated['language_id'] ?? null,
+                    'level_id' => $level->id,
+                    'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
+                    'password' => Hash::make($validated['password']),
+                ]);
+
+                UserContacts::sync($user, $emails, $phones);
+                $this->assignMailbox($request, $user, $validated);
+                $this->assignMicrosoftCredentials($request, $user, $validated, $level);
+                UserMemberships::syncAdditional($user, $level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL ? [] : ($validated['additional_level_ids'] ?? []));
+            }
+
             $this->rememberPosition($user->job_title);
-            $this->assignMailbox($request, $user, $validated);
-            $this->assignMicrosoftCredentials($request, $user, $validated, $level);
             $this->syncClientCompany($request, $user, $level, $validated);
+            $this->syncEmployeeLink($request, $user, $validated);
+            $this->syncClientPermissionOverrides($request, $user->fresh() ?? $user, $level, $validated);
         });
 
         return redirect()
@@ -460,26 +1012,70 @@ class UserController extends Controller
     public function edit(User $user): Response
     {
         abort_unless(request()->user()?->canViewUserAccount($user), 404);
+        $this->assertActorCanManageClientUser(request()->user(), $user);
+
+        if ($fromView = UserViews::editForm($user->id, request()->user())) {
+            $canManageMicrosoft = (bool) request()->user()?->managesMicrosoft365();
+            $company = $this->companyFields($user);
+            $user->load('emails');
+
+            return Inertia::render('Admin/Users/Edit', [
+                'userDefaults' => $this->userDefaults(request()),
+                'levels' => $this->levels(),
+                'languages' => $this->languages(),
+                'accessPermissions' => UserLevelAccess::catalog(),
+                'canCreateUserLevel' => (bool) request()->user()?->hasPermission('manage-access'),
+                'canManageClientUsers' => (bool) request()->user()?->canManageClientUsers(),
+                'canManageIndividualPermissions' => $this->canOverrideUserPermissions(request()->user(), $user),
+                'canAssignMailbox' => $canManageMicrosoft,
+                'microsoftUsernames' => $this->microsoftUsernames(request()),
+                'positions' => $this->positions(),
+                'timezones' => UserTimezones::choices(),
+                'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
+                'clientCompanies' => $this->clientCompanies(),
+                'companies' => $this->companyChoices($company['company_id']),
+                'parentCompany' => $this->parentCompany(),
+                'employees' => $this->employeeChoices($user),
+                'additionalLevelIds' => $this->additionalLevelIds($user),
+                'clientCompany' => $fromView['clientCompany'],
+                'managedUser' => [
+                    ...$fromView['managedUser'],
+                    ...$company,
+                    ...$this->clientAccessFields($user),
+                    'emails' => $this->contactEmailPayload($user),
+                ],
+            ]);
+        }
+
         $user->load(['level:id,uuid,name', 'preferredLanguage:id,name,abbreviation', 'emails', 'phones']);
         $canManageMicrosoft = (bool) request()->user()?->managesMicrosoft365();
+        $company = $this->companyFields($user);
 
         return Inertia::render('Admin/Users/Edit', [
             'userDefaults' => $this->userDefaults(request()),
             'levels' => $this->levels(),
             'languages' => $this->languages(),
             'accessPermissions' => UserLevelAccess::catalog(),
-            'canCreateUserLevel' => (bool) request()->user()?->isSuperAdmin(),
-            'canManageIndividualPermissions' => (bool) request()->user()?->isSuperAdmin()
-                && ! $user->isSuperAdmin(),
+            'canCreateUserLevel' => (bool) request()->user()?->hasPermission('manage-access'),
+            'canManageClientUsers' => (bool) request()->user()?->canManageClientUsers(),
+            'canManageIndividualPermissions' => $this->canOverrideUserPermissions(request()->user(), $user),
             'canAssignMailbox' => $canManageMicrosoft,
+            'microsoftUsernames' => $this->microsoftUsernames(request()),
             'positions' => $this->positions(),
+            'timezones' => UserTimezones::choices(),
             'superAdminLevelNames' => UserLevel::SUPER_ADMIN_ALIASES,
             'clientCompanies' => $this->clientCompanies(),
+            'companies' => $this->companyChoices($company['company_id']),
+            'parentCompany' => $this->parentCompany(),
+            'employees' => $this->employeeChoices($user),
+            'additionalLevelIds' => $this->additionalLevelIds($user),
             'clientCompany' => $this->clientCompanyPayload($user),
             'managedUser' => [
                 'id' => $user->id,
                 'uuid' => $user->uuid,
                 'name' => $user->name,
+                'company_id' => $company['company_id'],
+                'company_name' => $company['company_name'],
                 'job_title' => $user->job_title,
                 'email' => $user->email,
                 'microsoft_mailbox' => $canManageMicrosoft
@@ -499,6 +1095,8 @@ class UserController extends Controller
                 'avatar_url' => $user->avatar_url,
                 'initials' => $user->initials,
                 'date_of_birth' => $user->date_of_birth?->format('m/d/Y'),
+                'timezone' => $user->timezone,
+                'employee_uuid' => $user->employee?->uuid,
                 'language_id' => $user->language_id,
                 'preferred_language' => $user->preferredLanguage
                     ? [
@@ -510,6 +1108,7 @@ class UserController extends Controller
                 'status' => $user->account_status,
                 'can_change_status' => $this->canChangeStatus(request()->user(), $user),
                 'level_id' => $user->level_id,
+                ...$this->clientAccessFields($user),
                 'level' => $user->level
                     ? [
                         'id' => $user->level->id,
@@ -529,12 +1128,7 @@ class UserController extends Controller
                     ->mapWithKeys(fn (string $permission): array => [
                         $permission => $user->level?->hasMobilePermission($permission) ?? false,
                     ]),
-                'emails' => $user->emails
-                    ->map(fn (UserEmail $email): array => [
-                        'email' => $email->email,
-                        'is_primary' => $email->is_primary,
-                    ])
-                    ->values(),
+                'emails' => $this->contactEmailPayload($user),
                 'phones' => $user->phones
                     ->map(fn (UserPhone $phone): array => [
                         'country' => $phone->country ?: 'US',
@@ -549,12 +1143,18 @@ class UserController extends Controller
     public function update(Request $request, User $user): RedirectResponse
     {
         abort_unless($request->user()?->canViewUserAccount($user), 404);
+        $this->assertActorCanManageClientUser($request->user(), $user);
         $this->prepareMailbox($request);
         $this->prepareMicrosoftCredentials($request);
+        $this->prepareCompany($request);
+        $this->prepareEmployeeLink($request);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'company_id' => ['nullable', 'integer', Rule::exists(ContactCompany::class, 'id')->whereNull('deleted_at')],
+            'company_name' => ['nullable', 'string', 'max:255'],
             'job_title' => ['nullable', 'string', 'max:80'],
+            'timezone' => ['nullable', 'string', Rule::in(DateTimeZone::listIdentifiers())],
             'email' => [
                 'required',
                 'string',
@@ -567,10 +1167,12 @@ class UserController extends Controller
             'date_of_birth' => ['nullable', 'date_format:m/d/Y'],
             'language_id' => ['nullable', 'integer', Rule::exists(Language::class, 'id')],
             'level_id' => ['required', 'integer', Rule::exists(UserLevel::class, 'id')],
+            'additional_level_ids' => ['sometimes', 'array'],
+            'additional_level_ids.*' => ['integer', Rule::exists(UserLevel::class, 'id')],
             'status' => ['sometimes', Rule::in(LoginLockout::STATUSES)],
             'status_reason' => ['nullable', 'string', 'max:500'],
             'password' => ['nullable', 'confirmed', Rules\Password::defaults()],
-            ...$this->clientCompanyRules(),
+            ...$this->clientCompanyRules($user->id),
             ...UserContacts::rules(),
             ...$this->mailboxRules($request, $user),
             ...$this->microsoftCredentialRules($request),
@@ -582,20 +1184,30 @@ class UserController extends Controller
             $user,
         );
 
-        $level = UserLevel::findOrFail($validated['level_id']);
+        $level = $this->canonicalAssignableLevel(UserLevel::findOrFail($validated['level_id']));
+        $validated['level_id'] = $level->id;
+        $levelChanged = (int) $user->level_id !== (int) $level->id;
+        $this->assertActorCanAssignLevel($request->user(), $level);
         $this->assertClientCompany($level, $validated);
+        $this->assertLevelScope($level, $validated);
 
-        $user->fill([
-            'name' => $validated['name'],
-            'job_title' => $level->isSuperAdminLevel()
-                ? $this->position($validated['job_title'] ?? null)
-                : null,
-            'email' => $validated['email'],
-            'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
-            'language_id' => $validated['language_id'] ?? null,
-            'level_id' => $level->id,
-            'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
-        ]);
+        if ($level->isSuperAdminLevel()) {
+            $company = $this->superAdminCompany();
+            $validated['company_id'] = $company['id'];
+            $validated['company_name'] = $company['name'];
+            $validated['employee_uuid'] = '';
+            $validated['employee_id'] = null;
+        } elseif ($level->resolvedScope() === UserLevel::SCOPE_INTERNAL) {
+            $validated['company_id'] = null;
+            $validated['company_name'] = null;
+            $validated['employee_uuid'] = '';
+            $validated['employee_id'] = null;
+        }
+
+        $validated['company_id'] = $this->ensureSystemCompanyId($level, $validated['company_id'] ?? null);
+        $this->assertEmployeeLink($user, $validated);
+        [$companyId, $companyName] = $this->linkedCompany($validated['company_id'] ?? null, $validated['company_name'] ?? null);
+        $companyName = $this->defaultParentCompanyName($level, $companyName);
 
         if (isset($validated['status']) && ! $level->isSuperAdminLevel() && $this->canChangeStatus($request->user(), $user)) {
             if ($validated['status'] !== $user->account_status && blank($validated['status_reason'] ?? null)) {
@@ -605,27 +1217,74 @@ class UserController extends Controller
             app(LoginLockout::class)->setStatus($user, $validated['status'], 'user_management', $request->user(), $validated['status_reason'] ?? null);
         }
 
+        $avatar = $user->avatar;
         if ($request->hasFile('avatar')) {
             if ($user->avatar) {
                 Storage::disk('public')->delete($user->avatar);
             }
 
-            $user->avatar = $request->file('avatar')->store('avatars', 'public');
+            $avatar = $request->file('avatar')->store('avatars', 'public');
         }
 
-        if (! empty($validated['password'])) {
-            $user->password = Hash::make($validated['password']);
+        $password = ! empty($validated['password']) ? Hash::make($validated['password']) : null;
+        $passwordChanged = $password !== null;
+        $statusChanged = isset($validated['status']) && $validated['status'] !== $user->getOriginal('account_status') && $validated['status'] !== LoginLockout::ACTIVE;
+
+        if (! UserProcedure::available()) {
+            $user->fill([
+                'name' => $validated['name'],
+                'company_name' => $companyName,
+                'contact_company_id' => $companyId,
+                'job_title' => $this->position($validated['job_title'] ?? null),
+                'email' => $validated['email'],
+                'date_of_birth' => $this->dateOfBirth($validated['date_of_birth'] ?? null),
+                'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
+                'language_id' => $validated['language_id'] ?? null,
+                'level_id' => $level->id,
+                'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
+                'avatar' => $avatar,
+            ]);
+
+            if ($passwordChanged) {
+                $user->password = $password;
+            }
         }
 
-        DB::transaction(function () use ($request, $user, $emails, $phones, $validated, $level): void {
-            $user->save();
-            UserContacts::sync($user, $emails, $phones);
-            $this->syncEmployeePosition($user);
+        DB::transaction(function () use ($request, $user, $emails, $phones, $validated, $level, $companyId, $companyName, $avatar, $password): void {
+            if (UserProcedure::available()) {
+                UserProcedure::call(
+                    UserProcedure::UPDATE,
+                    $user->id,
+                    $this->userProcedurePayload($request, $validated, $level, $emails, $phones, $companyId, $companyName, $avatar, $password, $user),
+                );
+                $user->refresh();
+                if ($request->user()?->managesMicrosoft365()) {
+                    MicrosoftAccountCatalog::applyToUser($user);
+                }
+            } else {
+                $user->save();
+                UserContacts::sync($user, $emails, $phones);
+                $this->assignMailbox($request, $user, $validated);
+                $this->assignMicrosoftCredentials($request, $user, $validated, $level);
+                UserMemberships::syncAdditional($user->fresh(), $level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL ? [] : ($validated['additional_level_ids'] ?? []));
+            }
+
             $this->rememberPosition($user->job_title);
-            $this->assignMailbox($request, $user, $validated);
-            $this->assignMicrosoftCredentials($request, $user, $validated, $level);
             $this->syncClientCompany($request, $user, $level, $validated);
+            $this->syncEmployeeLink($request, $user, $validated);
+            $this->syncClientPermissionOverrides($request, $user->fresh() ?? $user, $level, $validated);
         });
+
+        if (UserProcedure::available() && ($levelChanged || $passwordChanged || $statusChanged)) {
+            SessionControl::invalidate(
+                $user->fresh() ?? $user,
+                keepCurrent: ! $statusChanged && (int) $request->user()?->id === (int) $user->id,
+            );
+        }
+
+        if ($levelChanged) {
+            PermissionRealtime::publish($user);
+        }
 
         return redirect()
             ->route('admin.users.index')
@@ -634,7 +1293,7 @@ class UserController extends Controller
 
     public function updatePermissions(Request $request, User $user): RedirectResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($this->canOverrideUserPermissions($request->user(), $user), 403);
         abort_if($user->isSuperAdmin(), 422, 'Super Admin permissions cannot be overridden.');
 
         if (! Schema::hasColumns('users', ['permission_overrides', 'mobile_permission_overrides'])) {
@@ -669,13 +1328,15 @@ class UserController extends Controller
             ])->saveOrFail();
             $saved = $lockedUser->fresh();
 
-            if ($saved?->permission_overrides !== $websiteOverrides
-                || $saved?->mobile_permission_overrides !== $mobileOverrides) {
+            if (! $this->overridesMatch($saved?->permission_overrides, $websiteOverrides)
+                || ! $this->overridesMatch($saved?->mobile_permission_overrides, $mobileOverrides)) {
                 throw ValidationException::withMessages([
                     'permission_overrides' => 'The permission overrides could not be verified after saving.',
                 ]);
             }
         }, attempts: 3);
+
+        PermissionRealtime::publish($user->fresh() ?? $user);
 
         return back()->with('success', "Individual permissions updated for {$user->name}.");
     }
@@ -718,7 +1379,13 @@ class UserController extends Controller
             return back()->with('error', 'The email to '.$to.' could not be sent. Try again.');
         }
 
-        return back()->with('success', 'Email sent to '.$to.'. Microsoft 365 accepted it for delivery.');
+        $message = 'Email sent to '.$to.'. Microsoft 365 accepted it for delivery.';
+
+        if ($user->account_status === LoginLockout::ACTIVE) {
+            $message .= ' This block log is removed after they sign in.';
+        }
+
+        return back()->with('success', $message);
     }
 
     public function destroy(Request $request, User $user): RedirectResponse
@@ -727,7 +1394,12 @@ class UserController extends Controller
         abort_unless($this->canArchive($request->user(), $user), 403);
 
         $name = $user->name;
-        $user->delete();
+
+        if (UserProcedure::available()) {
+            UserProcedure::call(UserProcedure::ARCHIVE, $user->id);
+        } else {
+            $user->delete();
+        }
 
         return redirect()
             ->route('admin.users.index')
@@ -736,7 +1408,7 @@ class UserController extends Controller
 
     public function restore(Request $request, User $user): RedirectResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('archive-users'), 403);
         abort_unless($user->trashed(), 404);
 
         $user->restore();
@@ -749,7 +1421,7 @@ class UserController extends Controller
     private function canArchive(?User $actor, User $target): bool
     {
         return $actor instanceof User
-            && $actor->isSuperAdmin()
+            && $actor->hasPermission('archive-users')
             && $actor->isNot($target)
             && ! $target->isSuperAdmin();
     }
@@ -869,41 +1541,43 @@ class UserController extends Controller
             return;
         }
 
-        if (! $level->isSuperAdminLevel()) {
-            $user->forceFill([
-                'microsoft_tenant_id' => null,
-                'microsoft_client_id' => null,
-                'microsoft_client_secret' => null,
-                'microsoft_client_secret_id' => null,
-            ])->save();
+        MicrosoftAccountCatalog::applyToUser($user->fresh() ?? $user);
+    }
 
-            return;
+    private function assertActorCanAssignLevel(?User $actor, UserLevel $level): void
+    {
+        abort_if($level->isSuperAdminLevel() && ! $actor?->isSuperAdmin(), 403);
+        abort_if(
+            ($level->isClientLevel() || $level->resolvedScope() === UserLevel::SCOPE_CLIENT)
+                && ! $actor?->canManageClientUsers(),
+            403,
+        );
+    }
+
+    private function assertActorCanManageClientUser(?User $actor, User $user): void
+    {
+        $user->loadMissing('level');
+
+        abort_if(
+            ($user->level?->isClientLevel() || $user->level?->resolvedScope() === UserLevel::SCOPE_CLIENT)
+                && ! $actor?->canManageClientUsers(),
+            403,
+        );
+    }
+
+    private function canOverrideUserPermissions(?User $actor, User $user): bool
+    {
+        if (! $actor || $user->isSuperAdmin()) {
+            return false;
         }
 
-        $posted = $request->exists('microsoft_tenant_id')
-            || $request->exists('microsoft_client_id')
-            || $request->exists('microsoft_client_secret_id')
-            || $request->exists('microsoft_client_secret')
-            || $request->boolean('remove_microsoft_client_secret');
+        $user->loadMissing('level');
 
-        if (! $posted) {
-            return;
+        if ($user->level?->isClientLevel() || $user->level?->resolvedScope() === UserLevel::SCOPE_CLIENT) {
+            return $actor->canManageClientUsers();
         }
 
-        $fill = [
-            'microsoft_tenant_id' => $validated['microsoft_tenant_id'] ?? null,
-            'microsoft_client_id' => $validated['microsoft_client_id'] ?? null,
-            'microsoft_client_secret_id' => $validated['microsoft_client_secret_id'] ?? null,
-        ];
-        $secret = $validated['microsoft_client_secret'] ?? null;
-
-        if (is_string($secret) && $secret !== '') {
-            $fill['microsoft_client_secret'] = $secret;
-        } elseif ($request->boolean('remove_microsoft_client_secret')) {
-            $fill['microsoft_client_secret'] = null;
-        }
-
-        $user->forceFill($fill)->save();
+        return $actor->hasPermission('manage-access');
     }
 
     private function requestLevelIsSuperAdmin(Request $request): bool
@@ -927,18 +1601,300 @@ class UserController extends Controller
     }
 
     /**
+     * @return array<string, int>
+     */
+    private function directoryStats(?User $actor): array
+    {
+        if (UserViews::available()) {
+            return UserViews::directoryStats($actor);
+        }
+
+        $row = User::query()
+            ->visibleTo($actor)
+            ->withTrashed()
+            ->selectRaw(UserViews::directoryStatsSelect())
+            ->first();
+
+        $clientCompanies = (int) DB::table('client_company_users')
+            ->whereIn('user_id', User::query()->visibleTo($actor)->select('id'))
+            ->distinct()
+            ->count('client_company_id');
+
+        return UserViews::directoryStatsPayload($row, $clientCompanies);
+    }
+
+    /**
+     * @return list<array{event: string, label: string, occurred_on: string, impersonator: string|null}>
+     */
+    private function recentActivity(User $user): array
+    {
+        return UserActivity::query()
+            ->where('user_id', $user->id)
+            ->where(function ($query): void {
+                $query->whereNull('page_name')
+                    ->orWhere(function ($query): void {
+                        $query->where('page_name', 'not like', '%Unread')
+                            ->where('page_name', 'not like', '% Version')
+                            ->where('page_name', 'not like', '%Reminders Due')
+                            ->where('page_name', 'not like', '%Availability');
+                    });
+            })
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->limit(6)
+            ->get(['event_type', 'action', 'page_name', 'metadata', 'occurred_at'])
+            ->map(function (UserActivity $activity): array {
+                $label = trim((string) ($activity->page_name ?: $activity->action));
+                $text = match ($activity->event_type) {
+                    'login' => 'Signed in',
+                    'record_created' => $label !== '' ? "Created {$label}" : 'Created a record',
+                    'record_updated' => $label !== '' ? "Updated {$label}" : 'Updated a record',
+                    'record_deleted' => $label !== '' ? "Deleted {$label}" : 'Deleted a record',
+                    default => $label !== '' ? $label : 'Opened a page',
+                };
+                $impersonator = trim((string) (is_array($activity->metadata) ? ($activity->metadata['impersonator_name'] ?? '') : ''));
+
+                return [
+                    'event' => (string) $activity->event_type,
+                    'label' => $text,
+                    'occurred_on' => $activity->occurred_at?->format('m/d/Y g:i A') ?? '',
+                    'impersonator' => $impersonator !== '' ? $impersonator : null,
+                ];
+            })
+            ->all();
+    }
+
+    private function usersPerPage(Request $request): int
+    {
+        $perPage = (int) $request->query('per_page', 10);
+
+        return in_array($perPage, [5, 10, 25, 50], true) ? $perPage : 10;
+    }
+
+    /**
+     * @param  array<string, bool>|null  $stored
+     * @param  array<string, bool>  $expected
+     */
+    /** @param array<string, mixed> $validated */
+    private function syncClientPermissionOverrides(Request $request, User $user, UserLevel $level, array $validated): void
+    {
+        if (! $this->canOverrideUserPermissions($request->user(), $user)) {
+            return;
+        }
+
+        if (! array_key_exists('permission_overrides', $validated) && ! array_key_exists('mobile_permission_overrides', $validated)) {
+            return;
+        }
+
+        if (! Schema::hasColumns('users', ['permission_overrides', 'mobile_permission_overrides'])) {
+            return;
+        }
+
+        $keys = collect(config('access.permissions', []))->keys();
+        $normalize = fn (array $overrides): array => $keys
+            ->filter(fn (string $permission): bool => array_key_exists($permission, $overrides)
+                && $overrides[$permission] !== null)
+            ->mapWithKeys(fn (string $permission): array => [
+                $permission => filter_var($overrides[$permission], FILTER_VALIDATE_BOOLEAN),
+            ])
+            ->all();
+
+        $websiteOverrides = $normalize($validated['permission_overrides'] ?? []);
+        $mobileOverrides = $normalize($validated['mobile_permission_overrides'] ?? []);
+
+        $user->forceFill([
+            'permission_overrides' => $websiteOverrides,
+            'mobile_permission_overrides' => $mobileOverrides,
+        ])->save();
+
+        PermissionRealtime::publish($user->fresh() ?? $user);
+
+        if ($level->isClientLevel() || $level->resolvedScope() === UserLevel::SCOPE_CLIENT) {
+            $fresh = $user->fresh() ?? $user;
+            $company = ClientPortalAccess::company($fresh);
+
+            if ($company) {
+                $company->users()->updateExistingPivot($fresh->id, [
+                    'can_view_progress' => $fresh->hasPermission('view-client-job-progress'),
+                    'can_view_photos' => $fresh->hasPermission('view-project-photos'),
+                    'can_view_videos' => $fresh->hasPermission('view-project-videos'),
+                ]);
+            }
+        }
+    }
+
+    private function overridesMatch(?array $stored, array $expected): bool
+    {
+        $normalize = function (array $overrides): array {
+            $overrides = array_map(fn (mixed $value): bool => (bool) $value, $overrides);
+            ksort($overrides);
+
+            return $overrides;
+        };
+
+        return $normalize($stored ?? []) === $normalize($expected);
+    }
+
+    private function companyName(mixed $value): ?string
+    {
+        $name = trim((string) $value);
+
+        return $name === '' ? null : mb_substr($name, 0, 255);
+    }
+
+    private function prepareCompany(Request $request): void
+    {
+        $request->merge([
+            'company_id' => $request->filled('company_id') ? $request->integer('company_id') : null,
+        ]);
+    }
+
+    /**
+     * @return list<array{email: string, is_primary: bool, is_two_factor: bool}>
+     */
+    private function contactEmailPayload(User $user): array
+    {
+        return $user->emails
+            ->map(fn (UserEmail $email): array => [
+                'email' => $email->email,
+                'is_primary' => (bool) $email->is_primary,
+                'is_two_factor' => (bool) $email->is_two_factor,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array{company_id: int|null, company_name: string|null}
+     */
+    private function companyFields(User $user): array
+    {
+        if ($this->userIsSuperAdmin($user)) {
+            $company = $this->superAdminCompany();
+
+            return [
+                'company_id' => $company['id'],
+                'company_name' => $company['name'],
+            ];
+        }
+
+        $company = $user->contact_company_id
+            ? ContactCompany::query()->find($user->contact_company_id)
+            : null;
+
+        if (! $company instanceof ContactCompany && filled($user->company_name)) {
+            $company = ContactCompany::query()
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim((string) $user->company_name))])
+                ->first();
+        }
+
+        return [
+            'company_id' => $company?->id,
+            'company_name' => $company?->name ?? $user->company_name,
+        ];
+    }
+
+    /**
+     * @return array{0: int|null, 1: string|null}
+     */
+    private function linkedCompany(mixed $id, mixed $name): array
+    {
+        $name = $this->companyName($name);
+        $company = null;
+
+        if (is_numeric($id)) {
+            $company = ContactCompany::query()->find((int) $id);
+        }
+
+        if (! $company instanceof ContactCompany && $name !== null) {
+            $company = ContactCompany::query()
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+                ->first();
+        }
+
+        if ($company instanceof ContactCompany) {
+            return [$company->id, $company->name];
+        }
+
+        return [null, $name];
+    }
+
+    /**
+     * @return list<array{id: int, name: string}>
+     */
+    private function companyChoices(?int $selectedId = null): array
+    {
+        return ContactCompany::query()
+            ->where(function ($query) use ($selectedId): void {
+                $query->where('is_active', true);
+
+                if ($selectedId) {
+                    $query->orWhere('id', $selectedId);
+                }
+            })
+            ->orderBy('name')
+            ->get()
+            ->map(fn (ContactCompany $company): array => [
+                'id' => $company->id,
+                'name' => $company->name,
+                'company_type' => $company->company_type ?: (UserScopeGuard::contactCompanyIsClient($company) ? 'client' : 'internal'),
+                'is_client' => UserScopeGuard::contactCompanyIsClient($company),
+                'client_portal_enabled' => (bool) ($company->client_portal_enabled ?? false),
+            ])
+            ->all();
+    }
+
+    /**
      * @return array<int, array{id: int, uuid: string, name: string}>
      */
     private function levels(): array
     {
-        return UserLevel::query()
-            ->orderBy('id')
-            ->get(['id', 'uuid', 'name'])
-            ->map(fn (UserLevel $level): array => [
-                'id' => $level->id,
-                'uuid' => $level->uuid,
-                'name' => $level->name,
-            ])
+        $choices = UserLevel::dropdownChoices();
+        $levels = UserLevel::query()
+            ->whereIn('id', collect($choices)->pluck('id'))
+            ->get()
+            ->keyBy('id');
+
+        return collect($choices)
+            ->map(function (array $choice) use ($levels): array {
+                $level = $levels->get($choice['id']);
+
+                return [
+                    ...$choice,
+                    'permissions' => $level
+                        ? collect(array_keys(config('access.permissions', [])))
+                            ->mapWithKeys(fn (string $permission): array => [
+                                $permission => $level->hasPermission($permission),
+                            ])
+                            ->all()
+                        : [],
+                    'mobile_permissions' => $level
+                        ? collect(array_keys(config('access.permissions', [])))
+                            ->mapWithKeys(fn (string $permission): array => [
+                                $permission => $level->hasMobilePermission($permission),
+                            ])
+                            ->all()
+                        : [],
+                ];
+            })
+            ->all();
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function additionalLevelIds(User $user): array
+    {
+        if (! UserMemberships::available()) {
+            return [];
+        }
+
+        return $user->memberships()
+            ->where('is_active', true)
+            ->where('is_default', false)
+            ->pluck('user_level_id')
+            ->map(fn ($id): int => (int) $id)
+            ->values()
             ->all();
     }
 
@@ -947,6 +1903,10 @@ class UserController extends Controller
      */
     private function languages(): array
     {
+        if ($languages = UserViews::languageChoices()) {
+            return $languages;
+        }
+
         return Language::query()
             ->orderBy('name')
             ->get(['id', 'name', 'abbreviation'])
@@ -963,6 +1923,10 @@ class UserController extends Controller
      */
     private function positions(): array
     {
+        if ($positions = UserViews::positions()) {
+            return $positions;
+        }
+
         $names = Profession::query()->orderBy('name')->pluck('name')
             ->merge(User::query()->whereNotNull('job_title')->where('job_title', '!=', '')->pluck('job_title'))
             ->merge(Employee::query()->whereNotNull('job_title')->where('job_title', '!=', '')->pluck('job_title'))
@@ -1004,15 +1968,18 @@ class UserController extends Controller
         return $position === '' ? null : mb_substr($position, 0, 80);
     }
 
-    private function syncEmployeePosition(User $user): void
+    /**
+     * @return array{timezone: string|null, timezone_country: string|null, timezone_city: string|null}
+     */
+    private function timezoneFields(mixed $timezone): array
     {
-        if (! is_string($user->job_title) || $user->job_title === '') {
-            return;
-        }
+        $zone = UserTimezones::describe($timezone);
 
-        Employee::query()->where('user_id', $user->id)->update([
-            'job_title' => $user->job_title,
-        ]);
+        return [
+            'timezone' => $zone['id'],
+            'timezone_country' => $zone['country'],
+            'timezone_city' => $zone['city'],
+        ];
     }
 
     private function dateOfBirth(?string $dateOfBirth): ?string
@@ -1023,5 +1990,136 @@ class UserController extends Controller
 
         return CarbonImmutable::createFromFormat('m/d/Y', $dateOfBirth)
             ->toDateString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @param  list<array{email: string, is_primary: bool, is_two_factor: bool}>  $emails
+     * @param  list<array{country: string, phone: string, is_primary: bool}>  $phones
+     * @return array<string, mixed>
+     */
+    private function userProcedurePayload(
+        Request $request,
+        array $validated,
+        UserLevel $level,
+        array $emails,
+        array $phones,
+        ?int $companyId,
+        ?string $companyName,
+        ?string $avatar,
+        ?string $password,
+        ?User $user = null,
+    ): array {
+        $employee = $this->requestedEmployee($validated);
+        $clientCompanyId = null;
+        $clearClientCompany = ! $this->isClientLevel($level);
+
+        if (! $clearClientCompany) {
+            $clientCompanyId = $this->resolvedClientCompanyId($validated);
+        }
+
+        $payload = [
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'role' => str($level->name)->lower()->replace(' ', '_')->toString(),
+            'level_id' => $level->id,
+            'language_id' => $validated['language_id'] ?? null,
+            'job_title' => $this->position($validated['job_title'] ?? null),
+            'company_name' => $companyName,
+            'contact_company_id' => $companyId,
+            'date_of_birth' => $validated['date_of_birth'] ?? null,
+            'timezone' => UserTimezones::normalize($validated['timezone'] ?? null),
+            'avatar' => $avatar,
+            'employee_id' => $employee?->id,
+            'emails' => $emails,
+            'phones' => $phones,
+            'additional_level_ids' => $level->isSuperAdminLevel() || $level->resolvedScope() === UserLevel::SCOPE_INTERNAL
+                ? []
+                : array_values($validated['additional_level_ids'] ?? []),
+            'client_company_id' => $clientCompanyId,
+            'clear_client_company' => $clearClientCompany,
+            'client_company_master' => (bool) ($validated['client_company_master'] ?? false),
+            'client_all_projects' => (bool) ($validated['client_all_projects'] ?? true),
+            'can_view_progress' => $level->hasPermission('view-client-job-progress'),
+            'can_view_photos' => $level->hasPermission('view-project-photos'),
+            'can_view_videos' => $level->hasPermission('view-project-videos'),
+            'invited_by' => $request->user()?->id,
+        ];
+
+        if ($password !== null) {
+            $payload['password'] = $password;
+        }
+
+        if (isset($validated['status'])) {
+            $payload['account_status'] = $validated['status'];
+        }
+
+        if (array_key_exists('permission_overrides', $validated) || array_key_exists('mobile_permission_overrides', $validated)) {
+            $payload['permission_overrides'] = $validated['permission_overrides'] ?? [];
+            $payload['mobile_permission_overrides'] = $validated['mobile_permission_overrides'] ?? [];
+        }
+
+        if ($request->user()?->managesMicrosoft365()) {
+            if ($request->exists('microsoft_mailbox')) {
+                $payload['microsoft_mailbox'] = $validated['microsoft_mailbox'] ?? null;
+            }
+
+            $mailbox = strtolower(trim((string) ($payload['microsoft_mailbox'] ?? $user?->microsoft_mailbox ?? '')));
+            $account = $mailbox !== ''
+                ? MicrosoftAccount::query()
+                    ->where(function ($query) use ($mailbox): void {
+                        $query->whereRaw('LOWER(username) = ?', [$mailbox])
+                            ->orWhereRaw('LOWER(COALESCE(mailbox, \'\')) = ?', [$mailbox]);
+                    })
+                    ->first()
+                : null;
+
+            if (! $level->isSuperAdminLevel() || $account === null) {
+                $payload['microsoft_tenant_id'] = null;
+                $payload['microsoft_client_id'] = null;
+                $payload['microsoft_client_secret'] = null;
+                $payload['microsoft_client_secret_id'] = null;
+            } else {
+                $payload['microsoft_tenant_id'] = $account->tenant_id;
+                $payload['microsoft_client_id'] = $account->client_id;
+                $payload['microsoft_client_secret_id'] = $account->client_secret_id;
+
+                if (filled($account->client_secret)) {
+                    $payload['microsoft_client_secret'] = UserProcedure::encryptSecret((string) $account->client_secret);
+                }
+            }
+        }
+
+        if ($user !== null && ! array_key_exists('account_status', $payload)) {
+            $payload['account_status'] = $user->account_status;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function resolvedClientCompanyId(array $validated): ?int
+    {
+        $uuid = $validated['client_company_uuid'] ?? null;
+
+        if (blank($uuid)) {
+            $name = trim((string) ($validated['client_company_name'] ?? ''));
+
+            return $name === '' ? null : ClientCompany::query()->firstOrCreate(['name' => $name])->id;
+        }
+
+        if (str_starts_with((string) $uuid, self::DIRECTORY_PREFIX)) {
+            $directory = ContactCompany::where('uuid', substr((string) $uuid, strlen(self::DIRECTORY_PREFIX)))->firstOrFail();
+            $company = DirectoryClientCompany::sync($directory) ?? ClientCompany::firstOrCreate(
+                ['contact_company_id' => $directory->id],
+                ['name' => $directory->name],
+            );
+
+            return $company->id;
+        }
+
+        return ClientCompany::where('uuid', $uuid)->firstOrFail()->id;
     }
 }

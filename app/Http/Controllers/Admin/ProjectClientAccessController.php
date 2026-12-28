@@ -28,13 +28,14 @@ class ProjectClientAccessController extends Controller
 
         if (! empty($data['client_company_uuid'])) {
             $company = ClientCompany::where('uuid', $data['client_company_uuid'])->firstOrFail();
+            $company->forceFill(['company_type' => 'client', 'portal_enabled' => true])->save();
             $project->forceFill(['client_company_id' => $company->id])->save();
 
             return back()->with('success', 'Project linked to the client company.');
         }
 
         $result = DB::transaction(function () use ($data, $project, $request): array {
-            $company = ClientCompany::create(['name' => $data['company_name']]);
+            $company = ClientCompany::create(['name' => $data['company_name'], 'company_type' => 'client', 'portal_enabled' => true]);
             $result = ClientCompanyTeam::add($company, $data['name'], $data['email'], true, true, true, [], $request->user());
             $project->forceFill(['client_company_id' => $company->id])->save();
 

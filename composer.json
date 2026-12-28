@@ -11,7 +11,7 @@
         "inertiajs/inertia-laravel": "^2.0",
         "laragear/webauthn": "^4.1",
         "laravel/framework": "^11.31",
-        "laravel/reverb": "^1.0",
+        "laravel/reverb": "1.15.0",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^2.9",
         "minishlink/web-push": "^11.0",
@@ -23,9 +23,10 @@
         "symfony/postmark-mailer": "^7.4",
         "symfony/resend-mailer": "^7.4",
         "tightenco/ziggy": "^2.0",
-        "twilio/sdk": "^8.11"
+        "twilio/sdk": "^8.15"
     },
     "require-dev": {
+        "barryvdh/laravel-debugbar": "^4.4",
         "fakerphp/faker": "^1.23",
         "laravel/breeze": "^2.4",
         "laravel/pail": "^1.1",
@@ -51,6 +52,8 @@
     "scripts": {
         "post-autoload-dump": [
             "@php scripts/patch-php85-mysql-ssl.php",
+            "@php scripts/patch-php86-session-handlers.php",
+            "@php scripts/patch-php86-spl-object-hash.php",
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
         ],
@@ -65,6 +68,7 @@
             "@php -r \"file_exists('database/database.sqlite') || touch('database/database.sqlite');\"",
             "@php artisan migrate --graceful --ansi"
         ],
+        "security-audit": "composer audit --locked --abandoned=report --no-interaction",
         "dev": [
             "Composer\\Config::disableProcessTimeout",
             "npx concurrently -c \"#93c5fd,#c4b5fd,#fb7185,#fdba74,#86efac\" \"php artisan serve\" \"php artisan queue:listen --tries=1\" \"php artisan pail --timeout=0\" \"npm run dev\" \"php artisan reverb:start\" --names=server,queue,logs,vite,reverb"
@@ -82,8 +86,28 @@
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
+        },
+        "policy": {
+            "advisories": {
+                "ignore": {
+                    "laravel/framework": {
+                        "constraint": "^11.31",
+                        "reason": "The fixes are in Laravel 12.75 and 13.45. This application stays on Laravel 11, and composer audit still reports these advisories.",
+                        "on-audit": false
+                    }
+                }
+            }
         }
     },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "packages/laravel-reverb",
+            "options": {
+                "symlink": true
+            }
+        }
+    ],
     "minimum-stability": "stable",
     "prefer-stable": true
 }

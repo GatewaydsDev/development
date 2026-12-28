@@ -13,6 +13,7 @@ use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\SimpleType\Jc;
 use PhpOffice\PhpWord\Style\Language;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProjectListDocument
 {
@@ -91,6 +92,44 @@ class ProjectListDocument
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             ])
             ->deleteFileAfterSend();
+    }
+
+    public function csvResponse(): StreamedResponse
+    {
+        $projects = $this->projects->sortBy('name')->values();
+
+        return response()->streamDownload(function () use ($projects): void {
+            $handle = fopen('php://output', 'w');
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, [
+                'Project',
+                'Project number',
+                'Status',
+                'Project manager',
+                'Bid date',
+                'Addendums',
+                'Contractors',
+                'Bid scope',
+            ]);
+
+            foreach ($projects as $project) {
+                $row = $this->row($project);
+                fputcsv($handle, [
+                    $row['name'],
+                    $project->project_number ?: '',
+                    $row['status'],
+                    $project->projectManager?->name ?: '',
+                    $row['bid_date'],
+                    $row['addendums'],
+                    $row['contractors'] === '—' ? '' : $row['contractors'],
+                    $row['bid_scope'] === '—' ? '' : $row['bid_scope'],
+                ]);
+            }
+
+            fclose($handle);
+        }, $this->fileName('csv'), [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 
     private function writeWordDocument(): string
@@ -230,6 +269,10 @@ class ProjectListDocument
                 $projectCell = $table->addCell(5200, ['bgColor' => $bg, 'valign' => 'center']);
                 $projectCell->addText($row['name'], ['size' => 10, 'color' => $this->wordColor('title'), 'bold' => true]);
                 $projectCell->addText($row['project_number'], ['size' => 8, 'color' => '6B7280']);
+                $projectCell->addText($row['bid_date'], ['size' => 8, 'color' => '111827']);
+                if ($row['addendums'] !== '') {
+                    $projectCell->addText($row['addendums'], ['size' => 8, 'color' => '6B7280']);
+                }
 
                 $table->addCell(4800, ['bgColor' => $bg, 'valign' => 'center'])
                     ->addText($row['contractors'], ['size' => 9, 'color' => '111827']);
@@ -280,6 +323,12 @@ class ProjectListDocument
         return [
             'name' => $project->name,
             'project_number' => $project->project_number ?: 'No project number',
+            'bid_date' => $this->bidDateLine($project),
+            'addendums' => ! ($this->user instanceof User) || ! ProjectAccess::canViewAddendums($this->user) || $project->addendums->count() === 0
+                ? ''
+                : ($project->addendums->count() === 1
+                    ? '1 addendum'
+                    : $project->addendums->count().' addendums'),
             'contractors' => $project->contractors
                 ->pluck('name')
                 ->filter()
@@ -287,6 +336,26 @@ class ProjectListDocument
             'bid_scope' => $this->bidScope($project),
             'status' => $project->status?->name ?: 'Not set',
         ];
+    }
+
+    private function bidDateLine(Project $project): string
+    {
+        $bidDate = $project->bidDates->first();
+
+        if ($bidDate?->bid_date === null) {
+            return 'No bid date';
+        }
+
+        $line = 'Bid date '.$bidDate->bid_date->format('m/d/Y');
+
+        if (preg_match('/^(\d{2}):(\d{2})/', (string) $bidDate->bid_time, $match)) {
+            $hour = (int) $match[1];
+            $suffix = $hour >= 12 ? 'PM' : 'AM';
+            $hour12 = $hour % 12 ?: 12;
+            $line .= ' · '.$hour12.':'.$match[2].' '.$suffix;
+        }
+
+        return $line;
     }
 
     private function bidScope(Project $project): string

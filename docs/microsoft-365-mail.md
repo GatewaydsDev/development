@@ -39,3 +39,5 @@ php artisan users:assign-mailbox USER_ID sales@gateway-ds.com
 Run the same user and mailbox again only to confirm an assignment. It will not create a duplicate. A second user cannot take a mailbox that is already assigned.
 
 After changing `.env`, clear and rebuild the configuration cache with the commands above.
+
+Local and staging mail isolation, SPF, DKIM, DMARC, and Graph sender checks are in `docs/mail-hardening.md`.

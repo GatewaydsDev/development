@@ -1,4 +1,5 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import ActionHint from '@/Components/ActionHint';
 import DirectoryFieldLabel from '@/Components/DirectoryFieldLabel';
 import PaginationNav from '@/Components/PaginationNav';
@@ -134,7 +135,7 @@ export default function Index({ filters, services }: IndexProps) {
                     </div>
 
                     <Card className="border-sky-200 shadow-sm dark:border-sky-900">
-                        <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">
+                        <CardHeader className="gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start">
                             <div>
                                 <CardTitle className="flex items-center gap-2"><WrenchIcon className="size-4 text-sky-600 dark:text-sky-300" />Service directory</CardTitle>
                                 <CardDescription>
@@ -145,20 +146,21 @@ export default function Index({ filters, services }: IndexProps) {
                             </div>
                             <form
                                 onSubmit={submit}
-                                className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
+                                className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
                             >
-                                <div className="relative">
-                                    <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                                    <input
-                                        value={search}
-                                        onChange={(event) =>
-                                            setSearch(event.target.value)
-                                        }
-                                        placeholder="Search services"
-                                        className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm text-foreground sm:w-64"
-                                    />
-                                </div>
-                                <Button type="submit" size="sm" className="self-center bg-emerald-600 text-white hover:bg-emerald-700">
+                                <ListSearchInput
+                                    value={search}
+                                    onChange={setSearch}
+                                    onClear={() =>
+                                        router.get(
+                                            route('admin.services.index'),
+                                            {},
+                                            { preserveState: true, replace: true },
+                                        )
+                                    }
+                                    placeholder="Search services"
+                                />
+                                <Button type="submit" className={`${listSearchButtonClassName} bg-emerald-600 text-white hover:bg-emerald-700`}>
                                     <SearchIcon data-icon="inline-start" />
                                     Search
                                 </Button>

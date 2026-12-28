@@ -17,8 +17,10 @@ type CreateProps = {
     rateTypeOptions: EmployeeRateTypeOptions;
     statusOptions: EmployeeStatusOptions;
     userLevels?: UserLevelOption[];
+    clientLevels?: UserLevelOption[];
     accessPermissions?: AccessPermission[];
     canCreateUserLevel?: boolean;
+    companies?: { id: number; name: string; company_type?: string | null; is_client?: boolean }[];
 };
 
 export default function Create({
@@ -30,8 +32,10 @@ export default function Create({
     rateTypeOptions,
     statusOptions,
     userLevels = [],
+    clientLevels = [],
     accessPermissions = [],
     canCreateUserLevel = false,
+    companies = [],
 }: CreateProps) {
     return (
         <AuthenticatedLayout
@@ -50,10 +54,10 @@ export default function Create({
                             Employees
                         </Link>
                         <span>/</span>
-                        <span className="text-foreground">Add</span>
+                        <span className="text-foreground">Add new</span>
                     </nav>
                     <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Add employee
+                        Add new employee
                     </h2>
                 </div>
             }
@@ -75,8 +79,10 @@ export default function Create({
                         rateTypeOptions={rateTypeOptions}
                         statusOptions={statusOptions}
                         userLevels={userLevels}
+                        clientLevels={clientLevels}
                         accessPermissions={accessPermissions}
                         canCreateUserLevel={canCreateUserLevel}
+                        companies={companies}
                     />
                 </div>
             </div>

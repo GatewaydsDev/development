@@ -4,6 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Contractor;
+use App\Models\JobBidVersion;
+use App\Models\JobLostBid;
+use App\Models\JobOnHoldBid;
 use App\Models\Project;
 use App\Models\ProjectControl;
 use App\Models\ProjectControlBid;
@@ -13,11 +16,13 @@ use App\Models\ProjectControlTerm;
 use App\Models\ProjectStatus;
 use App\Models\Takeoff;
 use App\Models\User;
+use App\Services\JobBidTrackerImporter;
+use App\Support\JobBidTrackerProcedure;
 use App\Support\ProjectAccess;
-use App\Support\ProjectControlImporter;
 use App\Support\ProjectControlReminderDelivery;
 use App\Support\ProjectControlReport;
 use App\Support\ProjectControlTakeoff;
+use App\Support\ProjectTracker;
 use App\Support\SimpleXlsx;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffNamer;
@@ -40,7 +45,7 @@ class ProjectControlController extends Controller
 {
     public function __construct(
         private ProjectControlReport $reports,
-        private ProjectControlImporter $importer,
+        private JobBidTrackerImporter $importer,
     ) {}
 
     public function index(Request $request): Response
@@ -79,9 +84,10 @@ class ProjectControlController extends Controller
     {
         $user = $this->authorizeControl($request);
         $data = $this->validated($request);
-        $control = ProjectControl::query()->create(Arr::except($data, ['bids', 'openings', 'procurements', 'remind_at', 'reminder_note', 'reminder_user_ids', 'notify_popup', 'notify_email', 'reminder_email']));
+        $control = ProjectControl::query()->create(Arr::except($data, ['bids', 'openings', 'procurements', 'remind_at', 'reminder_note', 'reminder_user_ids', 'notify_popup', 'notify_email', 'reminder_email', 'reminders']));
         $this->syncLines($control, $data);
         $this->attachReminder($user, $control, $data);
+        $this->attachQueuedReminders($user, $control, $data);
 
         return redirect()
             ->route('admin.project-control.edit', $control)
@@ -105,6 +111,7 @@ class ProjectControlController extends Controller
             'people' => $this->people(),
             'terms' => $this->terms(),
             'reminders' => $this->jobReminders($projectControl),
+            'history' => $this->history($projectControl),
             'connectedTakeoff' => $takeoff ? [
                 'title' => $takeoff->title,
                 'url' => route('admin.takeoffs.show', $takeoff),
@@ -117,9 +124,10 @@ class ProjectControlController extends Controller
     {
         $user = $this->authorizeControl($request);
         $data = $this->validated($request, $projectControl);
-        $projectControl->update(Arr::except($data, ['bids', 'openings', 'procurements', 'remind_at', 'reminder_note', 'reminder_user_ids', 'notify_popup', 'notify_email', 'reminder_email']));
+        $projectControl->update(Arr::except($data, ['bids', 'openings', 'procurements', 'remind_at', 'reminder_note', 'reminder_user_ids', 'notify_popup', 'notify_email', 'reminder_email', 'reminders']));
         $this->syncLines($projectControl, $data);
         $this->attachReminder($user, $projectControl, $data);
+        $this->attachQueuedReminders($user, $projectControl, $data);
 
         return redirect()
             ->route('admin.project-control.edit', $projectControl)
@@ -241,6 +249,7 @@ class ProjectControlController extends Controller
             }
 
             $projectControl->update(['project_id' => $project->id]);
+            ProjectTracker::copyFromJob($project, $projectControl->fresh());
 
             return $project;
         });
@@ -250,11 +259,14 @@ class ProjectControlController extends Controller
     {
         $this->authorizeControl($request);
         $validated = $request->validate([
-            'workbook' => ['required', 'file', 'mimes:xlsx', 'max:20480'],
+            'workbook' => ['required', 'file', 'extensions:xlsx,csv', 'max:20480'],
+        ], [
+            'workbook.extensions' => 'Upload an Excel workbook (.xlsx) or a CSV file.',
         ]);
+        $workbook = $validated['workbook'];
 
         try {
-            $result = $this->importer->import($validated['workbook']->getRealPath());
+            $result = $this->importer->import($workbook->getRealPath(), $workbook->getClientOriginalName());
         } catch (RuntimeException $exception) {
             return back()->withErrors(['workbook' => $exception->getMessage()]);
         } catch (Throwable $exception) {
@@ -285,7 +297,12 @@ class ProjectControlController extends Controller
             }
         }
 
-        return back()->with('success', 'Import complete: '.implode(', ', $parts).'.');
+        return back()
+            ->with('success', 'Import complete: '.implode(', ', $parts).'.')
+            ->with('import_report', [
+                'tabs' => $result['tabs'] ?? [],
+                'warnings' => $result['warnings'] ?? [],
+            ]);
     }
 
     public function export(Request $request): StreamedResponse
@@ -340,7 +357,7 @@ class ProjectControlController extends Controller
 
         $people = User::query()->with('level')->whereIn('id', $validated['user_ids'] ?? [])->get();
 
-        if ($popup && ($people->isEmpty() || $people->count() !== count($validated['user_ids'] ?? []) || $people->contains(fn (User $person): bool => ! $person->isSuperAdmin()))) {
+        if ($popup && ($people->isEmpty() || $people->count() !== count($validated['user_ids'] ?? []) || $people->contains(fn (User $person): bool => ! $person->hasPermission('view-project-control')))) {
             throw ValidationException::withMessages([
                 'user_ids' => 'Choose a super administrator.',
             ]);
@@ -448,7 +465,7 @@ class ProjectControlController extends Controller
             ->with(['level', 'emails'])
             ->orderBy('name')
             ->get()
-            ->filter(fn (User $user): bool => $user->isSuperAdmin())
+            ->filter(fn (User $user): bool => $user->hasPermission('view-project-control'))
             ->map(function (User $user): array {
                 $emails = $this->personalEmails($user);
 
@@ -753,7 +770,7 @@ class ProjectControlController extends Controller
     private function authorizeControl(Request $request): User
     {
         $user = $request->user();
-        abort_unless($user instanceof User && $user->isSuperAdmin(), 403);
+        abort_unless($user instanceof User && $user->hasPermission('view-project-control'), 403);
 
         return $user;
     }
@@ -819,6 +836,14 @@ class ProjectControlController extends Controller
             'notify_popup' => ['sometimes', 'boolean'],
             'notify_email' => ['sometimes', 'boolean'],
             'reminder_email' => ['nullable', 'email', 'max:255'],
+            'reminders' => ['nullable', 'array', 'max:20'],
+            'reminders.*.remind_at' => ['required', 'date'],
+            'reminders.*.note' => ['nullable', 'string', 'max:2000'],
+            'reminders.*.user_ids' => ['nullable', 'array', 'max:20'],
+            'reminders.*.user_ids.*' => ['integer', Rule::exists(User::class, 'id')],
+            'reminders.*.notify_popup' => ['boolean'],
+            'reminders.*.notify_email' => ['boolean'],
+            'reminders.*.reminder_email' => ['nullable', 'email', 'max:255'],
             'bids' => ['array', 'max:40'],
             'bids.*.name' => ['required', 'string', 'max:255'],
             'bids.*.quoted_on' => ['nullable', 'date'],
@@ -998,7 +1023,7 @@ class ProjectControlController extends Controller
         $people = User::query()
             ->whereIn('id', $data['reminder_user_ids'] ?? [])
             ->get()
-            ->filter(fn (User $person): bool => $person->isSuperAdmin());
+            ->filter(fn (User $person): bool => $person->hasPermission('view-project-control'));
 
         if ($popup && $people->isEmpty()) {
             throw ValidationException::withMessages([
@@ -1017,6 +1042,27 @@ class ProjectControlController extends Controller
             $popup,
             $email,
         );
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function attachQueuedReminders(User $user, ProjectControl $control, array $data): void
+    {
+        foreach ($data['reminders'] ?? [] as $reminder) {
+            if (! is_array($reminder)) {
+                continue;
+            }
+
+            $this->attachReminder($user, $control, [
+                'remind_at' => $reminder['remind_at'] ?? null,
+                'reminder_note' => $reminder['note'] ?? null,
+                'reminder_user_ids' => $reminder['user_ids'] ?? [],
+                'notify_popup' => (bool) ($reminder['notify_popup'] ?? false),
+                'notify_email' => (bool) ($reminder['notify_email'] ?? false),
+                'reminder_email' => $reminder['reminder_email'] ?? null,
+            ]);
+        }
     }
 
     private function blank(): array
@@ -1157,6 +1203,64 @@ class ProjectControlController extends Controller
                 'lead_time_id' => filled($procurement->lead_time_id) ? (string) $procurement->lead_time_id : '',
                 'next_action' => $procurement->next_action ?? '',
             ])->all(),
+        ];
+    }
+
+    /**
+     * @return array{versions: list<array<string, mixed>>, lost: list<array<string, mixed>>, hold: list<array<string, mixed>>}
+     */
+    private function history(ProjectControl $control): array
+    {
+        $code = $control->job_code;
+
+        return [
+            'versions' => JobBidTrackerProcedure::read(JobBidVersion::query(), 'v_job_bid_versions')
+                ->where('job_code', $code)
+                ->orderByDesc('quote_date')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (JobBidVersion $row): array => [
+                    'version_label' => $row->version_label,
+                    'quote_date' => $row->quote_date?->toDateString(),
+                    'quoted_value' => $row->quoted_value,
+                    'pricing_class' => $row->pricing_class,
+                    'is_current' => $row->is_current,
+                    'is_additive' => $row->is_additive,
+                    'scope_notes' => $row->scope_notes,
+                    'source_urls' => $row->source_urls ?? [],
+                ])->all(),
+            'lost' => JobBidTrackerProcedure::read(JobLostBid::query(), 'v_job_lost_bids')
+                ->where('job_code', $code)
+                ->orderByDesc('closed_date')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (JobLostBid $row): array => [
+                    'project_name' => $row->project_name,
+                    'customer_company' => $row->customer_company,
+                    'closed_date' => $row->closed_date?->toDateString(),
+                    'bid_value' => $row->bid_value,
+                    'supplier_cost' => $row->supplier_cost,
+                    'loss_reason' => $row->loss_reason,
+                    'competitor_info' => $row->competitor_info,
+                    'lessons_learned' => $row->lessons_learned,
+                    'source_urls' => $row->source_urls ?? [],
+                ])->all(),
+            'hold' => JobBidTrackerProcedure::read(JobOnHoldBid::query(), 'v_job_on_hold_bids')
+                ->where('job_code', $code)
+                ->orderByDesc('hold_date')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (JobOnHoldBid $row): array => [
+                    'project_name' => $row->project_name,
+                    'customer_company' => $row->customer_company,
+                    'hold_date' => $row->hold_date?->toDateString(),
+                    'last_contact_date' => $row->last_contact_date?->toDateString(),
+                    'bid_value' => $row->bid_value,
+                    'hold_reason' => $row->hold_reason,
+                    'reactivation_notes' => $row->reactivation_notes,
+                    'next_check_in_date' => $row->next_check_in_date?->toDateString(),
+                    'source_urls' => $row->source_urls ?? [],
+                ])->all(),
         ];
     }
 

@@ -1,11 +1,15 @@
 <?php
 
+use App\Events\UserPermissionsChanged;
 use App\Models\User;
 use App\Models\UserActivity;
 use App\Models\UserLevel;
 use App\Models\UserLoginLog;
 use App\Models\UserPresenceDevice;
+use App\Support\ProjectAccess;
+use App\Support\TakeoffAccess;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -107,6 +111,26 @@ test('super admins can override permissions for one user without changing their 
                 $parents = collect($permissions)->pluck('parent_key', 'key');
 
                 return collect([
+                    'create-projects' => 'view-projects',
+                    'update-projects' => 'view-projects',
+                    'delete-projects' => 'view-projects',
+                    'view-project-companies' => 'view-projects',
+                    'view-project-addendums' => 'view-projects',
+                    'view-project-prices' => 'view-projects',
+                    'view-project-revisions' => 'view-projects',
+                    'create-bids' => 'view-bids',
+                    'view-bid-page' => 'view-bids',
+                    'view-bid-stages' => 'view-bids',
+                    'view-bid-revisions' => 'view-bids',
+                    'view-takeoff-list-openings' => 'view-takeoffs',
+                    'view-takeoff-list-selling' => 'view-takeoffs',
+                    'view-takeoff-drawings' => 'view-takeoffs',
+                    'view-takeoff-pricing-method' => 'view-takeoffs',
+                    'view-takeoff-openings' => 'view-takeoffs',
+                    'view-takeoff-opening-quotes' => 'view-takeoff-openings',
+                    'view-takeoff-opening-products' => 'view-takeoff-openings',
+                    'view-takeoff-summarization' => 'view-takeoffs',
+                    'view-takeoff-revisions' => 'view-takeoffs',
                     'create-employees' => 'view-employees',
                     'create-contractors' => 'view-contractors',
                     'create-services' => 'view-services',
@@ -120,6 +144,80 @@ test('super admins can override permissions for one user without changing their 
             ->where('managedUser.mobile_permission_overrides.view-users', true)
             ->where('managedUser.permission_overrides.create-schedule-tasks', false)
             ->where('managedUser.level_permissions.create-schedule-tasks', true));
+});
+
+test('several permission overrides save together and the gates follow them', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $userLevel = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $member = User::factory()->create(['level_id' => $userLevel->id]);
+
+    $this->actingAs($superAdmin)
+        ->patch(route('admin.users.permissions.update', $member), [
+            'permission_overrides' => [
+                'view-dashboard' => true,
+                'view-projects' => true,
+                'view-takeoffs' => true,
+                'create-projects' => true,
+                'view-mailbox' => false,
+            ],
+            'mobile_permission_overrides' => [
+                'view-projects' => true,
+                'view-mailbox' => false,
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $member = $member->fresh();
+    $stored = json_decode(DB::table('users')->where('id', $member->id)->value('permission_overrides'), true);
+
+    expect($stored)->toMatchArray([
+        'view-dashboard' => true,
+        'view-projects' => true,
+        'view-takeoffs' => true,
+        'create-projects' => true,
+        'view-mailbox' => false,
+    ])
+        ->and(Gate::forUser($member)->allows('view-dashboard'))->toBeTrue()
+        ->and(Gate::forUser($member)->allows('view-projects'))->toBeTrue()
+        ->and(Gate::forUser($member)->allows('view-takeoffs'))->toBeTrue()
+        ->and(Gate::forUser($member)->allows('create-projects'))->toBeTrue()
+        ->and(Gate::forUser($member)->denies('view-mailbox'))->toBeTrue()
+        ->and(TakeoffAccess::canView($member))->toBeTrue()
+        ->and(ProjectAccess::canCreate($member))->toBeTrue()
+        ->and($member->hasMobilePermission('view-projects'))->toBeTrue()
+        ->and($member->hasMobilePermission('view-mailbox'))->toBeFalse();
+});
+
+test('saving permission overrides tells every open session to refresh', function () {
+    Event::fake([UserPermissionsChanged::class]);
+
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $userLevel = UserLevel::firstOrCreate(['name' => UserLevel::USER]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $member = User::factory()->create(['level_id' => $userLevel->id]);
+
+    $this->actingAs($superAdmin)
+        ->patch(route('admin.users.permissions.update', $member), [
+            'permission_overrides' => ['view-dashboard' => true],
+            'mobile_permission_overrides' => ['view-dashboard' => true],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $member = $member->fresh();
+
+    Event::assertDispatched(
+        UserPermissionsChanged::class,
+        fn (UserPermissionsChanged $event): bool => $event->userId === $member->id
+            && $event->revision === $member->permissionsRevision()
+            && $event->broadcastAs() === 'permissions.changed'
+            && $event->broadcastOn()[0]->name === 'private-App.Models.User.'.$member->id,
+    );
+
+    $this->actingAs($member)
+        ->getJson(route('permissions.revision'))
+        ->assertOk()
+        ->assertJson(['revision' => $member->permissionsRevision()]);
 });
 
 test('non super admins cannot view access control', function () {
@@ -286,10 +384,103 @@ test('custom permissions cannot grant access control without super admin level',
         ->assertForbidden();
 });
 
+test('access control lists each subcategory under its category', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $category = UserLevel::create(['name' => 'Zebra Category']);
+    UserLevel::create(['name' => 'Alpha Child', 'parent_id' => $category->id]);
+    UserLevel::create(['name' => 'Alpha Category']);
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.access-control.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('levels', function ($levels): bool {
+                $names = collect($levels)->pluck('name');
+                $category = $names->search('Zebra Category');
+                $child = $names->search('Alpha Child');
+
+                return $names->search('Alpha Category') < $category
+                    && $child === $category + 1
+                    && $levels[$child]['kind'] === 'subcategory'
+                    && $levels[$child]['parent_name'] === 'Zebra Category';
+            }));
+});
+
+test('a new permissions level can sit under a parent and starts with no access', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $parent = UserLevel::firstOrCreate(['name' => UserLevel::CLIENT]);
+    $child = UserLevel::create(['name' => 'Temporary Child', 'parent_id' => $parent->id]);
+
+    $response = $this->actingAs($superAdmin)
+        ->from(route('admin.access-control.edit'))
+        ->post(route('admin.access-control.levels.store'), [
+            'name' => 'Billing Contact',
+            'parent_uuid' => $parent->uuid,
+        ]);
+
+    $created = UserLevel::query()->where('name', 'Billing Contact')->firstOrFail();
+
+    $response->assertSessionHasNoErrors()
+        ->assertRedirect(route('admin.access-control.edit', ['level' => $created->uuid]));
+    $keys = array_keys(config('access.permissions', []));
+
+    expect($created->parent_id)->toBe($parent->id)
+        ->and(collect($keys)->filter(fn (string $key): bool => $created->hasPermission($key))->count())->toBe(0)
+        ->and(collect($keys)->filter(fn (string $key): bool => $created->hasMobilePermission($key))->count())->toBe(0);
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.access-control.edit', ['level' => $created->uuid]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('selectedLevelId', $created->id)
+            ->where('levels', function ($levels) use ($created, $parent): bool {
+                $rows = collect($levels);
+                $childIndex = $rows->search(fn (array $level): bool => $level['id'] === $created->id);
+                $siblings = $rows->filter(fn (array $level): bool => ($level['parent_id'] ?? null) === $parent->id);
+
+                return $childIndex !== false
+                    && $siblings->last()['id'] === $created->id
+                    && $levels[$childIndex]['kind'] === 'subcategory'
+                    && $levels[$childIndex]['parent_id'] === $parent->id;
+            }));
+
+    $this->actingAs($superAdmin)
+        ->from(route('admin.access-control.edit'))
+        ->post(route('admin.access-control.levels.store'), [
+            'name' => 'Nested Too Far',
+            'parent_uuid' => $child->uuid,
+        ])
+        ->assertSessionHasErrors('parent_uuid');
+});
+
+test('grant permissions lists each subcategory under its category', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $category = UserLevel::create(['name' => 'Zebra Category']);
+    UserLevel::create(['name' => 'Alpha Child', 'parent_id' => $category->id]);
+    UserLevel::create(['name' => 'Alpha Category']);
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.access-control.edit'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('levels', function ($levels): bool {
+                $names = collect($levels)->pluck('name');
+                $category = $names->search('Zebra Category');
+                $child = $names->search('Alpha Child');
+
+                return $names->search('Alpha Category') < $category
+                    && $child === $category + 1
+                    && $levels[$child]['kind'] === 'subcategory';
+            }));
+});
+
 test('super admins can list, rename and delete user levels', function () {
     $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
     $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
-    $level = UserLevel::create(['name' => 'Estimator', 'permissions' => [], 'mobile_permissions' => []]);
+    $level = UserLevel::create(['name' => 'Bid Estimator', 'permissions' => [], 'mobile_permissions' => []]);
 
     $this->actingAs($superAdmin)
         ->get(route('admin.access-control.index'))
@@ -312,7 +503,7 @@ test('super admins can list, rename and delete user levels', function () {
 test('levels with users and the super admin level cannot be deleted', function () {
     $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
     $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
-    $level = UserLevel::create(['name' => 'Estimator', 'permissions' => [], 'mobile_permissions' => []]);
+    $level = UserLevel::create(['name' => 'Bid Estimator', 'permissions' => [], 'mobile_permissions' => []]);
     User::factory()->create(['level_id' => $level->id]);
 
     $this->actingAs($superAdmin)->delete(route('admin.access-control.levels.destroy', $level));
@@ -320,6 +511,29 @@ test('levels with users and the super admin level cannot be deleted', function (
 
     expect(UserLevel::find($level->id))->not->toBeNull()
         ->and(UserLevel::find($superAdminLevel->id))->not->toBeNull();
+});
+
+test('user defaults lists each subcategory under its category', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $category = UserLevel::create(['name' => 'Zebra Category']);
+    UserLevel::create(['name' => 'Alpha Child', 'parent_id' => $category->id]);
+    UserLevel::create(['name' => 'Alpha Category']);
+
+    $this->actingAs($superAdmin)
+        ->get(route('admin.user-defaults.edit'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('levels', function ($levels): bool {
+                $names = collect($levels)->pluck('name');
+                $category = $names->search('Zebra Category');
+                $child = $names->search('Alpha Child');
+
+                return $names->search('Alpha Category') < $category
+                    && $child === $category + 1
+                    && $levels[$child]['kind'] === 'subcategory'
+                    && $levels[$child]['parent_name'] === 'Zebra Category';
+            }));
 });
 
 test('super admins can save user defaults and see them when creating a user', function () {
@@ -493,4 +707,95 @@ test('the presence middleware records each device separately', function () {
     $this->actingAs($user)->withHeaders(['X-Device-Type' => 'tablet'])->post(route('presence.ping'));
 
     expect(UserPresenceDevice::query()->where('user_id', $user->id)->pluck('device')->sort()->values()->all())->toBe(['mobile', 'tablet']);
+});
+
+test('a level can be nested, reordered, promoted, and kept out of an invalid parent', function () {
+    $superAdminLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
+    $superAdmin = User::factory()->create(['level_id' => $superAdminLevel->id]);
+    $client = UserLevel::firstOrCreate(['name' => UserLevel::CLIENT]);
+    $manager = UserLevel::firstOrCreate(['name' => 'Client Project Manager']);
+    $manager->forceFill([
+        'parent_id' => null,
+        'sort_order' => 4,
+        'permissions' => ['view-projects' => true],
+    ])->save();
+
+    $payloadFor = function (?string $managerParent) use ($manager): array {
+        $parents = UserLevel::query()->pluck('uuid', 'id');
+
+        return UserLevel::query()->orderBy('id')->get()->map(function (UserLevel $level) use ($manager, $managerParent, $parents): array {
+            $parentUuid = $level->parent_id ? $parents[$level->parent_id] ?? null : null;
+
+            if ($level->uuid === $manager->uuid) {
+                $parentUuid = $managerParent;
+            }
+
+            return [
+                'uuid' => $level->uuid,
+                'parent_uuid' => $parentUuid,
+                'sort_order' => $level->uuid === $manager->uuid ? 2 : (int) $level->sort_order,
+            ];
+        })->all();
+    };
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $payloadFor($client->uuid)])
+        ->assertOk()
+        ->assertJsonPath('message', 'Level order saved.');
+
+    $manager->refresh();
+    expect($manager->parent_id)->toBe($client->id)
+        ->and((int) $manager->sort_order)->toBe(2)
+        ->and($manager->permissions)->toMatchArray(['view-projects' => true]);
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $payloadFor(null)])
+        ->assertOk();
+
+    expect($manager->fresh()->parent_id)->toBeNull()
+        ->and($manager->fresh()->permissions)->toMatchArray(['view-projects' => true]);
+
+    $nested = $payloadFor($client->uuid);
+    $underSuperAdmin = collect($nested)->map(function (array $row) use ($superAdminLevel, $client): array {
+        if ($row['uuid'] === $superAdminLevel->uuid) {
+            $row['parent_uuid'] = $client->uuid;
+        }
+
+        return $row;
+    })->all();
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $underSuperAdmin])
+        ->assertStatus(422)
+        ->assertJsonPath('message', 'Super Admin stays at the top level.');
+
+    expect($superAdminLevel->fresh()->parent_id)->toBeNull();
+
+    $cycle = collect($payloadFor($client->uuid))->map(function (array $row) use ($client, $manager): array {
+        if ($row['uuid'] === $client->uuid) {
+            $row['parent_uuid'] = $manager->uuid;
+        }
+
+        return $row;
+    })->all();
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $cycle])
+        ->assertStatus(422);
+
+    expect($client->fresh()->parent_id)->toBeNull();
+
+    $this->actingAs($superAdmin)
+        ->patchJson(route('admin.access-control.levels.order'), [
+            'levels' => [[
+                'uuid' => $manager->uuid,
+                'parent_uuid' => null,
+                'sort_order' => 0,
+            ]],
+        ])
+        ->assertStatus(422);
+
+    $this->actingAs(User::factory()->create())
+        ->patchJson(route('admin.access-control.levels.order'), ['levels' => $payloadFor(null)])
+        ->assertForbidden();
 });

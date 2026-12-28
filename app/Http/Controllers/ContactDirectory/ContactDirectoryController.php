@@ -8,6 +8,8 @@ use App\Http\Requests\ContactDirectory\StoreContactDirectoryContactRequest;
 use App\Http\Requests\ContactDirectory\UpdateContactDirectoryContactRequest;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\ContactDirectory\ContactDirectoryContact;
+use App\Models\ContactDirectory\ContactType;
+use App\Models\ContactDirectory\PhoneLabel;
 use App\Models\User;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -28,7 +30,7 @@ class ContactDirectoryController extends Controller
     public function edit(ContactDirectoryContact $contact): Response
     {
         return Inertia::render('ContactDirectory/Contacts/Form', [
-            'contact' => $contact->load(['phoneNumbers', 'emailAddresses']),
+            'contact' => $contact->load(['phoneNumbers', 'emailAddresses', 'offerings']),
             ...$this->formOptions(),
         ]);
     }
@@ -38,6 +40,8 @@ class ContactDirectoryController extends Controller
         return [
             'companies' => ContactCompany::query()->orderBy('name')->get(['id', 'name']),
             'users' => User::query()->orderBy('name')->get(['id', 'name']),
+            'contactTypes' => ContactType::options(),
+            'phoneLabels' => PhoneLabel::options(),
         ];
     }
 
@@ -47,7 +51,13 @@ class ContactDirectoryController extends Controller
 
         $query = ContactDirectoryContact::query()
             ->withPrimaryDetails()
-            ->with(['owner', 'inquiries'])
+            ->with([
+                'owner',
+                'inquiries',
+                'offerings',
+                'phoneNumbers:id,contact_id,phone_number,country,label,extension,is_primary',
+                'emailAddresses:id,contact_id,email_address,label,is_primary',
+            ])
             ->withCount([
                 'followUps as pending_follow_ups_count' => fn (Builder $query): Builder => $query->where('status', 'pending'),
             ])
@@ -68,6 +78,7 @@ class ContactDirectoryController extends Controller
             'filters' => $filters,
             'contacts' => $query,
             'users' => User::query()->orderBy('name')->get(['id', 'name']),
+            'contactTypes' => ContactType::options(),
         ]);
     }
 
@@ -78,6 +89,7 @@ class ContactDirectoryController extends Controller
             'owner',
             'phoneNumbers',
             'emailAddresses',
+            'offerings',
         ]);
 
         $tab = $request->string('tab', 'overview');
@@ -116,6 +128,8 @@ class ContactDirectoryController extends Controller
             'followUps' => $followUps,
             'nextFollowUp' => $nextFollowUp,
             'users' => User::query()->orderBy('name')->get(['id', 'name']),
+            'contactTypes' => ContactType::options(),
+            'phoneLabels' => PhoneLabel::options(),
         ]);
     }
 
@@ -142,6 +156,8 @@ class ContactDirectoryController extends Controller
                 'last_name' => $validated['last_name'] ?? null,
                 'job_title' => $validated['job_title'] ?? null,
                 'contact_type' => $validated['contact_type'],
+                'supplier_name' => $this->supplierValue($validated, 'supplier_name'),
+                'website' => $this->supplierValue($validated, 'website'),
                 'owner_id' => $validated['owner_id'],
                 'notes' => $validated['notes'] ?? null,
                 'is_active' => $validated['is_active'] ?? true,
@@ -165,10 +181,12 @@ class ContactDirectoryController extends Controller
                 ]);
             }
 
+            $this->syncOfferings($contact, $validated);
+
             return $contact;
         });
 
-        return redirect()->route('contact-directory.contacts.show', $contact)->with('success', 'Contact created successfully.');
+        return redirect()->route('contact-directory.contacts.index')->with('success', 'Contact created successfully.');
     }
 
     public function update(UpdateContactDirectoryContactRequest $request, ContactDirectoryContact $contact): mixed
@@ -182,6 +200,8 @@ class ContactDirectoryController extends Controller
                 'last_name' => $validated['last_name'] ?? null,
                 'job_title' => $validated['job_title'] ?? null,
                 'contact_type' => $validated['contact_type'],
+                'supplier_name' => $this->supplierValue($validated, 'supplier_name'),
+                'website' => $this->supplierValue($validated, 'website'),
                 'owner_id' => $validated['owner_id'],
                 'notes' => $validated['notes'] ?? null,
                 'is_active' => $validated['is_active'] ?? true,
@@ -189,9 +209,44 @@ class ContactDirectoryController extends Controller
 
             $this->syncPhoneNumbers($contact, $validated['phone_numbers'] ?? []);
             $this->syncEmailAddresses($contact, $validated['email_addresses'] ?? []);
+            $this->syncOfferings($contact, $validated);
         });
 
-        return redirect()->route('contact-directory.contacts.show', $contact)->with('success', 'Contact updated successfully.');
+        return redirect()->route('contact-directory.contacts.index')->with('success', 'Contact updated successfully.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function supplierValue(array $validated, string $key): ?string
+    {
+        if (($validated['contact_type'] ?? '') !== 'supplier') {
+            return null;
+        }
+
+        $value = trim((string) ($validated[$key] ?? ''));
+
+        return $value === '' ? null : $value;
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function syncOfferings(ContactDirectoryContact $contact, array $validated): void
+    {
+        $contact->offerings()->delete();
+
+        if (($validated['contact_type'] ?? '') !== 'supplier') {
+            return;
+        }
+
+        foreach (array_values($validated['offerings'] ?? []) as $index => $offering) {
+            $contact->offerings()->create([
+                'kind' => $offering['kind'],
+                'name' => trim((string) $offering['name']),
+                'sort_order' => $index,
+            ]);
+        }
     }
 
     private function withPrimary(array $rows): array

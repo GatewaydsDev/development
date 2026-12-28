@@ -58,8 +58,10 @@ type EmployeeFormProps = {
     rateTypeOptions: EmployeeRateTypeOptions;
     statusOptions: EmployeeStatusOptions;
     userLevels?: UserLevelOption[];
+    clientLevels?: UserLevelOption[];
     accessPermissions?: AccessPermission[];
     canCreateUserLevel?: boolean;
+    companies?: { id: number; name: string; company_type?: string | null; is_client?: boolean }[];
     employee?: EmployeePayload;
 };
 
@@ -121,6 +123,7 @@ function employeeSchema(
         job_title_id: z.string(),
         is_quality_control: z.boolean(),
         department: z.string().trim().max(255),
+        contact_company_id: z.string(),
         account_level_id: z.string(),
         account_password: z.string(),
         account_password_confirmation: z.string(),
@@ -241,11 +244,19 @@ function employeeSchema(
         const confirmation = value.account_password_confirmation.trim();
         const passwordRequired = !hasLogin || password !== '';
 
-        if (passwordRequired && password.length < 8) {
+        if (
+            passwordRequired &&
+            (password.length < 12 ||
+                !/[a-z]/.test(password) ||
+                !/[A-Z]/.test(password) ||
+                !/\d/.test(password) ||
+                !/[^A-Za-z0-9]/.test(password))
+        ) {
             context.addIssue({
                 code: z.ZodIssueCode.custom,
                 path: ['account_password'],
-                message: 'Enter a password of at least 8 characters.',
+                message:
+                    'Use at least 12 characters with uppercase, lowercase, a number, and a symbol.',
             });
         }
 
@@ -295,13 +306,21 @@ function FormSection({
     children: ReactNode;
 }) {
     return (
-        <section className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-sm">
-            <div className="flex items-start gap-3 border-b border-border pb-4">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <section className={`flex flex-col gap-5 rounded-lg border p-4 sm:p-6 ${
+            title === 'Employment'
+                ? 'border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30'
+                : title === 'App login'
+                    ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30'
+                    : title === 'Notes'
+                        ? 'border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30'
+                        : 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30'
+        }`}>
+            <div className="flex items-start gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/80 text-foreground">
                     {sectionIcons[title] ?? <UserRound className="size-4" />}
                 </span>
                 <div>
-                    <h3 className="text-base font-semibold text-foreground">
+                    <h3 className="text-lg font-semibold text-foreground">
                         {title}
                     </h3>
                     <p className="text-sm text-muted-foreground">
@@ -328,8 +347,10 @@ export default function EmployeeForm({
     rateTypeOptions,
     statusOptions,
     userLevels = [],
+    clientLevels = [],
     accessPermissions = [],
     canCreateUserLevel = false,
+    companies = [],
     employee,
 }: EmployeeFormProps) {
     const [processing, setProcessing] = useState(false);
@@ -400,6 +421,22 @@ export default function EmployeeForm({
             name: 'certifications',
         });
     const data = watch();
+    const selectedCompany = companies.find(
+        (company) => String(company.id) === data.contact_company_id,
+    );
+    const companyIsClient = Boolean(
+        selectedCompany &&
+            (selectedCompany.is_client || selectedCompany.company_type === 'client'),
+    );
+    const availableLevels = companyIsClient
+        ? [...userLevels, ...clientLevels]
+        : userLevels;
+    const clientViewerLevelId = String(
+        clientLevels.find((level) => level.name === 'Client Viewer')?.id ?? '',
+    );
+    const employeeLevelId = String(
+        userLevels.find((level) => level.name === 'Employee')?.id ?? '',
+    );
     const errors = new Proxy({} as Record<string, string | undefined>, {
         get: (_target, property) =>
             errorMessage(validationErrors, String(property)),
@@ -564,6 +601,7 @@ export default function EmployeeForm({
             ...employeeValues,
             language_id: values.language_id || null,
             job_title_id: values.job_title_id || null,
+            contact_company_id: values.contact_company_id || null,
             account_level_id: values.account_level_id || null,
             account_password: values.account_password,
             account_password_confirmation:
@@ -836,6 +874,53 @@ export default function EmployeeForm({
 
                         <div className="flex flex-col gap-2">
                             <InputLabel
+                                htmlFor="employee-company"
+                                value="Company"
+                                className={labelClassName}
+                            />
+                            <select
+                                id="employee-company"
+                                value={data.contact_company_id}
+                                className={inputClassName}
+                                onChange={(event) => {
+                                    const companyId = event.target.value;
+                                    const company = companies.find(
+                                        (row) => String(row.id) === companyId,
+                                    );
+                                    const isClient = Boolean(
+                                        company &&
+                                            (company.is_client ||
+                                                company.company_type === 'client'),
+                                    );
+
+                                    setData('contact_company_id', companyId);
+
+                                    if (employee) {
+                                        return;
+                                    }
+
+                                    if (isClient && clientViewerLevelId !== '') {
+                                        selectAccountLevel(clientViewerLevelId);
+                                    } else if (companyId === '' && employeeLevelId !== '') {
+                                        selectAccountLevel(employeeLevelId);
+                                    }
+                                }}
+                            >
+                                <option value="">No company</option>
+                                {companies.map((company) => (
+                                    <option key={company.id} value={company.id}>
+                                        {company.name} · {company.is_client || company.company_type === 'client' ? 'Client' : 'Company'}
+                                    </option>
+                                ))}
+                            </select>
+                            <p className="text-xs text-muted-foreground">
+                                Keep this as No company if the employee will be added from the company screen.
+                            </p>
+                            <InputError message={errors.contact_company_id} />
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                            <InputLabel
                                 htmlFor="employee-department"
                                 value="Department"
                                 className={labelClassName}
@@ -900,7 +985,11 @@ export default function EmployeeForm({
 
                     <FormSection
                         title="App login"
-                        description="Choose Employee, Foreman, or another existing level. A new name asks before it is added."
+                        description={
+                            companyIsClient
+                                ? 'This employee belongs to a client company. The default login is Client Viewer.'
+                                : 'Choose an internal staff level such as Employee or Foreman. Client levels are used when the employee belongs to a client company.'
+                        }
                     >
                         <div className="grid gap-5 md:grid-cols-2">
                         <div className="md:col-span-2">
@@ -908,7 +997,7 @@ export default function EmployeeForm({
                                 id="employee-account-level"
                                 label="User level"
                                 value={data.account_level_id}
-                                levels={userLevels}
+                                levels={availableLevels}
                                 permissions={accessPermissions}
                                 canCreate={canCreateUserLevel}
                                 reloadOnly="userLevels"

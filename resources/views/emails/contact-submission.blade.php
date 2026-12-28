@@ -43,7 +43,7 @@
             <td style="border-bottom: 1px solid #e5e7eb;">{{ $submission->country ?: 'Not provided' }}</td>
         </tr>
         <tr>
-            <th align="left" style="border-bottom: 1px solid #e5e7eb;">Project type</th>
+            <th align="left" style="border-bottom: 1px solid #e5e7eb;">Inquiry type</th>
             <td style="border-bottom: 1px solid #e5e7eb;">{{ $submission->project_type ?: 'Not provided' }}</td>
         </tr>
         <tr>

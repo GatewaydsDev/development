@@ -4,13 +4,17 @@ import {
     applyLayout,
     buildLayout,
     emptyStationery,
+    hasTemplateLayout,
+    layoutForTemplate,
     placeReplySignature,
     signatureHtml,
+    templateDocument,
     withoutStationery,
     type MailLayoutId,
     type MailStationeryData,
 } from '@/Pages/Email/mailLayouts';
 import { Button } from '@/Components/ui/button';
+import { INSERT_COMPOSE_EVENT, draftHtml, publishComposeSnapshot, type ComposeInsert } from '@/lib/composeBridge';
 import { router, useForm } from '@inertiajs/react';
 import { Extension } from '@tiptap/core';
 import Color from '@tiptap/extension-color';
@@ -34,6 +38,7 @@ import {
     ClockIcon,
     FlagIcon,
     HighlighterIcon,
+    ImageIcon,
     ListIndentDecreaseIcon,
     ListIndentIncreaseIcon,
     ItalicIcon,
@@ -44,6 +49,8 @@ import {
     PaperclipIcon,
     QuoteIcon,
     Redo2Icon,
+    SaveIcon,
+    BookmarkPlusIcon,
     RemoveFormattingIcon,
     SendIcon,
     Settings2Icon,
@@ -57,7 +64,7 @@ import {
     UserPlusIcon,
     XIcon,
 } from 'lucide-react';
-import { FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { DragEvent as ReactDragEvent, FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 export type SavedRecipient = {
@@ -67,6 +74,9 @@ export type SavedRecipient = {
 };
 
 export type ComposeDraft = {
+    id?: string;
+    saved?: boolean;
+    templateUuid?: string;
     to: string;
     cc: string;
     bcc: string;
@@ -101,6 +111,124 @@ const splitAddresses = (value: string) =>
         .filter((part) => part !== '');
 
 const joinAddresses = (addresses: string[]) => addresses.join(', ');
+
+const attachmentKey = (file: File) => file.name.trim().toLowerCase();
+
+const uniqueAttachments = (files: File[]) => {
+    const seen = new Set<string>();
+    const next: File[] = [];
+
+    for (const file of files) {
+        const key = attachmentKey(file);
+
+        if (key === '' || seen.has(key)) {
+            continue;
+        }
+
+        seen.add(key);
+        next.push(file);
+
+        if (next.length === 5) {
+            break;
+        }
+    }
+
+    return next;
+};
+
+const isImageFile = (file: File) =>
+    file.type.startsWith('image/') || /\.(avif|bmp|gif|heic|heif|jpe?g|png|svg|webp)$/i.test(file.name);
+
+const isVectorImage = (file: File) => file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+
+const EMAIL_IMAGE_TARGET_BYTES = 220_000;
+
+const canvasJpeg = (canvas: HTMLCanvasElement, quality: number) =>
+    new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', quality);
+    });
+
+const shrinkEmailImage = async (file: File): Promise<File> => {
+    if (!isImageFile(file) || isVectorImage(file)) {
+        return file;
+    }
+
+    let bitmap: ImageBitmap;
+
+    try {
+        bitmap = await createImageBitmap(file);
+    } catch {
+        return file;
+    }
+
+    const paint = (longestEdge: number) => {
+        const scale = Math.min(1, longestEdge / Math.max(bitmap.width, bitmap.height, 1));
+        const width = Math.max(1, Math.round(bitmap.width * scale));
+        const height = Math.max(1, Math.round(bitmap.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+
+        if (!context) {
+            return null;
+        }
+
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, width, height);
+        context.drawImage(bitmap, 0, 0, width, height);
+
+        return canvas;
+    };
+
+    let smallest: Blob | null = null;
+
+    for (const edge of [1280, 960, 720, 480]) {
+        const canvas = paint(edge);
+
+        if (!canvas) {
+            break;
+        }
+
+        for (let quality = 0.72; quality >= 0.42; quality = Math.round((quality - 0.1) * 100) / 100) {
+            const blob = await canvasJpeg(canvas, quality);
+
+            if (!blob) {
+                continue;
+            }
+
+            if (!smallest || blob.size < smallest.size) {
+                smallest = blob;
+            }
+
+            if (blob.size <= EMAIL_IMAGE_TARGET_BYTES) {
+                break;
+            }
+        }
+
+        if (smallest && smallest.size <= EMAIL_IMAGE_TARGET_BYTES) {
+            break;
+        }
+    }
+
+    bitmap.close();
+
+    if (!smallest || smallest.size >= file.size) {
+        return file;
+    }
+
+    const base = file.name.replace(/\.[^.]+$/, '') || 'picture';
+
+    return new File([smallest], `${base}.jpg`, {
+        type: 'image/jpeg',
+        lastModified: file.lastModified,
+    });
+};
+
+const droppedFiles = (transfer: DataTransfer | null) => Array.from(transfer?.files ?? []);
+
+const carriesFiles = (transfer: DataTransfer | null) =>
+    droppedFiles(transfer).length > 0 || Array.from(transfer?.types ?? []).includes('Files');
 
 const formatFileSize = (bytes: number) => {
     if (bytes < 1024) {
@@ -576,11 +704,22 @@ export default function ComposeMail({
 }: ComposeMailProps) {
     const { t } = useTranslation('mail');
     const fileRef = useRef<HTMLInputElement>(null);
-    const initialBody = draft
-        ? placeReplySignature(draft.body ?? '', signatureHtml(stationery, 'reply'))
-        : buildLayout('letter', stationery);
+    const openedTemplate = emailTemplates.find((template) => template.uuid === draft?.templateUuid);
+    const openedLayout = openedTemplate ? layoutForTemplate(openedTemplate) : null;
+    const openedDocument = openedTemplate && hasTemplateLayout(openedTemplate.body) ? openedTemplate.body : null;
+    const initialBody = openedDocument
+        ? openedDocument
+        : openedTemplate && openedLayout
+          ? buildLayout(openedLayout, stationery, openedTemplate.body)
+          : draft?.saved
+            ? (draft.body ?? '')
+            : draft
+              ? placeReplySignature(draft.body ?? '', signatureHtml(stationery, 'reply'))
+              : buildLayout('letter', stationery);
+    const layoutLock = useRef(openedDocument);
+    const [templatePreview, setTemplatePreview] = useState<string | null>(openedDocument);
     const [showCc, setShowCc] = useState(Boolean(draft?.cc));
-    const [selectedLayout, setSelectedLayout] = useState<MailLayoutId | null>(draft ? null : 'letter');
+    const [selectedLayout, setSelectedLayout] = useState<MailLayoutId | null>(openedLayout ?? (draft ? null : 'letter'));
     const [composeStationery, setComposeStationery] = useState(stationery);
     const [includeHeader, setIncludeHeader] = useState(stationery.header.trim() !== '');
     const [selectedSignatureId, setSelectedSignatureId] = useState<string | null>(
@@ -596,7 +735,17 @@ export default function ComposeMail({
     const [recipientName, setRecipientName] = useState('');
     const [linkOpen, setLinkOpen] = useState(false);
     const [linkUrl, setLinkUrl] = useState('');
+    const [pickedTemplateUuid, setPickedTemplateUuid] = useState(draft?.templateUuid ?? '');
+    const [templateReferenceOpen, setTemplateReferenceOpen] = useState(false);
+    const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+    const [templateName, setTemplateName] = useState('');
+    const [savingTemplate, setSavingTemplate] = useState(false);
     const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
+    const [shrinkingImages, setShrinkingImages] = useState(false);
+    const attachedFilesRef = useRef<File[]>([]);
+    const attachmentQueue = useRef(Promise.resolve());
+    const shrinkCount = useRef(0);
+    const addDroppedFilesRef = useRef<(files: File[]) => void>(() => {});
     const form = useForm({
         to: draft?.to ?? '',
         cc: draft?.cc ?? '',
@@ -605,6 +754,7 @@ export default function ComposeMail({
         body: initialBody,
         importance: 'normal' as 'low' | 'normal' | 'high',
         save_recipients: true,
+        draft_id: draft?.saved ? (draft.id ?? '') : '',
         attachments: [] as File[],
     });
 
@@ -622,14 +772,42 @@ export default function ComposeMail({
             LinkExtension.configure({ openOnClick: false }),
             Placeholder.configure({ placeholder: t('writeMessage') }),
         ],
-        content: initialBody,
+        content: openedDocument ? '<p></p>' : initialBody,
         immediatelyRender: false,
         editorProps: {
             attributes: {
                 class: 'min-h-52 px-3 py-3 font-[Calibri,Arial,sans-serif] text-base text-foreground outline-none md:min-h-72 md:text-sm [&_h1]:my-3 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:my-2 [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:my-2 [&_h3]:text-lg [&_h3]:font-semibold [&_h4]:my-2 [&_h4]:text-base [&_h4]:font-semibold [&_blockquote]:mt-4 [&_blockquote]:border-l-4 [&_blockquote]:border-slate-400 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground dark:[&_blockquote]:border-slate-300 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-slate-100 [&_hr]:my-8 [&_hr]:h-1 [&_hr]:border-0 [&_hr]:bg-slate-700 dark:[&_hr]:bg-slate-200',
             },
+            handleDOMEvents: {
+                dragover: (_view, event) => {
+                    if (!carriesFiles(event.dataTransfer)) {
+                        return false;
+                    }
+
+                    event.preventDefault();
+
+                    return true;
+                },
+                drop: (_view, event) => {
+                    const files = droppedFiles(event.dataTransfer);
+
+                    if (files.length === 0) {
+                        return false;
+                    }
+
+                    event.preventDefault();
+                    event.stopPropagation();
+                    addDroppedFilesRef.current(files);
+
+                    return true;
+                },
+            },
         },
         onUpdate: ({ editor: current }) => {
+            if (layoutLock.current) {
+                return;
+            }
+
             form.setData('body', current.getHTML());
         },
     });
@@ -748,11 +926,13 @@ export default function ComposeMail({
     const submit = (event: FormEvent) => {
         event.preventDefault();
 
-        if (!editor) {
+        const body = templatePreview ?? editor?.getHTML() ?? '';
+
+        if ((!editor && !templatePreview) || shrinkingImages) {
             return;
         }
 
-        if ([...composedMessageText(editor.getHTML())].length < 8) {
+        if ([...composedMessageText(body)].length < 8) {
             form.setError('body', t('messageRequired'));
 
             return;
@@ -760,7 +940,7 @@ export default function ComposeMail({
 
         form.transform((data) => ({
             ...data,
-            body: editor.getHTML(),
+            body,
             save_recipients: data.save_recipients ? 1 : 0,
             attachments: attachedFiles.length > 0 ? attachedFiles : undefined,
         }));
@@ -771,10 +951,99 @@ export default function ComposeMail({
         });
     };
 
+    const saveDraft = () => {
+        const body = templatePreview ?? editor?.getHTML() ?? '';
+
+        if ((!editor && !templatePreview) || form.processing || shrinkingImages) {
+            return;
+        }
+
+        form.transform((data) => ({
+            ...data,
+            body,
+            draft_id: data.draft_id || undefined,
+            attachments: attachedFiles.length > 0 ? attachedFiles : undefined,
+        }));
+        form.post(route('mailbox.drafts.store'), {
+            preserveScroll: true,
+            forceFormData: true,
+        });
+    };
+
     const updateAttachments = (next: File[]) => {
-        const files = next.slice(0, 5);
+        const files = uniqueAttachments(next);
+        attachedFilesRef.current = files;
         setAttachedFiles(files);
         form.setData('attachments', files);
+    };
+
+    const addAttachmentFiles = (incoming: File[]) => {
+        if (incoming.length === 0) {
+            return;
+        }
+
+        shrinkCount.current += 1;
+        setShrinkingImages(true);
+        attachmentQueue.current = attachmentQueue.current
+            .then(async () => {
+                const prepared = await Promise.all(incoming.map((file) => shrinkEmailImage(file)));
+                const taken = new Set(attachedFilesRef.current.map((file) => attachmentKey(file)));
+                const named = prepared.map((file) => {
+                    const key = attachmentKey(file);
+
+                    if (key === '' || !taken.has(key)) {
+                        if (key !== '') {
+                            taken.add(key);
+                        }
+
+                        return file;
+                    }
+
+                    const base = file.name.replace(/\.[^.]+$/, '') || 'picture';
+                    const extension = file.name.match(/\.[^.]+$/)?.[0] ?? '';
+                    let count = 2;
+                    let name = `${base}-${count}${extension}`;
+
+                    while (taken.has(name.toLowerCase())) {
+                        count += 1;
+                        name = `${base}-${count}${extension}`;
+                    }
+
+                    taken.add(name.toLowerCase());
+
+                    return new File([file], name, { type: file.type, lastModified: file.lastModified });
+                });
+
+                updateAttachments([...attachedFilesRef.current, ...named]);
+            })
+            .finally(() => {
+                shrinkCount.current = Math.max(0, shrinkCount.current - 1);
+
+                if (shrinkCount.current === 0) {
+                    setShrinkingImages(false);
+                }
+            });
+    };
+
+    addDroppedFilesRef.current = addAttachmentFiles;
+
+    const acceptDroppedFiles = (event: ReactDragEvent) => {
+        if (!carriesFiles(event.dataTransfer)) {
+            return;
+        }
+
+        event.preventDefault();
+    };
+
+    const attachDroppedFiles = (event: ReactDragEvent) => {
+        const files = droppedFiles(event.dataTransfer);
+
+        if (files.length === 0 || event.defaultPrevented) {
+            return;
+        }
+
+        event.preventDefault();
+        addDroppedFilesRef.current(files);
     };
 
     const cycleImportance = () => {
@@ -802,6 +1071,8 @@ export default function ComposeMail({
     };
 
     const chooseLayout = (layout: MailLayoutId) => {
+        layoutLock.current = null;
+        setTemplatePreview(null);
         const current = editor?.getHTML() ?? '';
         const activeStationery = selectedStationery();
         const html = selectedLayout === null
@@ -815,13 +1086,84 @@ export default function ComposeMail({
     };
 
     const chooseTemplate = (template: MailTemplateOption) => {
+        const layout = layoutForTemplate(template);
+        setSelectedLayout(layout);
+
+        if (hasTemplateLayout(template.body)) {
+            layoutLock.current = template.body;
+            setTemplatePreview(template.body);
+            form.setData((data) => ({ ...data, subject: template.subject, body: template.body }));
+            setPickedTemplateUuid(template.uuid);
+
+            return;
+        }
+
+        layoutLock.current = null;
+        setTemplatePreview(null);
         const activeStationery = selectedStationery();
-        const html = buildLayout('letter', activeStationery, template.body);
+        const html = buildLayout(layout, activeStationery, template.body);
         editor?.commands.setContent(html);
         const normalized = editor?.getHTML() ?? html;
-        layoutSnapshot.current = buildLayout('letter', activeStationery);
+        layoutSnapshot.current = buildLayout(layout, activeStationery);
         form.setData((data) => ({ ...data, subject: template.subject, body: normalized }));
-        setSelectedLayout('letter');
+        setPickedTemplateUuid(template.uuid);
+    };
+
+    const currentComposeBody = () => templatePreview ?? editor?.getHTML() ?? form.data.body;
+
+    const insertTemplate = (template: MailTemplateOption) => {
+        const current = currentComposeBody();
+        const empty = current.replace(/<[^>]+>/g, '').trim() === '';
+        const next = empty ? template.body : `${current}<p></p>${template.body}`;
+
+        layoutLock.current = null;
+        setTemplatePreview(null);
+        editor?.commands.setContent(next);
+        const normalized = editor?.getHTML() ?? next;
+        form.setData((data) => ({
+            ...data,
+            subject: data.subject.trim() === '' ? template.subject : data.subject,
+            body: normalized,
+        }));
+        setPickedTemplateUuid(template.uuid);
+        setTemplateReferenceOpen(false);
+    };
+
+    const applyGeneratedDraft = (subject: string, body: string) => {
+        const html = draftHtml(body);
+        layoutLock.current = null;
+        setTemplatePreview(null);
+        editor?.commands.setContent(html);
+        form.setData((data) => ({
+            ...data,
+            subject: subject.trim() !== '' ? subject : data.subject,
+            body: editor?.getHTML() ?? html,
+        }));
+    };
+
+    const saveAsTemplate = () => {
+        const name = templateName.trim();
+        const subject = form.data.subject.trim() || name;
+        const body = currentComposeBody();
+
+        if (name === '' || savingTemplate) {
+            return;
+        }
+
+        setSavingTemplate(true);
+        router.post(
+            route('mailbox.templates.store'),
+            { name, subject, body },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onFinish: () => setSavingTemplate(false),
+                onSuccess: () => {
+                    setSaveTemplateOpen(false);
+                    setTemplateName('');
+                },
+            },
+        );
     };
 
     const layouts: Array<{ id: MailLayoutId; title: string; detail: string }> = [
@@ -875,6 +1217,39 @@ export default function ComposeMail({
         },
     ];
     const availableTemplates = [...builtInTemplates, ...emailTemplates];
+
+    useEffect(() => {
+        const selected = availableTemplates.find((template) => template.uuid === pickedTemplateUuid);
+        publishComposeSnapshot({
+            open: true,
+            to: form.data.to,
+            subject: form.data.subject,
+            body: currentComposeBody().slice(0, 20000),
+            templateUuid: selected?.uuid ?? '',
+            templateName: selected?.name ?? '',
+            templateSubject: selected?.subject ?? '',
+            templateBody: selected?.body ?? '',
+        });
+    }, [editor, emailTemplates, form.data.body, form.data.subject, form.data.to, pickedTemplateUuid, templatePreview]);
+
+    useEffect(() => () => publishComposeSnapshot(null), []);
+
+    useEffect(() => {
+        const onInsert = (event: Event) => {
+            const detail = (event as CustomEvent<ComposeInsert>).detail;
+
+            if (!detail || typeof detail.subject !== 'string' || typeof detail.body !== 'string') {
+                return;
+            }
+
+            applyGeneratedDraft(detail.subject, detail.body);
+        };
+
+        window.addEventListener(INSERT_COMPOSE_EVENT, onInsert);
+
+        return () => window.removeEventListener(INSERT_COMPOSE_EVENT, onInsert);
+    }, [editor]);
+
     const ribbonTabs = [
         { id: 'message', label: t('ribbonMessage') },
         { id: 'format', label: t('ribbonFormat') },
@@ -897,6 +1272,8 @@ export default function ComposeMail({
     return (
         <form
             onSubmit={submit}
+            onDragOver={acceptDroppedFiles}
+            onDrop={attachDroppedFiles}
             className="min-w-0 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-[var(--app-sticky-top,4.75rem)] max-sm:z-30 max-sm:overflow-y-auto max-sm:bg-background max-sm:pb-[env(safe-area-inset-bottom)]"
         >
             <div className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-2 border-b border-border bg-background/95 px-2 backdrop-blur sm:hidden">
@@ -912,8 +1289,18 @@ export default function ComposeMail({
                     {t('newMessage')}
                 </p>
                 <Button
+                    type="button"
+                    variant="outline"
+                    disabled={form.processing || shrinkingImages}
+                    className="min-h-10 shrink-0 px-3"
+                    onClick={saveDraft}
+                >
+                    <SaveIcon className="size-4" />
+                    {shrinkingImages ? t('shrinkingImages') : form.processing ? t('savingDraft') : t('saveDraft')}
+                </Button>
+                <Button
                     type="submit"
-                    disabled={form.processing}
+                    disabled={form.processing || shrinkingImages}
                     className="min-h-10 shrink-0 bg-emerald-700 px-3 text-white hover:bg-emerald-800"
                 >
                     <SendIcon className="size-4" />
@@ -927,18 +1314,48 @@ export default function ComposeMail({
                 multiple
                 className="hidden"
                 onChange={(event) => {
-                    const files = Array.from(event.target.files ?? []);
-                    updateAttachments([...attachedFiles, ...files]);
+                    addAttachmentFiles(Array.from(event.target.files ?? []));
                     event.target.value = '';
                 }}
             />
-            {attachedFiles.length > 0 ? (
+            {attachedFiles.length > 0 || shrinkingImages ? (
                 <div className="border-b border-border bg-muted/40 px-3 py-2">
                     <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        {t('attachments')}
+                        {shrinkingImages ? t('shrinkingImages') : t('attachments')}
                     </p>
                     <ul className="flex flex-wrap gap-2" aria-label={t('attachments')}>
-                        {attachedFiles.map((file, index) => (
+                        {attachedFiles.map((file, index) => {
+                            const remove = () =>
+                                updateAttachments(attachedFiles.filter((_, itemIndex) => itemIndex !== index));
+
+                            if (isImageFile(file)) {
+                                return (
+                                    <li
+                                        key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
+                                        className="relative w-16 shrink-0"
+                                    >
+                                        <div
+                                            className="flex size-16 items-center justify-center rounded-md border border-border bg-background shadow-sm"
+                                            title={`${file.name} · ${formatFileSize(file.size)}`}
+                                        >
+                                            <ImageIcon className="size-7 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+                                        </div>
+                                        <span className="mt-1 block truncate text-center text-[10px] leading-tight text-foreground">
+                                            {file.name}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            className="absolute -right-1.5 -top-1.5 inline-flex size-6 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm touch-manipulation hover:bg-muted hover:text-foreground"
+                                            aria-label={`${t('removeAttachment')} ${file.name}`}
+                                            onClick={remove}
+                                        >
+                                            <XIcon className="size-3" />
+                                        </button>
+                                    </li>
+                                );
+                            }
+
+                            return (
                             <li
                                 key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
                                 className="flex w-60 max-w-full items-center gap-2 rounded-md border border-border bg-background px-2 py-1.5 shadow-sm"
@@ -956,16 +1373,13 @@ export default function ComposeMail({
                                     type="button"
                                     className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground touch-manipulation hover:bg-muted hover:text-foreground"
                                     aria-label={`${t('removeAttachment')} ${file.name}`}
-                                    onClick={() =>
-                                        updateAttachments(
-                                            attachedFiles.filter((_, itemIndex) => itemIndex !== index),
-                                        )
-                                    }
+                                    onClick={remove}
                                 >
                                     <XIcon className="size-3.5" />
                                 </button>
                             </li>
-                        ))}
+                            );
+                        })}
                     </ul>
                 </div>
             ) : null}
@@ -1057,9 +1471,17 @@ export default function ComposeMail({
                 <div className="flex min-h-14 items-center gap-1 overflow-x-auto overscroll-x-contain px-2 py-1.5 touch-pan-x [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {ribbonTab === 'message' ? (
                         <>
-                            <Button type="submit" disabled={form.processing} className="h-10 shrink-0 bg-emerald-700 px-4 text-white hover:bg-emerald-800 max-sm:hidden">
+                            <Button type="submit" disabled={form.processing || shrinkingImages} className="h-10 shrink-0 bg-emerald-700 px-4 text-white hover:bg-emerald-800 max-sm:hidden">
                                 <SendIcon className="size-4" />
                                 {form.processing ? t('sending') : t('send')}
+                            </Button>
+                            <Button type="button" variant="outline" className="h-10 shrink-0" disabled={form.processing || shrinkingImages} onClick={saveDraft}>
+                                <SaveIcon className="size-4" />
+                                {shrinkingImages ? t('shrinkingImages') : form.processing ? t('savingDraft') : t('saveDraft')}
+                            </Button>
+                            <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => setSaveTemplateOpen((open) => !open)}>
+                                <BookmarkPlusIcon className="size-4" />
+                                {t('saveAsTemplate')}
                             </Button>
                             <Button type="button" variant="outline" className="h-10 shrink-0 max-sm:hidden" onClick={onDiscard}>
                                 <XIcon className="size-4" />
@@ -1490,7 +1912,117 @@ export default function ComposeMail({
                 </div>
             ) : null}
 
-            {draft || selectedLayout ? <EditorContent editor={editor} /> : null}
+            <div className="grid gap-2 border-b border-border px-3 py-3">
+                <div className="flex flex-wrap items-end gap-2">
+                    <label className="grid min-w-0 flex-1 gap-1 text-sm text-foreground">
+                        <span className="font-medium">{t('savedTemplates')}</span>
+                        <select
+                            value={pickedTemplateUuid}
+                            onChange={(event) => {
+                                setPickedTemplateUuid(event.target.value);
+                                setTemplateReferenceOpen(event.target.value !== '');
+                            }}
+                            className="h-11 min-w-0 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                        >
+                            <option value="">{t('insertTemplate')}</option>
+                            {availableTemplates.map((template) => (
+                                <option key={template.uuid} value={template.uuid}>
+                                    {template.name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={pickedTemplateUuid === ''}
+                        onClick={() => setTemplateReferenceOpen((open) => !open)}
+                    >
+                        {t('previewTemplate')}
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={pickedTemplateUuid === ''}
+                        onClick={() => {
+                            const template = availableTemplates.find((item) => item.uuid === pickedTemplateUuid);
+                            if (template) {
+                                chooseTemplate(template);
+                            }
+                        }}
+                    >
+                        {t('useTemplate')}
+                    </Button>
+                    <Button
+                        type="button"
+                        className="h-11 bg-emerald-700 text-white hover:bg-emerald-800"
+                        disabled={pickedTemplateUuid === ''}
+                        onClick={() => {
+                            const template = availableTemplates.find((item) => item.uuid === pickedTemplateUuid);
+                            if (template) {
+                                insertTemplate(template);
+                            }
+                        }}
+                    >
+                        {t('insertIntoDraft')}
+                    </Button>
+                </div>
+                {templateReferenceOpen ? (
+                    <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+                        {(() => {
+                            const template = availableTemplates.find((item) => item.uuid === pickedTemplateUuid);
+                            if (!template) {
+                                return <p className="text-muted-foreground">{t('insertTemplate')}</p>;
+                            }
+
+                            return (
+                                <>
+                                    <p className="font-medium text-foreground">{template.subject}</p>
+                                    <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
+                                        {template.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
+                                    </p>
+                                    <p className="mt-2 text-xs text-muted-foreground">{t('templateReferenceHelp')}</p>
+                                </>
+                            );
+                        })()}
+                    </div>
+                ) : null}
+                {saveTemplateOpen ? (
+                    <div className="flex flex-wrap items-end gap-2">
+                        <label className="grid min-w-0 flex-1 gap-1 text-sm text-foreground">
+                            <span className="font-medium">{t('templateName')}</span>
+                            <input
+                                value={templateName}
+                                onChange={(event) => setTemplateName(event.target.value)}
+                                maxLength={255}
+                                className="h-11 rounded-md border border-border bg-background px-2 text-sm"
+                            />
+                        </label>
+                        <Button type="button" className="h-11" disabled={savingTemplate || templateName.trim() === ''} onClick={saveAsTemplate}>
+                            {savingTemplate ? t('savingTemplate') : t('saveTemplate')}
+                        </Button>
+                    </div>
+                ) : null}
+            </div>
+
+            {(openedTemplate?.unresolved.length ?? 0) > 0 ? (
+                <p role="status" className="border-b border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                    Still open: {openedTemplate?.unresolved.join(', ')}. Fill these in before you send.
+                </p>
+            ) : null}
+            {templatePreview ? (
+                <iframe
+                    title={openedTemplate?.name ?? 'Email template'}
+                    sandbox=""
+                    referrerPolicy="no-referrer"
+                    srcDoc={templateDocument(templatePreview)}
+                    className="min-h-96 w-full border-0 bg-white"
+                />
+            ) : draft || selectedLayout ? (
+                <EditorContent editor={editor} />
+            ) : null}
             <InputError message={form.errors.body} className="px-3" />
 
             <details className="border-t border-border px-3 py-3">

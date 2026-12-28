@@ -1,6 +1,8 @@
+import { ManagementStats } from '@/Components/ManagementIndex';
 import { useProjectListRefresh } from '@/hooks/useProjectListRefresh';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import ActionHint from '@/Components/ActionHint';
+import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import DirectoryFieldLabel from '@/Components/DirectoryFieldLabel';
 import PaginationNav from '@/Components/PaginationNav';
 import { Badge } from '@/Components/ui/badge';
@@ -126,43 +128,32 @@ export default function Index({
 
             <div className="py-3 sm:py-8">
                 <div className="flex w-full flex-col gap-4 px-3 sm:gap-6 sm:px-6 lg:px-8">
-                    <div className="grid grid-cols-2 gap-2 sm:gap-4 md:ml-auto md:w-full md:max-w-2xl">
-                        <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
-                            <CardHeader className="p-3 sm:p-6">
-                                <CardTitle className="flex items-center gap-2">
-                                    <ClipboardListIcon className="size-4 text-sky-600 dark:text-sky-300" />
-                                    Total bids
-                                </CardTitle>
-                                <CardDescription className="max-sm:hidden">
-                                    Current records in the system.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
-                                <p className="break-words text-xl font-semibold sm:text-3xl">
-                                    {bids.total}
-                                </p>
-                            </CardContent>
-                        </Card>
-                        <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
-                            <CardHeader className="p-3 sm:p-6">
-                                <CardTitle className="flex items-center gap-2">
-                                    <DollarSignIcon className="size-4 text-emerald-600 dark:text-emerald-300" />
-                                    Total bid value
-                                </CardTitle>
-                                <CardDescription className="max-sm:hidden">
-                                    Combined value of matching bids.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
-                                <p className="break-words text-xl font-semibold text-emerald-700 dark:text-emerald-300 sm:text-3xl">
-                                    {summary?.formatted_total_amount ?? formatMoney(0)}
-                                </p>
-                            </CardContent>
-                        </Card>
-                    </div>
+                    <ManagementStats
+                        groups={[
+                            {
+                                title: 'Bids',
+                                hint: `${bids.total} ${bids.total === 1 ? 'bid' : 'bids'}`,
+                                items: [
+                                    { label: 'Total', value: bids.total, note: 'Current records in the system' },
+                                    ...(options.can.viewStages && summary
+                                        ? summary.stages.map((stage) => ({
+                                            label: stage.stage,
+                                            value: stage.count,
+                                            note: stage.formatted_total,
+                                        }))
+                                        : []),
+                                ],
+                            },
+                            {
+                                title: 'Amount',
+                                hint: 'Combined value of matching bids',
+                                items: [{ label: 'Total', value: summary?.formatted_total_amount ?? formatMoney(0) }],
+                            },
+                        ]}
+                    />
 
                     <Card className="border-sky-200 shadow-sm max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900">
-                        <CardHeader className="gap-4 p-3 sm:p-6 md:grid-cols-[1fr_auto] md:items-center">
+                        <CardHeader className="gap-4 p-3 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start">
                             <div>
                                 <CardTitle>Bid directory</CardTitle>
                                 <CardDescription>
@@ -172,20 +163,21 @@ export default function Index({
                             <div className="flex w-full flex-col gap-2 sm:w-auto">
                                 <form
                                     onSubmit={submit}
-                                    className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
+                                    className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
                                 >
-                                    <div className="relative w-full">
-                                        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                                        <input
-                                            value={search}
-                                            onChange={(event) =>
-                                                setSearch(event.target.value)
-                                            }
-                                            placeholder="Search bids"
-                                            className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm text-foreground sm:w-64"
-                                        />
-                                    </div>
-                                    <Button type="submit" className="min-h-11 w-full bg-emerald-600 text-white hover:bg-emerald-700 sm:w-auto">
+                                    <ListSearchInput
+                                        value={search}
+                                        onChange={setSearch}
+                                        onClear={() =>
+                                            router.get(
+                                                route('admin.bids.index'),
+                                                {},
+                                                { preserveState: true, replace: true },
+                                            )
+                                        }
+                                        placeholder="Search bids"
+                                    />
+                                    <Button type="submit" className={`${listSearchButtonClassName} bg-emerald-600 text-white hover:bg-emerald-700`}>
                                         <SearchIcon data-icon="inline-start" />
                                         Search
                                     </Button>
@@ -247,6 +239,7 @@ export default function Index({
                                                     )}
                                                 >
                                                     <BidProjectCell bid={bid} />
+                                                    {options.can.viewStages && (
                                                     <div className="min-w-0">
                                                         <DirectoryFieldLabel>
                                                             Stage
@@ -257,6 +250,7 @@ export default function Index({
                                                             }
                                                         />
                                                     </div>
+                                                    )}
                                                     <div className="min-w-0">
                                                         <DirectoryFieldLabel>
                                                             Scope
@@ -287,50 +281,6 @@ export default function Index({
                                                     </div>
                                                 </div>
                                             ))}
-
-                                            {summary && summary.stages.length > 0 && (
-                                                <div className="border-t-2 border-border bg-muted/30 p-4">
-                                                    <div className="mb-3 flex items-center justify-between">
-                                                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                                            Summary by Bid Stage
-                                                        </h4>
-                                                        <span className="text-xs font-medium text-muted-foreground">
-                                                            {summary.total_count}{' '}
-                                                            {summary.total_count === 1 ? 'bid' : 'bids'}
-                                                        </span>
-                                                    </div>
-                                                    <div className="space-y-2">
-                                                        {summary.stages.map((stage) => (
-                                                            <div
-                                                                key={stage.stage}
-                                                                className="flex items-center justify-between rounded-md border border-border/70 bg-card px-3 py-2 text-sm"
-                                                            >
-                                                                <div className="flex items-center gap-2">
-                                                                    <Badge
-                                                                        variant="outline"
-                                                                        className="text-xs font-medium"
-                                                                    >
-                                                                        {stage.stage}
-                                                                    </Badge>
-                                                                    <span className="text-xs text-muted-foreground">
-                                                                        ({stage.count}{' '}
-                                                                        {stage.count === 1 ? 'bid' : 'bids'})
-                                                                    </span>
-                                                                </div>
-                                                                <span className="font-semibold tabular-nums text-foreground">
-                                                                    {stage.formatted_total}
-                                                                </span>
-                                                            </div>
-                                                        ))}
-                                                        <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5 font-bold">
-                                                            <span className="text-foreground">Total</span>
-                                                            <span className="text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                                                                {summary.formatted_total_amount}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            )}
                                         </div>
 
                                         <div
@@ -368,11 +318,13 @@ export default function Index({
                                                         />
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <BidStageCell
-                                                            stage={
-                                                                bid.current_stage
-                                                            }
-                                                        />
+                                                        {options.can.viewStages ? (
+                                                            <BidStageCell
+                                                                stage={
+                                                                    bid.current_stage
+                                                                }
+                                                            />
+                                                        ) : null}
                                                     </div>
                                                     <div className="min-w-0">
                                                         <BidScopeCell
@@ -395,54 +347,6 @@ export default function Index({
                                                     </div>
                                                 </div>
                                             ))}
-
-                                            {summary && summary.stages.length > 0 && (
-                                                <>
-                                                    <div className="col-span-5 flex items-center justify-between border-t-2 border-border bg-muted/60 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                                        <span>Summary by Bid Stage</span>
-                                                        <span>
-                                                            {summary.total_count}{' '}
-                                                            {summary.total_count === 1 ? 'bid' : 'bids'}{' '}
-                                                            across {summary.stages.length}{' '}
-                                                            {summary.stages.length === 1 ? 'stage' : 'stages'}
-                                                        </span>
-                                                    </div>
-                                                    {summary.stages.map((stage) => (
-                                                        <div
-                                                            key={stage.stage}
-                                                            className="col-span-5 grid grid-cols-subgrid items-center gap-x-4 border-b border-border/50 bg-muted/20 px-4 py-2.5 text-sm"
-                                                        >
-                                                            <div className="col-span-2 flex items-center gap-2">
-                                                                <Badge
-                                                                    variant="outline"
-                                                                    className="font-medium"
-                                                                >
-                                                                    {stage.stage}
-                                                                </Badge>
-                                                            </div>
-                                                            <div className="min-w-0 text-right text-sm text-muted-foreground">
-                                                                {stage.count}{' '}
-                                                                {stage.count === 1 ? 'bid' : 'bids'}
-                                                            </div>
-                                                            <div className="col-span-2 min-w-0 text-right font-semibold tabular-nums text-foreground">
-                                                                {stage.formatted_total}
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                    <div className="col-span-5 grid grid-cols-subgrid items-center gap-x-4 bg-muted/50 px-4 py-3 font-semibold">
-                                                        <div className="col-span-2 font-bold text-foreground">
-                                                            Total
-                                                        </div>
-                                                        <div className="min-w-0 text-right text-sm font-semibold text-muted-foreground">
-                                                            {summary.total_count}{' '}
-                                                            {summary.total_count === 1 ? 'bid' : 'bids'}
-                                                        </div>
-                                                        <div className="col-span-2 min-w-0 text-right text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                                                            {summary.formatted_total_amount}
-                                                        </div>
-                                                    </div>
-                                                </>
-                                            )}
                                         </div>
                                     </>
                                 ) : (

@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use RuntimeException;
 
 class UserActivityArchive extends Model
 {
@@ -39,5 +41,15 @@ class UserActivityArchive extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    protected function performUpdate(Builder $query)
+    {
+        throw new RuntimeException('Activity audit records cannot be changed.');
+    }
+
+    public function delete()
+    {
+        throw new RuntimeException('Activity audit records cannot be removed.');
     }
 }

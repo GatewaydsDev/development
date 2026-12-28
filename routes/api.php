@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\PresenceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BidController;
 use App\Http\Controllers\Api\ClientPortalController;
+use App\Http\Controllers\Api\DailyOshaMeetingController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\EmployeeAttendanceController;
 use App\Http\Controllers\Api\EmployeeController;
@@ -15,13 +16,16 @@ use App\Http\Controllers\Api\ForemanJobProgressController;
 use App\Http\Controllers\Api\ForemanScheduleController;
 use App\Http\Controllers\Api\JobProgressOverviewController;
 use App\Http\Controllers\Api\LoginLogController;
+use App\Http\Controllers\Api\OshaSectionController;
 use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\QuotationController;
+use App\Http\Controllers\Api\SecurityManualController as ApiSecurityManualController;
 use App\Http\Controllers\Api\UserAccessController;
 use App\Http\Controllers\Api\UserLevelController;
 use App\Http\Controllers\Api\UserProfileController;
 use App\Http\Controllers\PostmarkWebhookController;
+use App\Http\Controllers\TwilioWebhookController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/status', fn (): array => [
@@ -31,8 +35,11 @@ Route::get('/status', fn (): array => [
 
 Route::prefix('auth')->group(function () {
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
-    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
-    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+    Route::post('two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:10,1');
+    Route::post('two-factor/send', [AuthController::class, 'twoFactorSend'])->middleware('throttle:6,1');
+    Route::get('forgot-password/challenge', [AuthController::class, 'forgotPasswordChallenge'])->middleware('throttle:10,1');
+    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
     Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
 
     Route::middleware('auth:sanctum')->group(function () {
@@ -42,6 +49,9 @@ Route::prefix('auth')->group(function () {
         Route::get('passkeys', [PasskeyController::class, 'index']);
         Route::delete('passkeys/{credential}', [PasskeyController::class, 'destroy']);
         Route::post('logout', [AuthController::class, 'logout']);
+        Route::post('two-factor/phone', [AuthController::class, 'sendTwoFactorPhone'])->middleware('throttle:6,1');
+        Route::post('two-factor/phone/confirm', [AuthController::class, 'confirmTwoFactorPhone'])->middleware('throttle:10,1');
+        Route::put('two-factor', [AuthController::class, 'updateTwoFactor']);
         Route::post('profile', [AuthController::class, 'updateProfile']);
         Route::put('password', [AuthController::class, 'updatePassword']);
     });
@@ -62,6 +72,9 @@ Route::middleware('auth:sanctum')->prefix('client-portal')->group(function () {
     Route::get('/quality-reports/{report:uuid}', [ClientPortalController::class, 'qualityReport']);
     Route::get('/projects/{project:uuid}', [ClientPortalController::class, 'show']);
     Route::get('/photos/{photo:uuid}', [ClientPortalController::class, 'photo']);
+    Route::post('/projects/{project:uuid}/photos', [ClientPortalController::class, 'storePhoto']);
+    Route::post('/projects/{project:uuid}/inquiries', [ClientPortalController::class, 'storeInquiry']);
+    Route::post('/quotations/{quotation:uuid}/approve', [ClientPortalController::class, 'approveQuotation']);
 });
 
 Route::middleware('auth:sanctum')->get('/dashboard', [DashboardController::class, 'show']);
@@ -78,6 +91,33 @@ Route::middleware('auth:sanctum')->get('/me/job-progress', [ForemanJobProgressCo
 Route::middleware('auth:sanctum')->prefix('job-progress')->group(function () {
     Route::get('/', [JobProgressOverviewController::class, 'index']);
     Route::get('/{schedule}', [JobProgressOverviewController::class, 'show']);
+});
+
+Route::middleware('auth:sanctum')->prefix('daily-osha-meetings')->group(function () {
+    Route::get('/crew', [DailyOshaMeetingController::class, 'crew']);
+    Route::get('/', [DailyOshaMeetingController::class, 'index']);
+    Route::post('/', [DailyOshaMeetingController::class, 'store']);
+    Route::post('/{dailyOshaMeeting}/attendees', [DailyOshaMeetingController::class, 'storeAttendee']);
+    Route::delete('/{dailyOshaMeeting}/attendees/{attendee}', [DailyOshaMeetingController::class, 'destroyAttendee'])->scopeBindings();
+    Route::get('/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'show']);
+    Route::match(['put', 'patch'], '/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'update']);
+    Route::delete('/{dailyOshaMeeting}', [DailyOshaMeetingController::class, 'destroy']);
+});
+
+Route::middleware('auth:sanctum')->prefix('security-manuals')->group(function () {
+    Route::get('/', [ApiSecurityManualController::class, 'index']);
+    Route::get('/{securityManual}', [ApiSecurityManualController::class, 'show']);
+    Route::post('/{securityManual}/acknowledge', [ApiSecurityManualController::class, 'acknowledge']);
+    Route::post('/reports', [ApiSecurityManualController::class, 'storeReport']);
+});
+
+Route::middleware('auth:sanctum')->prefix('osha-sections')->group(function () {
+    Route::get('/', [OshaSectionController::class, 'index']);
+    Route::post('/', [OshaSectionController::class, 'store']);
+    Route::post('/{oshaSection}/presentations', [OshaSectionController::class, 'storePresentation']);
+    Route::get('/{oshaSection}', [OshaSectionController::class, 'show']);
+    Route::match(['put', 'patch'], '/{oshaSection}', [OshaSectionController::class, 'update']);
+    Route::delete('/{oshaSection}', [OshaSectionController::class, 'destroy']);
 });
 
 Route::middleware('auth:sanctum')->prefix('me/daily-tasks')->group(function () {
@@ -164,3 +204,6 @@ Route::middleware('auth:sanctum')->prefix('projects')->group(function () {
 Route::post('/webhooks/postmark', [PostmarkWebhookController::class, 'store'])
     ->middleware('throttle:60,1')
     ->name('webhooks.postmark');
+Route::post('/webhooks/twilio', [TwilioWebhookController::class, 'store'])
+    ->middleware('throttle:60,1')
+    ->name('twilio.webhook');

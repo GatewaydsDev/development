@@ -30,4 +30,15 @@ trait HasUuidRouteKey
 
         return parent::resolveRouteBinding($value, 'id');
     }
+
+    public function resolveChildRouteBinding($childType, $value, $field)
+    {
+        $model = parent::resolveChildRouteBinding($childType, $value, $field);
+
+        if ($model || $field !== null || ! ctype_digit((string) $value)) {
+            return $model;
+        }
+
+        return parent::resolveChildRouteBinding($childType, $value, 'id');
+    }
 }

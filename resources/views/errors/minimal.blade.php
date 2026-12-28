@@ -22,6 +22,35 @@
     }
 
     $needsSignIn = in_array($code, ['401', '419'], true);
+    $user = null;
+    $canDashboard = false;
+    $canPortal = false;
+    $canProfile = false;
+    $impersonating = false;
+
+    try {
+        $user = auth()->user();
+        $canDashboard = $user instanceof \App\Models\User && $user->hasPermission('view-dashboard');
+        $canPortal = $user instanceof \App\Models\User && $user->hasPermission('view-client-portal');
+        $canProfile = $user instanceof \App\Models\User && $user->hasPermission('manage-profile');
+        $impersonating = session()->has('impersonator_id');
+    } catch (Throwable) {
+        $user = null;
+    }
+
+    $continueUrl = url('/');
+    $continueLabel = 'Back to the site';
+
+    if ($canDashboard) {
+        $continueUrl = url('/dashboard');
+        $continueLabel = 'Go to the dashboard';
+    } elseif ($canPortal) {
+        $continueUrl = url('/portal');
+        $continueLabel = 'Go to my projects';
+    } elseif ($canProfile) {
+        $continueUrl = url('/profile');
+        $continueLabel = 'Go to your profile';
+    }
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -195,8 +224,21 @@
                         <a class="button primary" href="{{ url('/login') }}">Sign in</a>
                         <a class="button secondary" href="{{ url('/') }}">Back to the site</a>
                     @elseif ($signedIn)
-                        <a class="button primary" href="{{ url('/dashboard') }}">Go to the dashboard</a>
+                        @if ($impersonating)
+                            <form method="POST" action="{{ route('impersonation.destroy') }}">
+                                @csrf
+                                @method('DELETE')
+                                <button class="button primary" type="submit">Return to your account</button>
+                            </form>
+                        @endif
+                        @if ($continueUrl !== url('/'))
+                            <a class="button {{ $impersonating ? 'secondary' : 'primary' }}" href="{{ $continueUrl }}">{{ $continueLabel }}</a>
+                        @endif
                         <a class="button secondary" href="{{ url('/') }}">Back to the site</a>
+                        <form method="POST" action="{{ route('logout') }}">
+                            @csrf
+                            <button class="button secondary" type="submit">Log out</button>
+                        </form>
                     @else
                         <a class="button primary" href="{{ url('/') }}">Back to the site</a>
                         <a class="button secondary" href="{{ url('/login') }}">Sign in</a>

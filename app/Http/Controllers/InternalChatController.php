@@ -5,13 +5,16 @@ namespace App\Http\Controllers;
 use App\Models\InternalChatGroup;
 use App\Models\InternalMessage;
 use App\Models\InternalMessageAttachment;
+use App\Models\InternalMessageReaction;
 use App\Models\InternalMessageRead;
 use App\Models\User;
-use App\Models\UserLevel;
+use App\Policies\InternalMessageAttachmentPolicy;
+use App\Services\UserActivityLogger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -27,24 +30,34 @@ class InternalChatController extends Controller
         $groupId = (int) $request->query('group', 0);
         $messages = collect();
 
+        $readThrough = 0;
+        $typing = [];
+
         if ($groupId > 0) {
-            $query = $this->group($user, $groupId)->messages()->with(['user:id,name,avatar', 'attachments']);
+            $room = $this->group($user, $groupId);
+            $query = $room->messages()->with(['user:id,name,avatar', 'attachments', 'replyTo.user:id,name', 'reactions']);
             $messages = $after > 0
                 ? $query->where('id', '>', $after)->orderBy('id')->limit(50)->get()
                 : $query->orderByDesc('id')->limit(40)->get()->reverse()->values();
+            $readThrough = $this->groupReadThrough($user, $room);
+            $typing = $this->typingNames($this->typingKey('group', $room->id), $user);
         } elseif ($with > 0) {
             $peer = $this->peer($user, $with);
-            $query = $this->conversation($user, $peer)->with(['user:id,name,avatar', 'attachments']);
+            $query = $this->conversation($user, $peer)->with(['user:id,name,avatar', 'attachments', 'replyTo.user:id,name', 'reactions']);
             $messages = $after > 0
                 ? $query->where('id', '>', $after)->orderBy('id')->limit(50)->get()
                 : $query->orderByDesc('id')->limit(40)->get()->reverse()->values();
+            $readThrough = $this->readCursor($peer, $user->id);
+            $typing = $this->typingNames($this->typingKey('dm', min($user->id, $peer->id).':'.max($user->id, $peer->id)), $user);
         }
 
         return response()->json([
-            'messages' => $messages->map(fn (InternalMessage $message): array => $this->payload($message, $user))->values(),
+            'messages' => $messages->map(fn (InternalMessage $message): array => $this->payload($message, $user, $readThrough))->values(),
             'unread' => $this->unreadCount($user),
             'participants' => $this->participants($user),
             'groups' => $this->groups($user),
+            'read_through' => $readThrough,
+            'typing' => $typing,
         ]);
     }
 
@@ -82,8 +95,9 @@ class InternalChatController extends Controller
             'recipient_id' => ['required_without:group_id', 'nullable', 'integer'],
             'group_id' => ['required_without:recipient_id', 'nullable', 'integer'],
             'body' => ['nullable', 'string', 'max:4000'],
+            'reply_to_message_id' => ['nullable', 'integer'],
             'files' => ['nullable', 'array', 'max:5'],
-            'files.*' => ['file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf,txt,csv,doc,docx,xls,xlsx'],
+            'files.*' => ['file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf,txt,csv,doc,docx,xls,xlsx', 'mimetypes:image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,text/csv,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
         ]);
         $group = ! empty($validated['group_id']) ? $this->group($user, (int) $validated['group_id']) : null;
         $recipient = $group ? null : $this->peer($user, (int) $validated['recipient_id']);
@@ -98,12 +112,19 @@ class InternalChatController extends Controller
             ], 422);
         }
 
-        $message = DB::transaction(function () use ($user, $recipient, $group, $body, $files): InternalMessage {
+        $replyId = isset($validated['reply_to_message_id']) ? (int) $validated['reply_to_message_id'] : null;
+
+        if ($replyId) {
+            $this->visibleMessage($user, $replyId, $recipient, $group);
+        }
+
+        $message = DB::transaction(function () use ($user, $recipient, $group, $body, $files, $replyId): InternalMessage {
             $message = InternalMessage::query()->create([
                 'user_id' => $user->id,
                 'recipient_id' => $recipient?->id,
                 'group_id' => $group?->id,
                 'body' => $body !== '' ? $body : null,
+                'reply_to_message_id' => $replyId ?: null,
             ]);
 
             foreach ($files as $file) {
@@ -126,7 +147,7 @@ class InternalChatController extends Controller
             return $message;
         });
 
-        $message->load(['user:id,name,avatar', 'attachments']);
+        $message->load(['user:id,name,avatar', 'attachments', 'replyTo.user:id,name', 'reactions']);
 
         if ($group) {
             $this->advanceGroupCursor($user, $group, $message->id);
@@ -189,6 +210,53 @@ class InternalChatController extends Controller
         return response()->json(['unread' => $this->unreadCount($user)]);
     }
 
+    public function typing(Request $request): JsonResponse
+    {
+        $user = $this->superAdmin($request);
+        $validated = $request->validate([
+            'with_user_id' => ['required_without:group_id', 'nullable', 'integer'],
+            'group_id' => ['required_without:with_user_id', 'nullable', 'integer'],
+        ]);
+
+        if (! empty($validated['group_id'])) {
+            $room = $this->group($user, (int) $validated['group_id']);
+            $key = $this->typingKey('group', $room->id);
+        } else {
+            $peer = $this->peer($user, (int) $validated['with_user_id']);
+            $key = $this->typingKey('dm', min($user->id, $peer->id).':'.max($user->id, $peer->id));
+        }
+
+        $current = Cache::get($key, []);
+        $current[$user->id] = ['name' => $user->name, 'until' => now()->addSeconds(6)->getTimestamp()];
+        Cache::put($key, $current, now()->addSeconds(8));
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function react(Request $request, InternalMessage $message): JsonResponse
+    {
+        $user = $this->superAdmin($request);
+        $this->canSee($user, $message);
+        $emoji = (string) $request->validate([
+            'emoji' => ['required', 'string', 'in:'.implode(',', InternalMessageReaction::ALLOWED)],
+        ])['emoji'];
+        $existing = InternalMessageReaction::query()
+            ->where('internal_message_id', $message->id)
+            ->where('user_id', $user->id)
+            ->where('emoji', $emoji)
+            ->first();
+
+        if ($existing instanceof InternalMessageReaction) {
+            $existing->delete();
+        } else {
+            $message->reactions()->create(['user_id' => $user->id, 'emoji' => $emoji]);
+        }
+
+        $message->load('reactions');
+
+        return response()->json(['reactions' => $this->reactionPayload($message, $user)]);
+    }
+
     public function markRead(Request $request): JsonResponse
     {
         $user = $this->superAdmin($request);
@@ -214,17 +282,16 @@ class InternalChatController extends Controller
     public function file(Request $request, InternalMessageAttachment $attachment): BinaryFileResponse
     {
         $user = $this->superAdmin($request);
-        $message = $attachment->message;
-        abort_unless(
-            $message instanceof InternalMessage
-            && ($message->user_id === $user->id
-                || $message->recipient_id === $user->id
-                || ($message->group_id !== null && $this->isMember($user, (int) $message->group_id))),
-            403,
-        );
+        abort_unless(app(InternalMessageAttachmentPolicy::class)->view($user, $attachment), 403);
         abort_unless($this->safePath($attachment->path) && Storage::disk('local')->exists($attachment->path), 404);
 
         $download = $request->boolean('download') || ! $attachment->is_image;
+        app(UserActivityLogger::class)->logFileAccess(
+            $request->user(),
+            $request,
+            $download ? 'download' : 'preview',
+            $attachment,
+        );
         $name = $this->safeName($attachment->original_name, pathinfo($attachment->original_name, PATHINFO_EXTENSION));
 
         return response()->file(Storage::disk('local')->path($attachment->path), [
@@ -238,7 +305,7 @@ class InternalChatController extends Controller
     private function superAdmin(Request $request): User
     {
         $user = $request->user();
-        abort_unless($user instanceof User && $user->isSuperAdmin(), 403);
+        abort_unless($user instanceof User && $user->hasPermission('use-internal-chat'), 403);
 
         return $user;
     }
@@ -356,7 +423,7 @@ class InternalChatController extends Controller
     private function peer(User $user, int $id): User
     {
         $peer = User::query()->find($id);
-        abort_unless($peer instanceof User && $peer->id !== $user->id && $peer->isSuperAdmin(), 422);
+        abort_unless($peer instanceof User && $peer->id !== $user->id && $peer->hasPermission('use-internal-chat'), 422);
 
         return $peer;
     }
@@ -375,15 +442,12 @@ class InternalChatController extends Controller
     private function participants(User $user): array
     {
         return User::query()
-            ->where(function ($query): void {
-                $query->where('is_master', true)
-                    ->orWhereRaw('LOWER(role) = ?', ['super_admin'])
-                    ->orWhereHas('level', fn ($level) => $level->whereIn('name', UserLevel::SUPER_ADMIN_ALIASES));
-            })
+            ->with('level')
             ->whereKeyNot($user->id)
             ->visibleTo($user)
             ->orderBy('name')
-            ->get(['id', 'name'])
+            ->get()
+            ->filter(fn (User $person): bool => $person->hasPermission('use-internal-chat'))
             ->map(fn (User $person): array => [
                 'id' => $person->id,
                 'name' => $person->name,
@@ -396,19 +460,31 @@ class InternalChatController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function payload(InternalMessage $message, User $viewer): array
+    /**
+     * @return array<string, mixed>
+     */
+    private function payload(InternalMessage $message, User $viewer, int $readThrough = 0): array
     {
+        $reply = $message->relationLoaded('replyTo') ? $message->replyTo : null;
+
         return [
             'id' => $message->id,
             'body' => $message->body,
             'created_at' => $message->created_at?->toIso8601String(),
             'mine' => $message->user_id === $viewer->id,
+            'status' => $message->user_id === $viewer->id ? ($readThrough >= $message->id ? 'read' : 'sent') : null,
             'user' => [
                 'id' => $message->user?->id,
                 'name' => $message->user?->name ?: 'Super administrator',
                 'initials' => $message->user?->initials,
                 'avatar_url' => $message->user?->avatar_url,
             ],
+            'reply' => $reply instanceof InternalMessage ? [
+                'id' => $reply->id,
+                'name' => $reply->user?->name ?: 'Teammate',
+                'body' => $this->preview($reply),
+            ] : null,
+            'reactions' => $this->reactionPayload($message, $viewer),
             'attachments' => $message->attachments->map(fn (InternalMessageAttachment $file): array => [
                 'id' => $file->id,
                 'name' => $file->original_name,
@@ -418,6 +494,85 @@ class InternalChatController extends Controller
                 'url' => route('internal-chat.file', $file),
             ])->values()->all(),
         ];
+    }
+
+    /**
+     * @return list<array{emoji: string, count: int, mine: bool}>
+     */
+    private function reactionPayload(InternalMessage $message, User $viewer): array
+    {
+        $groups = [];
+
+        foreach ($message->reactions as $reaction) {
+            $groups[$reaction->emoji] ??= ['emoji' => $reaction->emoji, 'count' => 0, 'mine' => false];
+            $groups[$reaction->emoji]['count']++;
+            $groups[$reaction->emoji]['mine'] = $groups[$reaction->emoji]['mine'] || (int) $reaction->user_id === (int) $viewer->id;
+        }
+
+        return array_values($groups);
+    }
+
+    private function canSee(User $user, InternalMessage $message): void
+    {
+        if ($message->group_id) {
+            abort_unless($this->isMember($user, (int) $message->group_id), 404);
+
+            return;
+        }
+
+        abort_unless(in_array((int) $user->id, [(int) $message->user_id, (int) $message->recipient_id], true), 404);
+    }
+
+    private function visibleMessage(User $user, int $messageId, ?User $recipient, ?InternalChatGroup $group): void
+    {
+        $message = InternalMessage::query()->findOrFail($messageId);
+        $this->canSee($user, $message);
+
+        if ($group instanceof InternalChatGroup) {
+            abort_unless((int) $message->group_id === (int) $group->id, 422);
+
+            return;
+        }
+
+        $pair = [(int) $user->id, (int) ($recipient?->id ?? 0)];
+        abort_unless(
+            in_array((int) $message->user_id, $pair, true) && in_array((int) $message->recipient_id, $pair, true),
+            422,
+        );
+    }
+
+    private function groupReadThrough(User $user, InternalChatGroup $group): int
+    {
+        $cursors = DB::table('internal_chat_group_members')
+            ->where('internal_chat_group_id', $group->id)
+            ->where('user_id', '!=', $user->id)
+            ->pluck('last_read_message_id');
+
+        return $cursors->isEmpty() ? 0 : (int) $cursors->min();
+    }
+
+    private function typingKey(string $kind, int|string $id): string
+    {
+        return 'internal-chat-typing:'.$kind.':'.$id;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function typingNames(string $key, User $viewer): array
+    {
+        $now = now()->getTimestamp();
+        $names = [];
+
+        foreach (Cache::get($key, []) as $id => $row) {
+            if ((int) $id === (int) $viewer->id || (int) ($row['until'] ?? 0) < $now) {
+                continue;
+            }
+
+            $names[] = (string) ($row['name'] ?? 'Teammate');
+        }
+
+        return $names;
     }
 
     private function preview(InternalMessage $message): string

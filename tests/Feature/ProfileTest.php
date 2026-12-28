@@ -20,16 +20,19 @@ test('profile information can be updated', function () {
         ->patch('/profile', [
             'name' => 'Test User',
             'email' => 'test@example.com',
+            'profile_title' => 'Owner',
         ]);
 
     $response
         ->assertSessionHasNoErrors()
-        ->assertRedirect('/profile');
+        ->assertRedirect('/profile')
+        ->assertSessionHas('success', 'The information has been saved.');
 
     $user->refresh();
 
     $this->assertSame('Test User', $user->name);
     $this->assertSame('test@example.com', $user->email);
+    $this->assertSame('Owner', $user->profile_title);
     $this->assertNull($user->email_verified_at);
 });
 

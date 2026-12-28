@@ -1,7 +1,7 @@
-import i18n from '@/i18n';
-import { router } from '@inertiajs/react';
+import { notifyNewMail } from '@/Components/MailNotice';
+import { readDismissedAlerts } from '@/lib/mailReminder';
+import { usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
 
 type UnreadMessage = {
     id: string;
@@ -22,7 +22,9 @@ const listeners = new Set<(count: number) => void>();
 const errorListeners = new Set<(failing: boolean) => void>();
 let failing = false;
 let unreadMessageIds: string[] = [];
+let unreadMessagesList: UnreadMessage[] = [];
 const messageIdListeners = new Set<(ids: string[]) => void>();
+const messageListeners = new Set<(messages: UnreadMessage[]) => void>();
 
 function setFailing(next: boolean): void {
     if (failing !== next) {
@@ -31,15 +33,37 @@ function setFailing(next: boolean): void {
     }
 }
 
-function setUnreadMessageIds(messages: UnreadMessage[]): void {
-    const next = messages.map((message) => message.id);
+function sameUnreadMessages(next: UnreadMessage[]): boolean {
+    return next.length === unreadMessagesList.length && next.every((message, index) => {
+        const current = unreadMessagesList[index];
 
-    if (next.length === unreadMessageIds.length && next.every((id, index) => id === unreadMessageIds[index])) {
+        return current?.id === message.id
+            && current.subject === message.subject
+            && current.from === message.from
+            && current.preview === message.preview;
+    });
+}
+
+function publishUnreadMessages(messages: UnreadMessage[]): void {
+    const nextIds = messages.map((message) => message.id);
+    const idsChanged = nextIds.length !== unreadMessageIds.length
+        || nextIds.some((id, index) => id !== unreadMessageIds[index]);
+    const messagesChanged = !sameUnreadMessages(messages);
+
+    if (!idsChanged && !messagesChanged) {
         return;
     }
 
-    unreadMessageIds = next;
-    messageIdListeners.forEach((listener) => listener(unreadMessageIds));
+    unreadMessagesList = messages;
+    unreadMessageIds = nextIds;
+
+    if (messagesChanged) {
+        messageListeners.forEach((listener) => listener(unreadMessagesList));
+    }
+
+    if (idsChanged) {
+        messageIdListeners.forEach((listener) => listener(unreadMessageIds));
+    }
 }
 
 function audioContextConstructor(): typeof AudioContext | null {
@@ -135,6 +159,10 @@ export function setUnreadMail(count: number): void {
     serverUnread = next;
     shown = next;
     notify();
+
+    if (next === 0) {
+        publishUnreadMessages([]);
+    }
 }
 
 export function adjustUnreadMail(change: number): void {
@@ -166,8 +194,7 @@ export function acknowledgeUnreadMail(messageId: string): void {
     }
 
     if (unreadMessageIds.includes(messageId)) {
-        unreadMessageIds = unreadMessageIds.filter((id) => id !== messageId);
-        messageIdListeners.forEach((listener) => listener(unreadMessageIds));
+        publishUnreadMessages(unreadMessagesList.filter((message) => message.id !== messageId));
     }
 
     void refreshUnreadMail();
@@ -204,7 +231,7 @@ async function refreshUnreadMail(): Promise<void> {
         setFailing(data.error === true);
         const visibleMessages = messages.filter((message) => !acknowledgedIds.has(message.id));
         announceNewMail(visibleMessages);
-        setUnreadMessageIds(visibleMessages);
+        publishUnreadMessages(visibleMessages);
         const reported = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
         applyServerCount(Math.max(reported, visibleMessages.length));
     } catch {
@@ -278,44 +305,10 @@ function announceNewMail(messages: UnreadMessage[]): void {
         return true;
     });
 
-    if (fresh.length > 0) {
+    if (fresh.length > 0 && readDismissedAlerts()?.mailOff !== true) {
         playMailChime();
+        notifyNewMail(fresh);
     }
-
-    fresh.forEach((message) => {
-        const href = route('mailbox.index', { folder: 'inbox', message: message.id });
-        const subject = message.subject || i18n.t('mail:noSubject');
-        const description = message.from ? `${message.from} — ${subject}` : subject;
-
-        toast(i18n.t('mail:newEmail'), {
-            id: `mail-${message.id}`,
-            description,
-            duration: 30_000,
-            action: {
-                label: i18n.t('mail:openEmail'),
-                onClick: () => router.visit(href),
-            },
-        });
-
-        if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
-            return;
-        }
-
-        try {
-            const notification = new Notification(i18n.t('mail:newEmail'), {
-                body: description,
-                tag: `mail-${message.id}`,
-            });
-
-            notification.onclick = () => {
-                window.focus();
-                router.visit(href);
-                notification.close();
-            };
-        } catch {
-            // Some browsers only allow notifications from a service worker.
-        }
-    });
 }
 
 function readingMessage(messageId: string): boolean {
@@ -328,10 +321,21 @@ function readingMessage(messageId: string): boolean {
     return current.pathname.endsWith('/email') && current.searchParams.get('message') === messageId;
 }
 
+function useCompanyMaster(): boolean {
+    const page = usePage<{ auth?: { companyMaster?: boolean } }>();
+
+    return Boolean(page.props.auth?.companyMaster);
+}
+
 export function useUnreadMail(): number {
     const [count, setCount] = useState(shown);
+    const blocked = useCompanyMaster();
 
     useEffect(() => {
+        if (blocked) {
+            return;
+        }
+
         ensureUnreadMailPolling();
         listeners.add(setCount);
         setCount(shown);
@@ -339,9 +343,30 @@ export function useUnreadMail(): number {
         return () => {
             listeners.delete(setCount);
         };
-    }, []);
+    }, [blocked]);
 
-    return count;
+    return blocked ? 0 : count;
+}
+
+export function useUnreadMailMessages(): UnreadMessage[] {
+    const [messages, setMessages] = useState(unreadMessagesList);
+    const blocked = useCompanyMaster();
+
+    useEffect(() => {
+        if (blocked) {
+            return;
+        }
+
+        ensureUnreadMailPolling();
+        messageListeners.add(setMessages);
+        setMessages(unreadMessagesList);
+
+        return () => {
+            messageListeners.delete(setMessages);
+        };
+    }, [blocked]);
+
+    return blocked ? [] : messages;
 }
 
 export function useUnreadMailMessageIds(): string[] {

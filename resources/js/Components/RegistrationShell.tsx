@@ -1,6 +1,7 @@
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head } from '@inertiajs/react';
 import { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 
 export default function RegistrationShell({
     title,
@@ -13,6 +14,8 @@ export default function RegistrationShell({
     heading: string;
     children: ReactNode;
 }) {
+    const { t } = useTranslation('auth');
+
     return (
         <PublicLayout>
             <Head title={title} />
@@ -39,11 +42,10 @@ export default function RegistrationShell({
                                 Gateway Door Systems
                             </p>
                             <h2 className="mt-6 text-5xl font-semibold tracking-tight text-foreground">
-                                Start managing secure openings with confidence.
+                                {t('register.sideTitle')}
                             </h2>
                             <p className="mx-auto mt-6 max-w-xl text-lg leading-8 text-muted-foreground">
-                                Access is approved by an administrator so only
-                                the right people get into your workspace.
+                                {t('register.sideBody')}
                             </p>
                         </div>
                     </div>

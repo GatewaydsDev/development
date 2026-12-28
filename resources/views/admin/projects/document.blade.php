@@ -500,7 +500,7 @@
                         <span class="meta-label">Assigned to</span>
                         <span class="meta-value">{{ $assignee ?: 'Not added yet' }}</span>
                     </td>
-                    @if ($showBudget)
+                    @if ($showPrices)
                         <td>
                             <span class="meta-label">Prices</span>
                             <span class="meta-value">
@@ -519,6 +519,13 @@
                 </tr>
                 <tr>
                     <td>
+                        <span class="meta-label">Bid date</span>
+                        <span class="meta-value">{{ $bidDate ?: 'Not set' }}</span>
+                    </td>
+                    <td></td>
+                </tr>
+                <tr>
+                    <td>
                         <span class="meta-label">Estimated start</span>
                         <span class="meta-value">{{ $estimatedStart ?: 'Not set' }}</span>
                     </td>
@@ -529,6 +536,7 @@
                 </tr>
             </table>
 
+            @if ($showRevisions)
             <h2 class="section-title">Revisions</h2>
             @if (count($revisions) === 0)
                 <p class="muted">No revisions added yet.</p>
@@ -553,6 +561,61 @@
                         @endforeach
                     </tbody>
                 </table>
+            @endif
+            @endif
+
+            <h2 class="section-title">Bid dates</h2>
+            @if (count($bidDates) === 0)
+                <p class="muted">No bid dates added yet.</p>
+            @else
+                <table class="pricing">
+                    <thead>
+                        <tr>
+                            <th>Bid date</th>
+                            <th>Notes</th>
+                            <th>Recorded by</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($bidDates as $bidDateRow)
+                            <tr>
+                                <td>{{ $bidDateRow['date'] }}</td>
+                                <td>{{ $bidDateRow['notes'] }}</td>
+                                <td>{{ $bidDateRow['user'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @endif
+
+            @if ($showAddendums)
+            <h2 class="section-title">Addendums</h2>
+            @if (count($addendums) === 0)
+                <p class="muted">No addendums added yet.</p>
+            @else
+                <table class="pricing">
+                    <thead>
+                        <tr>
+                            <th>Addendum</th>
+                            <th>Issued on</th>
+                            <th>Notes</th>
+                            <th>Document</th>
+                            <th>Recorded by</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($addendums as $addendum)
+                            <tr>
+                                <td>{{ $addendum['number'] }}</td>
+                                <td>{{ $addendum['date'] }}</td>
+                                <td>{{ $addendum['notes'] }}</td>
+                                <td>{{ $addendum['document'] }}</td>
+                                <td>{{ $addendum['user'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @endif
             @endif
 
             <h2 class="section-title">Contractors</h2>

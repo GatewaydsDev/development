@@ -14,7 +14,7 @@ return [
     |
     */
 
-    'default' => env('MAIL_MAILER', 'log'),
+    'default' => env('MAIL_MAILER', env('APP_ENV') === 'production' ? 'smtp' : 'log'),
 
     /*
     |--------------------------------------------------------------------------
@@ -121,8 +121,31 @@ return [
     */
 
     'from' => [
-        'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
-        'name' => env('MAIL_FROM_NAME', 'Example'),
+        'address' => env('MAIL_FROM_ADDRESS', 'noreply@sink.test'),
+        'name' => env('MAIL_FROM_NAME', 'Gateway Door Systems'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Non-production sandbox
+    |--------------------------------------------------------------------------
+    |
+    | Local, staging, and tests keep synthetic recipients off Microsoft 365.
+    | Production leaves this off unless MAIL_SANDBOX_ONLY is set.
+    |
+    */
+
+    'sandbox_only' => env('MAIL_SANDBOX_ONLY') === null
+        ? env('APP_ENV', 'production') !== 'production'
+        : filter_var(env('MAIL_SANDBOX_ONLY'), FILTER_VALIDATE_BOOL),
+
+    'sandbox_sink' => env('MAIL_SANDBOX_SINK', ''),
+
+    'fixtures' => [
+        'domain' => env('MAIL_FIXTURE_DOMAIN', 'sink.test'),
+        'recipient' => env('MAIL_FIXTURE_RECIPIENT', 'noreply@sink.test'),
+        'admin' => env('MAIL_FIXTURE_ADMIN', 'admin@sink.test'),
+        'admin_mailbox' => env('MAIL_FIXTURE_ADMIN_MAILBOX', 'admin-mailbox@sink.test'),
     ],
 
 ];

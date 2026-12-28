@@ -8,10 +8,11 @@ use App\Models\UserActivity;
 use App\Models\UserLevel;
 use App\Models\UserProfileOverview;
 use App\Notifications\ResetPasswordNotification;
+use App\Support\PasswordResetGuard;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
 
 test('the user access api payload includes individual and effective permissions', function () {
@@ -123,8 +124,8 @@ test('mobile users can register with an access code and receive a token', functi
         'access_code' => 'FCKGWRHQQ5',
         'name' => 'Mobile User',
         'email' => 'mobile@example.com',
-        'password' => 'password',
-        'password_confirmation' => 'password',
+        'password' => 'Gateway-Pass1!',
+        'password_confirmation' => 'Gateway-Pass1!',
         'device_name' => 'Android',
     ]);
 
@@ -144,13 +145,28 @@ test('mobile users can register with an access code and receive a token', functi
         ->assertJsonPath('user.email', 'mobile@example.com');
 });
 
+test('mobile registration cannot create a privileged account', function () {
+    $this->postJson('/api/auth/register', [
+        'access_code' => 'FCKGWRHQQ1',
+        'name' => 'Mobile Admin',
+        'email' => 'mobile-admin@example.com',
+        'password' => 'Gateway-Pass1!',
+        'password_confirmation' => 'Gateway-Pass1!',
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('access_code');
+
+    $this->assertDatabaseMissing('users', [
+        'email' => 'mobile-admin@example.com',
+    ]);
+});
+
 test('mobile registration requires a valid access code', function () {
     $this->postJson('/api/auth/register', [
         'access_code' => 'FCKGWRHQQ9',
         'name' => 'Mobile User',
         'email' => 'mobile@example.com',
-        'password' => 'password',
-        'password_confirmation' => 'password',
+        'password' => 'Gateway-Pass1!',
+        'password_confirmation' => 'Gateway-Pass1!',
     ])->assertUnprocessable()
         ->assertJsonValidationErrors('access_code');
 
@@ -202,7 +218,7 @@ test('login returns the privileges that decide which routes the user can open', 
         ->assertJsonPath('privileges.can.updateProjects', true)
         ->assertJsonPath('privileges.can.createProjects', false)
         ->assertJsonPath('privileges.can.deleteProjects', false)
-        ->assertJsonPath('privileges.can.viewEmployees', false)
+        ->assertJsonPath('privileges.can.viewEmployees', true)
         ->assertJsonPath('privileges.can.manageAccess', false);
 
     expect(collect($response->json('privileges.permissions'))->pluck('key')->all())
@@ -262,15 +278,14 @@ test('mobile privileges omit rights that were not delegated', function () {
     ]);
 
     expect($user->hasPermission('view-projects'))->toBeTrue()
-        ->and($user->hasPermission('view-bids'))->toBeTrue();
+        ->and($user->hasPermission('view-employees'))->toBeTrue();
 
     $this->actingAs($user, 'sanctum')
         ->getJson('/api/auth/privileges')
         ->assertOk()
         ->assertJsonPath('can.viewProjects', false)
         ->assertJsonPath('can.updateProjects', false)
-        ->assertJsonPath('can.viewBids', true)
-        ->assertJsonPath('can.updateBids', true);
+        ->assertJsonPath('can.viewEmployees', true);
 });
 
 test('an individual mobile override grants one foreman access to the users api', function () {
@@ -383,12 +398,41 @@ test('mobile users can request a password reset email', function () {
     $this->postJson('/api/auth/forgot-password', [
         'email' => $user->email,
     ])->assertOk()
-        ->assertJsonPath('message', 'The password reset email has been sent. Please check your inbox and spam folder. The link expires in 10 minutes.');
+        ->assertJsonPath('message', PasswordResetGuard::GENERIC_STATUS);
 
     Notification::assertSentTo($user, ResetPasswordNotification::class);
 });
 
-test('mobile password reset asks for a saved phone number first', function () {
+test('mobile password reset refuses an email that does not belong to an account', function () {
+    Notification::fake();
+
+    $this->postJson('/api/auth/forgot-password', [
+        'email' => 'missing@example.com',
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['email']);
+
+    Notification::assertNothingSent();
+});
+
+test('mobile password reset requires the robot check', function () {
+    Notification::fake();
+    config(['services.robot_challenge' => true]);
+    $user = User::factory()->create();
+
+    $this->getJson('/api/auth/forgot-password/challenge')
+        ->assertOk()
+        ->assertJsonPath('robot_challenge.prompt', fn ($prompt) => is_string($prompt) && str_starts_with($prompt, 'Click every '))
+        ->assertJsonPath('robot_challenge.tiles', fn ($tiles) => is_array($tiles) && count($tiles) === 16);
+
+    $this->postJson('/api/auth/forgot-password', [
+        'email' => $user->email,
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['captcha']);
+
+    Notification::assertNothingSent();
+});
+
+test('mobile password reset emails the link even when a phone is on file', function () {
     Notification::fake();
     $user = User::factory()->create();
     $user->phones()->create([
@@ -399,37 +443,44 @@ test('mobile password reset asks for a saved phone number first', function () {
 
     $this->postJson('/api/auth/forgot-password', [
         'email' => $user->email,
-    ])->assertStatus(422)
-        ->assertJsonValidationErrors('phone');
-
-    Notification::assertNothingSent();
-
-    $this->postJson('/api/auth/forgot-password', [
-        'email' => $user->email,
-        'phone' => '(201) 555-0100',
-    ])->assertOk();
+    ])->assertOk()
+        ->assertJsonPath('message', PasswordResetGuard::GENERIC_STATUS);
 
     Notification::assertSentTo($user, ResetPasswordNotification::class);
 });
 
 test('mobile users can reset a password with the emailed token', function () {
+    Notification::fake();
+    Http::fake([
+        'https://api.pwnedpasswords.com/*' => Http::response('', 200),
+    ]);
     $user = User::factory()->create();
-    $token = Password::createToken($user);
     $user->createToken('old-phone');
+
+    $this->postJson('/api/auth/forgot-password', [
+        'email' => $user->email,
+    ])->assertOk();
+
+    $token = null;
+    Notification::assertSentTo($user, ResetPasswordNotification::class, function ($notification) use (&$token) {
+        $token = $notification->token;
+
+        return true;
+    });
 
     $this->postJson('/api/auth/reset-password', [
         'email' => $user->email,
         'token' => $token,
-        'password' => 'new-password',
-        'password_confirmation' => 'new-password',
+        'password' => 'Gateway-Pass1!',
+        'password_confirmation' => 'Gateway-Pass1!',
     ])->assertOk();
 
-    expect(Hash::check('new-password', $user->refresh()->password))->toBeTrue()
+    expect(Hash::check('Gateway-Pass1!', $user->refresh()->password))->toBeTrue()
         ->and($user->tokens()->count())->toBe(0);
 
     $this->postJson('/api/auth/login', [
         'email' => $user->email,
-        'password' => 'new-password',
+        'password' => 'Gateway-Pass1!',
     ])->assertOk();
 });
 
@@ -441,11 +492,11 @@ test('mobile users can change their password while signed in', function () {
     $this->withToken($token)
         ->putJson('/api/auth/password', [
             'current_password' => 'password',
-            'password' => 'changed-password',
-            'password_confirmation' => 'changed-password',
+            'password' => 'Gateway-Pass1!',
+            'password_confirmation' => 'Gateway-Pass1!',
         ])->assertOk();
 
-    expect(Hash::check('changed-password', $user->refresh()->password))->toBeTrue()
+    expect(Hash::check('Gateway-Pass1!', $user->refresh()->password))->toBeTrue()
         ->and($user->tokens()->count())->toBe(1);
 
     $this->withToken($token)

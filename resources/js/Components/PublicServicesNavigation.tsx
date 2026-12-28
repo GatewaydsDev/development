@@ -68,7 +68,7 @@ export function PublicServicesNavigationContent({
     const { t: tHome } = useTranslation('home');
 
     return (
-        <NavigationMenuContent className="!fixed !inset-x-4 !top-[calc(var(--public-header-bottom,7rem)+0.5rem)] z-40 !w-auto max-h-[calc(100dvh-var(--public-header-bottom,7rem)-1.5rem)] !translate-x-0 overflow-y-auto p-4 pb-8">
+        <NavigationMenuContent className="!fixed !inset-x-4 !top-[calc(var(--public-header-bottom,7rem)+0.5rem)] z-40 !w-auto max-h-[calc(100dvh-var(--public-header-bottom,7rem)-1.5rem)] !translate-x-0 !overflow-y-auto overscroll-contain p-4 pb-8">
             <div className="grid min-w-0 gap-6 pb-2 md:grid-cols-2 xl:grid-cols-4">
                 {serviceGroups.map((group) => {
                     const groupHref = group.slug

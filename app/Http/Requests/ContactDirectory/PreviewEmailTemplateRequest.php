@@ -2,9 +2,7 @@
 
 namespace App\Http\Requests\ContactDirectory;
 
-use App\Models\ContactDirectory\EmailTemplate;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class PreviewEmailTemplateRequest extends FormRequest
 {
@@ -17,7 +15,7 @@ class PreviewEmailTemplateRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'category' => ['required', 'string', Rule::in(EmailTemplate::CATEGORIES)],
+            'category' => ['required', 'string', 'max:255'],
             'subject' => ['required', 'string', 'max:255'],
             'body' => ['required', 'string'],
             'is_active' => ['nullable', 'boolean'],

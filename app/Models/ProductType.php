@@ -87,8 +87,21 @@ class ProductType extends Model
 
     public static function ensureCanonical(): void
     {
+        $existing = static::query()
+            ->whereIn('name', static::canonicalNames())
+            ->pluck('name')
+            ->all();
+
         foreach ([Product::KIND_DOOR, Product::KIND_WINDOW, Product::KIND_PART] as $kind) {
-            static::firstOrCreateForKind($kind);
+            $name = match ($kind) {
+                Product::KIND_DOOR => 'Door',
+                Product::KIND_WINDOW => 'Window',
+                default => 'Part',
+            };
+
+            if (! in_array($name, $existing, true)) {
+                static::firstOrCreateForKind($kind);
+            }
         }
     }
 

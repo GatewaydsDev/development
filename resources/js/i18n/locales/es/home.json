@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Puertas y ventanas especiales — suministro e instalación",
-    "description": "Soluciones de puertas y ventanas para proyectos comerciales, industriales y de especialidad. Gateway Door Systems suministra e instala en el área tri-estatal."
+    "title": "Puertas y ventanas especiales en NY, NJ y PA",
+    "description": "Suministro e instalación de puertas y ventanas especiales, salas SCIF, puertas RF y cerraduras Kaba Mas X-10 y LKM10K en Nueva York, Nueva Jersey y Pensilvania."
   },
   "serviceArea": {
     "banner": "Orgullosamente sirviendo el área tri-estatal: NY · NJ · PA"
@@ -12,7 +12,13 @@
       "support": "Soluciones de puertas y ventanas para proyectos comerciales, industriales y de especialidad. Orgullosamente al servicio del área tri-estatal.",
       "quote": "Solicitar cotización",
       "explore": "Ver puertas y ventanas",
-      "imageAlt": "Ilustración de una puerta comercial con un panel de visión estrecho"
+      "imageAlt": "Ilustración de una puerta comercial con un panel de visión estrecho",
+      "welcome": "Bienvenidos a Gateway Door Systems",
+      "hotspots": {
+        "vision": "Panel de visión",
+        "lock": "Cerradura de alta seguridad",
+        "frame": "Marco de alta resistencia"
+      }
     },
     "strip": {
       "specialty": "Soluciones de puertas y ventanas especiales",
@@ -50,10 +56,43 @@
         "description": "Niveladores, sellos, shelters y equipo relacionado en el muelle de carga."
       }
     },
+    "supplies": {
+      "title": "Cerraduras que suministramos e instalamos",
+      "description": "Cerraduras de alta seguridad suministradas e instaladas con la apertura. Las imágenes son dibujos originales del tipo de cerradura, no fotografías del fabricante.",
+      "details": "Ver la certificación",
+      "kabaMasX10": {
+        "title": "Kaba Mas X-10",
+        "description": "Cerradura de combinación electromecánica para aperturas GSA y SCIF. Gateway tiene certificación de fábrica para instalar y dar servicio a la X-10 FF-L-2740B.",
+        "imageAlt": "Dibujo de una puerta con un disco de cerradura de combinación"
+      },
+      "lkm10k": {
+        "title": "Lockmasters LKM10K",
+        "description": "Serie LockOne LKM10K para aperturas seguras FF-L-2890C, incluidos los modelos de pánico y de empujar y tirar. Gateway tiene la credencial de fábrica de Lockmasters.",
+        "imageAlt": "Dibujo de una puerta con una cerradura de palanca y pestillo"
+      }
+    },
     "manufacturers": {
       "title": "Fabricantes",
       "description": "Suministramos e instalamos productos de Allegion, Krieger y Lockmasters. Gateway está certificado por Lockmasters y trabaja con Lockmasters.",
       "note": "Las líneas específicas de Allegion se confirman en cada proyecto. No se publican logotipos de marca aprobados aquí."
+    },
+    "government": {
+      "title": "Experiencia en gobierno y defensa",
+      "intro": "Gateway Door Systems apoya proyectos federales, estatales y municipales en Nueva York, Nueva Jersey y Pensilvania. Trabajamos junto a contratistas generales y administradores de instalaciones en aperturas sensibles, de acceso controlado y de misión crítica, incluidas instalaciones militares, navales y gubernamentales.",
+      "standardsTitle": "Normas y especificaciones",
+      "standardsText": "Instalación certificada de fábrica para herrajes FF-L-2740B (Kaba Mas X-10) y FF-L-2890C (LKM10K), aperturas con blindaje RF y construcción de salas SCIF.",
+      "privacyTitle": "Privacidad y seguridad",
+      "privacyText": "Para respetar los requisitos de seguridad de la instalación y la confidencialidad del cliente, no se publican ubicaciones específicas de proyectos, nombres de agencias ni fotografías de instalación.",
+      "procurementTitle": "Listo para contratación",
+      "procurementText": "Los datos de registro para compras federales se pueden agregar aquí.",
+      "cageLabel": "Código CAGE",
+      "ueiLabel": "UEI",
+      "naicsLabel": "NAICS principal",
+      "cage": "",
+      "uei": "",
+      "naics": "",
+      "pending": "Por agregar",
+      "button": "Solicitar revisión del proyecto"
     },
     "projects": {
       "title": "Proyectos",
@@ -87,7 +126,7 @@
       "commercial": "Puertas comerciales",
       "equipment": "Equipo de instalaciones",
       "scifRoomsConstruction": "Construcción de salas SCIF",
-      "radioFrequencyDoors": "Radio Frequency doors"
+      "radioFrequencyDoors": "Puertas de radiofrecuencia"
     },
     "slides": {
       "commercialStorefront": "Lobby comercial de vidrio y apertura tipo storefront",
@@ -206,31 +245,31 @@
         "description": "Construcción certificada de salas SCIF e instalación de los sistemas de puertas seguras que esas aperturas requieren."
       },
       "radioFrequencyDoors": {
-        "title": "Radio Frequency doors",
+        "title": "Puertas de radiofrecuencia",
         "description": "Conjuntos de puertas con blindaje RF instalados donde el control electromagnético y el acceso seguro deben funcionar juntos."
       },
       "soundTransmission": {
-        "title": "Sound Transmission",
+        "title": "Transmisión de sonido",
         "description": "Aperturas especiales instaladas para ayudar a controlar la transferencia de sonido y el rendimiento acústico."
       },
       "bullet": {
-        "title": "Bullet",
+        "title": "Antibalas",
         "description": "Soporte de instalación para puertas, marcos y herrajes seguros resistentes a impactos balísticos."
       },
       "blast": {
-        "title": "Blast",
+        "title": "Antiexplosión",
         "description": "Instalación especializada para aperturas que requieren conjuntos resistentes a explosiones."
       },
       "oversizedAssemblies": {
-        "title": "Oversized Assemblies",
+        "title": "Conjuntos sobredimensionados",
         "description": "Instalación precisa de puertas especiales de gran formato y conjuntos reforzados."
       },
       "hurricaneAndTornado": {
-        "title": "Hurricane and tornado",
+        "title": "Huracán y tornado",
         "description": "Instalación de puertas clasificadas para tormentas en instalaciones que necesitan mayor protección contra clima severo."
       },
       "forcedEntryDoors": {
-        "title": "Forced Entry doors",
+        "title": "Puertas contra entrada forzada",
         "description": "Sistemas de puertas seguras instalados para resistir el acceso no autorizado y proteger espacios controlados."
       },
       "hollowMetal": {
@@ -280,10 +319,10 @@
     "title": "Instalación de puertas de alta seguridad",
     "description": "Instalamos sistemas de puertas reforzadas y de alta resistencia para propiedades residenciales y comerciales. Nuestro trabajo se enfoca en ajuste preciso, refuerzo estructural y confiabilidad a largo plazo.",
     "keywords": {
-      "secureDoorInstallation": "secure door installation",
-      "steelDoorInstallation": "steel door installation",
-      "reinforcedDoorSystems": "reinforced door systems",
-      "commercialDoorContractor": "commercial door contractor"
+      "secureDoorInstallation": "instalación de puertas seguras",
+      "steelDoorInstallation": "instalación de puertas de acero",
+      "reinforcedDoorSystems": "sistemas de puertas reforzadas",
+      "commercialDoorContractor": "contratista de puertas comerciales"
     },
     "images": {
       "reliableOpenings": "Apertura de puerta reforzada confiable para una propiedad de alta seguridad",

@@ -27,8 +27,10 @@ function dailyTaskUser(string $levelName): User
     return User::factory()->create(['level_id' => $level->id]);
 }
 
-test('only super admins and foremen can open daily tasks', function () {
+test('super admins, project managers, and foremen can open daily tasks', function () {
     $this->actingAs(dailyTaskUser(UserLevel::SUPER_ADMIN))
+        ->get(route('admin.daily-tasks.index'))->assertOk();
+    $this->actingAs(dailyTaskUser(UserLevel::PROJECT_MANAGER))
         ->get(route('admin.daily-tasks.index'))->assertOk();
     $this->actingAs(dailyTaskUser(UserLevel::FOREMAN))
         ->get(route('admin.daily-tasks.index'))->assertOk();
@@ -43,6 +45,10 @@ test('only super admins manage daily tasks', function () {
 
     $this->actingAs(dailyTaskUser(UserLevel::SUPER_ADMIN))
         ->post(route('admin.daily-tasks.store'), ['title' => 'Safety briefing', 'is_active' => true])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs(dailyTaskUser(UserLevel::PROJECT_MANAGER))
+        ->post(route('admin.daily-tasks.store'), ['title' => 'Crew check', 'is_active' => true])
         ->assertSessionHasNoErrors();
 
     $task = DailyTask::firstOrFail();

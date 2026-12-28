@@ -3,16 +3,21 @@
 namespace App\Services;
 
 use App\Exceptions\MicrosoftGraphException;
+use App\Models\MicrosoftAccount;
 use App\Models\User;
 use App\Support\EmailPlainText;
 use App\Support\MailBounceFilter;
+use App\Support\MailSandbox;
+use App\Support\MicrosoftAccountLookup;
 use App\Support\OutboundMailHtml;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 class MicrosoftGraphMailService
 {
@@ -25,11 +30,26 @@ class MicrosoftGraphMailService
 
     private ?int $connectTimeout = null;
 
+    private ?string $auditAction = null;
+
+    private ?Model $auditRecord = null;
+
+    private ?string $auditTemplate = null;
+
     public function actingAs(?User $user): self
     {
         $copy = clone $this;
         $copy->actor = $user;
         $copy->credentialOwner = null;
+
+        return $copy;
+    }
+
+    public function regarding(?Model $record, ?string $template = null): self
+    {
+        $copy = clone $this;
+        $copy->auditRecord = $record;
+        $copy->auditTemplate = $template;
 
         return $copy;
     }
@@ -126,19 +146,156 @@ class MicrosoftGraphMailService
         array $bcc = [],
         string $importance = 'normal',
         array $attachments = [],
+        ?string $fromName = null,
     ): void {
-        $this->sendMessage(
-            $mailbox,
-            $to,
-            $subject,
-            $content,
-            $contentType,
-            null,
-            $attachments,
-            $cc,
-            $bcc,
-            $importance,
-        );
+        $this->auditAction = 'send_mailbox_message';
+
+        try {
+            $this->sendMessage(
+                $mailbox,
+                $to,
+                $subject,
+                $content,
+                $contentType,
+                null,
+                $attachments,
+                $cc,
+                $bcc,
+                $importance,
+                $fromName,
+            );
+        } finally {
+            $this->auditAction = null;
+        }
+    }
+
+    /**
+     * @param  list<string>  $to
+     * @param  list<string>  $cc
+     * @param  list<string>  $bcc
+     * @param  list<array{name: string, contentType: string, bytes: string}>  $attachments
+     */
+    public function saveDraft(
+        string $mailbox,
+        ?string $draftId,
+        array $to,
+        string $subject,
+        string $content,
+        string $contentType,
+        array $cc = [],
+        array $bcc = [],
+        string $importance = 'normal',
+        array $attachments = [],
+    ): string {
+        $mailbox = $this->resolveMailbox($mailbox);
+        MailSandbox::assertProductionSender($mailbox);
+        $to = MailSandbox::deliverable($to);
+        $cc = MailSandbox::deliverable($cc);
+        $bcc = MailSandbox::deliverable($bcc);
+        $files = $this->attachmentPayload($attachments);
+        $subject = trim(preg_replace('/\s+/u', ' ', $subject) ?? $subject);
+
+        if ($subject === '') {
+            $subject = '(No subject)';
+        }
+
+        if (strcasecmp($contentType, 'HTML') === 0 && trim($content) !== '') {
+            $content = OutboundMailHtml::document($content, $subject);
+        }
+
+        if (trim($content) === '') {
+            $content = '<p></p>';
+            $contentType = 'HTML';
+        }
+
+        $message = [
+            'subject' => $subject,
+            'importance' => in_array($importance, ['low', 'high'], true) ? $importance : 'normal',
+            'body' => [
+                'contentType' => $contentType,
+                'content' => $content,
+            ],
+            'toRecipients' => $this->emailRecipients($to),
+            'ccRecipients' => $this->emailRecipients($cc),
+            'bccRecipients' => $this->emailRecipients($bcc),
+        ];
+
+        if (is_string($draftId) && $draftId !== '') {
+            $this->assertGraphId($draftId);
+            $response = $this->graph('PATCH', $this->userUrl($mailbox).'/messages/'.rawurlencode($draftId), $message, false);
+
+            if ($response->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($response, false));
+            }
+
+            foreach ($files as $file) {
+                $attached = $this->graph(
+                    'POST',
+                    $this->userUrl($mailbox).'/messages/'.rawurlencode($draftId).'/attachments',
+                    $file,
+                    false,
+                );
+
+                if ($attached->failed()) {
+                    throw new MicrosoftGraphException($this->failureMessage($attached, false));
+                }
+            }
+
+            return $draftId;
+        }
+
+        if ($files !== []) {
+            $message['attachments'] = $files;
+        }
+
+        $response = $this->graph('POST', $this->userUrl($mailbox).'/messages', $message, false);
+
+        if ($response->failed()) {
+            throw new MicrosoftGraphException($this->failureMessage($response, false));
+        }
+
+        $id = $response->json('id');
+
+        if (! is_string($id) || $id === '') {
+            throw new MicrosoftGraphException('Microsoft 365 did not keep that draft.');
+        }
+
+        return $id;
+    }
+
+    public function sendSavedDraft(string $mailbox, string $draftId): void
+    {
+        $this->auditAction = 'send_mailbox_message';
+
+        try {
+            $mailbox = $this->resolveMailbox($mailbox);
+            $this->assertGraphId($draftId);
+
+            try {
+                $response = $this->graph(
+                    'POST',
+                    $this->userUrl($mailbox).'/messages/'.rawurlencode($draftId).'/send',
+                    null,
+                    true,
+                );
+            } catch (ConnectionException) {
+                throw new MicrosoftGraphException(
+                    'Microsoft 365 did not confirm the message. It was not sent again.'
+                );
+            }
+
+            if ($response->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($response, true));
+            }
+
+            try {
+                $this->auditSend($mailbox);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        } finally {
+            $this->auditAction = null;
+        }
     }
 
     /**
@@ -149,11 +306,27 @@ class MicrosoftGraphMailService
         string $folder,
         ?string $nextUrl = null,
         string $status = 'all',
+        string $query = '',
     ): array {
-        $url = $nextUrl ?? $this->folderUrl($mailbox, $folder, $status);
+        if (! $this->readsRemoteMail()) {
+            return ['messages' => [], 'nextLink' => null];
+        }
+
+        $filtering = $this->filtersReadState($folder, $status, $query);
+        $url = $nextUrl ?? $this->folderUrl($mailbox, $folder, $status, $query);
 
         if ($nextUrl !== null) {
             app(MicrosoftGraphPageCursor::class)->assertLink($nextUrl, $mailbox, $folder);
+        }
+
+        if ($filtering) {
+            return $this->listByReadState(
+                $mailbox,
+                $folder,
+                $status,
+                $url,
+                $nextUrl === null || $this->urlFiltersReadState($url),
+            );
         }
 
         $response = $this->graph('GET', $url, null, false);
@@ -162,12 +335,116 @@ class MicrosoftGraphMailService
             throw new MicrosoftGraphException($this->failureMessage($response, false));
         }
 
+        return $this->pageMessages($response, $folder);
+    }
+
+    /**
+     * @return array{messages: list<array<string, mixed>>, nextLink: ?string}
+     */
+    private function pageMessages(Response $response, string $folder): array
+    {
         $payload = $response->json();
         $next = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+
+        return [
+            'messages' => $this->visibleMessages($response->json('value') ?? [], $folder),
+            'nextLink' => is_string($next) && $next !== '' ? $next : null,
+        ];
+    }
+
+    /**
+     * Microsoft 365 rejects isRead filters on large mailboxes. Walk the inbox
+     * and keep the matching messages so they can still be opened.
+     *
+     * @return array{messages: list<array<string, mixed>>, nextLink: ?string}
+     */
+    private function listByReadState(
+        string $mailbox,
+        string $folder,
+        string $status,
+        string $url,
+        bool $graphFiltered = false,
+    ): array {
+        $wantRead = $status === 'read';
+        $messages = [];
+        $pages = 0;
+        $next = null;
+        $seen = [];
+
+        while ($url !== '' && count($messages) < 25 && $pages < 40) {
+            if (isset($seen[$url])) {
+                break;
+            }
+
+            $seen[$url] = true;
+            $pages++;
+            app(MicrosoftGraphPageCursor::class)->assertLink($url, $mailbox, $folder);
+            $response = $this->graph('GET', $url, null, false);
+
+            if ($response->failed()) {
+                if ($graphFiltered && $pages === 1 && $messages === [] && $this->readFilterRejected($response)) {
+                    $graphFiltered = false;
+                    $url = $this->folderUrl($mailbox, $folder);
+                    $seen = [];
+                    $pages = 0;
+                    continue;
+                }
+
+                throw new MicrosoftGraphException($this->failureMessage($response, false));
+            }
+
+            if ($graphFiltered && $this->pageIgnoredReadFilter($response, $status)) {
+                $graphFiltered = false;
+                $url = $this->folderUrl($mailbox, $folder);
+                $messages = [];
+                $seen = [];
+                $pages = 0;
+                continue;
+            }
+
+            foreach ($this->visibleMessages($response->json('value') ?? [], $folder, $wantRead) as $message) {
+                $messages[] = $message;
+
+                if (count($messages) >= 25) {
+                    break;
+                }
+            }
+
+            $payload = $response->json();
+            $candidate = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+            $next = is_string($candidate) && $candidate !== '' && $candidate !== $url && ! isset($seen[$candidate])
+                ? $candidate
+                : null;
+            $url = $next ?? '';
+        }
+
+        usort($messages, function (array $left, array $right): int {
+            return strcmp((string) ($right['received_at'] ?? ''), (string) ($left['received_at'] ?? ''));
+        });
+
+        return [
+            'messages' => $messages,
+            'nextLink' => $pages >= 40 || count($messages) >= 25 ? $next : null,
+        ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function visibleMessages(mixed $items, string $folder, ?bool $wantRead = null): array
+    {
+        if (! is_array($items)) {
+            return [];
+        }
+
         $messages = [];
 
-        foreach ($response->json('value') ?? [] as $item) {
+        foreach ($items as $item) {
             if (! is_array($item)) {
+                continue;
+            }
+
+            if ($wantRead !== null && (($item['isRead'] ?? false) === true) !== $wantRead) {
                 continue;
             }
 
@@ -180,14 +457,51 @@ class MicrosoftGraphMailService
             $messages[] = $summary;
         }
 
-        return [
-            'messages' => $messages,
-            'nextLink' => is_string($next) && $next !== '' ? $next : null,
-        ];
+        return $messages;
+    }
+
+    private function filtersReadState(string $folder, string $status, string $query): bool
+    {
+        return $folder === 'inbox' && trim($query) === '' && in_array($status, ['read', 'unread'], true);
+    }
+
+    private function readFilterRejected(Response $response): bool
+    {
+        return $response->status() === 400;
+    }
+
+    private function pageIgnoredReadFilter(Response $response, string $status): bool
+    {
+        $wantRead = $status === 'read';
+
+        foreach ($response->json('value') ?? [] as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            if ((($item['isRead'] ?? false) === true) !== $wantRead) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function urlFiltersReadState(string $url): bool
+    {
+        $query = [];
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $filter = strtolower((string) ($query['$filter'] ?? ''));
+
+        return str_contains($filter, 'isread');
     }
 
     public function unreadInboxCount(string $mailbox): int
     {
+        if (! $this->readsRemoteMail()) {
+            return 0;
+        }
+
         $url = $this->userUrl($mailbox).'/mailFolders/inbox?'.http_build_query([
             '$select' => 'unreadItemCount',
         ]);
@@ -202,36 +516,163 @@ class MicrosoftGraphMailService
     }
 
     /**
-     * Bounce notices hidden from the inbox, scanned over the latest 100 messages.
+     * Bounce notices hidden from the inbox.
+     *
+     * Unread blocked notices are counted across every unread inbox message so
+     * they can be removed from Microsoft's folder total. The disclosed total
+     * stays the blocked notices in the latest 100 messages.
      *
      * @return array{unread: int, total: int}
      */
-    public function bounceStats(string $mailbox): array
+    public function bounceStats(string $mailbox, int $graphUnread = 0): array
     {
-        $count = function (array $query): int {
-            $response = $this->graph('GET', $this->userUrl($query['mailbox']).'/mailFolders/inbox/messages?'.http_build_query($query['params']), null, false);
+        if (! $this->readsRemoteMail()) {
+            return ['unread' => 0, 'total' => 0];
+        }
+
+        try {
+            $unread = $this->countInboxMessages(
+                $mailbox,
+                [
+                    '$select' => 'subject,from,isRead',
+                    '$filter' => 'isRead eq false',
+                    '$top' => 100,
+                ],
+                fn (array $item): bool => $this->isUnreadBounce($item),
+                30,
+            );
+        } catch (MicrosoftGraphException) {
+            $unread = $this->countUnreadBouncesByDate($mailbox, $graphUnread);
+        }
+
+        return [
+            'unread' => $unread,
+            'total' => $this->countInboxMessages(
+                $mailbox,
+                [
+                    '$select' => 'subject,from',
+                    '$orderby' => 'receivedDateTime desc',
+                    '$top' => 100,
+                ],
+                fn (array $item): bool => MailBounceFilter::isBounce(
+                    $this->address($item['from'] ?? null),
+                    (string) ($item['subject'] ?? ''),
+                ),
+                1,
+            ),
+        ];
+    }
+
+    /**
+     * @param  array<string, scalar>  $params
+     * @param  callable(array<string, mixed>): bool  $matches
+     */
+    private function countInboxMessages(string $mailbox, array $params, callable $matches, int $maxPages): int
+    {
+        $url = $this->userUrl($mailbox).'/mailFolders/inbox/messages?'.http_build_query($params);
+        $found = 0;
+        $pages = 0;
+
+        while (is_string($url) && $url !== '') {
+            $pages++;
+
+            if ($pages > $maxPages) {
+                break;
+            }
+
+            $response = $this->graph('GET', $url, null, false);
 
             if ($response->failed()) {
                 throw new MicrosoftGraphException($this->failureMessage($response, false));
             }
 
-            $found = 0;
-
             foreach ($response->json('value') ?? [] as $item) {
-                if (is_array($item) && MailBounceFilter::isBounce($this->address($item['from'] ?? null), (string) ($item['subject'] ?? ''))) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                if (array_key_exists('$filter', $params) && ($item['isRead'] ?? false) === true) {
+                    throw new MicrosoftGraphException('Microsoft 365 did not apply the unread filter.');
+                }
+
+                if ($matches($item)) {
                     $found++;
                 }
             }
 
-            return $found;
-        };
+            $payload = $response->json();
+            $next = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+            $url = is_string($next) && str_starts_with($next, 'https://graph.microsoft.com/') ? $next : null;
+        }
 
-        $select = '$select';
+        return $found;
+    }
 
-        return [
-            'unread' => $count(['mailbox' => $mailbox, 'params' => [$select => 'subject,from', '$filter' => 'isRead eq false', '$top' => 100]]),
-            'total' => $count(['mailbox' => $mailbox, 'params' => [$select => 'subject,from', '$orderby' => 'receivedDateTime desc', '$top' => 100]]),
-        ];
+    private function countUnreadBouncesByDate(string $mailbox, int $graphUnread): int
+    {
+        if ($graphUnread < 1) {
+            return 0;
+        }
+
+        $url = $this->userUrl($mailbox).'/mailFolders/inbox/messages?'.http_build_query([
+            '$select' => 'subject,from,isRead',
+            '$orderby' => 'receivedDateTime desc',
+            '$top' => 100,
+        ]);
+        $blocked = 0;
+        $seenUnread = 0;
+        $pages = 0;
+
+        while (is_string($url) && $url !== '' && $seenUnread < $graphUnread) {
+            $pages++;
+
+            if ($pages > 30) {
+                break;
+            }
+
+            $response = $this->graph('GET', $url, null, false);
+
+            if ($response->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($response, false));
+            }
+
+            foreach ($response->json('value') ?? [] as $item) {
+                if (! is_array($item) || ($item['isRead'] ?? false) === true) {
+                    continue;
+                }
+
+                $seenUnread++;
+
+                if ($this->isUnreadBounce($item)) {
+                    $blocked++;
+                }
+
+                if ($seenUnread >= $graphUnread) {
+                    break;
+                }
+            }
+
+            $payload = $response->json();
+            $next = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+            $url = is_string($next) && str_starts_with($next, 'https://graph.microsoft.com/') ? $next : null;
+        }
+
+        return $blocked;
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     */
+    private function isUnreadBounce(array $item): bool
+    {
+        if (($item['isRead'] ?? false) === true) {
+            return false;
+        }
+
+        return MailBounceFilter::isBounce(
+            $this->address($item['from'] ?? null),
+            (string) ($item['subject'] ?? ''),
+        );
     }
 
     /**
@@ -244,6 +685,10 @@ class MicrosoftGraphMailService
      */
     public function messageTimestamps(string $mailbox, string $folder, DateTimeInterface $since, int $limit = 2000): array
     {
+        if (! $this->readsRemoteMail()) {
+            return ['timestamps' => [], 'truncated' => false];
+        }
+
         $isSent = $folder === 'sent';
         $field = $isSent ? 'sentDateTime' : 'receivedDateTime';
         $graphFolder = $isSent ? 'sentitems' : 'inbox';
@@ -302,59 +747,120 @@ class MicrosoftGraphMailService
      */
     public function recentUnread(string $mailbox): array
     {
-        $url = $this->userUrl($mailbox).'/mailFolders/inbox/messages?'.http_build_query([
-            '$select' => 'id,subject,from,receivedDateTime,bodyPreview,isRead',
-            '$top' => 8,
-            '$orderby' => 'receivedDateTime desc',
-        ]);
-
-        $response = $this->graph('GET', $url, null, false);
-
-        if ($response->failed()) {
-            throw new MicrosoftGraphException($this->failureMessage($response, false));
+        if (! $this->readsRemoteMail()) {
+            return [];
         }
 
+        $select = 'id,subject,from,receivedDateTime,bodyPreview,isRead';
+
+        try {
+            return $this->collectUnreadMessages($mailbox, [
+                '$select' => $select,
+                '$filter' => 'isRead eq false',
+                '$top' => 25,
+            ], true);
+        } catch (MicrosoftGraphException) {
+            return $this->collectUnreadMessages($mailbox, [
+                '$select' => $select,
+                '$orderby' => 'receivedDateTime desc',
+                '$top' => 25,
+            ], false);
+        }
+    }
+
+    /**
+     * @param  array<string, scalar>  $params
+     * @return list<array{id: string, subject: string, from: string, preview: string}>
+     */
+    private function collectUnreadMessages(string $mailbox, array $params, bool $requireUnread): array
+    {
+        $url = $this->userUrl($mailbox).'/mailFolders/inbox/messages?'.http_build_query($params);
         $messages = [];
+        $pages = 0;
+        $seen = [];
 
-        foreach ($response->json('value') ?? [] as $item) {
-            if (! is_array($item) || ($item['isRead'] ?? false) === true) {
-                continue;
+        while (is_string($url) && $url !== '' && count($messages) < 25 && $pages < 8) {
+            if (isset($seen[$url])) {
+                break;
             }
 
-            $summary = $this->summary($item, 'inbox');
+            $seen[$url] = true;
+            $pages++;
+            $response = $this->graph('GET', $url, null, false);
 
-            if (MailBounceFilter::isBounce((string) $summary['from'], (string) $summary['subject'])) {
-                continue;
+            if ($response->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($response, false));
             }
 
-            $messages[] = [
-                'id' => (string) $summary['id'],
-                'subject' => (string) $summary['subject'],
-                'from' => (string) $summary['from'],
-                'preview' => (string) $summary['preview'],
-            ];
+            foreach ($response->json('value') ?? [] as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                if ($requireUnread && ($item['isRead'] ?? false) === true) {
+                    throw new MicrosoftGraphException('Microsoft 365 did not apply the unread filter.');
+                }
+
+                if (($item['isRead'] ?? false) === true) {
+                    continue;
+                }
+
+                $summary = $this->summary($item, 'inbox');
+
+                if (MailBounceFilter::isBounce((string) $summary['from'], (string) $summary['subject'])) {
+                    continue;
+                }
+
+                $messages[] = [
+                    'id' => (string) $summary['id'],
+                    'subject' => (string) $summary['subject'],
+                    'from' => (string) $summary['from'],
+                    'preview' => (string) $summary['preview'],
+                    'received_at' => $summary['received_at'],
+                ];
+
+                if (count($messages) >= 25) {
+                    break;
+                }
+            }
+
+            $payload = $response->json();
+            $next = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+            $url = is_string($next) && str_starts_with($next, 'https://graph.microsoft.com/') && ! isset($seen[$next])
+                ? $next
+                : null;
         }
 
-        return $messages;
+        usort($messages, function (array $left, array $right): int {
+            return strcmp((string) ($right['received_at'] ?? ''), (string) ($left['received_at'] ?? ''));
+        });
+
+        return array_map(static function (array $message): array {
+            unset($message['received_at']);
+
+            return $message;
+        }, $messages);
     }
 
     /**
      * @return array<string, mixed>
      */
-    public function readMessage(string $mailbox, string $messageId): array
+    public function readMessage(string $mailbox, string $messageId, bool $keepHtml = false, bool $embedAttachments = true): array
     {
+        $this->guardRemoteRead();
+
         $query = http_build_query([
-            '$select' => 'id,subject,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,body,bodyPreview,hasAttachments',
+            '$select' => 'id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,body,bodyPreview,hasAttachments,isDraft',
         ]);
         $url = $this->userUrl($mailbox).'/messages/'.rawurlencode($messageId).'?'.$query;
 
-        $response = $this->graph('GET', $url, null, false);
+        $response = $this->graph('GET', $url, null, false, ! $keepHtml);
 
         if ($response->failed() && $response->status() !== 404) {
             $fallback = http_build_query([
                 '$select' => 'id,subject,from,toRecipients,receivedDateTime,sentDateTime,body,bodyPreview,hasAttachments',
             ]);
-            $response = $this->graph('GET', $this->userUrl($mailbox).'/messages/'.rawurlencode($messageId).'?'.$fallback, null, false);
+            $response = $this->graph('GET', $this->userUrl($mailbox).'/messages/'.rawurlencode($messageId).'?'.$fallback, null, false, ! $keepHtml);
         }
 
         if ($response->status() === 404) {
@@ -372,8 +878,12 @@ class MicrosoftGraphMailService
         }
 
         $body = is_array($item['body'] ?? null) ? $item['body'] : [];
+        $contentType = is_string($body['contentType'] ?? null) ? $body['contentType'] : null;
+        $content = is_string($body['content'] ?? null) ? $body['content'] : (string) ($item['bodyPreview'] ?? '');
         $graphId = (string) ($item['id'] ?? $messageId);
-        $presented = $this->presentAttachments($mailbox, $graphId);
+        $presented = $embedAttachments
+            ? $this->presentAttachments($mailbox, $graphId)
+            : $this->listAttachmentMetadata($mailbox, $graphId);
 
         return [
             'id' => EmailPlainText::encodeMessageId($graphId),
@@ -381,11 +891,14 @@ class MicrosoftGraphMailService
             'from' => $this->address($item['from'] ?? null),
             'to' => $this->addresses($item['toRecipients'] ?? []),
             'cc' => $this->addresses($item['ccRecipients'] ?? []),
+            'bcc' => $this->addresses($item['bccRecipients'] ?? []),
             'received_at' => $item['receivedDateTime'] ?? null,
             'sent_at' => $item['sentDateTime'] ?? null,
+            'is_draft' => ($item['isDraft'] ?? false) === true,
+            'html' => strcasecmp((string) $contentType, 'html') === 0 ? $content : '',
             'body' => EmailPlainText::fromGraph(
-                is_string($body['contentType'] ?? null) ? $body['contentType'] : null,
-                is_string($body['content'] ?? null) ? $body['content'] : (string) ($item['bodyPreview'] ?? ''),
+                $contentType,
+                $content,
             ),
             'images' => $presented['images'],
             'attachments' => $presented['attachments'],
@@ -394,10 +907,132 @@ class MicrosoftGraphMailService
     }
 
     /**
+     * @return array{messages: list<array<string, mixed>>, deleted: list<string>, deltaLink: ?string}
+     */
+    public function deltaFolder(string $mailbox, string $folder, ?string $deltaLink = null): array
+    {
+        $this->guardRemoteRead();
+
+        $graphFolder = match ($folder) {
+            'sent' => 'sentitems',
+            'archive' => 'archive',
+            'drafts' => 'drafts',
+            default => 'inbox',
+        };
+        if (is_string($deltaLink) && $deltaLink !== '' && ! str_starts_with($deltaLink, 'https://graph.microsoft.com/')) {
+            throw new MicrosoftGraphException('Microsoft 365 returned an unreadable mailbox page.');
+        }
+
+        $url = is_string($deltaLink) && $deltaLink !== ''
+            ? $deltaLink
+            : $this->userUrl($mailbox)."/mailFolders/{$graphFolder}/messages/delta?".http_build_query([
+                '$select' => 'id,conversationId,subject,from,toRecipients,receivedDateTime,sentDateTime,bodyPreview,isRead,hasAttachments',
+                '$top' => 50,
+            ]);
+
+        $messages = [];
+        $deleted = [];
+        $pages = 0;
+        $nextDelta = null;
+
+        while (is_string($url) && $url !== '' && $pages < 12) {
+            $pages++;
+            $response = $this->graph('GET', $url, null, false);
+
+            if ($response->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($response, false));
+            }
+
+            foreach ($response->json('value') ?? [] as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                $id = (string) ($item['id'] ?? '');
+
+                if ($id === '') {
+                    continue;
+                }
+
+                if (isset($item['@removed'])) {
+                    $deleted[] = $id;
+
+                    continue;
+                }
+
+                $messages[] = $this->summary($item, $folder);
+            }
+
+            $payload = $response->json();
+            $delta = is_array($payload) ? ($payload['@odata.deltaLink'] ?? null) : null;
+            $next = is_array($payload) ? ($payload['@odata.nextLink'] ?? null) : null;
+            $nextDelta = is_string($delta) && $delta !== '' ? $delta : $nextDelta;
+            $url = is_string($next) && $next !== '' ? $next : '';
+        }
+
+        return [
+            'messages' => $messages,
+            'deleted' => $deleted,
+            'deltaLink' => $nextDelta,
+        ];
+    }
+
+    /**
+     * Fetch several message bodies in Graph $batch chunks of 20.
+     *
+     * @param  list<string>  $messageIds
+     * @return array<string, array<string, mixed>>
+     */
+    public function readMessages(string $mailbox, array $messageIds, bool $keepHtml = false): array
+    {
+        $this->guardRemoteRead();
+        $found = [];
+
+        foreach (array_chunk(array_values(array_unique($messageIds)), 20) as $chunk) {
+            $requests = [];
+
+            foreach ($chunk as $index => $messageId) {
+                $this->assertGraphId($messageId);
+                $requests[] = [
+                    'id' => (string) ($index + 1),
+                    'method' => 'GET',
+                    'url' => '/users/'.rawurlencode($mailbox).'/messages/'.rawurlencode($messageId)
+                        .'?$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,body,bodyPreview,hasAttachments,isDraft',
+                    'headers' => $keepHtml ? [] : ['Prefer' => 'outlook.body-content-type="text"'],
+                ];
+            }
+
+            $batch = $this->graph('POST', 'https://graph.microsoft.com/v1.0/$batch', ['requests' => $requests], false);
+
+            if ($batch->failed()) {
+                throw new MicrosoftGraphException($this->failureMessage($batch, false));
+            }
+
+            foreach ($batch->json('responses') ?? [] as $result) {
+                if (! is_array($result) || (int) ($result['status'] ?? 500) >= 400) {
+                    continue;
+                }
+
+                $item = $result['body'] ?? null;
+                $requestId = (int) ($result['id'] ?? 0);
+
+                if (! is_array($item) || $requestId < 1 || ! isset($chunk[$requestId - 1])) {
+                    continue;
+                }
+
+                $found[$chunk[$requestId - 1]] = $item;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * @return array{bytes: string, name: string, contentType: string, inline: bool}
      */
     public function readAttachment(string $mailbox, string $messageId, string $attachmentId): array
     {
+        $this->guardRemoteRead();
         $this->assertGraphId($messageId);
         $this->assertGraphId($attachmentId);
 
@@ -440,6 +1075,27 @@ class MicrosoftGraphMailService
     /**
      * @return array{images: list<array{name: string, src: string}>, attachments: list<array{id: string, name: string, content_type: string, size: int, image: bool}>}
      */
+    public function listAttachmentMetadata(string $mailbox, string $messageId): array
+    {
+        $attachments = [];
+
+        foreach ($this->attachmentItems($mailbox, $messageId, false) as $item) {
+            $summary = $this->attachmentSummary($item);
+
+            if ($summary !== null && count($attachments) < 20) {
+                $attachments[] = $summary;
+            }
+        }
+
+        return [
+            'images' => [],
+            'attachments' => $attachments,
+        ];
+    }
+
+    /**
+     * @return array{images: list<array{name: string, src: string}>, attachments: list<array{id: string, name: string, content_type: string, size: int, image: bool}>}
+     */
     private function presentAttachments(string $mailbox, string $messageId): array
     {
         $images = [];
@@ -468,9 +1124,15 @@ class MicrosoftGraphMailService
     /**
      * @return list<array<string, mixed>>
      */
-    private function attachmentItems(string $mailbox, string $messageId): array
+    private function attachmentItems(string $mailbox, string $messageId, bool $includeBytes = true): array
     {
         $url = $this->userUrl($mailbox).'/messages/'.rawurlencode($messageId).'/attachments';
+
+        if (! $includeBytes) {
+            $url .= '?'.http_build_query([
+                '$select' => 'id,name,contentType,size,isInline,contentId',
+            ]);
+        }
 
         try {
             $response = $this->graph('GET', $url, null, false);
@@ -641,6 +1303,10 @@ class MicrosoftGraphMailService
      */
     public function setAllInboxRead(string $mailbox, bool $isRead): array
     {
+        if (! $this->readsRemoteMail()) {
+            return [];
+        }
+
         $folder = $this->graph(
             'GET',
             $this->userUrl($mailbox).'/mailFolders/inbox?$select=id',
@@ -819,6 +1485,15 @@ class MicrosoftGraphMailService
         ?string $fromName = null,
     ): void {
         $mailbox = $this->resolveMailbox($mailbox);
+        MailSandbox::assertProductionSender($mailbox);
+        $to = MailSandbox::deliverable(is_array($to) ? $to : [$to]);
+        $cc = MailSandbox::deliverable($cc);
+        $bcc = MailSandbox::deliverable($bcc);
+
+        if ($to === []) {
+            return;
+        }
+
         $files = $this->attachmentPayload($attachments);
         $subject = trim(preg_replace('/\s+/u', ' ', $subject) ?? $subject);
 
@@ -834,7 +1509,7 @@ class MicrosoftGraphMailService
                 'contentType' => $contentType,
                 'content' => $content,
             ],
-            'toRecipients' => $this->emailRecipients(is_array($to) ? $to : [$to]),
+            'toRecipients' => $this->emailRecipients($to),
             'replyTo' => [
                 [
                     'emailAddress' => [
@@ -885,9 +1560,12 @@ class MicrosoftGraphMailService
         }
 
         try {
-            $this->auditSend($mailbox);
+            $recipients = array_merge($to, $cc, $bcc);
+            $this->auditSend($mailbox, $recipients, $subject);
         } catch (\Throwable $exception) {
             report($exception);
+        } finally {
+            $this->auditAction = null;
         }
     }
 
@@ -954,8 +1632,33 @@ class MicrosoftGraphMailService
         return $files;
     }
 
-    private function graph(string $method, string $url, ?array $body, bool $sending): Response
+    private function readsRemoteMail(): bool
     {
+        return (bool) config('services.microsoft.read_mail');
+    }
+
+    private function guardRemoteRead(): void
+    {
+        if (! $this->readsRemoteMail()) {
+            throw new MicrosoftGraphException('Microsoft 365 mail is only read in production.');
+        }
+    }
+
+    private function emptyReadResponse(): Response
+    {
+        return new Response(new \GuzzleHttp\Psr7\Response(
+            200,
+            ['Content-Type' => 'application/json'],
+            '{"value":[]}',
+        ));
+    }
+
+    private function graph(string $method, string $url, ?array $body, bool $sending, bool $preferText = true): Response
+    {
+        if (strtoupper($method) === 'GET' && ! $this->readsRemoteMail()) {
+            return $this->emptyReadResponse();
+        }
+
         $attempt = 0;
 
         while (true) {
@@ -966,7 +1669,7 @@ class MicrosoftGraphMailService
                 ->timeout($this->requestTimeout())
                 ->connectTimeout($this->connectTimeout());
 
-            if ($method === 'GET') {
+            if ($method === 'GET' && $preferText) {
                 $pending = $pending->withHeaders([
                     'Prefer' => 'outlook.body-content-type="text"',
                 ]);
@@ -1049,9 +1752,13 @@ class MicrosoftGraphMailService
         }
 
         if ($response->failed()) {
-            throw new MicrosoftGraphException(
-                'Microsoft authentication failed: HTTP '.$response->status().' '.$this->safeDetail($response)
-            );
+            $fallback = $this->serverCredentials();
+
+            if ($response->status() === 401 && $fallback !== null && $fallback !== [$tenantId, $clientId, $clientSecret]) {
+                return $this->requestAccessToken($fallback[0], $fallback[1], $fallback[2], $sending);
+            }
+
+            throw new MicrosoftGraphException($this->authenticationFailedMessage($response));
         }
 
         $token = trim((string) $response->json('access_token'));
@@ -1124,13 +1831,20 @@ class MicrosoftGraphMailService
      */
     private function credentials(): array
     {
-        $tenantId = trim((string) config('services.microsoft.tenant_id'));
-        $clientId = trim((string) config('services.microsoft.client_id'));
-        $clientSecret = trim((string) config('services.microsoft.client_secret'));
+        $server = $this->serverCredentials();
+        $tenantId = $server[0] ?? trim((string) config('services.microsoft.tenant_id'));
+        $clientId = $server[1] ?? trim((string) config('services.microsoft.client_id'));
+        $clientSecret = $server[2] ?? '';
+        $catalog = $this->catalogCredentials();
+
+        if ($catalog !== null) {
+            return $catalog;
+        }
+
         $credentialUser = $this->credentialUser();
 
         if ($credentialUser?->isSuperAdmin()) {
-            $ownSecret = trim((string) $credentialUser->microsoft_client_secret);
+            $ownSecret = MicrosoftAccountLookup::usableSecret($credentialUser->microsoft_client_secret);
 
             if ($ownSecret !== '') {
                 $tenantId = trim((string) ($credentialUser->microsoft_tenant_id ?: $tenantId));
@@ -1145,13 +1859,125 @@ class MicrosoftGraphMailService
             );
         }
 
-        if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $clientSecret) === 1) {
+        if (MicrosoftAccountLookup::looksLikeSecretId($clientSecret)) {
             throw new MicrosoftGraphException(
                 'MICROSOFT_CLIENT_SECRET is the Secret ID. Use the Secret Value from Azure (it usually contains ~).'
             );
         }
 
         return [$tenantId, $clientId, $clientSecret];
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string}|null
+     */
+    private function catalogCredentials(): ?array
+    {
+        if (! Schema::hasTable('microsoft_accounts')) {
+            return null;
+        }
+
+        $mailbox = strtolower(trim((string) ($this->credentialUser()?->microsoft_mailbox ?: $this->actor?->microsoft_mailbox ?: '')));
+
+        if ($mailbox === '') {
+            return null;
+        }
+
+        $account = MicrosoftAccount::query()
+            ->where(function ($query) use ($mailbox): void {
+                $query->whereRaw('LOWER(username) = ?', [$mailbox])
+                    ->orWhereRaw('LOWER(COALESCE(mailbox, \'\')) = ?', [$mailbox]);
+            })
+            ->first();
+
+        if (! $account instanceof MicrosoftAccount) {
+            return null;
+        }
+
+        $tenantId = trim((string) $account->tenant_id);
+        $clientId = trim((string) $account->client_id);
+        $clientSecret = MicrosoftAccountLookup::usableSecret($account->client_secret);
+
+        if ($tenantId === '' || $clientId === '' || $clientSecret === '') {
+            return null;
+        }
+
+        return [$tenantId, $clientId, $clientSecret];
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string}|null
+     */
+    private function serverCredentials(): ?array
+    {
+        $tenantId = trim((string) config('services.microsoft.tenant_id'));
+        $clientId = trim((string) config('services.microsoft.client_id'));
+        $clientSecret = MicrosoftAccountLookup::usableSecret(config('services.microsoft.client_secret'));
+
+        if ($tenantId === '' || $clientId === '' || $clientSecret === '') {
+            return null;
+        }
+
+        return [$tenantId, $clientId, $clientSecret];
+    }
+
+    private function requestAccessToken(string $tenantId, string $clientId, string $clientSecret, bool $sending): string
+    {
+        try {
+            $response = Http::asForm()
+                ->acceptJson()
+                ->timeout($this->requestTimeout())
+                ->connectTimeout($this->connectTimeout())
+                ->post(
+                    "https://login.microsoftonline.com/{$tenantId}/oauth2/v2.0/token",
+                    [
+                        'client_id' => $clientId,
+                        'client_secret' => $clientSecret,
+                        'scope' => 'https://graph.microsoft.com/.default',
+                        'grant_type' => 'client_credentials',
+                    ]
+                );
+        } catch (ConnectionException) {
+            $this->openCircuit();
+
+            throw new MicrosoftGraphException($this->unavailableMessage($sending));
+        }
+
+        if (in_array($response->status(), [502, 503, 504], true)) {
+            $this->openCircuit();
+
+            throw new MicrosoftGraphException($this->unavailableMessage($sending));
+        }
+
+        if ($response->failed()) {
+            throw new MicrosoftGraphException($this->authenticationFailedMessage($response));
+        }
+
+        $token = trim((string) $response->json('access_token'));
+
+        if ($token === '') {
+            throw new MicrosoftGraphException('Microsoft authentication failed: no access token was returned.');
+        }
+
+        $expiresIn = (int) $response->json('expires_in', 3600);
+        $ttl = $expiresIn - 120;
+
+        if ($ttl < 30) {
+            $ttl = max(1, $expiresIn - 15);
+        }
+
+        Cache::put('microsoft-graph:token:'.hash('sha256', $tenantId.'|'.$clientId.'|'.$clientSecret), $token, $ttl);
+
+        return $token;
+    }
+
+    private function authenticationFailedMessage(Response $response): string
+    {
+        if ($response->status() === 401) {
+            return 'Microsoft 365 rejected the application secret. Save the Secret Value from Azure, not the Secret ID.';
+        }
+
+        return 'Microsoft authentication failed: HTTP '.$response->status().' '.$this->safeDetail($response);
     }
 
     /**
@@ -1183,32 +2009,27 @@ class MicrosoftGraphMailService
         return $mailbox;
     }
 
-    private function auditSend(string $mailbox): void
+    /**
+     * @param  list<string>  $recipients
+     */
+    private function auditSend(string $mailbox, array $recipients = [], string $subject = ''): void
     {
-        $effective = $this->actor;
+        $effective = $this->actor instanceof User
+            ? $this->actor
+            : ($this->credentialOwner instanceof User ? $this->credentialOwner : null);
+        $action = $this->auditAction ?? 'sent email';
 
-        if (! $effective instanceof User) {
-            return;
-        }
-
-        $impersonatorId = session('impersonator_id');
-        $impersonator = is_numeric($impersonatorId)
-            ? User::query()->find((int) $impersonatorId)
-            : null;
-
-        app(UserActivityLogger::class)->log(
-            $effective,
-            'record_created',
-            'send_mailbox_message',
-            'Sent a message from the signed-in mailbox.',
-            request(),
-            $effective,
-            array_filter([
+        app(UserActivityLogger::class)->logEmail(
+            actor: $effective,
+            recipients: $recipients,
+            subjectLine: $subject,
+            template: $this->auditTemplate,
+            record: $this->auditRecord ?? ($action === 'send_mailbox_message' ? $effective : null),
+            metadata: array_filter([
                 'mailbox' => $mailbox,
-                'effective_user_id' => $effective->id,
-                'impersonator_id' => $impersonator?->id,
-                'impersonator_email' => $impersonator?->email,
-            ], fn (mixed $value): bool => $value !== null),
+                'effective_user_id' => $effective?->id,
+            ], fn (mixed $value): bool => $value !== null && $value !== ''),
+            action: $action,
         );
     }
 
@@ -1246,7 +2067,7 @@ class MicrosoftGraphMailService
 
     private function hasSavedSecret(?User $user): bool
     {
-        return trim((string) $user?->microsoft_client_secret) !== '';
+        return MicrosoftAccountLookup::usableSecret($user?->microsoft_client_secret) !== '';
     }
 
     private function tokenCacheKey(): string
@@ -1297,27 +2118,56 @@ class MicrosoftGraphMailService
         }
 
         $detail = preg_replace('/access_token[^,\s"]*/i', '[redacted]', $detail) ?? '';
+        $detail = preg_replace('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', '[redacted-email]', $detail) ?? '';
+        $detail = preg_replace('/<[^>]+>/', '', $detail) ?? '';
 
-        return trim($detail);
+        return trim(mb_substr($detail, 0, 180));
     }
 
-    private function folderUrl(string $mailbox, string $folder, string $status = 'all'): string
+    private function folderUrl(string $mailbox, string $folder, string $status = 'all', string $query = ''): string
     {
         $graphFolder = match ($folder) {
             'sent' => 'sentitems',
             'archive' => 'archive',
+            'drafts' => 'drafts',
             default => 'inbox',
         };
-        $order = $folder === 'sent' ? 'sentDateTime desc' : 'receivedDateTime desc';
-        $query = http_build_query([
-            '$select' => 'id,subject,from,toRecipients,receivedDateTime,sentDateTime,bodyPreview,isRead,hasAttachments',
+        $order = match ($folder) {
+            'sent' => 'sentDateTime desc',
+            'drafts' => 'lastModifiedDateTime desc',
+            default => 'receivedDateTime desc',
+        };
+        $search = $this->searchExpression($query);
+        $parameters = [
+            '$select' => 'id,conversationId,subject,from,toRecipients,receivedDateTime,sentDateTime,lastModifiedDateTime,bodyPreview,isRead,hasAttachments',
             '$top' => 25,
-            '$orderby' => $order,
-        ] + ($folder === 'inbox' && in_array($status, ['read', 'unread'], true)
-            ? ['$filter' => 'receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq '.($status === 'read' ? 'true' : 'false')]
-            : []));
+        ];
 
-        return $this->userUrl($mailbox)."/mailFolders/{$graphFolder}/messages?{$query}";
+        if ($search !== null) {
+            $parameters['$search'] = '"'.$search.'"';
+        } else {
+            $parameters['$orderby'] = $order;
+
+            if ($folder === 'inbox' && in_array($status, ['read', 'unread'], true)) {
+                unset($parameters['$orderby']);
+                $parameters['$filter'] = 'isRead eq '.($status === 'read' ? 'true' : 'false');
+            }
+        }
+
+        return $this->userUrl($mailbox)."/mailFolders/{$graphFolder}/messages?".http_build_query($parameters);
+    }
+
+    private function searchExpression(string $query): ?string
+    {
+        $query = trim(preg_replace('/\s+/u', ' ', $query) ?? '');
+        $query = str_replace(['"', '\\'], '', $query);
+        $query = trim($query);
+
+        if ($query === '') {
+            return null;
+        }
+
+        return mb_substr($query, 0, 80);
     }
 
     private function userUrl(string $mailbox): string
@@ -1331,10 +2181,20 @@ class MicrosoftGraphMailService
      */
     private function summary(array $item, string $folder): array
     {
+        $fromEmail = is_array($item['from'] ?? null)
+            ? (string) (($item['from']['emailAddress']['address'] ?? '') ?: '')
+            : '';
+        $fromName = is_array($item['from'] ?? null)
+            ? (string) (($item['from']['emailAddress']['name'] ?? '') ?: '')
+            : '';
+
         return [
             'id' => EmailPlainText::encodeMessageId((string) ($item['id'] ?? '')),
+            'conversation_id' => (string) ($item['conversationId'] ?? ''),
             'subject' => (string) ($item['subject'] ?? ''),
             'from' => $this->address($item['from'] ?? null),
+            'from_name' => $fromName,
+            'from_email' => $fromEmail,
             'to' => $this->addresses($item['toRecipients'] ?? []),
             'preview' => EmailPlainText::fromGraph('text', (string) ($item['bodyPreview'] ?? '')),
             'received_at' => $item['receivedDateTime'] ?? null,

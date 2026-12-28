@@ -8,24 +8,24 @@ const emailDomains = [
     'yahoo.com',
     'icloud.com',
     'live.com',
+    'msn.com',
     'aol.com',
+    'me.com',
     'gateway-ds.com',
 ];
 
 export function emailDomainSuggestions(value: string): string[] {
     const typed = value.trim();
+    const at = typed.indexOf('@');
 
-    if (typed === '') {
+    if (at <= 0) {
         return [];
     }
 
-    const at = typed.indexOf('@');
-    const local = (at === -1 ? typed : typed.slice(0, at)).trim();
-    const domainQuery = (at === -1 ? '' : typed.slice(at + 1))
-        .trim()
-        .toLowerCase();
+    const local = typed.slice(0, at).trim();
+    const domainQuery = typed.slice(at + 1).trim().toLowerCase();
 
-    if (local === '' || /\s/.test(local)) {
+    if (local === '' || /\s/.test(local) || /\s/.test(domainQuery)) {
         return [];
     }
 
@@ -135,30 +135,39 @@ export default function EmailAddressInput({
                 <ul
                     id={listId}
                     role="listbox"
-                    className="absolute z-30 mt-1 max-h-[min(32rem,70dvh)] w-full overflow-auto rounded-md border border-border bg-background py-1 shadow-lg"
+                    className="z-30 mt-1 w-full overflow-hidden rounded-md border border-border bg-background py-1 shadow-md"
                 >
-                    {suggestions.map((suggestion, index) => (
-                        <li key={suggestion} role="presentation">
-                            <button
-                                type="button"
-                                role="option"
-                                aria-selected={index === activeIndex}
-                                className={
-                                    'flex w-full px-3 py-2 text-left text-sm text-foreground ' +
-                                    (index === activeIndex
-                                        ? 'bg-emerald-50 text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-50'
-                                        : 'hover:bg-muted')
-                                }
-                                onMouseDown={(event) => {
-                                    event.preventDefault();
-                                    choose(suggestion);
-                                }}
-                                onMouseEnter={() => setActiveIndex(index)}
-                            >
-                                {suggestion}
-                            </button>
-                        </li>
-                    ))}
+                    {suggestions.map((suggestion, index) => {
+                        const domain = suggestion.slice(
+                            suggestion.lastIndexOf('@') + 1,
+                        );
+
+                        return (
+                            <li key={suggestion} role="presentation">
+                                <button
+                                    type="button"
+                                    role="option"
+                                    aria-selected={index === activeIndex}
+                                    className={
+                                        'flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm ' +
+                                        (index === activeIndex
+                                            ? 'bg-emerald-50 text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-50'
+                                            : 'text-foreground hover:bg-muted')
+                                    }
+                                    onMouseDown={(event) => {
+                                        event.preventDefault();
+                                        choose(suggestion);
+                                    }}
+                                    onMouseEnter={() => setActiveIndex(index)}
+                                >
+                                    <span className="font-medium">{domain}</span>
+                                    <span className="truncate text-xs text-muted-foreground">
+                                        {suggestion}
+                                    </span>
+                                </button>
+                            </li>
+                        );
+                    })}
                 </ul>
             ) : null}
         </div>

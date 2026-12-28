@@ -6,7 +6,6 @@ use App\Models\RegistrationRequest;
 use App\Models\User;
 use App\Services\MicrosoftGraphMailService;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Support\Str;
 use Throwable;
 
 class RegistrationApproval
@@ -49,7 +48,7 @@ class RegistrationApproval
         }
 
         if ($existing->isUsable()) {
-            return 'This request was approved. Check your email for the sign-up link.';
+            return 'This request was approved. An administrator creates the account.';
         }
 
         return 'The previous request for this email is closed. Contact the administrator to get a new one.';
@@ -70,7 +69,7 @@ class RegistrationApproval
             ['Name' => $name, 'Email' => $email, 'IP address' => (string) $ip],
             $url,
             'Review request',
-            'Approving sends the person a sign-up link that works for '.self::ACCESS_MINUTES.' minutes.',
+            'Approving tells the person an administrator will create the account. Self-service sign-up is closed.',
         );
 
         $sent = $this->send($this->recipients(), 'Sign-up request: '.$email, $html);
@@ -88,30 +87,23 @@ class RegistrationApproval
     {
         $access = RegistrationAccess::assignment($this->codeForRole($role));
 
-        $token = Str::random(48);
-
         $registration->update([
             'status' => RegistrationRequest::APPROVED,
             'role' => $access['role'],
             'level_id' => $access['level_id'],
-            'token_hash' => hash('sha256', $token),
+            'token_hash' => null,
             'approved_by' => $approver->id,
             'approved_at' => now(),
-            'expires_at' => now()->addMinutes(self::ACCESS_MINUTES),
+            'expires_at' => null,
         ]);
 
-        $html = $this->wrap(
-            'Your sign-up was approved',
-            'Hi '.$registration->name.', your request was approved. Finish creating your account within '
-                .self::ACCESS_MINUTES.' minutes.',
-            ['Email' => $registration->email, 'Access level' => self::levelLabel($access['role'])],
-            route('register.complete', $token),
-            'Create my account',
-            'The link expires '.self::ACCESS_MINUTES.' minutes after approval and can only be used once. '
-                .'After that you will need to contact the administrator.',
+        $html = $this->notice(
+            'Your access request was approved',
+            'Hi '.$registration->name.', your request was approved for '.self::levelLabel($access['role'])
+                .'. Self-service sign-up is closed, so an administrator will create the account and send you the sign-in details.',
         );
 
-        if ($this->send([$registration->email], 'Your Gateway sign-up link', $html) === 0) {
+        if ($this->send([$registration->email], 'Your Gateway access request was approved', $html) === 0) {
             $registration->update([
                 'status' => RegistrationRequest::PENDING,
                 'token_hash' => null,

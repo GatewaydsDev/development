@@ -6,6 +6,7 @@ use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
@@ -76,6 +77,40 @@ it('strips active content when a template is saved', function () {
     expect($body)->toBe('<p>Hi</p>');
 });
 
+it('offers opening products as a repeatable email list', function () {
+    $list = collect(EmailTemplate::listCatalog())->firstWhere('key', 'opening_products');
+
+    expect($list)->not->toBeNull()
+        ->and($list['example'])->toContain('<strong>Product:</strong> D-101: Hollow metal door')
+        ->and(collect(EmailTemplate::listCatalog())->pluck('key')->all())->toContain('opening_services');
+});
+
+it('loads a text file into an email template without saving it', function () {
+    $before = EmailTemplate::count();
+    $file = UploadedFile::fake()->createWithContent('door-follow-up.txt', "Hello supplier.\n\nPlease send pricing.");
+
+    $this->actingAs($this->admin)
+        ->post(route('contact-directory.email-templates.import'), ['file' => $file])
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('imported_email_template_name', 'door follow up')
+        ->assertSessionHas('imported_email_template', fn (string $body): bool => str_contains($body, 'Hello supplier.') && str_contains($body, 'Please send pricing.'));
+
+    expect(EmailTemplate::count())->toBe($before);
+});
+
+it('saves an email template in a category added from the list', function () {
+    $this->actingAs($this->admin)->post(route('contact-directory.email-templates.store'), [
+        'name' => 'Follow up doors',
+        'category' => 'Door follow up',
+        'subject' => 'Following up',
+        'body' => '<p>Hello</p>',
+        'visibility' => 'organization',
+        'is_active' => true,
+    ])->assertSessionHasNoErrors();
+
+    expect(EmailTemplate::where('name', 'Follow up doors')->value('category'))->toBe('Door follow up');
+});
+
 it('lets a manager edit-toggle and delete templates, but not others\' private ones', function () {
     $template = templateFor($this->admin);
 
@@ -121,14 +156,14 @@ it('sends a contact email from the user\'s own mailbox and refuses leftover plac
     $contact = ContactDirectoryContact::create(['first_name' => 'Pat', 'last_name' => 'Lee', 'owner_id' => $this->admin->id]);
     ContactEmailAddress::create([
         'contact_id' => $contact->id,
-        'email_address' => 'pat@example.com',
+        'email_address' => 'pat@gateway-ds.com',
         'label' => 'work',
         'is_primary' => true,
     ]);
 
     $this->actingAs($this->admin)
         ->post(route('contact-directory.contacts.email.send', $contact), [
-            'recipients' => ['pat@example.com'],
+            'recipients' => ['pat@gateway-ds.com'],
             'subject' => 'Hi {{contact_first_name}}',
             'body' => '<p>Hello</p>',
         ])
@@ -138,7 +173,7 @@ it('sends a contact email from the user\'s own mailbox and refuses leftover plac
 
     $this->actingAs($this->admin)
         ->post(route('contact-directory.contacts.email.send', $contact), [
-            'recipients' => ['pat@example.com'],
+            'recipients' => ['pat@gateway-ds.com'],
             'subject' => 'Hi Pat',
             'body' => '<p>Hello Pat</p>',
         ])
@@ -164,24 +199,24 @@ it('prefills the composer from the contact and saves a template only when asked'
     });
 
     $contact = ContactDirectoryContact::create(['first_name' => 'Pat', 'last_name' => 'Lee', 'owner_id' => $this->admin->id]);
-    ContactEmailAddress::create(['contact_id' => $contact->id, 'email_address' => 'pat@example.com', 'label' => 'work', 'is_primary' => false]);
+    ContactEmailAddress::create(['contact_id' => $contact->id, 'email_address' => 'pat@gateway-ds.com', 'label' => 'work', 'is_primary' => false]);
     \App\Models\ContactDirectory\ContactFollowUp::create([
         'contact_id' => $contact->id, 'title' => 'Revised pricing', 'assigned_user_id' => $this->admin->id,
         'created_by' => $this->admin->id, 'due_at' => now()->addDay(), 'priority' => 'normal', 'status' => 'pending',
     ]);
 
     $this->actingAs($this->admin)
-        ->get(route('contact-directory.contacts.email.compose', [$contact, 'recipient' => 'pat@example.com']))
-        ->assertInertia(fn ($page) => $page->where('recipient', 'pat@example.com')->has('tasks', 1)->where('tasks.0.title', 'Revised pricing'));
+        ->get(route('contact-directory.contacts.email.compose', [$contact, 'recipient' => 'pat@gateway-ds.com']))
+        ->assertInertia(fn ($page) => $page->where('recipient', 'pat@gateway-ds.com')->has('tasks', 1)->where('tasks.0.title', 'Revised pricing'));
 
     $before = EmailTemplate::count();
     $this->actingAs($this->admin)->post(route('contact-directory.contacts.email.send', $contact), [
-        'recipients' => ['pat@example.com'], 'subject' => 'One', 'body' => '<p>One</p>',
+        'recipients' => ['pat@gateway-ds.com'], 'subject' => 'One', 'body' => '<p>One</p>',
     ])->assertSessionHasNoErrors();
     expect(EmailTemplate::count())->toBe($before);
 
     $this->actingAs($this->admin)->post(route('contact-directory.contacts.email.send', $contact), [
-        'recipients' => ['pat@example.com'], 'subject' => 'Two', 'body' => '<p>Two</p>',
+        'recipients' => ['pat@gateway-ds.com'], 'subject' => 'Two', 'body' => '<p>Two</p>',
         'save_as_template' => true, 'template_name' => 'My follow-up',
     ])->assertSessionHasNoErrors();
     expect(EmailTemplate::where('name', 'My follow-up')->where('visibility', 'private')->where('owner_id', $this->admin->id)->exists())->toBeTrue();

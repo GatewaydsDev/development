@@ -25,10 +25,10 @@ export default function Create({ options }: CreateProps) {
                             Contractors
                         </Link>
                         <span>/</span>
-                        <span className="text-foreground">Add</span>
+                        <span className="text-foreground">Add new</span>
                     </nav>
                     <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
-                        Add general contractor
+                        Add new contractor
                     </h2>
                 </div>
             }

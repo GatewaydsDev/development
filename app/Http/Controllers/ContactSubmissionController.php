@@ -2,49 +2,69 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreContactSubmissionRequest;
+use App\Jobs\SendContactFormSms;
 use App\Mail\ContactSubmissionReceived;
 use App\Models\Company;
 use App\Models\ContactSubmission;
 use App\Models\User;
 use App\Notifications\NewContactSubmissionNotification;
 use App\Services\MicrosoftGraphMailService;
-use App\Services\TwilioSmsService;
+use App\Support\ContactRobotCheck;
+use App\Support\PhoneNumber;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
 use Throwable;
 
 class ContactSubmissionController extends Controller
 {
+    public function create(): Response
+    {
+        return $this->page();
+    }
+
+    public function registerRequest(): Response
+    {
+        return $this->page('Registration / Portal Access');
+    }
+
     public function store(
-        Request $request,
-        TwilioSmsService $sms,
+        StoreContactSubmissionRequest $request,
         MicrosoftGraphMailService $mail,
     ): RedirectResponse {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255'],
-            'phone_number' => ['nullable', 'string', 'max:50'],
-            'organization' => ['nullable', 'string', 'max:255'],
-            'address' => ['nullable', 'string', 'max:255'],
-            'state' => ['nullable', 'string', 'in:NJ,NY,PA'],
-            'country' => ['nullable', 'string', 'in:US'],
-            'project_type' => ['nullable', 'string', 'max:255'],
-            'message' => ['required', 'string', 'max:5000'],
-            'source_url' => ['nullable', 'url', 'max:2048'],
-            'website' => ['nullable', 'prohibited'],
-        ]);
+        if ($request->filled('website')) {
+            return back()->with([
+                'contact.success' => true,
+                'contact.status' => 'Your message has been sent to Gateway Door Systems.',
+            ]);
+        }
 
-        unset($validated['website']);
+        $validated = $request->safe()->except([
+            'website',
+            'contact_guard',
+            'inquiry_type',
+            'challenge_token',
+            'challenge_answer',
+            'cf-turnstile-response',
+        ]);
+        $validated['source_url'] = $validated['source_url'] !== '' ? $validated['source_url'] : null;
+
+        if ($request->filled('inquiry_type')) {
+            $validated['project_type'] = $request->string('inquiry_type')->toString();
+        }
 
         $submission = ContactSubmission::create([
             ...$validated,
             'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
+            'user_agent' => str($request->userAgent())->limit(500, '')->toString(),
         ]);
 
-        $recipient = $this->notificationRecipient();
+        $recipient = $request->filled('inquiry_type')
+            ? 'sales@gateway-ds.com'
+            : $this->notificationRecipient();
 
         try {
             $this->deliverToSales($mail, $submission, $recipient);
@@ -62,14 +82,24 @@ class ContactSubmissionController extends Controller
 
         try {
             $this->notifyDashboardUsers($submission);
-            $this->sendSmsNotification($submission, $sms);
+            $this->queueSmsNotification($submission);
         } catch (Throwable $exception) {
             report($exception);
         }
 
+        ContactRobotCheck::consume($request);
+
         return back()->with([
             'contact.success' => true,
             'contact.status' => 'Your message has been sent to Gateway Door Systems.',
+        ]);
+    }
+
+    private function page(?string $inquiryType = null): Response
+    {
+        return Inertia::render('Contact', [
+            'canonicalUrl' => url()->current(),
+            'inquiryType' => $inquiryType,
         ]);
     }
 
@@ -97,7 +127,7 @@ class ContactSubmissionController extends Controller
             ->whereRaw('lower(microsoft_mailbox) = ?', [$recipient])
             ->get()
             ->first(function (User $user): bool {
-                return $user->isSuperAdmin()
+                return $user->bypassesPermissionChecks()
                     && trim((string) $user->microsoft_client_secret) !== '';
             });
     }
@@ -167,47 +197,12 @@ class ContactSubmissionController extends Controller
         Notification::send($users, new NewContactSubmissionNotification($submission));
     }
 
-    private function sendSmsNotification(ContactSubmission $submission, TwilioSmsService $sms): void
+    private function queueSmsNotification(ContactSubmission $submission): void
     {
-        $recipient = config('services.twilio.to');
-
-        if (! is_string($recipient) || $recipient === '') {
+        if (PhoneNumber::e164((string) config('services.twilio.to')) === null) {
             return;
         }
 
-        try {
-            $sms->send($recipient, $this->smsMessage($submission));
-        } catch (Throwable $exception) {
-            report($exception);
-        }
-    }
-
-    private function smsMessage(ContactSubmission $submission): string
-    {
-        $parts = [
-            'New Gateway contact form submission.',
-            "Name: {$submission->name}",
-            "Email: {$submission->email}",
-        ];
-
-        if (is_string($submission->phone_number) && $submission->phone_number !== '') {
-            $parts[] = "Phone: {$submission->phone_number}";
-        }
-
-        if (is_string($submission->organization) && $submission->organization !== '') {
-            $parts[] = "Organization: {$submission->organization}";
-        }
-
-        $location = collect([$submission->address, $submission->state, $submission->country])
-            ->filter(fn ($value): bool => is_string($value) && $value !== '')
-            ->implode(', ');
-
-        if ($location !== '') {
-            $parts[] = "Location: {$location}";
-        }
-
-        $parts[] = 'Message: '.str($submission->message)->limit(160);
-
-        return implode("\n", $parts);
+        SendContactFormSms::dispatch($submission);
     }
 }

@@ -1,12 +1,17 @@
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
+import FieldAlert from '@/Components/FieldAlert';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import PhoneInput from '@/Components/PhoneInput';
+import RobotClickChallenge from '@/Components/RobotClickChallenge';
 import TextInput from '@/Components/TextInput';
+import TurnstileWidget from '@/Components/TurnstileWidget';
 import { Button } from '@/Components/ui/button';
 import { openContactFormEventName } from '@/lib/contact';
 import { cn } from '@/lib/utils';
+import { type PageProps } from '@/types';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import {
     CheckCircle2Icon,
     CheckCircleIcon,
@@ -32,6 +37,9 @@ type ContactFormData = {
     message: string;
     source_url: string;
     website: string;
+    challenge_token: string;
+    challenge_answer: string;
+    'cf-turnstile-response': string;
 };
 
 type ToastState = {
@@ -62,10 +70,14 @@ export default function ContactSlideOver({
     showTrigger = true,
 }: ContactSlideOverProps) {
     const { t } = useTranslation('common');
+    const { t: tAuth } = useTranslation('auth');
+    const { contactGuard, robotChallenge, turnstileSiteKey } =
+        usePage<PageProps>().props;
     const [isOpen, setIsOpen] = useState(false);
     const [wasSubmitted, setWasSubmitted] = useState(false);
     const [processing, setProcessing] = useState(false);
     const [toast, setToast] = useState<ToastState | null>(null);
+    const [captchaReset, setCaptchaReset] = useState(0);
     const contactSchema = useMemo(
         () =>
             z.object({
@@ -101,8 +113,15 @@ export default function ContactSlideOver({
                     .max(5000, t('contact.validation.messageMax')),
                 source_url: z.string(),
                 website: z.string().max(0),
+                challenge_token: z.string(),
+                challenge_answer: robotChallenge
+                    ? z.string().trim().min(1, tAuth('robotCheckDefault'))
+                    : z.string(),
+                'cf-turnstile-response': turnstileSiteKey
+                    ? z.string().trim().min(1, tAuth('robotCheck'))
+                    : z.string(),
             }),
-        [t],
+        [robotChallenge, t, tAuth, turnstileSiteKey],
     );
     const {
         control,
@@ -111,7 +130,9 @@ export default function ContactSlideOver({
         reset,
         setError,
         setFocus,
+        setValue,
         clearErrors,
+        watch,
         formState: { errors },
     } = useForm<ContactFormData>({
         resolver: zodResolver(contactSchema),
@@ -127,9 +148,22 @@ export default function ContactSlideOver({
             message: '',
             source_url: '',
             website: '',
+            challenge_token: robotChallenge?.token ?? '',
+            challenge_answer: '',
+            'cf-turnstile-response': '',
         },
         mode: 'onChange',
     });
+    const challengeAnswer = watch('challenge_answer');
+    const captchaError =
+        errors.challenge_answer?.message ||
+        errors['cf-turnstile-response']?.message;
+
+    useEffect(() => {
+        setValue('challenge_token', robotChallenge?.token ?? '');
+        setValue('challenge_answer', '');
+        setCaptchaReset((current) => current + 1);
+    }, [robotChallenge?.token, setValue]);
 
     const openForm = useCallback((event?: Event) => {
         const projectType =
@@ -151,11 +185,15 @@ export default function ContactSlideOver({
             message: '',
             source_url: window.location.href,
             website: '',
+            challenge_token: robotChallenge?.token ?? '',
+            challenge_answer: '',
+            'cf-turnstile-response': '',
         });
         setIsOpen(true);
+        document.documentElement.setAttribute('data-contact-open', 'true');
 
         window.setTimeout(() => setFocus('name'), 150);
-    }, [clearErrors, reset, setFocus]);
+    }, [clearErrors, reset, robotChallenge?.token, setFocus]);
 
     useEffect(() => {
         window.addEventListener(openContactFormEventName, openForm);
@@ -167,6 +205,7 @@ export default function ContactSlideOver({
     const closeForm = () => {
         setIsOpen(false);
         clearErrors();
+        document.documentElement.removeAttribute('data-contact-open');
     };
 
     useEffect(() => {
@@ -180,7 +219,11 @@ export default function ContactSlideOver({
     }, [toast]);
 
     const submit = (values: ContactFormData) => {
-        router.post(route('contact.store'), values, {
+        router.post(route('contact.store'), {
+            ...values,
+            contact_guard: contactGuard ?? '',
+            challenge_token: robotChallenge?.token ?? values.challenge_token,
+        }, {
             preserveScroll: true,
             onBefore: () => {
                 setProcessing(true);
@@ -203,6 +246,15 @@ export default function ContactSlideOver({
                         });
                     }
                 });
+
+                if (serverErrors.captcha) {
+                    setError('challenge_answer', {
+                        type: 'server',
+                        message: String(serverErrors.captcha),
+                    });
+                }
+
+                setCaptchaReset((current) => current + 1);
             },
             onSuccess: () => {
                 reset();
@@ -250,9 +302,10 @@ export default function ContactSlideOver({
             />
 
             <aside
+                data-lenis-prevent
                 className={cn(
-                    'fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l border-border bg-background text-foreground shadow-2xl transition duration-500 ease-out dark:bg-card',
-                    isOpen ? 'translate-x-0' : 'translate-x-full',
+                    'fixed inset-y-0 right-0 z-50 flex w-full max-w-[min(36rem,100%)] flex-col border-l border-border bg-background text-foreground shadow-2xl transition duration-500 ease-out dark:bg-card',
+                    isOpen ? 'translate-x-0' : 'pointer-events-none invisible translate-x-full',
                 )}
                 aria-labelledby="contact-slide-over-title"
                 aria-modal="true"
@@ -281,7 +334,7 @@ export default function ContactSlideOver({
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-6">
+                <div data-lenis-prevent className="flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-6">
                     {wasSubmitted ? (
                         <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-5">
                             <div className="flex size-12 items-center justify-center rounded-full bg-emerald-500/15">
@@ -405,20 +458,40 @@ export default function ContactSlideOver({
                                     className={labelClassName}
                                 />
                                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
-                                    <TextInput
-                                        id="contact-address"
-                                        className={inputClassName}
-                                        autoComplete="street-address"
-                                        placeholder={t(
-                                            'contact.fields.addressPlaceholder',
+                                    <Controller
+                                        name="address"
+                                        control={control}
+                                        render={({ field }) => (
+                                            <AddressAutocomplete
+                                                id="contact-address"
+                                                value={field.value}
+                                                className={inputClassName}
+                                                autoComplete="street-address"
+                                                placeholder={t(
+                                                    'contact.fields.addressPlaceholder',
+                                                )}
+                                                aria-invalid={Boolean(errors.address)}
+                                                valueMode="label"
+                                                onChange={field.onChange}
+                                                onSelect={(suggestion) => {
+                                                    field.onChange(suggestion.label);
+                                                    if (
+                                                        (serviceStates as readonly string[]).includes(
+                                                            suggestion.state,
+                                                        )
+                                                    ) {
+                                                        setValue('state', suggestion.state, {
+                                                            shouldValidate: true,
+                                                        });
+                                                    }
+                                                }}
+                                            />
                                         )}
-                                        aria-invalid={Boolean(errors.address)}
-                                        {...register('address')}
                                     />
                                     <select
                                         id="contact-state"
                                         aria-label={t('contact.fields.state')}
-                                        className="h-11 w-full rounded-md border border-border bg-background px-3 text-foreground shadow-sm focus:border-ring focus:ring-ring dark:bg-input/30 sm:w-32"
+                                        className="h-11 w-full rounded-md border border-border bg-background px-3 text-foreground shadow-sm focus:border-ring focus:ring-ring dark:bg-input/30 sm:w-40"
                                         aria-invalid={Boolean(errors.state)}
                                         {...register('state')}
                                     >
@@ -507,6 +580,39 @@ export default function ContactSlideOver({
                                     className="text-destructive"
                                 />
                             </div>
+
+                            {turnstileSiteKey ? (
+                                <div className="flex flex-col gap-2">
+                                    <TurnstileWidget
+                                        siteKey={turnstileSiteKey}
+                                        resetKey={captchaReset}
+                                        onToken={(token) =>
+                                            setValue(
+                                                'cf-turnstile-response',
+                                                token,
+                                                { shouldValidate: true },
+                                            )
+                                        }
+                                    />
+                                    <FieldAlert
+                                        title={tAuth('robotCheck')}
+                                        message={captchaError}
+                                    />
+                                </div>
+                            ) : null}
+
+                            {robotChallenge ? (
+                                <RobotClickChallenge
+                                    challenge={robotChallenge}
+                                    value={challengeAnswer}
+                                    error={captchaError}
+                                    onChange={(answer) =>
+                                        setValue('challenge_answer', answer, {
+                                            shouldValidate: true,
+                                        })
+                                    }
+                                />
+                            ) : null}
 
                             <input
                                 type="text"

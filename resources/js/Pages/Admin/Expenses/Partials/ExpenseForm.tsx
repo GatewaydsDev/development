@@ -1,8 +1,20 @@
+import AddressAutocomplete from '@/Components/AddressAutocomplete';
 import CreatableSelect, { type CreatableOption } from '@/Components/CreatableSelect';
 import ReceiptCamera from '@/Components/ReceiptCamera';
+import { FormAddButton, FormRemoveButton } from '@/Components/ContactDirectory/FormSection';
 import FormActionFab from '@/Components/FormActionFab';
 import InputError from '@/Components/InputError';
 import MaskedDecimalInput from '@/Components/MaskedDecimalInput';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/Components/ui/alert-dialog';
 import { Button } from '@/Components/ui/button';
 import {
     Card,
@@ -14,7 +26,7 @@ import {
 import { PageProps } from '@/types';
 import { cn } from '@/lib/utils';
 import { useForm, usePage } from '@inertiajs/react';
-import { BanknoteIcon, CameraIcon, PlusIcon, ReceiptIcon, RepeatIcon, ShoppingBagIcon, Trash2Icon, UploadIcon } from 'lucide-react';
+import { BanknoteIcon, CameraIcon, ReceiptIcon, RepeatIcon, ShoppingBagIcon, UploadIcon } from 'lucide-react';
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 type PaymentRow = {
@@ -58,6 +70,11 @@ export type ExpenseRecord = {
     receipt_url: string | null;
     receipt_preview_url: string | null;
     payments: PaymentRow[];
+    due_date?: string | null;
+    payment_method?: string | null;
+    department_or_project?: string | null;
+    project_id?: number | null;
+    approval_status?: string | null;
 };
 
 type ExpenseFormProps = {
@@ -71,6 +88,12 @@ type ExpenseFormProps = {
     payees: CreatableOption[];
     paymentStatuses: Record<string, string>;
     paymentMethods: Record<string, string>;
+    projects?: { id: number; name: string; project_number?: string | null }[];
+    approvalStatuses?: string[];
+    ledgerMethods?: string[];
+    allocationChoices?: string[];
+    embedded?: boolean;
+    onCancel?: () => void;
 };
 
 const money = (value: string) =>
@@ -209,6 +232,32 @@ const amountError = (value: string, label: string) => {
     return null;
 };
 
+const isPlaceholder = (value: string) => {
+    const text = value.trim().toLowerCase();
+
+    return text === 'null' || text === 'undefined' || value.includes('{{') || value.includes('}}');
+};
+
+const ledgerMethodKey = (label: string) => {
+    if (label === 'ACH') {
+        return 'transfer';
+    }
+
+    if (label === 'Check') {
+        return 'check';
+    }
+
+    if (label === 'Cash') {
+        return 'cash';
+    }
+
+    if (label === 'Reimbursement') {
+        return 'other';
+    }
+
+    return 'card';
+};
+
 function expenseFieldErrors(
     data: {
         spent_on: string;
@@ -245,20 +294,30 @@ function expenseFieldErrors(
 
     if (person === '') {
         errors.person_name = 'Enter the person this expense is for.';
+    } else if (isPlaceholder(person)) {
+        errors.person_name = 'Enter a real name. Template placeholders are not allowed.';
     } else if (person.length > 160) {
         errors.person_name = 'The person name must be 160 characters or fewer.';
     }
 
     if (payee === '') {
-        errors.payee = 'Enter who was paid.';
+        errors.payee = 'Enter the vendor.';
+    } else if (isPlaceholder(payee)) {
+        errors.payee = 'Enter a real vendor. Template placeholders are not allowed.';
     } else if (payee.length > 160) {
-        errors.payee = 'Who was paid must be 160 characters or fewer.';
+        errors.payee = 'The vendor must be 160 characters or fewer.';
     }
 
     if (description === '') {
         errors.description = 'Enter what this purchase was for.';
+    } else if (isPlaceholder(description)) {
+        errors.description = 'Enter a real memo. Template placeholders are not allowed.';
     } else if (description.length > 255) {
         errors.description = 'What it was for must be 255 characters or fewer.';
+    }
+
+    if (isPlaceholder(groupName)) {
+        errors.group_name = 'Enter a real group name. Template placeholders are not allowed.';
     }
 
     if (category === '') {
@@ -434,16 +493,18 @@ function FormSection({
     title,
     hint,
     className,
+    addScope = false,
     children,
 }: {
     icon: ReactNode;
     title: string;
     hint: string;
     className: string;
+    addScope?: boolean;
     children: ReactNode;
 }) {
     return (
-        <section className={cn('grid gap-3 rounded-xl border p-4 text-foreground', className)}>
+        <section data-add-scope={addScope ? '' : undefined} className={cn('grid gap-3 rounded-xl border p-4 text-foreground', className)}>
             <div className="flex items-start gap-2">
                 <span className="mt-0.5">{icon}</span>
                 <div>
@@ -465,7 +526,7 @@ const FREQUENCIES: Record<string, string> = {
 
 const paymentsFromExpense = (expense?: ExpenseRecord | null): PaymentDraft[] => {
     if (!expense || expense.payments.length === 0) {
-        return [blankPayment(expense?.amount ?? '')];
+        return [];
     }
 
     return expense.payments.map((payment) => ({
@@ -489,6 +550,12 @@ export default function ExpenseForm({
     payees,
     paymentStatuses,
     paymentMethods,
+    projects = [],
+    approvalStatuses = ['Draft', 'Submitted', 'Approved', 'Rejected', 'Reimbursed'],
+    ledgerMethods = ['Corporate Card', 'ACH', 'Check', 'Cash', 'Reimbursement'],
+    allocationChoices = ['Overhead', 'Training'],
+    embedded = false,
+    onCancel,
 }: ExpenseFormProps) {
     const page = usePage<PageProps>();
     const currentPerson = page.props.auth.user?.name ?? '';
@@ -514,10 +581,17 @@ export default function ExpenseForm({
         recurring_starts_on: expense?.recurring_starts_on ?? '',
         recurring_ends_on: expense?.recurring_ends_on ?? '',
         notes: expense?.notes ?? '',
+        due_date: expense?.due_date ?? '',
+        payment_method: expense?.payment_method || 'Corporate Card',
+        department_or_project: expense?.department_or_project ?? '',
+        project_id: expense?.project_id ? String(expense.project_id) : '',
+        approval_status: expense?.approval_status || 'Submitted',
         receipt: null as File | null,
         remove_receipt: false,
         payments: paymentsFromExpense(expense),
     });
+    const allowMissingReceipt = useRef(false);
+    const [receiptWarning, setReceiptWarning] = useState(false);
     const fieldError = (key: string) => (form.errors as Record<string, string | undefined>)[key];
     const paymentTotal = form.data.payments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
     const expenseCents = Math.round((Number(form.data.amount) || 0) * 100);
@@ -745,17 +819,7 @@ export default function ExpenseForm({
         );
     };
 
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        const errors = expenseFieldErrors(form.data, paymentStatuses, paymentMethods, oneTime);
-        form.clearErrors();
-
-        if (Object.keys(errors).length > 0) {
-            form.setError(errors as Parameters<typeof form.setError>[0]);
-
-            return;
-        }
-
+    const postExpense = () => {
         form.transform((data) => {
             const currentPayment = data.payments.length === 1 ? data.payments[0] : null;
             const payments = oneTime
@@ -765,11 +829,16 @@ export default function ExpenseForm({
                     paid_on: onceStatus === 'paid' ? (currentPayment?.paid_on || data.spent_on) : '',
                     amount: data.amount,
                     status: onceStatus,
-                    method: currentPayment?.method || 'other',
+                    method: currentPayment?.method || ledgerMethodKey(data.payment_method),
                 }]
                 : data.payments;
             const payload: Record<string, unknown> = {
                 ...data,
+                vendor_name: data.payee,
+                expense_date: data.spent_on,
+                is_recurring: data.recurring_frequency !== '' ? 1 : 0,
+                billing_cycle: data.recurring_frequency,
+                receipt_warning_confirmed: allowMissingReceipt.current ? 1 : 0,
                 remove_receipt: data.remove_receipt ? 1 : 0,
                 payments: payments.map((payment) => ({
                     due_on: payment.due_on,
@@ -793,6 +862,30 @@ export default function ExpenseForm({
         });
     };
 
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        const errors = expenseFieldErrors(form.data, paymentStatuses, paymentMethods, oneTime);
+        form.clearErrors();
+
+        if (Object.keys(errors).length > 0) {
+            form.setError(errors as Parameters<typeof form.setError>[0]);
+
+            return;
+        }
+
+        const amount = Number(form.data.amount);
+        const keepsReceipt = Boolean(expense?.receipt_url) && !form.data.remove_receipt;
+        const hasReceipt = Boolean(form.data.receipt) || keepsReceipt;
+
+        if (amount > 25 && !hasReceipt && !allowMissingReceipt.current) {
+            setReceiptWarning(true);
+
+            return;
+        }
+
+        postExpense();
+    };
+
     return (
         <Card>
             <CardHeader>
@@ -800,12 +893,15 @@ export default function ExpenseForm({
                 <CardDescription>{description}</CardDescription>
             </CardHeader>
             <CardContent>
-                <form onSubmit={submit} noValidate className="grid gap-6 pb-28 text-foreground">
-                    <FormActionFab
-                        cancelHref={route('admin.expenses.index')}
-                        saveLabel="Save expense"
-                        disabled={form.processing}
-                    />
+                <form onSubmit={submit} noValidate className={cn('grid gap-6 text-foreground', embedded ? '' : 'pb-28')}>
+                    {embedded ? null : (
+                        <FormActionFab
+                            cancelHref={route('admin.expenses.index')}
+                            saveLabel="Save expense"
+                            disabled={form.processing}
+                            onCancel={onCancel}
+                        />
+                    )}
                     <FormSection
                         icon={<ShoppingBagIcon className="size-4 text-emerald-700 dark:text-emerald-300" />}
                         title="What was bought"
@@ -841,7 +937,7 @@ export default function ExpenseForm({
                             />
                             <CreatableSelect
                                 id="expense-payee"
-                                label="Paid to"
+                                label="Vendor"
                                 value={selectedPayee ? String(selectedPayee.id) : ''}
                                 options={payeeOptions}
                                 allowCreate
@@ -866,7 +962,7 @@ export default function ExpenseForm({
                                 onChange={(_id, option) => form.setData('category', option?.slug || option?.name || '')}
                             />
                             <label className="grid gap-2 text-sm font-medium text-foreground">
-                                What it was for
+                                Memo
                                 <input
                                     value={form.data.description}
                                     onChange={(event) => form.setData('description', event.target.value)}
@@ -973,14 +1069,102 @@ export default function ExpenseForm({
                             </label>
                             <label className="grid gap-2 text-sm font-medium text-foreground sm:col-span-2">
                                 Store address (optional)
-                                <input
+                                <AddressAutocomplete
+                                    id="expense-store-address"
                                     value={form.data.address}
-                                    onChange={(event) => form.setData('address', event.target.value)}
-                                    maxLength={255}
-                                    placeholder="Street, city, state, zip"
                                     className={fieldClass}
+                                    valueMode="label"
+                                    placeholder="Street, city, state, zip"
+                                    onChange={(value) => form.setData('address', value)}
                                 />
                                 <InputError message={form.errors.address} />
+                            </label>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="grid gap-2 text-sm font-medium text-foreground">
+                                Due date
+                                <input
+                                    type="date"
+                                    value={form.data.due_date}
+                                    onChange={(event) => form.setData('due_date', event.target.value)}
+                                    className={fieldClass}
+                                />
+                                <InputError message={form.errors.due_date} />
+                            </label>
+                            <label className="grid gap-2 text-sm font-medium text-foreground">
+                                Payment method
+                                <select
+                                    value={form.data.payment_method}
+                                    onChange={(event) => {
+                                        const paymentMethod = event.target.value;
+                                        const method = ledgerMethodKey(paymentMethod);
+                                        form.setData({
+                                            ...form.data,
+                                            payment_method: paymentMethod,
+                                            payments: form.data.payments.map((payment, index) => (
+                                                index === 0 ? { ...payment, method } : payment
+                                            )),
+                                        });
+                                    }}
+                                    className={fieldClass}
+                                >
+                                    {ledgerMethods.map((method) => (
+                                        <option key={method} value={method}>{method}</option>
+                                    ))}
+                                </select>
+                                <InputError message={form.errors.payment_method} />
+                            </label>
+                            <label className="grid gap-2 text-sm font-medium text-foreground">
+                                Cost center / project
+                                <select
+                                    value={form.data.project_id ? `project:${form.data.project_id}` : form.data.department_or_project}
+                                    onChange={(event) => {
+                                        const value = event.target.value;
+
+                                        if (value.startsWith('project:')) {
+                                            const projectId = value.slice('project:'.length);
+                                            const project = projects.find((item) => String(item.id) === projectId);
+                                            form.setData({
+                                                ...form.data,
+                                                project_id: projectId,
+                                                department_or_project: project?.name ?? '',
+                                            });
+
+                                            return;
+                                        }
+
+                                        form.setData({
+                                            ...form.data,
+                                            project_id: '',
+                                            department_or_project: value,
+                                        });
+                                    }}
+                                    className={fieldClass}
+                                >
+                                    <option value="">No allocation</option>
+                                    {allocationChoices.map((choice) => (
+                                        <option key={choice} value={choice}>{choice}</option>
+                                    ))}
+                                    {projects.map((project) => (
+                                        <option key={project.id} value={`project:${project.id}`}>
+                                            {project.project_number ? `${project.project_number} · ${project.name}` : project.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                <InputError message={form.errors.department_or_project} />
+                            </label>
+                            <label className="grid gap-2 text-sm font-medium text-foreground">
+                                Approval
+                                <select
+                                    value={form.data.approval_status}
+                                    onChange={(event) => form.setData('approval_status', event.target.value)}
+                                    className={fieldClass}
+                                >
+                                    {approvalStatuses.map((status) => (
+                                        <option key={status} value={status}>{status}</option>
+                                    ))}
+                                </select>
+                                <InputError message={form.errors.approval_status} />
                             </label>
                         </div>
                         <div className="grid gap-3 rounded-lg border border-border bg-background p-3">
@@ -1161,6 +1345,7 @@ export default function ExpenseForm({
                         title="Payments"
                         hint="Each row is one part of the total. Mark it paid when the money has been sent, or leave it to be paid later."
                         className="border-amber-200 bg-amber-50/80 dark:border-amber-900 dark:bg-amber-950/30"
+                        addScope
                     >
                             <>
                                 <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-amber-200 bg-background px-3 py-2 dark:border-amber-900">
@@ -1176,15 +1361,6 @@ export default function ExpenseForm({
                                         </p>
                                         <InputError message={fieldError('payments')} />
                                     </div>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        className="min-h-11 touch-manipulation"
-                                        onClick={() => form.setData('payments', [...form.data.payments, blankPayment()])}
-                                    >
-                                        <PlusIcon className="size-4" />
-                                        Add payment
-                                    </Button>
                                 </div>
                                 <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-amber-400 bg-background p-3">
                                     <p className="w-full text-sm font-semibold text-foreground">Split the total into monthly payments</p>
@@ -1210,9 +1386,9 @@ export default function ExpenseForm({
                                         Split monthly
                                     </Button>
                                 </div>
-                                <div className="grid gap-3">
+                                <div data-add-list className="grid gap-3">
                                     {form.data.payments.map((payment, index) => (
-                                        <div key={`${payment.id ?? 'new'}-${index}`} className="grid gap-2 rounded-lg border border-amber-200 bg-background p-3 text-foreground dark:border-amber-900">
+                                        <div key={`${payment.id ?? 'new'}-${index}`} data-add-row className="grid gap-2 rounded-lg border border-amber-200 bg-background p-3 text-foreground dark:border-amber-900">
                                             <p className="text-sm font-semibold text-foreground">Payment {index + 1}</p>
                                             <div className="flex flex-wrap items-end gap-2">
                                                 <label className="grid w-[11.5rem] max-w-full shrink-0 gap-2 text-sm font-medium text-foreground">
@@ -1284,29 +1460,58 @@ export default function ExpenseForm({
                                                     <InputError message={fieldError(`payments.${index}.paid_on`)} />
                                                 </label>
                                             ) : null}
-                                            {form.data.payments.length > 1 ? (
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    className="min-h-11 w-fit touch-manipulation"
-                                                    onClick={() =>
-                                                        form.setData(
-                                                            'payments',
-                                                            form.data.payments.filter((_, paymentIndex) => paymentIndex !== index),
-                                                        )
-                                                    }
-                                                >
-                                                    <Trash2Icon className="size-4" />
-                                                    Remove payment
-                                                </Button>
-                                            ) : null}
+                                            <FormRemoveButton
+                                                label={`Remove payment ${index + 1}`}
+                                                onClick={() =>
+                                                    form.setData(
+                                                        'payments',
+                                                        form.data.payments.filter((_, paymentIndex) => paymentIndex !== index),
+                                                    )
+                                                }
+                                            />
                                         </div>
                                     ))}
                                 </div>
+                                <FormAddButton onClick={() => form.setData('payments', [...form.data.payments, blankPayment()])}>
+                                    Add payment
+                                </FormAddButton>
                             </>
                     </FormSection>
                     )}
+                    {embedded ? (
+                        <div className="flex justify-end gap-2 border-t border-border pt-4">
+                            <Button type="button" variant="outline" onClick={onCancel} disabled={form.processing}>
+                                Cancel
+                            </Button>
+                            <Button type="submit" disabled={form.processing}>
+                                Save expense
+                            </Button>
+                        </div>
+                    ) : null}
                 </form>
+                <AlertDialog open={receiptWarning} onOpenChange={setReceiptWarning}>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>Save without a receipt?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                Expenses over $25 should have a receipt attached. You can go back and add one, or save this expense without a receipt.
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>Add a receipt</AlertDialogCancel>
+                            <AlertDialogAction
+                                onClick={(event) => {
+                                    event.preventDefault();
+                                    allowMissingReceipt.current = true;
+                                    setReceiptWarning(false);
+                                    postExpense();
+                                }}
+                            >
+                                Save without a receipt
+                            </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
             </CardContent>
         </Card>
     );

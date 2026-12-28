@@ -18,14 +18,42 @@ class AuditModelObserver
     public function updated(Model $model): void
     {
         $changes = app(UserActivityLogger::class)->changedAttributes($model);
+        $secrets = array_values(array_intersect(
+            array_keys($model->getChanges()),
+            ['password', 'remember_token', 'microsoft_client_secret'],
+        ));
 
-        if ($changes === []) {
+        if ($changes === [] && $secrets === []) {
             return;
         }
 
-        $this->log($model, UserActivity::TYPE_RECORD_UPDATED, 'updated', [
-            'changes' => $changes,
-        ]);
+        $permissionKeys = [
+            'level_id',
+            'role',
+            'permission_overrides',
+            'mobile_permission_overrides',
+            'permissions',
+            'mobile_permissions',
+            'is_master',
+        ];
+        $permissionChanges = array_intersect_key($changes, array_flip($permissionKeys));
+        $otherChanges = array_diff_key($changes, $permissionChanges);
+        $actorId = Auth::id();
+
+        if ($permissionChanges !== []) {
+            $this->log($model, UserActivity::TYPE_PERMISSION_CHANGED, 'changed access for', [
+                'changes' => $permissionChanges,
+                'actor_id' => is_numeric($actorId) ? (int) $actorId : null,
+            ]);
+        }
+
+        if ($otherChanges !== [] || $secrets !== []) {
+            $this->log($model, UserActivity::TYPE_RECORD_UPDATED, 'updated', array_filter([
+                'changes' => $otherChanges === [] ? null : $otherChanges,
+                'secrets_changed' => $secrets === [] ? null : $secrets,
+                'actor_id' => is_numeric($actorId) ? (int) $actorId : null,
+            ], fn (mixed $value): bool => $value !== null));
+        }
     }
 
     public function deleted(Model $model): void

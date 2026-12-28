@@ -14,14 +14,14 @@ class JobProgressAccess
 {
     public static function canOpen(User $user): bool
     {
-        return $user->isSuperAdmin()
-            || ((EmployeeAccess::isManager($user) || EmployeeAccess::isForeman($user)) && $user->hasPermission('view-job-progress'))
+        return $user->hasFullAccess()
+            || $user->permissionGranted('view-job-progress', EmployeeAccess::isManager($user) || EmployeeAccess::isForeman($user))
             || self::isQualityControl($user);
     }
 
     public static function canViewAll(User $user): bool
     {
-        return $user->isSuperAdmin() || EmployeeAccess::isManager($user);
+        return $user->hasFullAccess() || EmployeeAccess::isManager($user);
     }
 
     /**

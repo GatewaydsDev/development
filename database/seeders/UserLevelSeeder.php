@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\UserLevel;
+use App\Support\UserLevelCatalog;
 use Illuminate\Database\Seeder;
 
 class UserLevelSeeder extends Seeder
@@ -12,27 +13,27 @@ class UserLevelSeeder extends Seeder
      */
     public function run(): void
     {
-        collect([
-            'Super Admin',
-            'Administrator',
-            'Admin',
-            'Foreman',
-            'Employee',
-            'Project Manager',
-            'User',
-            'Visitor',
-            'Client',
-            'Client Manager',
-        ])->each(function (string $name): void {
+        UserLevelCatalog::seed();
+
+        foreach (UserLevelCatalog::definitions() as $definition) {
             $level = UserLevel::firstOrCreate([
-                'name' => $name,
+                'name' => $definition['name'],
             ]);
 
-            if ($level->permissions === null || $level->name === UserLevel::ADMINISTRATOR) {
+            $level->forceFill([
+                'scope' => $definition['scope'],
+                'sort_order' => $definition['sort_order'],
+            ]);
+
+            if ($level->permissions === null) {
                 $level->forceFill([
                     'permissions' => $level->defaultPermissions(),
-                ])->save();
+                ]);
             }
-        });
+
+            $level->save();
+        }
+
+        UserLevelCatalog::syncClientPermissions();
     }
 }

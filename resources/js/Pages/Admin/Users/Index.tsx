@@ -1,6 +1,7 @@
+import { ManagementStats } from '@/Components/ManagementIndex';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import ActionHint from '@/Components/ActionHint';
-import DirectoryFieldLabel from '@/Components/DirectoryFieldLabel';
+import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import {
     Dialog,
     DialogContent,
@@ -44,6 +45,7 @@ import {
     ArchiveRestoreIcon,
     BriefcaseBusinessIcon,
     ChevronDownIcon,
+    ChevronRightIcon,
     CircleHelpIcon,
     CrownIcon,
     EditIcon,
@@ -65,7 +67,8 @@ import {
     ShieldCheckIcon,
     UserRoundIcon,
 } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 type UserRow = {
     id: number;
@@ -98,6 +101,22 @@ type UserRow = {
     block_history?: BlockLog[];
     client_role?: 'master' | 'manager' | 'viewer';
     company_name?: string | null;
+    timezone_country?: string | null;
+    timezone_city?: string | null;
+    employee?: {
+        uuid: string;
+        name: string;
+        job_title?: string | null;
+        status_label?: string | null;
+    } | null;
+    activity?: UserActivityItem[] | null;
+};
+
+type UserActivityItem = {
+    event: string;
+    label: string;
+    occurred_on: string;
+    impersonator?: string | null;
 };
 
 type ClientGroup = { uuid: string; name: string; members: UserRow[] };
@@ -132,6 +151,41 @@ type IndexProps = {
     blockLogs?: BlockLogRow[];
     registrationRequests?: RegistrationRequestRow[];
     registrationLevels?: { role: string; label: string }[];
+    statistics?: UserDirectoryStats;
+};
+
+type UserDirectoryStats = {
+    active: number;
+    blocked: number;
+    deactivated: number;
+    other_status: number;
+    archived: number;
+    total: number;
+    current: number;
+    never_signed_in: number;
+    website: number;
+    mobile: number;
+    tablet: number;
+    no_device: number;
+    client_companies: number;
+    pending_signups: number;
+};
+
+const emptyStats: UserDirectoryStats = {
+    active: 0,
+    blocked: 0,
+    deactivated: 0,
+    other_status: 0,
+    archived: 0,
+    total: 0,
+    current: 0,
+    never_signed_in: 0,
+    website: 0,
+    mobile: 0,
+    tablet: 0,
+    no_device: 0,
+    client_companies: 0,
+    pending_signups: 0,
 };
 
 type RegistrationRequestRow = {
@@ -401,7 +455,7 @@ function BlockLogTable({
                     </p>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[820px] text-left text-sm">
+                        <table className="w-full min-w-[40rem] text-left text-sm sm:min-w-[48rem] md:min-w-[56rem] lg:min-w-full">
                             <thead className="text-xs uppercase text-muted-foreground">
                                 <tr className="border-b border-border">
                                     <th className="py-2 pr-3 font-medium">Blocked at</th>
@@ -680,7 +734,7 @@ function UserLevelBadge({ name }: { name?: string | null }) {
     }
 
     return (
-        <Badge variant="outline" className={`gap-1.5 font-semibold ${tone}`}>
+        <Badge variant="outline" className={`max-w-full gap-1.5 whitespace-nowrap font-semibold ${tone}`}>
             <Icon className="size-3.5" />
             {name ?? 'No level'}
         </Badge>
@@ -692,6 +746,72 @@ const loginDevices = {
     mobile: { label: 'Mobile', Icon: SmartphoneIcon },
     tablet: { label: 'Tablet', Icon: TabletIcon },
 } as const;
+
+function UserActivityCell({
+    name,
+    activity,
+}: {
+    name: string;
+    activity?: UserActivityItem[] | null;
+}) {
+    const [open, setOpen] = useState(false);
+
+    if (activity == null) {
+        return <span className="text-sm text-muted-foreground">—</span>;
+    }
+
+    if (activity.length === 0) {
+        return <span className="text-sm text-muted-foreground">No activity</span>;
+    }
+
+    const preview = activity.slice(0, 2);
+
+    return (
+        <div className="min-w-0">
+            <ul className="space-y-1">
+                {preview.map((item, index) => (
+                    <li key={`${item.occurred_on}-${index}`} className="min-w-0">
+                        <p className="truncate text-sm text-foreground">{item.label}</p>
+                        {item.impersonator ? (
+                            <p className="truncate text-xs font-medium text-amber-700 dark:text-amber-300">Impersonated by {item.impersonator}</p>
+                        ) : null}
+                        <p className="truncate text-xs text-muted-foreground">{item.occurred_on}</p>
+                    </li>
+                ))}
+            </ul>
+            {activity.length > preview.length && (
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="mt-1 h-6 px-1.5 text-xs text-muted-foreground"
+                    onClick={() => setOpen(true)}
+                >
+                    {activity.length - preview.length} earlier
+                </Button>
+            )}
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Activity for {name}</DialogTitle>
+                        <DialogDescription>Newest first.</DialogDescription>
+                    </DialogHeader>
+                    <ol className="flex flex-col gap-3">
+                        {activity.map((item, index) => (
+                            <li key={`${item.occurred_on}-${index}`} className="border-b border-border pb-3 last:border-b-0">
+                                <p className="text-sm font-medium text-foreground">{item.label}</p>
+                                {item.impersonator ? (
+                                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Impersonated by {item.impersonator}</p>
+                                ) : null}
+                                <p className="text-xs text-muted-foreground">{item.occurred_on}</p>
+                            </li>
+                        ))}
+                    </ol>
+                </DialogContent>
+            </Dialog>
+        </div>
+    );
+}
 
 function LoginDeviceBadge({ device }: { device?: UserRow['last_login_device'] }) {
     if (!device) {
@@ -708,6 +828,86 @@ function LoginDeviceBadge({ device }: { device?: UserRow['last_login_device'] })
     );
 }
 
+const userTableColumns =
+    'grid-cols-[minmax(9rem,1.3fr)_minmax(9rem,1.25fr)_minmax(8rem,1fr)_minmax(8rem,0.95fr)_minmax(6.5rem,0.75fr)_minmax(6.5rem,0.8fr)_minmax(6rem,0.7fr)_minmax(10rem,1.15fr)_minmax(8rem,0.85fr)] sm:grid-cols-[minmax(11rem,1.3fr)_minmax(11rem,1.25fr)_minmax(10rem,1fr)_minmax(10rem,0.95fr)_minmax(7.5rem,0.75fr)_minmax(7.5rem,0.8fr)_minmax(7rem,0.7fr)_minmax(12rem,1.15fr)_minmax(9rem,0.85fr)] md:grid-cols-[minmax(13rem,1.3fr)_minmax(13rem,1.25fr)_minmax(11rem,1fr)_minmax(11rem,0.95fr)_minmax(8.5rem,0.75fr)_minmax(8.5rem,0.8fr)_minmax(7.5rem,0.7fr)_minmax(14rem,1.15fr)_minmax(10rem,0.85fr)] lg:grid-cols-[minmax(15rem,1.3fr)_minmax(15rem,1.25fr)_minmax(12rem,1fr)_minmax(13rem,0.95fr)_minmax(9rem,0.75fr)_minmax(9.5rem,0.8fr)_minmax(8rem,0.7fr)_minmax(16rem,1.15fr)_minmax(11rem,0.85fr)]';
+const userColumnCell =
+    'sticky left-0 z-10 flex min-w-0 items-center gap-3 self-stretch bg-card pl-4 shadow-[1rem_0_0_0_var(--card)] group-hover:bg-[color-mix(in_oklch,var(--muted)_40%,var(--card))] group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_40%,var(--card))] dark:bg-background dark:shadow-[1rem_0_0_0_var(--background)] dark:group-hover:bg-[color-mix(in_oklch,var(--muted)_28%,var(--background))] dark:group-hover:shadow-[1rem_0_0_0_color-mix(in_oklch,var(--muted)_28%,var(--background))]';
+const userColumnHead =
+    'absolute inset-y-0 left-0 z-10 flex items-center whitespace-nowrap bg-muted pl-4 shadow-[1rem_0_0_0_var(--muted)] dark:bg-card dark:shadow-[1rem_0_0_0_var(--card)]';
+
+function clientRoleLabel(role?: UserRow['client_role']): string | null {
+    if (role === 'master') {
+        return 'Master';
+    }
+
+    if (role === 'manager') {
+        return 'Manager';
+    }
+
+    if (role === 'viewer') {
+        return 'Viewer';
+    }
+
+    return null;
+}
+
+function companyTree(members: UserRow[]): { leads: UserRow[]; children: UserRow[] } {
+    const masters = members.filter((member) => member.client_role === 'master');
+    const managers = members.filter((member) => member.client_role === 'manager');
+    const viewers = members.filter((member) => member.client_role !== 'master' && member.client_role !== 'manager');
+
+    if (masters.length > 0) {
+        return { leads: masters, children: [...managers, ...viewers] };
+    }
+
+    if (managers.length > 0) {
+        return { leads: managers, children: viewers };
+    }
+
+    return { leads: viewers, children: [] };
+}
+
+function ClientBranch({
+    depth,
+    index,
+    count,
+    continues = false,
+}: {
+    depth: 1 | 2;
+    index: number;
+    count: number;
+    continues?: boolean;
+}) {
+    const last = index === count - 1;
+    const stopCompany = depth === 1 ? last && !continues : last;
+
+    return (
+        <span aria-hidden="true" className={`relative shrink-0 self-stretch ${depth === 2 || continues ? 'w-11' : 'w-6'}`}>
+            <span
+                className="absolute left-2.5 w-0.5 bg-emerald-600 dark:bg-emerald-400"
+                style={{ top: 0, bottom: stopCompany ? '50%' : 0 }}
+            />
+            {depth === 2 ? (
+                <span
+                    className="absolute left-7 w-0.5 bg-emerald-600 dark:bg-emerald-400"
+                    style={{ top: 0, bottom: last ? '50%' : 0 }}
+                />
+            ) : null}
+            {depth === 1 && continues ? (
+                <span className="absolute bottom-0 left-7 top-1/2 w-0.5 bg-emerald-600 dark:bg-emerald-400" />
+            ) : null}
+            <span
+                className="absolute top-1/2 h-0.5 bg-emerald-600 dark:bg-emerald-400"
+                style={{ left: depth === 2 ? '1.75rem' : '0.625rem', width: depth === 2 ? '0.9rem' : '0.75rem' }}
+            />
+            <span
+                className="absolute top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-emerald-600 dark:bg-emerald-400"
+                style={{ left: depth === 2 ? 'calc(1.75rem + 0.9rem - 3px)' : 'calc(0.625rem + 0.75rem - 3px)' }}
+            />
+        </span>
+    );
+}
+
 export default function Index({
     filters,
     canArchiveUsers,
@@ -716,6 +916,7 @@ export default function Index({
     blockLogs,
     registrationRequests = [],
     registrationLevels = [],
+    statistics,
 }: IndexProps) {
     const { auth } = usePage<PageProps>().props;
     const canCreateUsers = Boolean(auth.can?.createUsers);
@@ -724,17 +925,112 @@ export default function Index({
     const canImpersonate = Boolean(auth.can?.impersonateUsers);
     const isSuperAdminUser = Boolean(canArchiveUsers);
     const [search, setSearch] = useState(filters.search ?? '');
-    const [openGroups, setOpenGroups] = useState<string[]>([]);
+    const groupKey = clientGroups.map((group) => group.uuid).join('|');
+    const [openGroups, setOpenGroups] = useState<string[]>(() => clientGroups.map((group) => group.uuid));
+
+    useEffect(() => {
+        setOpenGroups(groupKey === '' ? [] : groupKey.split('|'));
+    }, [groupKey]);
     const [archiveTarget, setArchiveTarget] = useState<UserRow | null>(null);
     const [impersonationTarget, setImpersonationTarget] =
         useState<UserRow | null>(null);
+
+    const tableFrameRef = useRef<HTMLDivElement>(null);
+    const tableBodyRef = useRef<HTMLDivElement>(null);
+    const tableHeaderRef = useRef<HTMLDivElement>(null);
+    const [tableHeader, setTableHeader] = useState({
+        pinned: false,
+        top: 76,
+        left: 0,
+        width: 0,
+        scrollLeft: 0,
+        userWidth: 240,
+        contentWidth: 0,
+        viewWidth: 0,
+        height: 44,
+    });
+
+    useEffect(() => {
+        const frame = tableFrameRef.current;
+        const body = tableBodyRef.current;
+
+        if (!frame || !body) {
+            return;
+        }
+
+        const update = () => {
+            const stickyTop = Number.parseFloat(
+                getComputedStyle(document.documentElement).getPropertyValue('--app-sticky-top'),
+            );
+            const top = Number.isFinite(stickyTop) ? stickyTop : 76;
+            const frameRect = frame.getBoundingClientRect();
+            const bodyRect = body.getBoundingClientRect();
+            const height = tableHeaderRef.current?.offsetHeight ?? 44;
+            const userWidth = body.querySelector<HTMLElement>('[data-user-column]')?.getBoundingClientRect().width ?? 240;
+            const pinned = frameRect.top < top && frameRect.bottom > top + height;
+
+            setTableHeader((current) => {
+                const next = {
+                    pinned,
+                    top,
+                    left: bodyRect.left,
+                    width: bodyRect.width,
+                    scrollLeft: body.scrollLeft,
+                    userWidth,
+                    contentWidth: body.scrollWidth,
+                    viewWidth: body.clientWidth,
+                    height,
+                };
+
+                if (
+                    current.pinned === next.pinned
+                    && Math.abs(current.top - next.top) < 0.5
+                    && Math.abs(current.left - next.left) < 0.5
+                    && Math.abs(current.width - next.width) < 0.5
+                    && Math.abs(current.scrollLeft - next.scrollLeft) < 0.5
+                    && Math.abs(current.userWidth - next.userWidth) < 0.5
+                    && Math.abs(current.contentWidth - next.contentWidth) < 0.5
+                    && Math.abs(current.viewWidth - next.viewWidth) < 0.5
+                    && Math.abs(current.height - next.height) < 0.5
+                ) {
+                    return current;
+                }
+
+                return next;
+            });
+        };
+
+        update();
+        window.addEventListener('scroll', update, { passive: true });
+        window.addEventListener('resize', update);
+        body.addEventListener('scroll', update, { passive: true });
+        const observer = new ResizeObserver(update);
+        observer.observe(frame);
+        observer.observe(body);
+
+        return () => {
+            window.removeEventListener('scroll', update);
+            window.removeEventListener('resize', update);
+            body.removeEventListener('scroll', update);
+            observer.disconnect();
+        };
+    }, [users.current_page, users.data.length, clientGroups.length]);
+
+    const pageSize = [5, 10, 25, 50].includes(Number(users.per_page))
+        ? Number(users.per_page)
+        : 10;
+    const listQuery = {
+        search,
+        ...(filters.archived ? { archived: 1 } : {}),
+        ...(pageSize === 10 ? {} : { per_page: pageSize }),
+    };
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
 
         router.get(
             route('admin.users.index'),
-            { search, ...(filters.archived ? { archived: 1 } : {}) },
+            listQuery,
             {
                 preserveState: true,
                 replace: true,
@@ -742,12 +1038,23 @@ export default function Index({
         );
     };
 
-    const renderUser = (user: UserRow) => (
+    const renderUser = (
+        user: UserRow,
+        branch?: { depth: 1 | 2; index: number; count: number; continues?: boolean },
+    ) => (
                                         <div
                                             key={user.id}
-                                            className="grid gap-3 border-b border-border px-4 py-4 transition-colors last:border-b-0 hover:bg-muted/40 xl:grid-cols-[1.6fr_1.5fr_1.1fr_0.8fr_1fr_0.9fr_0.8fr_minmax(200px,auto)] xl:items-center xl:gap-4"
+                                            className={`group grid items-center gap-4 border-b border-border py-4 pr-4 transition-colors last:border-b-0 hover:bg-muted/40 dark:hover:bg-muted/25 ${userTableColumns}`}
                                         >
-                                            <div className="flex items-center gap-3">
+                                            <div className={`${userColumnCell} ${branch ? 'border-l-4 border-emerald-600 dark:border-emerald-400' : ''}`} data-user-column>
+                                                {branch && (
+                                                    <ClientBranch
+                                                        depth={branch.depth}
+                                                        index={branch.index}
+                                                        count={branch.count}
+                                                        continues={branch.continues}
+                                                    />
+                                                )}
                                                 <span
                                                     className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${avatarTone(user.id)}`}
                                                     aria-hidden="true"
@@ -755,15 +1062,24 @@ export default function Index({
                                                     {initials(user.name)}
                                                 </span>
                                                 <div className="min-w-0">
-                                                    <p className="truncate font-semibold text-foreground">
-                                                        {user.name}
-                                                    </p>
+                                                    <p className="min-w-0 truncate font-semibold text-foreground">{user.name}</p>
                                                     <p className="truncate text-xs text-muted-foreground">
                                                         {user.job_title ?? 'No job title'}
                                                     </p>
                                                     {user.preferred_language && (
                                                         <p className="text-xs text-muted-foreground">
                                                             {user.preferred_language.name} ({user.preferred_language.abbreviation.toUpperCase()})
+                                                        </p>
+                                                    )}
+                                                    {user.timezone_country && (
+                                                        <p className="truncate text-xs text-muted-foreground">
+                                                            {user.timezone_country}{user.timezone_city ? ` · ${user.timezone_city}` : ''}
+                                                        </p>
+                                                    )}
+                                                    {user.employee?.name && (
+                                                        <p className="truncate text-xs text-muted-foreground">
+                                                            Employee · {user.employee.name}
+                                                            {user.employee.job_title ? ` · ${user.employee.job_title}` : ''}
                                                         </p>
                                                     )}
                                                 </div>
@@ -783,37 +1099,36 @@ export default function Index({
                                                     <p className="truncate text-xs">Mailbox: {user.microsoft_mailbox}</p>
                                                 )}
                                             </div>
-                                            <div className="min-w-0 text-sm text-muted-foreground">
-                                                <DirectoryFieldLabel hideFrom="xl">Company</DirectoryFieldLabel>
+                                            <div className="min-w-0 text-sm">
                                                 <span className="block truncate text-foreground">{user.company_name ?? '—'}</span>
                                             </div>
-                                            <div>
-                                                <DirectoryFieldLabel hideFrom="xl">Level</DirectoryFieldLabel>
+                                            <div className="min-w-0">
                                                 <div className="flex flex-wrap gap-1">
-<UserLevelBadge name={user.level?.name} />
-{user.client_role === 'master' && <Badge>Master</Badge>}
-</div>
+                                                    <UserLevelBadge name={user.level?.name} />
+                                                    {clientRoleLabel(user.client_role) && (
+                                                        <Badge variant={user.client_role === 'viewer' ? 'outline' : 'secondary'}>
+                                                            {clientRoleLabel(user.client_role)}
+                                                        </Badge>
+                                                    )}
+                                                </div>
                                             </div>
-                                            <div className="flex flex-col items-start gap-1">
-                                                <DirectoryFieldLabel hideFrom="xl">Status</DirectoryFieldLabel>
+                                            <div className="flex min-w-0 flex-col items-start gap-1">
                                                 <UserStatusControl user={user} />
                                                 {canUpdateUsers && (
                                                     <BlockHistoryButton name={user.name} logs={user.block_history ?? []} />
                                                 )}
                                             </div>
-                                            <div className="text-sm text-muted-foreground">
-                                                <DirectoryFieldLabel hideFrom="xl">Last login</DirectoryFieldLabel>
-                                                {user.last_login_at ?? 'Never'}
+                                            <div className="min-w-0 text-sm text-muted-foreground">
+                                                <span className="block truncate">{user.last_login_at ?? 'Never'}</span>
                                             </div>
-                                            <div>
-                                                <DirectoryFieldLabel hideFrom="xl">Login type</DirectoryFieldLabel>
+                                            <div className="min-w-0">
                                                 <LoginDeviceBadge device={user.last_login_device} />
                                             </div>
-                                            <div className="flex min-w-0 flex-col gap-1 md:items-end">
-                                                <DirectoryFieldLabel hideFrom="xl">
-                                                    Actions
-                                                </DirectoryFieldLabel>
-                                                <div className="flex flex-wrap gap-1.5 md:justify-end">
+                                            <div className="min-w-0">
+                                                <UserActivityCell name={user.name} activity={user.activity} />
+                                            </div>
+                                            <div className="flex min-w-0 flex-col items-end gap-1">
+                                                <div className="flex flex-nowrap justify-end gap-1.5">
                                                 {user.archived && (
                                                     <Button
                                                         variant="outline"
@@ -918,8 +1233,19 @@ export default function Index({
             current.includes(uuid) ? current.filter((id) => id !== uuid) : [...current, uuid],
         );
 
+    const addUserButton = canCreateUsers ? (
+        <Button asChild variant="create">
+            <Link href={route('admin.users.create')}>
+                <UserPlusIcon className="size-4" />
+                Add new
+            </Link>
+        </Button>
+    ) : null;
+
     return (
         <AuthenticatedLayout
+            stickyTitle="User management"
+            stickyActions={addUserButton}
             header={
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -935,14 +1261,7 @@ export default function Index({
                             User management
                         </h2>
                     </div>
-                    {canCreateUsers && (
-                        <Button asChild variant="create">
-                            <Link href={route('admin.users.create')}>
-                                <UserPlusIcon className="size-4" />
-                                Add new
-                            </Link>
-                        </Button>
-                    )}
+                    {addUserButton}
                 </div>
             }
         >
@@ -950,59 +1269,51 @@ export default function Index({
 
             <div className="py-6 sm:py-8">
                 <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
-                    <div className="grid gap-4 sm:grid-cols-3">
-                        <Card size="sm" className="border-l-4 border-l-emerald-500">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <UsersIcon className="size-4 text-muted-foreground" />
-                                    Total users
-                                </CardTitle>
-                                <CardDescription>
-                                    Current records in the system.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-3xl font-semibold">
-                                    {users.total}
-                                </p>
-                            </CardContent>
-                        </Card>
+                    {(() => {
+                        const stats = { ...emptyStats, ...statistics };
+                        const accounts = [
+                            { label: 'Active', value: stats.active },
+                            { label: 'Blocked', value: stats.blocked },
+                            { label: 'Deactivated', value: stats.deactivated },
+                            ...(stats.other_status > 0 ? [{ label: 'Other', value: stats.other_status }] : []),
+                            { label: 'Archived', value: stats.archived },
+                        ];
+                        const signIns = [
+                            { label: 'Never', value: stats.never_signed_in },
+                            { label: 'Website', value: stats.website },
+                            { label: 'Mobile', value: stats.mobile },
+                            { label: 'Tablet', value: stats.tablet },
+                            { label: 'No device', value: stats.no_device },
+                        ];
 
-                        <Card size="sm" className="border-l-4 border-l-sky-500">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <ShieldIcon className="size-4 text-muted-foreground" />
-                                    Access levels
-                                </CardTitle>
-                                <CardDescription>
-                                    Role-based control is applied by Laravel
-                                    Gates.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <Badge variant="outline">
-                                    Super Admin protected
-                                </Badge>
-                            </CardContent>
-                        </Card>
-
-                        <Card size="sm" className="border-l-4 border-l-amber-500">
-                            <CardHeader>
-                                <CardTitle>Directory range</CardTitle>
-                                <CardDescription>
-                                    Showing the current page of users.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="text-3xl font-semibold">
-                                    {users.from ?? 0}-{users.to ?? 0}
-                                </p>
-                            </CardContent>
-                        </Card>
-                    </div>
+                        return (
+                            <ManagementStats
+                                groups={[
+                                    {
+                                        title: 'Accounts',
+                                        hint: `${stats.total} ${stats.total === 1 ? 'person' : 'people'}`,
+                                        items: accounts,
+                                    },
+                                    {
+                                        title: 'Last sign-in',
+                                        hint: `${stats.current} current`,
+                                        items: signIns,
+                                    },
+                                    {
+                                        title: 'Directory',
+                                        hint: 'Outside the account totals',
+                                        items: [
+                                            { label: 'Client companies', value: stats.client_companies },
+                                            { label: 'Pending sign-ups', value: stats.pending_signups },
+                                        ],
+                                    },
+                                ]}
+                            />
+                        );
+                    })()}
 
                     <Card className="shadow-sm">
-                        <CardHeader className="gap-4 md:grid-cols-[1fr_auto] md:items-center">
+                        <CardHeader className="gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,auto)] lg:items-start">
                             <div>
                                 <CardTitle>Users</CardTitle>
                                 <CardDescription>
@@ -1012,20 +1323,24 @@ export default function Index({
                             </div>
                             <form
                                 onSubmit={submit}
-                                className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
+                                className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
                             >
-                                <div className="relative">
-                                    <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                                    <input
-                                        value={search}
-                                        onChange={(event) =>
-                                            setSearch(event.target.value)
-                                        }
-                                        placeholder="Search users"
-                                        className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm text-foreground sm:w-64"
-                                    />
-                                </div>
-                                <Button type="submit" variant="outline" size="sm" className="self-center">
+                                <ListSearchInput
+                                    value={search}
+                                    onChange={setSearch}
+                                    onClear={() =>
+                                        router.get(
+                                            route('admin.users.index'),
+                                            {
+                                                ...(filters.archived ? { archived: 1 } : {}),
+                                                ...(pageSize === 10 ? {} : { per_page: pageSize }),
+                                            },
+                                            { preserveState: true, replace: true },
+                                        )
+                                    }
+                                    placeholder="Search users"
+                                />
+                                <Button type="submit" variant="outline" className={listSearchButtonClassName}>
                                     <SearchIcon data-icon="inline-start" />
                                     Search
                                 </Button>
@@ -1036,10 +1351,11 @@ export default function Index({
                                         size="sm"
                                         className="self-center"
                                         onClick={() =>
-                                            router.get(
-                                                route('admin.users.index'),
-                                                filters.archived ? {} : { archived: 1 },
-                                            )
+                                            router.get(route('admin.users.index'), {
+                                                search,
+                                                ...(filters.archived ? {} : { archived: 1 }),
+                                                ...(pageSize === 10 ? {} : { per_page: pageSize }),
+                                            })
                                         }
                                     >
                                         <ArchiveIcon data-icon="inline-start" />
@@ -1050,47 +1366,107 @@ export default function Index({
                         </CardHeader>
 
                         <CardContent>
-                            <div className="overflow-x-auto rounded-lg border border-border">
-                                <div className="hidden grid-cols-[1.6fr_1.5fr_1.1fr_0.8fr_1fr_0.9fr_0.8fr_minmax(200px,auto)] gap-4 border-b border-border bg-muted/60 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground xl:grid">
-                                    <div>User</div>
-                                    <div>Contact</div>
-                                    <div>Company</div>
-                                    <div>Level</div>
-                                    <div>Status</div>
-                                    <div>Last login</div>
-                                    <div>Login type</div>
-                                    <div className="text-right">Actions</div>
+                            <div ref={tableFrameRef} data-users-table="" className="rounded-lg border border-border bg-card dark:bg-background">
+                                <div style={tableHeader.pinned ? { height: tableHeader.height } : undefined}>
+                                    {(() => {
+                                        const headerBar = (
+                                            <div
+                                                ref={tableHeaderRef}
+                                                data-users-table-header=""
+                                                className={`z-30 overflow-hidden border-b border-border bg-muted dark:bg-card ${tableHeader.pinned ? 'shadow-md' : ''}`}
+                                                style={tableHeader.pinned ? {
+                                                    position: 'fixed',
+                                                    top: tableHeader.top,
+                                                    left: tableHeader.left,
+                                                    width: tableHeader.width,
+                                                } : undefined}
+                                            >
+                                                <div className="relative">
+                                                    <div
+                                                        className={`grid min-w-[72rem] items-center gap-4 py-3 pr-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:min-w-[96rem] md:min-w-[108rem] lg:min-w-[119rem] ${userTableColumns}`}
+                                                        style={{
+                                                            marginLeft: -tableHeader.scrollLeft,
+                                                            width: tableHeader.contentWidth || undefined,
+                                                        }}
+                                                    >
+                                                        <div className="invisible whitespace-nowrap pl-4">User changes</div>
+                                                        <div>Contact</div>
+                                                        <div>Company</div>
+                                                        <div>Level</div>
+                                                        <div>Status</div>
+                                                        <div>Last login</div>
+                                                        <div>Login type</div>
+                                                        <div>Activity</div>
+                                                        <div className="text-right">Actions</div>
+                                                    </div>
+                                                    <div className={userColumnHead} style={{ width: tableHeader.userWidth }}>
+                                                        User changes
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+
+                                        return tableHeader.pinned ? createPortal(headerBar, document.body) : headerBar;
+                                    })()}
                                 </div>
+                                <div ref={tableBodyRef} className="overflow-x-auto overscroll-x-contain">
+                                <div className="w-full min-w-[72rem] sm:min-w-[96rem] md:min-w-[108rem] lg:min-w-[119rem]">
 
                                 {clientGroups.map((group) => {
-                                    const open = openGroups.includes(group.uuid) || search.trim() !== '';
-                                    const master = group.members.find((member) => member.client_role === 'master');
+                                    const open = openGroups.includes(group.uuid);
+                                    const { leads, children } = companyTree(group.members);
+                                    const master = leads.find((member) => member.client_role === 'master');
 
                                     return (
-                                        <div key={group.uuid} className="border-b border-border">
+                                        <div key={group.uuid} className="min-w-full border-b border-border">
                                             <button
                                                 type="button"
                                                 onClick={() => toggleGroup(group.uuid)}
                                                 aria-expanded={open}
-                                                className="flex w-full items-center justify-between gap-3 bg-muted/30 px-4 py-4 text-left transition-colors hover:bg-muted/50"
+                                                data-users-group=""
+                                                className="relative sticky left-0 z-20 flex items-center justify-between gap-3 border-l-4 border-emerald-600 bg-emerald-50/80 px-4 py-4 text-left transition-colors hover:bg-emerald-50 dark:border-emerald-400 dark:bg-card dark:hover:bg-muted/40"
+                                                style={tableHeader.viewWidth > 0 ? { width: tableHeader.viewWidth } : undefined}
                                             >
+                                                {open && (
+                                                    <span aria-hidden="true" className="absolute bottom-0 left-[26px] h-1/2 w-0.5 bg-emerald-600 dark:bg-emerald-400" />
+                                                )}
                                                 <span className="flex min-w-0 items-center gap-3">
+                                                    <span className="w-6 shrink-0" aria-hidden="true" />
                                                     <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
                                                         <BuildingIcon className="size-5" />
                                                     </span>
                                                     <span className="min-w-0">
                                                         <span className="block truncate font-semibold text-foreground">{group.name}</span>
-                                                        <span className="block truncate text-xs text-muted-foreground">
-                                                            Client company · {group.members.length} user{group.members.length === 1 ? '' : 's'}
-                                                            {master ? ` · Master: ${master.name}` : ''}
+                                                        <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                                                            <Badge className="bg-emerald-700 text-white hover:bg-emerald-700 dark:bg-emerald-600">
+                                                                {group.members.length} {group.members.length === 1 ? 'user' : 'users'}
+                                                            </Badge>
+                                                            {children.length > 0 && (
+                                                                <Badge variant="outline" className="border-emerald-600 text-emerald-800 dark:border-emerald-400 dark:text-emerald-200">
+                                                                    {children.length} {children.length === 1 ? 'sub-user' : 'sub-users'}
+                                                                </Badge>
+                                                            )}
+                                                            {master && (
+                                                                <span className="truncate text-xs text-muted-foreground">Master {master.name}</span>
+                                                            )}
                                                         </span>
                                                     </span>
                                                 </span>
-                                                <ChevronDownIcon className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
+                                                <ChevronRightIcon className={`size-4 shrink-0 text-emerald-700 transition-transform dark:text-emerald-300 ${open ? 'rotate-90' : ''}`} />
                                             </button>
                                             {open && (
-                                                <div className="ml-6 border-l-2 border-emerald-200 dark:border-emerald-900">
-                                                    {group.members.map((member) => renderUser(member))}
+                                                <div className="bg-emerald-50/30 dark:bg-background">
+                                                    {leads.map((member, index) => renderUser(member, {
+                                                        depth: 1,
+                                                        index,
+                                                        count: leads.length,
+                                                        continues: index === leads.length - 1 && children.length > 0,
+                                                    }))}
+                                                    {children.map((member, index) => renderUser(member, {
+                                                        depth: 2,
+                                                        index,
+                                                        count: children.length,
+                                                    }))}
                                                 </div>
                                             )}
                                         </div>
@@ -1111,11 +1487,31 @@ export default function Index({
                                         </p>
                                     </div>
                                 ) : null}
+                                </div>
+                                </div>
                             </div>
 
                             <PaginationNav
                                 paginator={users}
                                 itemLabel="users"
+                                pageSize={{
+                                    value: users.per_page ?? pageSize,
+                                    options: [5, 10, 25, 50],
+                                    onChange: (value) => {
+                                        router.get(
+                                            route('admin.users.index'),
+                                            {
+                                                ...listQuery,
+                                                per_page: value === 10 ? undefined : value,
+                                            },
+                                            {
+                                                preserveState: true,
+                                                preserveScroll: true,
+                                                replace: true,
+                                            },
+                                        );
+                                    },
+                                }}
                             />
                         </CardContent>
                     </Card>

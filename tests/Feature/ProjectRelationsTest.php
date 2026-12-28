@@ -3,6 +3,8 @@
 use App\Models\Bid;
 use App\Models\BidScopeTitle;
 use App\Models\BidStageType;
+use App\Models\ClientCompany;
+use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Contractor;
 use App\Models\Project;
 use App\Models\ProjectPriority;
@@ -12,6 +14,8 @@ use App\Models\Quotation;
 use App\Models\Takeoff;
 use App\Models\User;
 use App\Models\UserLevel;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function projectAdmin(): User
@@ -32,6 +36,13 @@ function projectStatusId(string $slug = 'lead'): int
 
 test('the create project page includes contractor scopes and revisions fields', function () {
     $admin = projectAdmin();
+    $superAdministrator = User::factory()->create([
+        'name' => 'Pat Super',
+        'level_id' => UserLevel::firstOrCreate(['name' => 'Super Administrator'])->id,
+    ]);
+    $projectManager = User::factory()->create([
+        'level_id' => UserLevel::firstOrCreate(['name' => UserLevel::PROJECT_MANAGER])->id,
+    ]);
 
     $this->actingAs($admin)
         ->get(route('admin.projects.create'))
@@ -44,6 +55,9 @@ test('the create project page includes contractor scopes and revisions fields', 
             ->has('options.products')
             ->has('options.services')
             ->where('options.nextProjectNumber', Project::nextNumber())
+            ->where('options.assignees', fn ($users) => collect($users)->pluck('id')->contains($admin->id)
+                && collect($users)->pluck('id')->contains($superAdministrator->id)
+                && ! collect($users)->pluck('id')->contains($projectManager->id))
         );
 });
 
@@ -1139,6 +1153,71 @@ test('the projects list shows the linked quotation bid and takeoff with their st
             ->where('summary.in_quotation', 1)
             ->where('summary.in_bid', 1)
             ->where('summary.in_takeoff', 1)
+            ->where('summary.to_bid', 0)
+            ->where('summary.won', 0)
+            ->where('summary.lost', 0)
+        );
+});
+
+test('the projects list totals work still to bid, won, and lost', function () {
+    $admin = projectAdmin();
+    $status = projectStatusId();
+
+    Project::create([
+        'name' => 'Needs a bid',
+        'project_status_id' => $status,
+        'priority' => 'normal',
+        'budget_amount' => 1000,
+        'created_by' => $admin->id,
+    ]);
+
+    $wonProject = Project::create([
+        'name' => 'Awarded hangar',
+        'project_status_id' => $status,
+        'priority' => 'normal',
+        'budget_amount' => 50,
+        'created_by' => $admin->id,
+    ]);
+    $wonBid = Bid::create([
+        'project_id' => $wonProject->id,
+        'created_by' => $admin->id,
+    ]);
+    $wonBid->stages()->create([
+        'bid_stage_type_id' => BidStageType::create(['name' => 'Won'])->id,
+        'sort_order' => 1,
+    ]);
+    $wonBid->scopes()->create([
+        'bid_scope_title_id' => BidScopeTitle::create(['name' => 'Hangar doors'])->id,
+        'extended' => 2500,
+        'sort_order' => 1,
+    ]);
+
+    $lostProject = Project::create([
+        'name' => 'Passed over school',
+        'project_status_id' => $status,
+        'priority' => 'normal',
+        'budget_amount' => 400,
+        'created_by' => $admin->id,
+    ]);
+    $lostBid = Bid::create([
+        'project_id' => $lostProject->id,
+        'created_by' => $admin->id,
+    ]);
+    $lostBid->stages()->create([
+        'bid_stage_type_id' => BidStageType::create(['name' => 'Lost'])->id,
+        'sort_order' => 1,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.projects.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('summary.to_bid', 1)
+            ->where('summary.to_bid_amount', '1000.00')
+            ->where('summary.won', 1)
+            ->where('summary.won_amount', '2500.00')
+            ->where('summary.lost', 1)
+            ->where('summary.lost_amount', '400.00')
         );
 });
 
@@ -1218,11 +1297,57 @@ test('a new priority can be added and saved on a project', function () {
     expect(Project::query()->where('name', 'Rush dock project')->value('priority'))->toBe('rush');
 });
 
+test('a selected project company can gain and lose a user', function () {
+    $admin = projectAdmin();
+    $company = ContactCompany::create(['name' => 'Alpha Builders']);
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.companies.users.store', $company), [
+            'name' => 'Ada Builder',
+            'email' => 'ada@alpha.test',
+            'level' => UserLevel::CLIENT_MANAGER,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $member = User::query()->where('email', 'ada@alpha.test')->firstOrFail();
+    $client = ClientCompany::query()->where('contact_company_id', $company->id)->firstOrFail();
+
+    expect($client->users()->whereKey($member->id)->exists())->toBeTrue()
+        ->and($member->level->name)->toBe(UserLevel::CLIENT_COORDINATOR);
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.companies.users.store', $company), [
+            'name' => 'Bea Viewer',
+            'email' => 'bea@alpha.test',
+            'level' => UserLevel::CLIENT_VIEW,
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(User::query()->where('email', 'bea@alpha.test')->firstOrFail()->level->name)->toBe(UserLevel::CLIENT_VIEWER);
+
+    $this->actingAs($admin)
+        ->get(route('admin.projects.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where(
+            'options.companies',
+            fn ($companies) => collect(collect($companies)->firstWhere('uuid', $company->uuid)['users'])->pluck('level')->sort()->values()->all() === [UserLevel::CLIENT_COORDINATOR, UserLevel::CLIENT_VIEWER],
+        ));
+
+    $this->actingAs($admin)
+        ->delete(route('admin.projects.companies.users.destroy', [$company, $member]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($client->users()->whereKey($member->id)->exists())->toBeFalse();
+});
+
 test('a project can be linked to more than one company and updated', function () {
     $admin = projectAdmin();
-    $a = \App\Models\ContactDirectory\ContactCompany::create(['name' => 'Alpha Builders']);
-    $b = \App\Models\ContactDirectory\ContactCompany::create(['name' => 'Beta Glazing']);
-    $c = \App\Models\ContactDirectory\ContactCompany::create(['name' => 'Gamma Doors']);
+    $a = ContactCompany::create(['name' => 'Alpha Builders']);
+    $b = ContactCompany::create(['name' => 'Beta Glazing']);
+    $c = ContactCompany::create(['name' => 'Gamma Doors']);
     $base = [
         'name' => 'Shared job', 'project_number' => '', 'assigned_to' => '', 'status_id' => projectStatusId(),
         'priority' => 'normal', 'estimated_start_date' => '', 'estimated_end_date' => '', 'completed_at' => '',
@@ -1245,4 +1370,384 @@ test('a project can be linked to more than one company and updated', function ()
         ->assertInertia(fn ($page) => $page->where('project.companies.0.name', 'Gamma Doors')->has('options.companies', 3));
     $this->actingAs($admin)->get(route('contact-directory.companies.show', $c))
         ->assertInertia(fn ($page) => $page->where('projects.0.name', 'Shared job'));
+});
+
+test('a project keeps every bid date and each addendum', function () {
+    Storage::fake('local');
+    $admin = projectAdmin();
+    $base = [
+        'name' => 'Courthouse openings',
+        'project_number' => '',
+        'assigned_to' => '',
+        'status_id' => projectStatusId(),
+        'priority' => 'normal',
+        'estimated_start_date' => '',
+        'estimated_end_date' => '',
+        'completed_at' => '',
+        'public_notes' => '',
+        'internal_notes' => '',
+        'contractors' => [],
+        'scopes' => [],
+        'revisions' => [],
+        'prices' => [],
+    ];
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.store'), [
+            ...$base,
+            'bid_dates' => [
+                ['bid_date' => '2026-11-02', 'notes' => 'Original bid'],
+                ['bid_date' => '2026-11-20', 'bid_time' => '14:30', 'notes' => 'Addendum 2 moved the bid'],
+            ],
+            'addendums' => [
+                [
+                    'number' => '2',
+                    'issued_on' => '2026-11-12',
+                    'notes' => 'Hardware spec revised',
+                    'document' => UploadedFile::fake()->createWithContent('addendum-2.pdf', "%PDF-1.4\n%%EOF\n"),
+                ],
+                ['number' => '1', 'issued_on' => '2026-10-28', 'notes' => 'Drawing cloud'],
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $project = Project::query()->where('name', 'Courthouse openings')->firstOrFail();
+    $project->load(['bidDates.user', 'addendums.user']);
+
+    expect($project->bidDates)->toHaveCount(2)
+        ->and($project->bidDates->first()?->bid_date->toDateString())->toBe('2026-11-20')
+        ->and(substr((string) $project->bidDates->first()?->bid_time, 0, 5))->toBe('14:30')
+        ->and($project->bidDates->first()?->user_id)->toBe($admin->id)
+        ->and($project->addendums->pluck('number')->all())->toBe(['1', '2']);
+
+    $addendumWithFile = $project->addendums->firstWhere('number', '2');
+    $storedDocument = (string) $addendumWithFile?->document_path;
+
+    expect($addendumWithFile?->document_name)->toBe('addendum-2.pdf')
+        ->and($storedDocument)->not->toBe('');
+
+    Storage::disk('local')->assertExists($storedDocument);
+
+    $this->actingAs($admin)
+        ->get(route('admin.projects.addendums.document', [$project, $addendumWithFile?->uuid]))
+        ->assertOk();
+
+    $this->actingAs($admin)
+        ->get(route('admin.projects.index', ['search' => 'Courthouse openings']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('projects.data.0.bid_dates.0.bid_date', '2026-11-20')
+            ->where('projects.data.0.bid_dates.0.bid_time', '14:30')
+            ->where('projects.data.0.bid_dates.0.notes', 'Addendum 2 moved the bid')
+            ->where('projects.data.0.bid_dates.1.bid_date', '2026-11-02')
+            ->where('projects.data.0.bid_dates.1.notes', 'Original bid')
+            ->where('projects.data.0.addendums.0.number', '1')
+            ->where('projects.data.0.addendums.0.issued_on', '2026-10-28')
+            ->where('projects.data.0.addendums.1.number', '2')
+            ->where('projects.data.0.addendums.1.issued_on', '2026-11-12')
+        );
+
+    $current = $project->bidDates->first();
+    $earlier = $project->bidDates->last();
+    $firstAddendum = $project->addendums->first();
+
+    $this->actingAs($admin)
+        ->patch(route('admin.projects.update', $project), [
+            ...$base,
+            'bid_dates' => [
+                [
+                    'id' => $current->id,
+                    'bid_date' => '2026-11-20',
+                    'notes' => 'Addendum 2 moved the bid',
+                ],
+                [
+                    'id' => $earlier->id,
+                    'bid_date' => '2026-11-02',
+                    'notes' => 'Original bid',
+                ],
+                ['bid_date' => '2026-12-04', 'notes' => 'Owner postponed the opening'],
+            ],
+            'addendums' => [
+                [
+                    'id' => $firstAddendum->id,
+                    'number' => '1',
+                    'issued_on' => '2026-10-28',
+                    'notes' => 'Drawing cloud',
+                ],
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $project->refresh()->load(['bidDates', 'addendums']);
+
+    expect($project->bidDates)->toHaveCount(3)
+        ->and($project->bidDates->first()?->bid_date->toDateString())->toBe('2026-12-04')
+        ->and($project->addendums)->toHaveCount(1)
+        ->and($project->addendums->first()?->number)->toBe('1');
+
+    Storage::disk('local')->assertMissing($storedDocument);
+
+    $this->actingAs($admin)
+        ->patch(route('admin.projects.update', $project), [
+            ...$base,
+            'bid_dates' => [
+                ['bid_date' => '2026-12-04', 'notes' => 'First'],
+                ['bid_date' => '2026-12-04', 'notes' => 'Same day again'],
+            ],
+            'addendums' => [],
+        ])
+        ->assertSessionHasErrors('bid_dates.1.bid_date');
+
+    $this->actingAs($admin)
+        ->patch(route('admin.projects.update', $project), [
+            ...$base,
+            'bid_dates' => [
+                ['bid_date' => '2026-12-04', 'bid_time' => '25:99', 'notes' => 'Bad time'],
+            ],
+            'addendums' => [],
+        ])
+        ->assertSessionHasErrors('bid_dates.0.bid_time');
+
+    $this->actingAs($admin)
+        ->patch(route('admin.projects.update', $project), [
+            ...$base,
+            'bid_dates' => [
+                ['bid_date' => '2026-12-04', 'notes' => 'Kept'],
+            ],
+            'addendums' => [
+                [
+                    'number' => '9',
+                    'issued_on' => '2026-12-01',
+                    'notes' => 'Bad file',
+                    'document' => UploadedFile::fake()->create('virus.exe', 20, 'application/octet-stream'),
+                ],
+            ],
+        ])
+        ->assertSessionHasErrors('addendums.0.document');
+
+    expect($project->fresh()->bidDates)->toHaveCount(3);
+});
+
+test('formatted addendum notes are kept and an empty editor is stored blank', function () {
+    $admin = projectAdmin();
+    $base = [
+        'name' => 'Addendum notes editor',
+        'project_number' => '',
+        'assigned_to' => '',
+        'status_id' => projectStatusId(),
+        'priority' => 'normal',
+        'estimated_start_date' => '',
+        'estimated_end_date' => '',
+        'completed_at' => '',
+        'public_notes' => '',
+        'internal_notes' => '',
+        'contractors' => [],
+        'scopes' => [],
+        'revisions' => [],
+        'prices' => [],
+        'bid_dates' => [],
+    ];
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.store'), [
+            ...$base,
+            'addendums' => [
+                [
+                    'number' => '1',
+                    'issued_on' => '2026-11-12',
+                    'notes' => '<p>Hardware <strong>revised</strong></p><script>alert(1)</script>',
+                ],
+                [
+                    'number' => '2',
+                    'issued_on' => '2026-11-13',
+                    'notes' => '<p></p>',
+                ],
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $project = Project::query()->where('name', 'Addendum notes editor')->firstOrFail();
+    $formatted = $project->addendums->firstWhere('number', '1');
+    $empty = $project->addendums->firstWhere('number', '2');
+
+    expect($formatted?->notes)->toContain('<strong>revised</strong>')
+        ->and($formatted?->notes)->not->toContain('script')
+        ->and($empty?->notes)->toBeNull();
+});
+
+test('an addendum file fills its number, issued date, notes, and revised bid date', function () {
+    $admin = projectAdmin();
+    $file = UploadedFile::fake()->createWithContent('notice.txt', <<<'TXT'
+ADDENDUM NO. 02
+Issued: March 12, 2026
+Subject: Hardware specification revised
+
+The bid date is now April 2, 2026 at 2:00 PM.
+TXT);
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.addendums.read'), ['document' => $file], ['Accept' => 'application/json'])
+        ->assertOk()
+        ->assertJsonPath('number', '2')
+        ->assertJsonPath('issued_on', '2026-03-12')
+        ->assertJsonPath('bid_date', '2026-04-02')
+        ->assertJsonPath('bid_time', '14:00')
+        ->assertJsonPath('notes', '<p>Hardware specification revised</p>');
+});
+
+test('designated logins are the people who can open a project', function () {
+    $admin = projectAdmin();
+    $level = UserLevel::query()->firstOrCreate(['name' => 'Estimator']);
+    $level->forceFill([
+        'permissions' => [
+            'view-projects' => true,
+        ],
+    ])->save();
+    $granted = User::factory()->create([
+        'name' => 'Granted Login',
+        'email' => 'granted-login@example.com',
+        'level_id' => $level->id,
+    ]);
+    $other = User::factory()->create([
+        'name' => 'Other Login',
+        'email' => 'other-login@example.com',
+        'level_id' => $level->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.projects.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('options.accessUsers')
+            ->where('options.accessUsers', fn ($users) => collect($users)->contains(
+                fn (array $user): bool => $user['email'] === 'granted-login@example.com',
+            ))
+        );
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.store'), [
+            'name' => 'Restricted lab door',
+            'project_number' => '',
+            'assigned_to' => '',
+            'access_user_ids' => [$granted->id],
+            'status_id' => projectStatusId(),
+            'priority' => 'normal',
+            'estimated_start_date' => '',
+            'estimated_end_date' => '',
+            'completed_at' => '',
+            'public_notes' => '',
+        ])
+        ->assertRedirect();
+
+    $project = Project::query()->where('name', 'Restricted lab door')->firstOrFail();
+
+    expect($project->accessUsers()->pluck('users.id')->all())->toBe([$granted->id]);
+
+    $this->actingAs($granted)
+        ->get(route('admin.projects.index'))
+        ->assertOk()
+        ->assertSee('Restricted lab door');
+
+    $this->actingAs($granted)
+        ->get(route('admin.projects.show', $project))
+        ->assertOk();
+
+    $this->actingAs($other)
+        ->get(route('admin.projects.index'))
+        ->assertOk()
+        ->assertDontSee('Restricted lab door');
+
+    $this->actingAs($other)
+        ->get(route('admin.projects.show', $project))
+        ->assertForbidden();
+
+    $this->actingAs($admin)
+        ->get(route('admin.projects.show', $project))
+        ->assertOk();
+});
+
+test('project section permissions hide companies addendums prices and revisions', function () {
+    $admin = projectAdmin();
+    $company = ContactCompany::create(['name' => 'Section Builders']);
+    $base = [
+        'name' => 'Section gates',
+        'project_number' => '',
+        'assigned_to' => '',
+        'status_id' => projectStatusId(),
+        'priority' => 'normal',
+        'estimated_start_date' => '',
+        'estimated_end_date' => '',
+        'completed_at' => '',
+        'public_notes' => '',
+        'internal_notes' => '',
+        'contractors' => [],
+        'scopes' => [],
+        'revisions' => [['number' => 'A', 'revision_date' => '2026-12-01', 'notes' => 'First']],
+        'addendums' => [['number' => '1', 'issued_on' => '2026-12-02', 'notes' => 'Added']],
+        'prices' => [['label' => '2 windows', 'amount' => '4500']],
+        'company_uuids' => [$company->uuid],
+    ];
+
+    $this->actingAs($admin)
+        ->post(route('admin.projects.store'), $base)
+        ->assertSessionHasNoErrors();
+
+    $project = Project::query()->where('name', 'Section gates')->firstOrFail();
+    $viewer = User::factory()->create([
+        'level_id' => UserLevel::firstOrCreate(['name' => UserLevel::ADMIN])->id,
+    ]);
+
+    $this->actingAs($viewer)
+        ->get(route('admin.projects.show', $project))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('options.can.viewCompanies', true)
+            ->where('options.can.viewAddendums', true)
+            ->where('options.can.viewRevisions', true)
+            ->where('options.can.viewPrices', false)
+            ->where('project.companies.0.name', 'Section Builders')
+            ->where('project.revisions.0.number', 'A')
+            ->where('project.addendums.0.number', '1')
+            ->missing('project.prices')
+        );
+
+    $viewer->forceFill([
+        'permission_overrides' => [
+            'view-project-companies' => false,
+            'view-project-addendums' => false,
+            'view-project-prices' => false,
+            'view-project-revisions' => false,
+        ],
+    ])->save();
+
+    $this->actingAs($viewer)
+        ->get(route('admin.projects.show', $project))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('project.companies', [])
+            ->where('project.revisions', [])
+            ->where('project.addendums', [])
+            ->missing('project.prices')
+        );
+
+    $this->actingAs($viewer)
+        ->patch(route('admin.projects.update', $project), [
+            ...$base,
+            'company_uuids' => [],
+            'revisions' => [],
+            'addendums' => [],
+            'prices' => [],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $project->refresh();
+
+    expect($project->contactCompanies)->toHaveCount(1)
+        ->and($project->revisions)->toHaveCount(1)
+        ->and($project->addendums)->toHaveCount(1)
+        ->and($project->prices)->toHaveCount(1);
+
+    $this->actingAs($viewer)
+        ->get(route('admin.projects.addendums.document', [$project, $project->addendums->first()->uuid]))
+        ->assertForbidden();
 });

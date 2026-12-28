@@ -1,6 +1,9 @@
 <?php
 
 use App\Models\Bid;
+use App\Models\JobBidVersion;
+use App\Models\JobLostBid;
+use App\Models\JobOnHoldBid;
 use App\Models\Project;
 use App\Models\ProjectControl;
 use App\Models\ProjectControlOpening;
@@ -422,6 +425,82 @@ test('a follow-up reminder can use a popup and the person microsoft 365 mailbox'
         ->assertSessionHasErrors('reminder_email');
 });
 
+it('saves more than one follow-up reminder on the same job', function () {
+    $admin = controlAdmin();
+    $job = ProjectControl::query()->create([
+        'job_code' => 'J-302',
+        'name' => 'Two reminders',
+        'pipeline_status' => 'active',
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.project-control.reminders.store'), [
+            'project_control_id' => $job->uuid,
+            'remind_at' => now()->addDay()->toISOString(),
+            'note' => 'First call',
+            'user_ids' => [$admin->id],
+            'notify_popup' => true,
+            'notify_email' => false,
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success', 'Reminder saved.');
+
+    $this->actingAs($admin)
+        ->post(route('admin.project-control.reminders.store'), [
+            'project_control_id' => $job->uuid,
+            'remind_at' => now()->addDays(2)->toISOString(),
+            'note' => 'Second call',
+            'user_ids' => [$admin->id],
+            'notify_popup' => true,
+            'notify_email' => false,
+        ])
+        ->assertRedirect();
+
+    $notes = $job->fresh()->reminders->pluck('note')->all();
+
+    expect($notes)->toContain('First call')
+        ->and($notes)->toContain('Second call');
+});
+
+it('saves several follow-up reminders when a job is created', function () {
+    $admin = controlAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('admin.project-control.store'), [
+            'job_code' => 'J-303',
+            'name' => 'Queued reminders',
+            'pipeline_status' => 'active',
+            'counts_in_demonstrated' => false,
+            'bids' => [],
+            'openings' => [],
+            'procurements' => [],
+            'reminders' => [
+                [
+                    'remind_at' => now()->addDay()->toISOString(),
+                    'note' => 'Morning call',
+                    'user_ids' => [$admin->id],
+                    'notify_popup' => true,
+                    'notify_email' => false,
+                ],
+                [
+                    'remind_at' => now()->addDays(3)->toISOString(),
+                    'note' => 'Afternoon call',
+                    'user_ids' => [$admin->id],
+                    'notify_popup' => true,
+                    'notify_email' => false,
+                ],
+            ],
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect();
+
+    $job = ProjectControl::query()->where('job_code', 'J-303')->first();
+    $notes = $job?->reminders->pluck('note')->all() ?? [];
+
+    expect($notes)->toContain('Morning call')
+        ->and($notes)->toContain('Afternoon call');
+});
+
 it('links an opening to a takeoff and saves a reminder with the job', function () {
     $admin = controlAdmin();
     $job = ProjectControl::query()->create([
@@ -829,6 +908,24 @@ it('shows a bid, quotation, and takeoff when the project has them', function () 
     @unlink($saved);
 });
 
+test('a job can be turned into a project when no status exists yet', function () {
+    $user = User::factory()->create(['level_id' => UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN])->id]);
+    ProjectStatus::query()->delete();
+    $job = ProjectControl::create([
+        'job_code' => 'J-776', 'name' => 'Status Recovery Job', 'pipeline_status' => 'active',
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('admin.project-control.create-project', $job))
+        ->assertRedirect();
+
+    $project = $job->fresh()->project;
+
+    expect(ProjectStatus::query()->count())->toBeGreaterThan(0)
+        ->and($project)->not->toBeNull()
+        ->and($project?->project_status_id)->toBe(ProjectStatus::idFor('lead'));
+});
+
 test('a job can be turned into a project once', function () {
     $user = User::factory()->create(['level_id' => UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN])->id]);
     ProjectStatus::firstOrCreate(['name' => 'Planned']);
@@ -862,4 +959,99 @@ test('a job can be converted to a takeoff and creates its project', function () 
 
     $this->actingAs($user)->post(route('admin.project-control.create-takeoff', $job));
     expect(Takeoff::where('project_id', $project->id)->count())->toBe(1);
+});
+
+test('the tracker import keeps bid history and rows whose job is not on the main sheet', function () {
+    $admin = controlAdmin();
+    $path = tempnam(sys_get_temp_dir(), 'gds-history-').'.xlsx';
+    SimpleXlsx::save([
+        'Jobs & Bids' => [
+            ['Gateway Door Systems Job Bid Inventory Tracker'],
+            ['job id', 'Project / Job', 'Customer / Prime', 'Status', 'Current Value', 'Cash / Follow-Up Flag', 'Next Procurement / Sales Step', 'Counts in $1,927,725 Demonstrated Value?'],
+            ['J-020', 'Hospital wing', 'Acme / Jane Porter', 'HOT LEAD 12/01/2026', '$2,500.00', 'Deposit | Call', 'Send the quote https://mail.google.com/mail/u/0/#inbox/abc', 'Yes*'],
+            ['not a job', 'Skip me', 'Nobody', 'SUBMITTED', 'TBD', '', '', 'No'],
+        ],
+        'Bid Versions' => [
+            ['Notes about versions'],
+            ['Job ID', 'Bid / Quote Version', 'Date', 'Amount', 'Current?', 'Double-Count Rule', 'Document'],
+            ['J-020', 'Base bid', '12/01/2026', '$2,500', 'Yes', 'Count at project level only', 'https://drive.google.com/file/d/base'],
+            ['J-099', 'Alternate pair', '11/02/2026', '900', 'No', 'DO NOT ADD to the current quote', ''],
+        ],
+        'Lost Bids' => [
+            ['Job ID', 'Project', 'Customer / Prime', 'Closed Date', 'Bid Value', 'Loss Reason', 'Competitor'],
+            ['J-088', 'Old school', 'Northwind', '10/13/2026', '1500', 'Price', 'Rival Co'],
+        ],
+        'On Hold Bids' => [
+            ['Job ID', 'Project', 'Customer', 'Hold Date', 'Hold Reason', 'Next Check-In Date'],
+            ['J-020', 'Hospital wing', 'Acme', '09/01/2026', 'Waiting on drawings', '01/15/2027'],
+        ],
+    ], $path);
+
+    $workbook = new UploadedFile($path, 'tracker.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+    $this->actingAs($admin)
+        ->post(route('admin.project-control.import'), ['workbook' => $workbook])
+        ->assertRedirect()
+        ->assertSessionHas('import_report', function (array $report): bool {
+            return $report['tabs']['Jobs & Bids']['created'] === 1
+                && $report['tabs']['Jobs & Bids']['skipped'] === 1
+                && $report['tabs']['Bid Versions']['created'] === 2
+                && $report['tabs']['Lost Bids']['created'] === 1
+                && $report['tabs']['On Hold Bids']['created'] === 1
+                && collect($report['warnings'])->contains(fn (string $warning): bool => str_contains($warning, 'TBD'));
+        });
+
+    $job = ProjectControl::query()->where('job_code', 'J-020')->first();
+
+    expect($job)->not->toBeNull()
+        ->and($job->pipeline_status)->toBe('active')
+        ->and($job->status_note)->toBe('HOT LEAD 12/01/2026')
+        ->and($job->customer_company)->toBe('Acme')
+        ->and($job->customer_contact)->toBe('Jane Porter')
+        ->and($job->current_value)->toBe('2500.00')
+        ->and($job->follow_up_flags)->toBe(['Deposit', 'Call'])
+        ->and($job->next_step_urls)->toBe(['https://mail.google.com/mail/u/0/#inbox/abc'])
+        ->and($job->counts_in_master_value)->toBeTrue()
+        ->and($job->counts_in_master_value_note)->toBe('Yes*')
+        ->and($job->raw_import_payload)->not->toBeNull();
+
+    $orphan = JobBidVersion::query()->where('job_code', 'J-099')->first();
+    $lost = JobLostBid::query()->where('job_code', 'J-088')->first();
+    $hold = JobOnHoldBid::query()->where('job_code', 'J-020')->first();
+
+    expect($orphan)->not->toBeNull()
+        ->and($orphan->project_control_id)->toBeNull()
+        ->and($orphan->is_additive)->toBeFalse()
+        ->and($lost->project_control_id)->toBeNull()
+        ->and($lost->loss_reason)->toBe('Price')
+        ->and($hold->project_control_id)->toBe($job->id)
+        ->and($job->bidVersions)->toHaveCount(1)
+        ->and($job->onHoldBids)->toHaveCount(1);
+
+    $this->actingAs($admin)
+        ->post(route('admin.project-control.import'), ['workbook' => $workbook])
+        ->assertRedirect()
+        ->assertSessionHas('import_report', fn (array $report): bool => $report['tabs']['Jobs & Bids']['updated'] === 0
+            && $report['tabs']['Bid Versions']['created'] === 0
+            && $report['tabs']['Lost Bids']['created'] === 0);
+
+    expect(JobBidVersion::query()->count())->toBe(2)
+        ->and(JobLostBid::query()->count())->toBe(1)
+        ->and(JobOnHoldBid::query()->count())->toBe(1);
+});
+
+test('a csv file imports the jobs tab', function () {
+    $admin = controlAdmin();
+    $path = tempnam(sys_get_temp_dir(), 'gds-csv-');
+    file_put_contents($path, "\xEF\xBB\xBFJob ID,Project / Job,Customer / Prime,Status,Current Value\nJ-030,Warehouse,Prime Co,SUBMITTED,800\n");
+    $workbook = new UploadedFile($path, 'jobs.csv', 'application/vnd.ms-excel', null, true);
+
+    $this->actingAs($admin)
+        ->post(route('admin.project-control.import'), ['workbook' => $workbook])
+        ->assertRedirect()
+        ->assertSessionHas('import_report', fn (array $report): bool => $report['tabs']['Jobs & Bids']['created'] === 1
+            && collect($report['warnings'])->contains(fn (string $warning): bool => str_contains($warning, 'Lost Bids')));
+
+    expect(ProjectControl::query()->where('job_code', 'J-030')->value('pipeline_status'))->toBe('active')
+        ->and(ProjectControl::query()->where('job_code', 'J-030')->value('current_value'))->toBe('800.00');
 });

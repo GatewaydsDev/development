@@ -22,12 +22,17 @@ class BidTextTemplate extends Model
 
     public const KIND_QUOTATION_PRICING_BASIS = 'quotation_pricing_basis';
 
+    public const KIND_SUPPLIER_QUOTATION_EMAIL = 'supplier_quotation_email';
+
+    public const CATEGORY_SUPPLIER_REQUEST = 'Supplier request';
+
     public const KINDS = [
         self::KIND_SCOPE,
         self::KIND_SHIPPING,
         self::KIND_QUOTATION_PROPOSAL,
         self::KIND_QUOTATION_PRICING,
         self::KIND_QUOTATION_PRICING_BASIS,
+        self::KIND_SUPPLIER_QUOTATION_EMAIL,
     ];
 
     public const DEFAULT_SCOPE_BODY = '<p>This proposal covers the scope of work for <strong>{{project_name}}</strong> at {{project_address}}.</p><p>{{scope_of_work}}</p>';
@@ -55,10 +60,18 @@ HTML;
 <p>Quotation {{quotation_number}} · Base Bid total {{base_bid_total}} · Quoted on {{quoted_on}}.</p>
 HTML;
 
+    public const DEFAULT_SUPPLIER_QUOTATION_EMAIL_BODY = <<<'HTML'
+<p>A supplier quotation is ready for the sales team.</p>
+<p><strong>{{supplier}}</strong> quoted <strong>{{quote_number}}</strong> for <strong>{{project_name}}</strong>.</p>
+<p>Takeoff: {{takeoff}}<br>Quote date: {{quote_date}}<br>Expires: {{expires_at}}</p>
+HTML;
+
     protected $fillable = [
         'uuid',
         'kind',
         'name',
+        'subject',
+        'category',
         'body',
     ];
 

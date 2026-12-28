@@ -5,35 +5,49 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Admin\Concerns\AuthorizesTakeoffs;
 use App\Http\Controllers\Controller;
 use App\Models\OpeningCategory;
+use App\Models\SupplierQuotation;
 use App\Models\Takeoff;
 use App\Models\TakeoffAssemblyTemplate;
 use App\Models\TakeoffCost;
+use App\Models\TakeoffCrossReference;
 use App\Models\TakeoffDocument;
 use App\Models\TakeoffGroup;
 use App\Models\TakeoffMarker;
 use App\Models\TakeoffMarkup;
 use App\Models\TakeoffOpening;
+use App\Models\TakeoffOpeningInclusion;
+use App\Models\TakeoffOpeningType;
 use App\Models\TakeoffReference;
+use App\Models\TakeoffSection;
 use App\Models\TakeoffSupplierQuote;
+use App\Models\TakeoffSupplierQuoteItem;
 use App\Models\User;
+use App\Services\UserActivityLogger;
+use App\Support\NdaAccess;
 use App\Support\ProjectControlTakeoff;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffGrouping;
 use App\Support\TakeoffMoney;
 use App\Support\TakeoffNamer;
 use App\Support\TakeoffPdfScope;
+use App\Support\TakeoffPricing;
 use App\Support\TakeoffScopeImporter;
+use App\Support\TakeoffSpecFields;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TakeoffWorkspaceController extends Controller
 {
@@ -44,25 +58,46 @@ class TakeoffWorkspaceController extends Controller
         $user = $this->ensureEditable($request, $takeoff);
         TakeoffPdfScope::assertUploaded($request->file('file'));
         $data = $request->validate([
-            'file' => ['required', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            'file' => ['required', 'file', 'mimes:pdf', 'mimetypes:application/pdf', 'max:'.config('takeoffs.max_kilobytes')],
             'document_type' => ['required', Rule::in(config('takeoffs.document_types'))],
             'revision_label' => ['nullable', 'string', 'max:100'],
             'sheet_number' => ['nullable', 'string', 'max:50'],
             'sheet_title' => ['nullable', 'string', 'max:255'],
+            'replace' => ['sometimes', 'boolean'],
         ]);
 
+        $replace = $request->boolean('replace');
         $path = $this->storePdf($data['file'], 'takeoffs/'.$takeoff->id);
-        $document = $takeoff->documents()->create([
-            'original_filename' => $data['file']->getClientOriginalName(),
-            'storage_path' => $path,
-            'mime' => 'application/pdf',
-            'size' => $data['file']->getSize(),
-            'document_type' => $data['document_type'],
-            'revision_label' => $this->blank($data['revision_label'] ?? null),
-            'sheet_number' => $this->blank($data['sheet_number'] ?? null),
-            'sheet_title' => $this->blank($data['sheet_title'] ?? null),
-            'uploaded_by' => $user->id,
-        ]);
+        $removed = [];
+
+        try {
+            $document = DB::transaction(function () use ($takeoff, $data, $user, $path, $replace, &$removed): TakeoffDocument {
+                if ($replace) {
+                    $removed = $this->clearDrawingWork($takeoff);
+                }
+
+                return $takeoff->documents()->create([
+                    'original_filename' => $data['file']->getClientOriginalName(),
+                    'storage_path' => $path,
+                    'mime' => 'application/pdf',
+                    'size' => $data['file']->getSize(),
+                    'document_type' => $data['document_type'],
+                    'revision_label' => $this->blank($data['revision_label'] ?? null),
+                    'sheet_number' => $this->blank($data['sheet_number'] ?? null),
+                    'sheet_title' => $this->blank($data['sheet_title'] ?? null),
+                    'uploaded_by' => $user->id,
+                ]);
+            });
+        } catch (\Throwable $exception) {
+            Storage::disk(config('takeoffs.disk'))->delete($path);
+
+            throw $exception;
+        }
+
+        if ($removed !== []) {
+            Storage::disk(config('takeoffs.disk'))->delete($removed);
+        }
+
         $attached = TakeoffScopeImporter::attach(
             $takeoff,
             $document,
@@ -70,27 +105,165 @@ class TakeoffWorkspaceController extends Controller
         );
         $renamed = TakeoffNamer::apply($takeoff, $attached['scope']);
         $this->clearApproval($takeoff, $user);
-        $takeoff->record($user, 'document.uploaded', 'Uploaded '.$document->original_filename.'.', [
+        $takeoff->record($user, $replace ? 'document.replaced' : 'document.uploaded', ($replace ? 'Replaced the drawing with ' : 'Uploaded ').$document->original_filename.'.', [
             'document_id' => $document->id,
             'title' => $renamed ? $takeoff->title : null,
         ]);
+        $message = TakeoffScopeImporter::uploadedMessage($attached['import'], $attached['scope']);
 
-        return back()->with('success', TakeoffScopeImporter::uploadedMessage($attached['import'], $attached['scope']));
+        if ($replace) {
+            $message = 'The previous drawing was replaced. Openings, marks, and sections were cleared. '.$message;
+        }
+
+        return back()->with('success', $message);
     }
 
-    public function scanDocument(Request $request, Takeoff $takeoff, TakeoffDocument $document): RedirectResponse
+    /**
+     * @return list<string>
+     */
+    private function clearDrawingWork(Takeoff $takeoff): array
+    {
+        $documentIds = $takeoff->documents()->pluck('id');
+
+        if ($documentIds->isNotEmpty()) {
+            TakeoffMarker::query()->whereIn('document_id', $documentIds)->delete();
+            TakeoffMarkup::query()->whereIn('document_id', $documentIds)->delete();
+            TakeoffSection::query()->whereIn('document_id', $documentIds)->delete();
+        }
+
+        $takeoff->openings()->orderBy('id')->get()->each(function (TakeoffOpening $opening): void {
+            $opening->delete();
+        });
+        $takeoff->unsetRelation('openings');
+        $takeoff->resequenceCounts();
+        TakeoffSpecFields::sync($takeoff, TakeoffSpecFields::filledKeys($takeoff));
+
+        $paths = [];
+        $documents = $takeoff->documents()->get();
+
+        foreach ($documents as $document) {
+            if ($document->storage_path) {
+                $paths[] = $document->storage_path;
+                $paths[] = $document->storage_path.'.scope.json';
+                $paths[] = $document->storage_path.'.dismissed.json';
+            }
+        }
+
+        TakeoffDocument::withoutEvents(function () use ($documents): void {
+            $documents->each->delete();
+        });
+        TakeoffCrossReference::query()->where('takeoff_id', $takeoff->id)->delete();
+        $takeoff->unsetRelation('documents');
+        $takeoff->unsetRelation('markups');
+        $takeoff->unsetRelation('sections');
+
+        return $paths;
+    }
+
+    public function scanDocument(Request $request, Takeoff $takeoff, TakeoffDocument $document): RedirectResponse|JsonResponse|StreamedResponse
     {
         $user = $this->ensureEditable($request, $takeoff);
         $this->ownedDocument($takeoff, $document);
-        $scanned = TakeoffScopeImporter::scan($takeoff, $document);
+        $token = $request->string('progress')->toString();
+        $tracked = Str::isUuid($token);
+        $write = function (int $percent, string $label, bool $done = false) use ($document, $token, $tracked): void {
+            if (! $tracked) {
+                return;
+            }
+
+            $current = Cache::get($this->scanProgressKey($document, $token));
+            $percent = max((int) ($current['percent'] ?? 0), max(0, min(100, $percent)));
+            Cache::put($this->scanProgressKey($document, $token), [
+                'percent' => $percent,
+                'label' => $label,
+                'done' => $done,
+            ], now()->addMinutes(15));
+        };
+
+        if (str_contains((string) $request->header('Accept'), 'text/event-stream')) {
+            return response()->stream(function () use ($takeoff, $document, $user, $write): void {
+                @ini_set('zlib.output_compression', '0');
+                @ini_set('implicit_flush', '1');
+                $emit = function (int $percent, string $label, bool $done = false, ?string $message = null) use ($write): void {
+                    $write($percent, $label, $done);
+                    $this->emitScanEvent([
+                        'percent' => max(0, min(100, $percent)),
+                        'label' => $label,
+                        'done' => $done,
+                        'message' => $message,
+                    ]);
+                };
+
+                try {
+                    $emit(4, 'Opening the drawing');
+                    $scanned = TakeoffScopeImporter::scan($takeoff, $document, function (int $percent, string $label) use ($emit): void {
+                        $emit($percent, $label);
+                    });
+                    $renamed = TakeoffNamer::apply($takeoff, $scanned['scope']);
+                    $this->clearApproval($takeoff, $user);
+                    $takeoff->record($user, 'document.scanned', 'Scanned '.$document->original_filename.' for doors and windows.', [
+                        'document_id' => $document->id,
+                        'title' => $renamed ? $takeoff->title : null,
+                    ]);
+                    $message = TakeoffScopeImporter::foundMessage('Drawing scanned.', $scanned['scope']);
+                    $emit(100, $message, true, $message);
+                } catch (\Throwable $exception) {
+                    report($exception);
+                    $write(100, 'The drawing could not be read.', true);
+                    $this->emitScanEvent([
+                        'percent' => 100,
+                        'label' => 'The drawing could not be read.',
+                        'done' => true,
+                        'message' => 'The drawing could not be read.',
+                        'error' => true,
+                    ]);
+                }
+            }, 200, [
+                'Content-Type' => 'text/event-stream',
+                'Cache-Control' => 'no-cache, no-store',
+                'X-Accel-Buffering' => 'no',
+            ]);
+        }
+
+        $write(1, 'Opening the drawing');
+
+        if ($tracked) {
+            $request->session()->save();
+            session_write_close();
+        }
+
+        $scanned = TakeoffScopeImporter::scan($takeoff, $document, $write);
         $renamed = TakeoffNamer::apply($takeoff, $scanned['scope']);
         $this->clearApproval($takeoff, $user);
         $takeoff->record($user, 'document.scanned', 'Scanned '.$document->original_filename.' for doors and windows.', [
             'document_id' => $document->id,
             'title' => $renamed ? $takeoff->title : null,
         ]);
+        $message = TakeoffScopeImporter::foundMessage('Drawing scanned.', $scanned['scope']);
+        $write(100, $message, true);
 
-        return back()->with('success', TakeoffScopeImporter::foundMessage('Drawing scanned.', $scanned['scope']));
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $message,
+                'percent' => 100,
+            ]);
+        }
+
+        return back()->with('success', $message);
+    }
+
+    public function scanProgress(Request $request, Takeoff $takeoff, TakeoffDocument $document, string $progress): JsonResponse
+    {
+        abort_unless(TakeoffAccess::canView($this->takeoffUser($request)), 403);
+        $this->ownedDocument($takeoff, $document);
+        abort_unless(Str::isUuid($progress), 404);
+        $row = Cache::get($this->scanProgressKey($document, $progress));
+
+        return response()->json([
+            'percent' => (int) ($row['percent'] ?? 0),
+            'label' => (string) ($row['label'] ?? 'Starting'),
+            'done' => (bool) ($row['done'] ?? false),
+        ]);
     }
 
     public function confirmProposal(Request $request, Takeoff $takeoff, TakeoffDocument $document): RedirectResponse
@@ -186,11 +359,666 @@ class TakeoffWorkspaceController extends Controller
 
     public function destroyMarkup(Request $request, Takeoff $takeoff, TakeoffMarkup $markup): RedirectResponse
     {
-        $this->ensureEditable($request, $takeoff);
+        $user = $this->ensureEditable($request, $takeoff);
         abort_unless($markup->takeoff_id === $takeoff->id, 404);
+        $removed = 0;
+
+        if ($markup->kind === 'openings') {
+            $posted = $request->input('opening_ids', []);
+            $posted = is_array($posted) ? $posted : [];
+            $openings = $takeoff->openings()->whereIn('id', $this->openingIdsForMark($takeoff, $markup, $posted))->get();
+
+            foreach ($openings as $opening) {
+                $opening->delete();
+            }
+
+            $removed = $openings->count();
+
+            if ($removed > 0) {
+                $takeoff->resequenceCounts();
+                $this->clearApproval($takeoff, $user);
+                $takeoff->record($user, 'section.openings.removed', $removed === 1
+                    ? 'Removed 1 opening with its selection.'
+                    : 'Removed '.$removed.' openings with their selection.');
+            }
+        }
+
         $markup->delete();
 
-        return back();
+        $message = $removed === 0
+            ? 'Selection removed.'
+            : ($removed === 1
+                ? 'Removed the selection and 1 opening.'
+                : 'Removed the selection and '.$removed.' openings.');
+
+        return redirect()
+            ->route('admin.takeoffs.show', $takeoff)
+            ->with('success', $message);
+    }
+
+    public function readSection(Request $request, Takeoff $takeoff): JsonResponse|StreamedResponse
+    {
+        $this->ensureEditable($request, $takeoff);
+        $data = $request->validate([
+            'document_id' => ['required', 'integer'],
+            'page' => ['required', 'integer', 'min:1', 'max:500'],
+            'x' => ['required', 'numeric', 'between:0,1'],
+            'y' => ['required', 'numeric', 'between:0,1'],
+            'x2' => ['required', 'numeric', 'between:0,1'],
+            'y2' => ['required', 'numeric', 'between:0,1'],
+        ]);
+        $document = $this->document($takeoff, (int) $data['document_id']);
+        $path = Storage::disk(config('takeoffs.disk'))->path($document->storage_path);
+        $read = function (?callable $progress = null) use ($path, $data): array {
+            return is_file($path)
+                ? TakeoffPdfScope::clip($path, (int) $data['page'], (float) $data['x'], (float) $data['y'], (float) $data['x2'], (float) $data['y2'], $progress)
+                : ['title' => '', 'body' => ''];
+        };
+
+        if (str_contains((string) $request->header('Accept'), 'text/event-stream')) {
+            return response()->stream(function () use ($read): void {
+                @ini_set('zlib.output_compression', '0');
+                @ini_set('implicit_flush', '1');
+                $emit = function (int $percent, string $label, bool $done = false, ?string $title = null, ?string $body = null, bool $error = false): void {
+                    $this->emitScanEvent([
+                        'percent' => max(0, min(100, $percent)),
+                        'label' => $label,
+                        'done' => $done,
+                        'message' => $error ? $label : null,
+                        'title' => $title,
+                        'body' => $body,
+                        'error' => $error,
+                    ]);
+                };
+
+                try {
+                    $clip = $read(function (int $percent, string $label) use ($emit): void {
+                        $emit($percent, $label);
+                    });
+
+                    if ($clip['body'] === '') {
+                        $emit(100, 'No text was found in that area. Scanned drawings need a text layer.', true, '', '', true);
+
+                        return;
+                    }
+
+                    $emit(100, 'Section ready', true, $clip['title'], $clip['body']);
+                } catch (\Throwable $exception) {
+                    report($exception);
+                    $emit(100, 'That part of the drawing could not be read.', true, '', '', true);
+                }
+            }, 200, [
+                'Content-Type' => 'text/event-stream',
+                'Cache-Control' => 'no-cache, no-store',
+                'X-Accel-Buffering' => 'no',
+            ]);
+        }
+
+        return response()->json($read());
+    }
+
+    public function storeSection(Request $request, Takeoff $takeoff): RedirectResponse
+    {
+        $user = $this->ensureEditable($request, $takeoff);
+        $data = $this->sectionData($request);
+        $this->document($takeoff, (int) $data['document_id']);
+        $takeoff->sections()->create([
+            ...$data,
+            'created_by' => $user->id,
+        ]);
+        $takeoff->record($user, 'section.saved', 'Saved section '.$data['title'].'.');
+
+        return back()->with('success', 'Section saved.');
+    }
+
+    public function updateSection(Request $request, Takeoff $takeoff, TakeoffSection $section): RedirectResponse
+    {
+        $user = $this->ensureEditable($request, $takeoff);
+        abort_unless($section->takeoff_id === $takeoff->id, 404);
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:20000'],
+        ]);
+        $title = trim($data['title']);
+        $body = trim($data['body']);
+        abort_if($title === '' || $body === '', 422);
+        $section->update([
+            'title' => $title,
+            'body' => $body,
+        ]);
+        $takeoff->record($user, 'section.updated', 'Updated section '.$section->title.'.');
+
+        return back()->with('success', 'Section saved.');
+    }
+
+    public function destroySection(Request $request, Takeoff $takeoff, TakeoffSection $section): RedirectResponse
+    {
+        $user = $this->ensureEditable($request, $takeoff);
+        abort_unless($section->takeoff_id === $takeoff->id, 404);
+        $title = $section->title;
+        $removed = $this->removeSectionOpenings($takeoff, $section);
+        $section->delete();
+        $takeoff->resequenceCounts();
+        $this->clearApproval($takeoff, $user);
+        $takeoff->record($user, 'section.deleted', 'Removed section '.$title.'.');
+
+        return back()->with('success', $removed === 0
+            ? 'Section removed.'
+            : ($removed === 1 ? 'Section removed, along with 1 opening.' : 'Section removed, along with '.$removed.' openings.'));
+    }
+
+    public function openingsFromSection(Request $request, Takeoff $takeoff, TakeoffSection $section): RedirectResponse
+    {
+        $user = $this->ensureEditable($request, $takeoff);
+        abort_unless($section->takeoff_id === $takeoff->id, 404);
+        $document = $this->document($takeoff, (int) $section->document_id);
+        $rows = TakeoffPdfScope::openingsFromSection($section->title, (string) $section->body, (int) $section->page);
+
+        if ($rows === []) {
+            return back()->with('error', 'No openings were found in '.$section->title.'. Use a door or window schedule, with a mark on each line such as D1 or W1.');
+        }
+
+        $result = TakeoffScopeImporter::importSection($takeoff, $document, $rows);
+        $this->clearApproval($takeoff, $user);
+        app(ProjectControlTakeoff::class)->connectTakeoff($takeoff->fresh() ?? $takeoff);
+        $takeoff->resequenceCounts();
+        $takeoff->record($user, 'section.openings', $this->sectionOpeningSummary($section->title, $result));
+
+        return back()->with('success', $this->sectionOpeningSummary($section->title, $result));
+    }
+
+    public function openingsFromText(Request $request, Takeoff $takeoff): JsonResponse|RedirectResponse
+    {
+        $user = $this->ensureEditable($request, $takeoff);
+        $data = $request->validate([
+            'document_id' => ['required', 'integer'],
+            'page' => ['required', 'integer', 'min:1', 'max:500'],
+            'opening_type' => ['required', 'string', 'max:80'],
+            'title' => ['nullable', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:20000'],
+            'x' => ['nullable', 'numeric', 'between:0,1'],
+            'y' => ['nullable', 'numeric', 'between:0,1'],
+            'x2' => ['nullable', 'numeric', 'between:0,1'],
+            'y2' => ['nullable', 'numeric', 'between:0,1'],
+        ]);
+        $document = $this->document($takeoff, (int) $data['document_id']);
+        $rawType = trim($data['opening_type']);
+        $lowerType = strtolower($rawType);
+        $lowerType = $lowerType === 'windows' ? 'window' : ($lowerType === 'doors' ? 'door' : $lowerType);
+        $type = $lowerType === 'window' || $lowerType === 'door' ? $lowerType : $rawType;
+        $title = trim((string) ($data['title'] ?? ''));
+
+        if ($title === '') {
+            $title = $type === 'window' ? 'Window' : ($type === 'door' ? 'Door' : $type);
+        }
+
+        $body = trim($data['body']);
+        $rows = TakeoffPdfScope::openingsFromSection($title, $body, (int) $data['page'], $type);
+        $named = $type === 'window' ? 'window' : ($type === 'door' ? 'door' : $type);
+        if ($rows === []) {
+            $message = 'This '.$named.' selection cannot be created. No marks were found inside the box.';
+
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => $message, 'openings' => []], 422)
+                : redirect()->route('admin.takeoffs.show', $takeoff)->with('error', $message);
+        }
+
+        $parsed = $rows;
+        $takeoff->unsetRelation('openings');
+        $known = [];
+
+        foreach ($takeoff->openings()->pluck('tag') as $savedTag) {
+            $savedTag = strtoupper(trim((string) $savedTag));
+
+            if ($savedTag !== '') {
+                $known[$savedTag] = true;
+            }
+        }
+
+        $fresh = [];
+        $already = 0;
+
+        foreach ($rows as $row) {
+            $tag = strtoupper(trim((string) ($row['tag'] ?? '')));
+
+            if ($tag !== '' && isset($known[$tag])) {
+                $already++;
+
+                continue;
+            }
+
+            $fresh[] = $row;
+        }
+
+        $label = $type === 'window' ? 'Window' : ($type === 'door' ? 'Door' : $type);
+        TakeoffOpeningType::remember($label);
+
+        if ($fresh === []) {
+            $message = 'Those openings are already on the list.';
+            $markup = $this->rememberOpeningMark($takeoff, $document, $data, $label, (int) $user->id, $this->idsForTags($takeoff, $rows), $body);
+            $takeoff->record($user, 'section.openings', $message);
+
+            return $request->expectsJson()
+                ? response()->json(['ok' => true, 'message' => $message, 'openings' => [], 'markup_id' => $markup?->id])
+                : redirect()->route('admin.takeoffs.show', $takeoff)
+                    ->with('success', $message)
+                    ->with('created_openings', [])
+                    ->with('created_markup_id', $markup?->id);
+        }
+
+        $rows = $fresh;
+        $result = TakeoffScopeImporter::importSection($takeoff, $document, $rows);
+        $this->clearApproval($takeoff, $user);
+        app(ProjectControlTakeoff::class)->connectTakeoff($takeoff->fresh() ?? $takeoff);
+        $takeoff->resequenceCounts();
+        $summary = $this->sectionOpeningSummary($title, $result);
+
+        if ($already > 0) {
+            $summary .= $already === 1
+                ? ' 1 opening was already on the list and was not added.'
+                : ' '.$already.' openings were already on the list and were not added.';
+        }
+
+        $takeoff->record($user, 'section.openings', $summary);
+        $createdIds = array_flip($result['created_ids'] ?? []);
+        $openings = array_values(array_filter(array_map(fn (array $row): array => [
+            'id' => (int) ($row['id'] ?? 0),
+            'tag' => (string) ($row['tag'] ?? ''),
+            'opening_type' => $type,
+            'quantity' => (string) ($row['quantity'] ?? '1.00'),
+            'width' => $row['width'] ?? null,
+            'height' => $row['height'] ?? null,
+            'location' => $row['location'] ?? null,
+        ], $result['openings'] ?? []), fn (array $row): bool => isset($createdIds[$row['id']])));
+        $linkedIds = array_values(array_unique(array_merge(
+            $this->idsForTags($takeoff, $parsed),
+            array_map('intval', $result['created_ids'] ?? []),
+        )));
+        $markup = $this->rememberOpeningMark($takeoff, $document, $data, $label, (int) $user->id, $linkedIds, $body);
+        $numbers = $this->numberSelection($takeoff, $document, $data, $this->inReadingOrder($openings, $body), $type);
+        $openings = array_map(function (array $row) use ($numbers): array {
+            $row['callout'] = $numbers[(int) ($row['id'] ?? 0)] ?? null;
+
+            return $row;
+        }, $openings);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => $summary,
+                'openings' => $openings,
+                'markup_id' => $markup?->id,
+            ]);
+        }
+
+        return redirect()
+            ->route('admin.takeoffs.show', $takeoff)
+            ->with('success', $summary)
+            ->with('created_openings', $openings)
+            ->with('created_markup_id', $markup?->id);
+    }
+
+    public function forgetOpenings(Request $request, Takeoff $takeoff): RedirectResponse
+    {
+        $user = $this->ensureEditable($request, $takeoff);
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['integer'],
+            'section_id' => ['nullable', 'integer'],
+        ]);
+        $openings = $takeoff->openings()->whereIn('id', $data['ids'])->get();
+        $section = isset($data['section_id'])
+            ? $takeoff->sections()->whereKey((int) $data['section_id'])->first()
+            : null;
+
+        foreach ($openings as $opening) {
+            $opening->delete();
+        }
+
+        $section?->delete();
+
+        $takeoff->resequenceCounts();
+        $this->clearApproval($takeoff, $user);
+        $count = $openings->count();
+        $takeoff->record($user, 'section.openings.removed', $count === 1 ? 'Removed 1 opening from a cancelled selection.' : 'Removed '.$count.' openings from a cancelled selection.');
+
+        return redirect()
+            ->route('admin.takeoffs.show', $takeoff)
+            ->with('success', $count === 1 ? 'Removed 1 opening from the selection.' : 'Removed '.$count.' openings from the selection.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<array<string, mixed>>  $created
+     * @return array<int, string>
+     */
+    private function numberSelection(Takeoff $takeoff, TakeoffDocument $document, array $data, array $created, string $type): array
+    {
+        if ($created === [] || ! isset($data['x'], $data['y'], $data['x2'], $data['y2'])) {
+            return [];
+        }
+
+        $prefix = $this->countPrefix($type);
+        $number = $this->nextCountNumber($takeoff, $prefix);
+        $left = min((float) $data['x'], (float) $data['x2']);
+        $right = max((float) $data['x'], (float) $data['x2']);
+        $top = min((float) $data['y'], (float) $data['y2']);
+        $bottom = max((float) $data['y'], (float) $data['y2']);
+        $count = count($created);
+        $span = max(0.0, $bottom - $top);
+        $pitch = $count <= 1 ? 1.0 : $span / ($count - 1);
+        $crowded = $count > 1 && $pitch < 0.045;
+        $startRoom = $left;
+        $endRoom = 1 - $right;
+        $atEnd = ($crowded || $startRoom < 0.07) && ($endRoom >= 0.07 || $endRoom > $startRoom);
+        $step = $count <= 1 ? 0.0 : max(0.045, $pitch);
+        $end = $top + ($step * max(0, $count - 1));
+        $shift = $end > 0.98 ? $end - 0.98 : 0.0;
+
+        if ($atEnd) {
+            $column = min(0.98, $right + 0.055);
+            $anchorX = max(0.02, min($right - 0.012, $column - 0.04));
+        } else {
+            $column = max(0.02, $left - 0.055);
+            $anchorX = min(0.98, max($column + 0.04, min($right - 0.01, $left + 0.012)));
+        }
+        $assigned = [];
+        $sort = (int) $takeoff->openings()->whereNotIn('id', array_map(fn (array $row): int => (int) ($row['id'] ?? 0), $created))->max('sort_order');
+
+        foreach (array_values($created) as $index => $row) {
+            $opening = $takeoff->openings()->whereKey((int) ($row['id'] ?? 0))->first();
+
+            if (! $opening instanceof TakeoffOpening) {
+                continue;
+            }
+
+            $callout = $prefix.$number;
+            $number++;
+            $sort++;
+            $y = max(0.02, min(0.98, $top + ($step * $index) - $shift));
+            $opening->update(['callout' => $callout, 'sort_order' => $sort]);
+            $assigned[(int) $opening->id] = $callout;
+            $this->createMarker($takeoff, $opening, [
+                'document_id' => $document->id,
+                'page' => (int) $data['page'],
+                'x' => $anchorX,
+                'y' => $y,
+                'label_x' => $column,
+                'label_y' => $y,
+            ]);
+        }
+
+        return $assigned;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $openings
+     * @return list<array<string, mixed>>
+     */
+    private function inReadingOrder(array $openings, string $body): array
+    {
+        $upper = strtoupper($body);
+
+        usort($openings, function (array $left, array $right) use ($upper): int {
+            $leftAt = strpos($upper, strtoupper((string) ($left['tag'] ?? '')));
+            $rightAt = strpos($upper, strtoupper((string) ($right['tag'] ?? '')));
+
+            return ($leftAt === false ? PHP_INT_MAX : $leftAt) <=> ($rightAt === false ? PHP_INT_MAX : $rightAt);
+        });
+
+        return array_values($openings);
+    }
+
+    private function storedOpeningType(string $type): string
+    {
+        $display = TakeoffOpeningType::remember($type);
+
+        if ($display === null) {
+            return 'door';
+        }
+
+        $lower = mb_strtolower($display);
+
+        if ($lower === 'window') {
+            return 'window';
+        }
+
+        if ($lower === 'door') {
+            return 'door';
+        }
+
+        return $display;
+    }
+
+    private function countPrefix(string $type): string
+    {
+        $name = strtolower(trim($type));
+
+        if ($name === 'window' || $name === 'windows') {
+            return 'W';
+        }
+
+        if ($name === 'door' || $name === 'doors') {
+            return 'D';
+        }
+
+        $letter = strtoupper(mb_substr($name, 0, 1));
+
+        return preg_match('/^[A-Z]$/', $letter) === 1 ? $letter : 'D';
+    }
+
+    private function nextCountNumber(Takeoff $takeoff, string $prefix): int
+    {
+        $max = 0;
+
+        foreach ($takeoff->openings()->get(['tag', 'callout', 'counted_tag']) as $opening) {
+            foreach ([$opening->callout, $opening->counted_tag ? $opening->tag : null] as $value) {
+                if (preg_match('/^'.preg_quote($prefix, '/').'(\d+)$/i', (string) $value, $match) === 1) {
+                    $max = max($max, (int) $match[1]);
+                }
+            }
+        }
+
+        return $max + 1;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<int>  $openingIds
+     */
+    private function rememberOpeningMark(Takeoff $takeoff, TakeoffDocument $document, array $data, string $label, int $userId, array $openingIds, string $body): ?TakeoffMarkup
+    {
+        if (! isset($data['x'], $data['y'], $data['x2'], $data['y2'])) {
+            return null;
+        }
+
+        return $takeoff->markups()->create([
+            'document_id' => $document->id,
+            'page' => (int) $data['page'],
+            'kind' => 'openings',
+            'color' => '#4F46E5',
+            'label' => $label,
+            'opening_ids' => array_values(array_unique(array_filter(array_map('intval', $openingIds)))),
+            'body' => mb_substr($body, 0, 20000),
+            'points' => [
+                ['x' => round((float) $data['x'], 5), 'y' => round((float) $data['y'], 5)],
+                ['x' => round((float) $data['x2'], 5), 'y' => round((float) $data['y2'], 5)],
+            ],
+            'created_by' => $userId,
+        ]);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<int>
+     */
+    private function idsForTags(Takeoff $takeoff, array $rows): array
+    {
+        $tags = [];
+
+        foreach ($rows as $row) {
+            $tag = strtoupper(trim((string) ($row['tag'] ?? '')));
+
+            if ($tag !== '') {
+                $tags[$tag] = true;
+            }
+        }
+
+        if ($tags === []) {
+            return [];
+        }
+
+        return $takeoff->openings()->get()
+            ->filter(fn (TakeoffOpening $opening): bool => isset($tags[strtoupper(trim((string) $opening->tag))]))
+            ->pluck('id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  list<mixed>  $posted
+     * @return list<int>
+     */
+    private function openingIdsForMark(Takeoff $takeoff, TakeoffMarkup $markup, array $posted): array
+    {
+        $ids = [];
+
+        foreach ([...($markup->opening_ids ?? []), ...$posted] as $id) {
+            $id = (int) $id;
+
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+
+        $body = trim((string) $markup->body);
+
+        if ($body !== '') {
+            $label = trim((string) ($markup->label ?: 'Door'));
+            $rows = TakeoffPdfScope::openingsFromSection($label, $body, (int) $markup->page, $label);
+
+            foreach ($this->idsForTags($takeoff, $rows) as $id) {
+                $ids[$id] = $id;
+            }
+        }
+
+        if ($ids !== []) {
+            return array_values($ids);
+        }
+
+        if ($markup->created_at === null) {
+            return [];
+        }
+
+        return $takeoff->openings()
+            ->where('requirement_document_id', $markup->document_id)
+            ->where('requirement_page', $markup->page)
+            ->whereBetween('created_at', [$markup->created_at->copy()->subMinutes(10), $markup->created_at->copy()->addSeconds(10)])
+            ->pluck('id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
+    }
+
+    private function removeSectionOpenings(Takeoff $takeoff, TakeoffSection $section): int
+    {
+        $ids = array_values(array_filter(array_map('intval', $section->opening_ids ?? [])));
+
+        if ($ids === []) {
+            $type = strtolower(trim($section->title));
+            $asType = match ($type) {
+                'door', 'doors' => 'door',
+                'window', 'windows' => 'window',
+                default => $section->title,
+            };
+            $rows = TakeoffPdfScope::openingsFromSection($section->title, (string) $section->body, (int) $section->page, $asType);
+            $tags = array_map(fn (array $row): string => strtoupper((string) ($row['tag'] ?? '')), $rows);
+            $ids = $takeoff->openings()->get()
+                ->filter(fn ($opening): bool => in_array(strtoupper((string) $opening->tag), $tags, true))
+                ->pluck('id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+        }
+
+        $openings = $takeoff->openings()->whereIn('id', $ids)->get();
+
+        foreach ($openings as $opening) {
+            $opening->delete();
+        }
+
+        return $openings->count();
+    }
+
+    /**
+     * @param  array{created: int, doors: int, windows: int, filled: int, skipped: int, openings?: list<array<string, mixed>>}  $result
+     */
+    private function sectionOpeningSummary(string $title, array $result): string
+    {
+        $parts = [];
+
+        if ($result['created'] > 0) {
+            $kinds = [];
+
+            if ($result['doors'] > 0) {
+                $kinds[] = $result['doors'] === 1 ? '1 door' : $result['doors'].' doors';
+            }
+
+            if ($result['windows'] > 0) {
+                $kinds[] = $result['windows'] === 1 ? '1 window' : $result['windows'].' windows';
+            }
+
+            foreach ($result['others'] ?? [] as $name => $count) {
+                $kinds[] = ((int) $count === 1 ? '1 ' : $count.' ').$name;
+            }
+
+            if ($kinds !== []) {
+                $parts[] = 'Added '.implode(' and ', $kinds).' from '.$title.'.';
+            }
+        }
+
+        if ($result['filled'] > 0) {
+            $parts[] = $result['filled'] === 1
+                ? 'Filled missing details on 1 opening already on the list.'
+                : 'Filled missing details on '.$result['filled'].' openings already on the list.';
+        }
+
+        if ($parts === []) {
+            return 'Those openings are already on the list.';
+        }
+
+        return implode(' ', $parts);
+    }
+
+    /**
+     * @return array{document_id: int, page: int, title: string, body: string, x: float, y: float, x2: float, y2: float}
+     */
+    private function sectionData(Request $request): array
+    {
+        $data = $request->validate([
+            'document_id' => ['required', 'integer'],
+            'page' => ['required', 'integer', 'min:1', 'max:500'],
+            'title' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:20000'],
+            'x' => ['required', 'numeric', 'between:0,1'],
+            'y' => ['required', 'numeric', 'between:0,1'],
+            'x2' => ['required', 'numeric', 'between:0,1'],
+            'y2' => ['required', 'numeric', 'between:0,1'],
+        ]);
+
+        $title = trim($data['title']);
+        $body = trim($data['body']);
+        abort_if($title === '' || $body === '', 422);
+
+        return [
+            'document_id' => (int) $data['document_id'],
+            'page' => (int) $data['page'],
+            'title' => $title,
+            'body' => $body,
+            'x' => round((float) $data['x'], 6),
+            'y' => round((float) $data['y'], 6),
+            'x2' => round((float) $data['x2'], 6),
+            'y2' => round((float) $data['y2'], 6),
+        ];
     }
 
     public function destroyDocument(Request $request, Takeoff $takeoff, TakeoffDocument $document): RedirectResponse
@@ -206,8 +1034,9 @@ class TakeoffWorkspaceController extends Controller
 
     public function showDocument(Request $request, Takeoff $takeoff, TakeoffDocument $document): BinaryFileResponse
     {
-        abort_unless(TakeoffAccess::canView($this->takeoffUser($request)), 403);
         $this->ownedDocument($takeoff, $document);
+        $this->authorize('view', $document);
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $document, NdaAccess::fileMetadata($takeoff));
         $filename = str_replace(['"', '\\', "\r", "\n"], '', $document->original_filename);
 
         return response()->file(Storage::disk(config('takeoffs.disk'))->path($document->storage_path), [
@@ -253,12 +1082,17 @@ class TakeoffWorkspaceController extends Controller
             'is_bulk' => false,
             'opening_type' => $type,
             'location' => $specs['location'] ?? null,
+            'building_name' => $specs['building_name'] ?? null,
             'quantity' => TakeoffMoney::money(1),
             'width' => TakeoffMoney::dimension($specs['width'] ?? null),
             'height' => TakeoffMoney::dimension($specs['height'] ?? null),
             'depth' => TakeoffMoney::dimension($specs['depth'] ?? null),
+            'scheduled_thickness' => $specs['scheduled_thickness'] ?? null,
             'dimension_unit' => in_array($unit, config('takeoffs.units'), true) ? $unit : 'in',
             'frame_type' => $specs['frame_type'] ?? null,
+            'frame_width' => TakeoffMoney::dimension($specs['frame_width'] ?? null),
+            'frame_height' => TakeoffMoney::dimension($specs['frame_height'] ?? null),
+            'frame_depth' => TakeoffMoney::dimension($specs['frame_depth'] ?? null),
             'handing' => $specs['handing'] ?? null,
             'hardware_set' => $specs['hardware_set'] ?? null,
             'glazing' => $specs['glazing'] ?? null,
@@ -290,6 +1124,7 @@ class TakeoffWorkspaceController extends Controller
         ]);
         $this->clearApproval($takeoff, $user);
         app(ProjectControlTakeoff::class)->connectTakeoff($takeoff);
+        TakeoffSpecFields::sync($takeoff);
         $takeoff->record($user, 'opening.counted', 'Counted '.$tag.' on the drawing.');
 
         return back()
@@ -311,9 +1146,22 @@ class TakeoffWorkspaceController extends Controller
 
         $this->clearApproval($takeoff, $user);
         app(ProjectControlTakeoff::class)->connectTakeoff($takeoff);
+        TakeoffSpecFields::sync($takeoff);
         $takeoff->record($user, 'opening.created', 'Added opening '.$opening->label().'.');
 
         return back()->with('success', 'Opening saved.');
+    }
+
+    public function updateSpecFields(Request $request, Takeoff $takeoff): RedirectResponse
+    {
+        $this->ensureEditable($request, $takeoff);
+        $data = $request->validate([
+            'spec_fields' => ['present', 'array'],
+            'spec_fields.*' => ['string', Rule::in(TakeoffSpecFields::keys())],
+        ]);
+        TakeoffSpecFields::sync($takeoff, $data['spec_fields']);
+
+        return back();
     }
 
     public function updateOpening(Request $request, Takeoff $takeoff, TakeoffOpening $opening): RedirectResponse
@@ -322,7 +1170,11 @@ class TakeoffWorkspaceController extends Controller
         $this->ownedOpening($takeoff, $opening);
         $this->guardFresh($request, $opening);
         $data = $this->validatedOpening($request, $takeoff);
+        $inclusions = $this->pendingInclusions($request, $takeoff, $opening);
         $attributes = $this->openingAttributes($data, $user, $opening);
+        $opening->load(['costs', 'inclusions', 'supplierQuotations']);
+        $costBefore = TakeoffPricing::opening($takeoff, $opening)['cost'];
+        $sellingBefore = filled($opening->price_override) ? (string) $opening->price_override : null;
 
         if (($attributes['tag'] ?? null) !== $opening->tag) {
             $attributes['counted_tag'] = false;
@@ -330,15 +1182,112 @@ class TakeoffWorkspaceController extends Controller
 
         $opening->update($attributes);
 
+        $canPrice = TakeoffAccess::canViewPricing($user);
+
+        foreach ($inclusions as $inclusion) {
+            $existing = $opening->inclusions()->where('product_id', $inclusion['product_id'])->first();
+            $fields = $inclusion;
+            $status = $fields['inclusion'] ?? null;
+            unset($fields['inclusion']);
+
+            if ($existing) {
+                $existing->update([
+                    ...$fields,
+                    ...$this->confirmedInclusion($canPrice ? $status : null, $existing, $user),
+                ]);
+                $takeoff->record($user, 'inclusion.updated', 'Updated a product on '.$opening->label().'.');
+            } else {
+                $opening->inclusions()->create([
+                    ...$fields,
+                    'takeoff_id' => $takeoff->id,
+                    'sort_order' => (int) $opening->inclusions()->max('sort_order') + 1,
+                    ...$this->confirmedInclusion(
+                        $canPrice ? ($status ?? TakeoffOpeningInclusion::PENDING) : TakeoffOpeningInclusion::PENDING,
+                        null,
+                        $user,
+                    ),
+                ]);
+                $takeoff->record($user, 'inclusion.created', 'Linked a product to '.$opening->label().'.');
+            }
+        }
+
+        $this->holdProfitWhenCostChanges($takeoff, $opening, $costBefore, $sellingBefore);
+
         if ($opening->group_id) {
             $this->refreshMismatch($opening->group);
         }
 
+        $this->reflectQuoteDecisions($opening);
         $this->clearApproval($takeoff, $user);
         app(ProjectControlTakeoff::class)->reflectOpening($opening->fresh() ?? $opening);
+        TakeoffSpecFields::sync($takeoff);
         $takeoff->record($user, 'opening.updated', 'Updated opening '.$opening->label().'.');
 
         return back()->with('success', 'Opening saved.');
+    }
+
+    private function holdProfitWhenCostChanges(Takeoff $takeoff, TakeoffOpening $opening, string $oldCost, ?string $selling): void
+    {
+        if ($selling === null) {
+            return;
+        }
+
+        $opening->unsetRelation('costs');
+        $opening->unsetRelation('inclusions');
+        $opening->unsetRelation('supplierQuotations');
+        $newCost = TakeoffPricing::opening($takeoff, $opening)['cost'];
+        $next = TakeoffPricing::sellingKeptAtProfit($oldCost, $selling, $newCost);
+
+        if ($next === null || $next === TakeoffMoney::money($selling)) {
+            return;
+        }
+
+        $opening->update(['price_override' => $next]);
+    }
+
+    public function decideQuotation(Request $request, Takeoff $takeoff, TakeoffOpening $opening): RedirectResponse
+    {
+        $user = $this->ensureEditable($request, $takeoff);
+        $this->ownedOpening($takeoff, $opening);
+        $data = $request->validate([
+            'supplier_quotation_id' => ['required', 'integer', Rule::exists('supplier_quotations', 'id')->where('takeoff_id', $takeoff->id)],
+        ]);
+        $quotation = SupplierQuotation::query()->with(['items', 'supplier.company:id,name'])->findOrFail($data['supplier_quotation_id']);
+        $link = $quotation->openings()->where('takeoff_openings.id', $opening->id)->first();
+
+        if ($link === null) {
+            throw ValidationException::withMessages([
+                'supplier_quotation_id' => 'Link this opening on the quote before approving it.',
+            ]);
+        }
+
+        $decision = ($link->pivot->decision ?? 'pending') === 'approved' ? 'disapproved' : 'approved';
+
+        DB::transaction(function () use ($takeoff, $opening, $quotation, $user, $decision): void {
+            if ($decision === 'approved') {
+                $opening->supplierQuotations()
+                    ->whereKeyNot($quotation->id)
+                    ->wherePivot('decision', 'approved')
+                    ->get()
+                    ->each(function (SupplierQuotation $other) use ($opening, $user): void {
+                        $opening->supplierQuotations()->updateExistingPivot($other->id, ['decision' => 'disapproved']);
+                        $this->markQuoteInclusions($opening, $other, TakeoffOpeningInclusion::EXCLUDED, $user);
+                    });
+                $opening->supplierQuotations()->updateExistingPivot($quotation->id, ['decision' => 'approved']);
+                $this->applyQuoteToOpening($takeoff, $opening, $quotation, $user);
+            } else {
+                $opening->supplierQuotations()->updateExistingPivot($quotation->id, ['decision' => 'disapproved']);
+                $this->markQuoteInclusions($opening, $quotation, TakeoffOpeningInclusion::EXCLUDED, $user);
+            }
+        });
+
+        $takeoff->record(
+            $user,
+            $decision === 'approved' ? 'quotation.approved' : 'quotation.disapproved',
+            ($decision === 'approved' ? 'Approved ' : 'Disapproved ').($quotation->quote_number ?: $quotation->supplier_name).' on '.$opening->label().'.',
+        );
+
+        return back()->with('success', $decision === 'approved' ? 'Quote approved for this opening.' : 'Quote disapproved for this opening.');
     }
 
     public function destroyOpening(Request $request, Takeoff $takeoff, TakeoffOpening $opening): RedirectResponse
@@ -348,6 +1297,8 @@ class TakeoffWorkspaceController extends Controller
         $label = $opening->label();
         $opening->delete();
         $takeoff->resequenceCounts();
+        $takeoff->unsetRelation('openings');
+        TakeoffSpecFields::sync($takeoff, TakeoffSpecFields::filledKeys($takeoff));
         $this->clearApproval($takeoff, $user);
         $takeoff->record($user, 'opening.deleted', 'Removed opening '.$label.'.');
 
@@ -563,13 +1514,101 @@ class TakeoffWorkspaceController extends Controller
         return back()->with('success', 'Cost removed.');
     }
 
+    public function storeInclusion(Request $request, Takeoff $takeoff, TakeoffOpening $opening): RedirectResponse
+    {
+        $user = $this->ensurePriced($request, $takeoff);
+        $this->ownedOpening($takeoff, $opening);
+        $data = $this->inclusionFrom($request->all(), $takeoff, $opening);
+        $opening->inclusions()->create([
+            ...$data,
+            'takeoff_id' => $takeoff->id,
+            'inclusion' => TakeoffOpeningInclusion::PENDING,
+            'sort_order' => (int) $opening->inclusions()->max('sort_order') + 1,
+        ]);
+        $this->clearApproval($takeoff, $user);
+        $takeoff->record($user, 'inclusion.created', 'Linked a product to '.$opening->label().'.');
+
+        return back()->with('success', 'Product linked to this opening.');
+    }
+
+    public function updateInclusion(Request $request, Takeoff $takeoff, TakeoffOpening $opening, TakeoffOpeningInclusion $inclusion): RedirectResponse
+    {
+        $user = $this->ensurePriced($request, $takeoff);
+        $this->ownedOpening($takeoff, $opening);
+        abort_unless((int) $inclusion->opening_id === (int) $opening->id && (int) $inclusion->takeoff_id === (int) $takeoff->id, 404);
+        $data = $request->validate([
+            'inclusion' => ['required', Rule::in([TakeoffOpeningInclusion::PENDING, TakeoffOpeningInclusion::INCLUDED, TakeoffOpeningInclusion::EXCLUDED])],
+        ]);
+        $status = $data['inclusion'];
+        $price = $inclusion->unit_price;
+        $quoteId = $inclusion->supplier_quote_id;
+
+        if ($status === TakeoffOpeningInclusion::INCLUDED && ($price === null || $price === '') && ! $quoteId) {
+            throw ValidationException::withMessages([
+                'unit_price' => 'An included product needs a supplier price or a supplier quote.',
+            ]);
+        }
+
+        $inclusion->update([
+            'inclusion' => $status,
+            'confirmed_at' => $status === TakeoffOpeningInclusion::PENDING ? null : now(),
+            'confirmed_by' => $status === TakeoffOpeningInclusion::PENDING ? null : $user->id,
+        ]);
+        $this->clearApproval($takeoff, $user);
+        $takeoff->record($user, 'inclusion.updated', 'Updated what is included on '.$opening->label().'.');
+
+        return back()->with('success', 'Included items updated.');
+    }
+
+    public function destroyInclusion(Request $request, Takeoff $takeoff, TakeoffOpening $opening, TakeoffOpeningInclusion $inclusion): RedirectResponse
+    {
+        $user = $this->ensurePriced($request, $takeoff);
+        $this->ownedOpening($takeoff, $opening);
+        abort_unless((int) $inclusion->opening_id === (int) $opening->id && (int) $inclusion->takeoff_id === (int) $takeoff->id, 404);
+        $inclusion->delete();
+        $this->clearApproval($takeoff, $user);
+        $takeoff->record($user, 'inclusion.removed', 'Removed a product from '.$opening->label().'.');
+
+        return back()->with('success', 'Product removed from this opening.');
+    }
+
     public function storeQuote(Request $request, Takeoff $takeoff): RedirectResponse
     {
         $user = $this->ensurePriced($request, $takeoff);
-        $takeoff->supplierQuotes()->create($this->quoteAttributes($request, $takeoff, $user));
+        $quote = $takeoff->supplierQuotes()->create($this->quoteAttributes($request, $takeoff, $user));
+        $this->syncQuoteItems($quote, $this->quoteProducts($request) ?? []);
         $takeoff->record($user, 'supplier_quote.created', 'Added a supplier quotation.');
 
-        return back()->with('success', 'Supplier quote saved.');
+        return back()->with('success', 'Supplier quote saved.')->with('supplier_quote_id', $quote->id);
+    }
+
+    public function updateQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): RedirectResponse
+    {
+        $user = $this->ensurePriced($request, $takeoff);
+        $this->ownedQuote($takeoff, $quote);
+        $attributes = $this->quoteAttributes($request, $takeoff, $user, $quote);
+        unset($attributes['created_by']);
+        $quote->update($attributes);
+        $products = $this->quoteProducts($request);
+
+        if ($products !== null) {
+            $this->syncQuoteItems($quote, $products);
+        }
+
+        $takeoff->record($user, 'supplier_quote.updated', 'Updated supplier quote '.($quote->quote_number ?: $quote->supplier_name).'.');
+
+        return back()->with('success', 'Supplier quote updated.')->with('supplier_quote_id', $quote->id);
+    }
+
+    public function destroyQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): RedirectResponse
+    {
+        $user = $this->ensurePriced($request, $takeoff);
+        $this->ownedQuote($takeoff, $quote);
+        $label = $quote->quote_number ?: $quote->supplier_name;
+        $quote->delete();
+        $takeoff->record($user, 'supplier_quote.removed', 'Removed supplier quote '.$label.'.');
+
+        return back()->with('success', 'Supplier quote removed.');
     }
 
     public function reviseQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): RedirectResponse
@@ -579,10 +1618,16 @@ class TakeoffWorkspaceController extends Controller
         $attributes = $this->quoteAttributes($request, $takeoff, $user);
         $attributes['supersedes_id'] = $quote->id;
         $attributes['accepted_at'] = null;
-        $takeoff->supplierQuotes()->create($attributes);
+        $replica = $takeoff->supplierQuotes()->create($attributes);
+        $products = $this->quoteProducts($request) ?? $quote->items()->get()->map(fn (TakeoffSupplierQuoteItem $item): array => [
+            'product_id' => $item->product_id,
+            'unit_price' => $item->unit_price,
+            'notes' => $item->notes,
+        ])->all();
+        $this->syncQuoteItems($replica, $products);
         $takeoff->record($user, 'supplier_quote.revised', 'Added a new supplier quote revision. The previous accepted pricing was kept.');
 
-        return back()->with('success', 'New supplier quote revision saved. The previous revision was not overwritten.');
+        return back()->with('success', 'New supplier quote revision saved. The previous revision was not overwritten.')->with('supplier_quote_id', $replica->id);
     }
 
     public function acceptQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): RedirectResponse
@@ -602,10 +1647,10 @@ class TakeoffWorkspaceController extends Controller
 
     public function showQuote(Request $request, Takeoff $takeoff, TakeoffSupplierQuote $quote): BinaryFileResponse
     {
-        $user = $this->takeoffUser($request);
-        abort_unless(TakeoffAccess::canViewPricing($user), 403);
         $this->ownedQuote($takeoff, $quote);
+        $this->authorize('view', $quote);
         abort_unless($quote->storage_path, 404);
+        app(UserActivityLogger::class)->logFileAccess($request->user(), $request, 'preview', $quote, NdaAccess::fileMetadata($takeoff));
         $filename = str_replace(['"', '\\', "\r", "\n"], '', (string) $quote->original_filename);
 
         return response()->file(Storage::disk(config('takeoffs.disk'))->path($quote->storage_path), [
@@ -652,6 +1697,8 @@ class TakeoffWorkspaceController extends Controller
             $opening->costs()->create([
                 'takeoff_id' => $takeoff->id,
                 'kind' => $cost['kind'] ?? 'material',
+                'price_scope' => $cost['price_scope'] ?? (($cost['kind'] ?? 'material') === 'transaction_fee' ? 'fee' : (in_array($cost['kind'] ?? 'material', ['labor', 'equipment', 'contingency'], true) ? 'install' : 'supply')),
+                'product_id' => $cost['product_id'] ?? null,
                 'basis' => $cost['basis'] ?? 'per_unit',
                 'description' => $cost['description'] ?? $template->name,
                 'amount' => isset($cost['amount']) ? TakeoffMoney::money($cost['amount']) : null,
@@ -720,6 +1767,8 @@ class TakeoffWorkspaceController extends Controller
         });
 
         app(ProjectControlTakeoff::class)->connectTakeoff($takeoff->fresh() ?? $takeoff);
+        $takeoff->unsetRelation('openings');
+        TakeoffSpecFields::sync($takeoff);
 
         return count($prepared);
     }
@@ -833,24 +1882,38 @@ class TakeoffWorkspaceController extends Controller
         return [
             'tag' => ['nullable', 'string', 'max:50'],
             'is_bulk' => ['required', 'boolean'],
-            'opening_type' => ['required', Rule::in(config('takeoffs.opening_types'))],
+            'opening_type' => ['required', 'string', 'max:80'],
             'door_configuration_id' => ['nullable', 'integer', 'exists:door_configurations,id'],
             'location' => ['nullable', 'string', 'max:255'],
+            'building_name' => ['nullable', 'string', 'max:255'],
             'quantity' => ['required', 'numeric', 'gt:0', 'max:999999'],
             'product_category' => ['nullable', 'string', 'max:255'],
             'width' => ['nullable', 'numeric', 'min:0'],
             'height' => ['nullable', 'numeric', 'min:0'],
             'depth' => ['nullable', 'numeric', 'min:0'],
+            'scheduled_thickness' => ['nullable', 'string', 'max:50'],
+            'thickness_uncertain' => ['nullable', 'boolean'],
             'dimension_unit' => ['required', Rule::in(config('takeoffs.units'))],
             'frame_type' => ['nullable', 'string', 'max:255'],
+            'frame_width' => ['nullable', 'numeric', 'min:0'],
+            'frame_height' => ['nullable', 'numeric', 'min:0'],
+            'frame_depth' => ['nullable', 'numeric', 'min:0'],
             'handing' => ['nullable', 'string', 'max:255'],
             'hardware_set' => ['nullable', 'string', 'max:255'],
             'glazing' => ['nullable', 'string', 'max:255'],
             'finish' => ['nullable', 'string', 'max:255'],
+            'door_panel' => ['nullable', 'string', 'max:255'],
+            'door_hinge' => ['nullable', 'string', 'max:255'],
+            'sound_seal' => ['nullable', 'string', 'max:255'],
+            'vision_light' => ['nullable', 'string', 'max:255'],
+            'door_threshold' => ['nullable', 'string', 'max:255'],
             'manufacturer' => ['nullable', 'string', 'max:255'],
             'product_model' => ['nullable', 'string', 'max:255'],
             'product_id' => ['nullable', 'integer', 'exists:products,id'],
             'scope' => ['required', Rule::in(config('takeoffs.scopes'))],
+            'commercial_status' => ['nullable', Rule::in(config('takeoffs.commercial_statuses'))],
+            'price_override' => ['nullable', 'numeric', 'min:0'],
+            'price_override_reason' => ['nullable', 'string', 'max:2000'],
             'notes' => ['nullable', 'string', 'max:5000'],
             'exclusions' => ['nullable', 'string', 'max:5000'],
             'assumptions' => ['nullable', 'string', 'max:5000'],
@@ -862,6 +1925,7 @@ class TakeoffWorkspaceController extends Controller
             'waived_checks.technical' => ['nullable', 'string', 'max:500'],
             'waived_checks.hardware' => ['nullable', 'string', 'max:500'],
             'waived_checks.pricing' => ['nullable', 'string', 'max:500'],
+            'waived_checks.handing' => ['nullable', 'string', 'max:500'],
             'acoustic_requirement' => ['nullable', 'string', 'max:5000'],
             'rf_requirement' => ['nullable', 'string', 'max:10000'],
             'fire_requirement' => ['nullable', 'string', 'max:5000'],
@@ -892,6 +1956,8 @@ class TakeoffWorkspaceController extends Controller
             'marker.page' => ['required_with:marker', 'integer', 'min:1'],
             'marker.x' => ['required_with:marker', 'numeric', 'between:0,1'],
             'marker.y' => ['required_with:marker', 'numeric', 'between:0,1'],
+            'marker.x2' => ['nullable', 'numeric', 'between:0,1'],
+            'marker.y2' => ['nullable', 'numeric', 'between:0,1'],
         ]);
 
         if (! $request->boolean('is_bulk') && $this->blank($data['tag'] ?? null) === null) {
@@ -900,6 +1966,10 @@ class TakeoffWorkspaceController extends Controller
 
         if ($data['disposition'] !== 'active' && $this->blank($data['disposition_reason'] ?? null) === null) {
             throw ValidationException::withMessages(['disposition_reason' => 'Enter a reason for an exclusion or not-applicable decision.']);
+        }
+
+        if (isset($data['price_override']) && $data['price_override'] !== '' && $data['price_override'] !== null && $this->blank($data['price_override_reason'] ?? null) === null) {
+            throw ValidationException::withMessages(['price_override_reason' => 'Enter a reason for the sell-price override.']);
         }
 
         if (! empty($data['requirement_document_id'])) {
@@ -935,7 +2005,7 @@ class TakeoffWorkspaceController extends Controller
 
         $waived = [];
 
-        foreach (['dimensions', 'product', 'technical', 'hardware', 'pricing'] as $check) {
+        foreach (['dimensions', 'product', 'technical', 'hardware', 'pricing', 'handing'] as $check) {
             $reason = $this->blank($data['waived_checks'][$check] ?? null);
 
             if ($reason !== null) {
@@ -943,27 +2013,45 @@ class TakeoffWorkspaceController extends Controller
             }
         }
 
+        $openingType = $this->storedOpeningType((string) ($data['opening_type'] ?? ''));
+
         return [
             'tag' => $this->blank($data['tag'] ?? null),
             'is_bulk' => (bool) $data['is_bulk'],
-            'opening_type' => $data['opening_type'],
-            'door_configuration_id' => $data['opening_type'] === 'door' ? ($data['door_configuration_id'] ?? null) : null,
+            'opening_type' => $openingType,
+            'door_configuration_id' => str_contains(mb_strtolower($openingType), 'door') ? ($data['door_configuration_id'] ?? null) : null,
             'location' => $this->blank($data['location'] ?? null),
+            'building_name' => $this->blank($data['building_name'] ?? null),
             'quantity' => TakeoffMoney::money($data['quantity']),
             'product_category' => OpeningCategory::remember($data['product_category'] ?? null),
             'width' => TakeoffMoney::dimension($data['width'] ?? null),
             'height' => TakeoffMoney::dimension($data['height'] ?? null),
             'depth' => TakeoffMoney::dimension($data['depth'] ?? null),
+            'scheduled_thickness' => $this->blank($data['scheduled_thickness'] ?? null),
+            'thickness_uncertain' => (bool) ($data['thickness_uncertain'] ?? false),
             'dimension_unit' => $data['dimension_unit'],
             'frame_type' => $this->blank($data['frame_type'] ?? null),
+            'frame_width' => TakeoffMoney::dimension($data['frame_width'] ?? null),
+            'frame_height' => TakeoffMoney::dimension($data['frame_height'] ?? null),
+            'frame_depth' => TakeoffMoney::dimension($data['frame_depth'] ?? null),
             'handing' => $this->blank($data['handing'] ?? null),
             'hardware_set' => $this->blank($data['hardware_set'] ?? null),
             'glazing' => $this->blank($data['glazing'] ?? null),
             'finish' => $this->blank($data['finish'] ?? null),
+            'door_panel' => $this->blank($data['door_panel'] ?? null),
+            'door_hinge' => $this->blank($data['door_hinge'] ?? null),
+            'sound_seal' => $this->blank($data['sound_seal'] ?? null),
+            'vision_light' => $this->blank($data['vision_light'] ?? null),
+            'door_threshold' => $this->blank($data['door_threshold'] ?? null),
             'manufacturer' => $this->blank($data['manufacturer'] ?? null),
             'product_model' => $this->blank($data['product_model'] ?? null),
             'product_id' => $data['product_id'] ?? null,
             'scope' => $data['scope'],
+            'commercial_status' => $data['commercial_status'] ?? 'unverified',
+            'price_override' => isset($data['price_override']) && $data['price_override'] !== '' && $data['price_override'] !== null
+                ? TakeoffMoney::money($data['price_override'])
+                : null,
+            'price_override_reason' => $this->blank($data['price_override_reason'] ?? null),
             'notes' => $this->blank($data['notes'] ?? null),
             'exclusions' => $this->blank($data['exclusions'] ?? null),
             'assumptions' => $this->blank($data['assumptions'] ?? null),
@@ -1013,6 +2101,8 @@ class TakeoffWorkspaceController extends Controller
             'page' => ['required', 'integer', 'min:1'],
             'x' => ['required', 'numeric', 'between:0,1'],
             'y' => ['required', 'numeric', 'between:0,1'],
+            'x2' => ['nullable', 'numeric', 'between:0,1'],
+            'y2' => ['nullable', 'numeric', 'between:0,1'],
         ];
     }
 
@@ -1034,18 +2124,276 @@ class TakeoffWorkspaceController extends Controller
             'y' => bcadd(TakeoffMoney::raw($data['y']), '0', 6),
             'x2' => isset($data['x2']) ? bcadd(TakeoffMoney::raw($data['x2']), '0', 6) : null,
             'y2' => isset($data['y2']) ? bcadd(TakeoffMoney::raw($data['y2']), '0', 6) : null,
+            'label_x' => isset($data['label_x']) ? bcadd(TakeoffMoney::raw($data['label_x']), '0', 6) : null,
+            'label_y' => isset($data['label_y']) ? bcadd(TakeoffMoney::raw($data['label_y']), '0', 6) : null,
         ]);
+    }
+
+    /**
+     * @return list<array{product_id: int, door_configuration_id: ?int, handing: ?string, frame_type: ?string, door_panel: ?string, finish: ?string, door_hinge: ?string, sound_seal: ?string, vision_light: ?string, door_threshold: ?string, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string, inclusion: ?string}>
+     */
+    private function pendingInclusions(Request $request, Takeoff $takeoff, TakeoffOpening $opening): array
+    {
+        $rows = $request->input('inclusions');
+
+        if (is_array($rows)) {
+            $parsed = [];
+
+            foreach (array_values($rows) as $index => $row) {
+                if (! is_array($row) || blank($row['product_id'] ?? null)) {
+                    continue;
+                }
+
+                $parsed[] = $this->inclusionFrom($row, $takeoff, $opening, 'inclusions.'.$index.'.');
+            }
+
+            return $parsed;
+        }
+
+        $single = $this->pendingInclusion($request, $takeoff, $opening);
+
+        return $single ? [$single] : [];
+    }
+
+    private function pendingInclusion(Request $request, Takeoff $takeoff, TakeoffOpening $opening): ?array
+    {
+        $input = $request->input('inclusion');
+
+        if (! is_array($input) || blank($input['product_id'] ?? null)) {
+            return null;
+        }
+
+        return $this->inclusionFrom($input, $takeoff, $opening, 'inclusion.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array{product_id: int, door_configuration_id: ?int, handing: ?string, frame_type: ?string, door_panel: ?string, finish: ?string, door_hinge: ?string, sound_seal: ?string, vision_light: ?string, door_threshold: ?string, tax_state_id: ?int, supplier_quote_id: ?int, supplier_name: ?string, unit_price: ?string, notes: ?string, inclusion: ?string}
+     */
+    private function inclusionFrom(array $input, Takeoff $takeoff, TakeoffOpening $opening, string $errorPrefix = ''): array
+    {
+        if (isset($input['unit_price']) && is_string($input['unit_price'])) {
+            $input['unit_price'] = str_replace([',', '$', ' '], '', $input['unit_price']);
+        }
+
+        $validator = Validator::make($input, [
+            'product_id' => ['required', 'integer', 'exists:products,id'],
+            'door_configuration_id' => ['nullable', 'integer', 'exists:door_configurations,id'],
+            'handing' => ['nullable', 'string', 'max:255'],
+            'frame_type' => ['nullable', 'string', 'max:255'],
+            'door_panel' => ['nullable', 'string', 'max:255'],
+            'finish' => ['nullable', 'string', 'max:255'],
+            'door_hinge' => ['nullable', 'string', 'max:255'],
+            'sound_seal' => ['nullable', 'string', 'max:255'],
+            'vision_light' => ['nullable', 'string', 'max:255'],
+            'door_threshold' => ['nullable', 'string', 'max:255'],
+            'tax_state_id' => ['nullable', 'integer', 'exists:tax_states,id'],
+            'supplier_quote_id' => ['nullable', 'integer'],
+            'supplier_quotation_id' => ['nullable', 'integer', 'exists:supplier_quotations,id'],
+            'supplier_name' => ['nullable', 'string', 'max:255'],
+            'unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'inclusion' => ['sometimes', 'nullable', Rule::in([
+                TakeoffOpeningInclusion::PENDING,
+                TakeoffOpeningInclusion::INCLUDED,
+                TakeoffOpeningInclusion::EXCLUDED,
+            ])],
+        ]);
+
+        if ($validator->fails()) {
+            $messages = [];
+
+            foreach ($validator->errors()->messages() as $field => $errors) {
+                $messages[$errorPrefix.$field] = $errors[0] ?? 'Check this field.';
+            }
+
+            throw ValidationException::withMessages($messages);
+        }
+
+        $data = $validator->validated();
+        $quoteId = filled($data['supplier_quote_id'] ?? null) ? (int) $data['supplier_quote_id'] : null;
+        $quotationId = filled($data['supplier_quotation_id'] ?? null) ? (int) $data['supplier_quotation_id'] : null;
+        $quote = null;
+        $quotation = null;
+
+        if ($quoteId) {
+            $quote = TakeoffSupplierQuote::query()->where('takeoff_id', $takeoff->id)->find($quoteId);
+
+            if (! $quote || ($quote->opening_id && (int) $quote->opening_id !== (int) $opening->id)) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'supplier_quote_id' => 'Choose a supplier quote for this opening.',
+                ]);
+            }
+        }
+
+        if ($quotationId) {
+            $quotation = SupplierQuotation::query()->where('takeoff_id', $takeoff->id)->find($quotationId);
+
+            if (! $quotation) {
+                throw ValidationException::withMessages([
+                    $errorPrefix.'supplier_quotation_id' => 'Choose a supplier quotation saved on this takeoff.',
+                ]);
+            }
+        }
+
+        $supplier = trim((string) ($data['supplier_name'] ?? ''));
+
+        if ($supplier === '' && $quotation) {
+            $supplier = $quotation->supplier_name;
+        }
+
+        if ($supplier === '' && $quote) {
+            $supplier = $quote->supplier_name;
+        }
+
+        $status = filled($data['inclusion'] ?? null) ? $data['inclusion'] : null;
+        $price = ($data['unit_price'] ?? null) === null || $data['unit_price'] === '' ? null : $data['unit_price'];
+
+        if ($status === TakeoffOpeningInclusion::INCLUDED && $price === null && ! $quote && ! $quotationId) {
+            throw ValidationException::withMessages([
+                $errorPrefix.'unit_price' => 'An included product needs a supplier price or a supplier quote.',
+            ]);
+        }
+
+        return [
+            'product_id' => (int) $data['product_id'],
+            'door_configuration_id' => filled($data['door_configuration_id'] ?? null) ? (int) $data['door_configuration_id'] : null,
+            'handing' => $this->blank($data['handing'] ?? null),
+            'frame_type' => $this->blank($data['frame_type'] ?? null),
+            'door_panel' => $this->blank($data['door_panel'] ?? null),
+            'finish' => $this->blank($data['finish'] ?? null),
+            'door_hinge' => $this->blank($data['door_hinge'] ?? null),
+            'sound_seal' => $this->blank($data['sound_seal'] ?? null),
+            'vision_light' => $this->blank($data['vision_light'] ?? null),
+            'door_threshold' => $this->blank($data['door_threshold'] ?? null),
+            'tax_state_id' => filled($data['tax_state_id'] ?? null) ? (int) $data['tax_state_id'] : null,
+            'supplier_quote_id' => $quote?->id,
+            'supplier_quotation_id' => $quotationId,
+            'supplier_name' => $supplier !== '' ? $supplier : null,
+            'unit_price' => $price,
+            'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
+            'inclusion' => $status,
+        ];
     }
 
     /**
      * @return array<string, mixed>
      */
+    private function applyQuoteToOpening(Takeoff $takeoff, TakeoffOpening $opening, SupplierQuotation $quotation, User $user): void
+    {
+        $canPrice = TakeoffAccess::canViewPricing($user);
+        $supplierName = $quotation->supplier?->supplierLabel() ?: $quotation->supplier_name;
+
+        foreach ($quotation->items as $item) {
+            if (! $item->product_id) {
+                continue;
+            }
+
+            $existing = $opening->inclusions()->where('product_id', $item->product_id)->first();
+            $fields = [
+                'supplier_quotation_id' => $quotation->id,
+                'supplier_name' => $supplierName,
+            ];
+
+            if ($item->unit_price !== null) {
+                $fields['unit_price'] = $item->unit_price;
+            }
+
+            if ($item->notes !== null) {
+                $fields['notes'] = $item->notes;
+            }
+
+            if ($existing) {
+                $existing->update([
+                    ...$fields,
+                    ...$this->confirmedInclusion($canPrice ? TakeoffOpeningInclusion::INCLUDED : null, $existing, $user),
+                ]);
+
+                continue;
+            }
+
+            $opening->inclusions()->create([
+                ...$fields,
+                'product_id' => $item->product_id,
+                'takeoff_id' => $takeoff->id,
+                'sort_order' => (int) $opening->inclusions()->max('sort_order') + 1,
+                ...$this->confirmedInclusion(
+                    $canPrice ? TakeoffOpeningInclusion::INCLUDED : TakeoffOpeningInclusion::PENDING,
+                    null,
+                    $user,
+                ),
+            ]);
+        }
+    }
+
+    private function markQuoteInclusions(TakeoffOpening $opening, SupplierQuotation $quotation, string $status, User $user): void
+    {
+        if (! TakeoffAccess::canViewPricing($user)) {
+            return;
+        }
+
+        $opening->inclusions()
+            ->where('supplier_quotation_id', $quotation->id)
+            ->get()
+            ->each(function (TakeoffOpeningInclusion $inclusion) use ($status, $user): void {
+                $inclusion->update($this->confirmedInclusion($status, $inclusion, $user));
+            });
+    }
+
+    private function reflectQuoteDecisions(TakeoffOpening $opening): void
+    {
+        $opening->load('inclusions');
+
+        foreach ($opening->supplierQuotations()->get() as $quote) {
+            $rows = $opening->inclusions->where('supplier_quotation_id', $quote->id);
+
+            if ($rows->isEmpty()) {
+                continue;
+            }
+
+            $decision = $rows->contains(fn (TakeoffOpeningInclusion $row): bool => $row->inclusion === TakeoffOpeningInclusion::INCLUDED)
+                ? 'approved'
+                : ($rows->every(fn (TakeoffOpeningInclusion $row): bool => $row->inclusion === TakeoffOpeningInclusion::EXCLUDED) ? 'disapproved' : ($quote->pivot->decision ?? 'pending'));
+
+            if ($decision !== ($quote->pivot->decision ?? 'pending')) {
+                $opening->supplierQuotations()->updateExistingPivot($quote->id, ['decision' => $decision]);
+            }
+        }
+    }
+
+    private function confirmedInclusion(?string $status, ?TakeoffOpeningInclusion $existing, User $user): array
+    {
+        if ($status === null) {
+            return [];
+        }
+
+        if ($existing && $existing->inclusion === $status) {
+            return ['inclusion' => $status];
+        }
+
+        if ($status === TakeoffOpeningInclusion::PENDING) {
+            return [
+                'inclusion' => $status,
+                'confirmed_at' => null,
+                'confirmed_by' => null,
+            ];
+        }
+
+        return [
+            'inclusion' => $status,
+            'confirmed_at' => now(),
+            'confirmed_by' => $user->id,
+        ];
+    }
+
     private function validatedCost(Request $request, Takeoff $takeoff): array
     {
         $data = $request->validate([
             'opening_id' => ['nullable', 'integer'],
             'group_id' => ['nullable', 'integer'],
-            'kind' => ['required', Rule::in(['material', 'labor', 'freight', 'equipment', 'subcontract', 'other'])],
+            'kind' => ['required', Rule::in(config('takeoffs.cost_kinds'))],
+            'price_scope' => ['nullable', Rule::in(config('takeoffs.price_scopes'))],
+            'product_id' => ['nullable', 'integer', 'exists:products,id'],
             'basis' => ['required', Rule::in(['per_unit', 'one_time'])],
             'description' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'numeric', 'min:0'],
@@ -1079,10 +2427,20 @@ class TakeoffWorkspaceController extends Controller
             $data['basis'] = 'per_unit';
         }
 
+        $scope = $data['price_scope'] ?? null;
+
+        if ($data['kind'] === 'transaction_fee') {
+            $scope = 'fee';
+        } elseif ($scope === null || $scope === '') {
+            $scope = in_array($data['kind'], ['labor', 'equipment', 'contingency'], true) ? 'install' : 'supply';
+        }
+
         return [
             'opening_id' => $data['opening_id'] ?? null,
             'group_id' => $data['group_id'] ?? null,
+            'product_id' => $data['product_id'] ?? null,
             'kind' => $data['kind'],
+            'price_scope' => $scope,
             'basis' => $data['basis'],
             'description' => $this->blank($data['description'] ?? null),
             'amount' => isset($data['amount']) && $data['amount'] !== '' ? TakeoffMoney::money($data['amount']) : null,
@@ -1094,7 +2452,7 @@ class TakeoffWorkspaceController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function quoteAttributes(Request $request, Takeoff $takeoff, User $user): array
+    private function quoteAttributes(Request $request, Takeoff $takeoff, User $user, ?TakeoffSupplierQuote $existing = null): array
     {
         $data = $request->validate([
             'supplier_name' => ['required', 'string', 'max:255'],
@@ -1107,7 +2465,7 @@ class TakeoffWorkspaceController extends Controller
             'included_scope' => ['nullable', 'string', 'max:5000'],
             'exclusions' => ['nullable', 'string', 'max:5000'],
             'pricing_notes' => ['nullable', 'string', 'max:5000'],
-            'file' => ['nullable', 'file', 'mimes:pdf', 'max:'.config('takeoffs.max_kilobytes')],
+            'file' => ['nullable', 'file', 'mimes:pdf', 'mimetypes:application/pdf', 'max:'.config('takeoffs.max_kilobytes')],
         ]);
 
         if (! empty($data['opening_id'])) {
@@ -1126,7 +2484,7 @@ class TakeoffWorkspaceController extends Controller
             $filename = $request->file('file')->getClientOriginalName();
         }
 
-        return [
+        $attributes = [
             'supplier_name' => $data['supplier_name'],
             'quote_number' => $this->blank($data['quote_number'] ?? null),
             'revision_label' => $this->blank($data['revision_label'] ?? null),
@@ -1137,10 +2495,87 @@ class TakeoffWorkspaceController extends Controller
             'included_scope' => $this->blank($data['included_scope'] ?? null),
             'exclusions' => $this->blank($data['exclusions'] ?? null),
             'pricing_notes' => $this->blank($data['pricing_notes'] ?? null),
-            'storage_path' => $path,
-            'original_filename' => $filename,
             'created_by' => $user->id,
         ];
+
+        if ($path) {
+            if ($existing?->storage_path) {
+                Storage::disk(config('takeoffs.disk'))->delete($existing->storage_path);
+            }
+
+            $attributes['storage_path'] = $path;
+            $attributes['original_filename'] = $filename;
+        } elseif (! $existing) {
+            $attributes['storage_path'] = null;
+            $attributes['original_filename'] = null;
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * @return list<array{product_id: int, unit_price: mixed, notes: ?string}>|null
+     */
+    private function quoteProducts(Request $request): ?array
+    {
+        if (! $request->exists('products')) {
+            return null;
+        }
+
+        $rows = $request->input('products');
+
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        $parsed = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            if (isset($row['unit_price']) && is_string($row['unit_price'])) {
+                $row['unit_price'] = str_replace([',', '$', ' '], '', $row['unit_price']);
+            }
+
+            $validator = Validator::make($row, [
+                'product_id' => ['required', 'integer', 'exists:products,id'],
+                'unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
+                'notes' => ['nullable', 'string', 'max:2000'],
+            ]);
+
+            if ($validator->fails()) {
+                $messages = [];
+
+                foreach ($validator->errors()->messages() as $field => $errors) {
+                    $messages['products.'.$index.'.'.$field] = $errors[0] ?? 'Check this field.';
+                }
+
+                throw ValidationException::withMessages($messages);
+            }
+
+            $data = $validator->validated();
+            $parsed[(int) $data['product_id']] = [
+                'product_id' => (int) $data['product_id'],
+                'unit_price' => ($data['unit_price'] ?? null) === null || $data['unit_price'] === '' ? null : $data['unit_price'],
+                'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null,
+            ];
+        }
+
+        return array_values($parsed);
+    }
+
+    /**
+     * @param  list<array{product_id: int, unit_price: mixed, notes: ?string}>  $products
+     */
+    private function syncQuoteItems(TakeoffSupplierQuote $quote, array $products): void
+    {
+        $quote->items()->delete();
+
+        foreach ($products as $index => $product) {
+            $quote->items()->create($product + ['sort_order' => $index + 1]);
+        }
     }
 
     /**
@@ -1162,7 +2597,9 @@ class TakeoffWorkspaceController extends Controller
             'product_id' => ['nullable', 'integer', 'exists:products,id'],
             'components' => ['nullable', 'array'],
             'default_costs' => ['nullable', 'array'],
-            'default_costs.*.kind' => ['required_with:default_costs', Rule::in(['material', 'labor', 'freight', 'equipment', 'subcontract', 'other'])],
+            'default_costs.*.kind' => ['required_with:default_costs', Rule::in(config('takeoffs.cost_kinds'))],
+            'default_costs.*.price_scope' => ['nullable', Rule::in(config('takeoffs.price_scopes'))],
+            'default_costs.*.product_id' => ['nullable', 'integer', 'exists:products,id'],
             'default_costs.*.basis' => ['required_with:default_costs', Rule::in(['per_unit', 'one_time'])],
             'default_costs.*.amount' => ['nullable', 'numeric', 'min:0'],
             'default_costs.*.labor_hours' => ['nullable', 'numeric', 'min:0'],
@@ -1245,6 +2682,26 @@ class TakeoffWorkspaceController extends Controller
         }
 
         return $path;
+    }
+
+    private function scanProgressKey(TakeoffDocument $document, string $progress): string
+    {
+        return 'takeoff-scan.'.$document->id.'.'.$progress;
+    }
+
+    /**
+     * @param  array{percent: int, label: string, done: bool, message: ?string}  $payload
+     */
+    private function emitScanEvent(array $payload): void
+    {
+        echo 'data: '.json_encode($payload, JSON_UNESCAPED_UNICODE)."\n";
+        echo ': '.str_repeat(' ', 2048)."\n\n";
+
+        if (ob_get_level() > 0) {
+            @ob_flush();
+        }
+
+        flush();
     }
 
     private function ownedDocument(Takeoff $takeoff, TakeoffDocument $document): void

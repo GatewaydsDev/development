@@ -38,6 +38,7 @@ use App\Support\QuotationRevisionResponsible;
 use App\Support\QuotationRevisionReviewMail;
 use App\Support\QuotationToBid;
 use App\Support\TakeoffPresenter;
+use App\Support\TakeoffRelease;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -183,6 +184,7 @@ class QuotationController extends Controller
         abort_unless(QuotationAccess::canCreate($request->user()), 403);
 
         $validated = $this->validatedQuotation($request);
+        $this->assertReleasedTakeoff($validated);
 
         $quotation = DB::transaction(function () use ($validated, $request): Quotation {
             $quotation = Quotation::create([
@@ -231,7 +233,7 @@ class QuotationController extends Controller
             ->latest('responsible_assigned_at')
             ->get();
 
-        abort_unless(QuotationAccess::canView($request->user()) || $assignedRevisions->isNotEmpty(), 403);
+        abort_unless($request->user()->can('view', $quotation) || $assignedRevisions->isNotEmpty(), 403);
 
         $quotation->load(['contractor.contacts', 'contacts', 'project', 'lineItems', 'convertedBid', 'creator:id,name,signature_path', 'revisions.user:id,name', 'revisions.responsibleUser:id,name', 'revisions.status:id,name', 'revisions.title:id,name', 'revisions.reviews.sender:id,name', 'tables.fields.field', 'tables.fields.product']);
 
@@ -270,7 +272,7 @@ class QuotationController extends Controller
 
     public function print(Request $request, Quotation $quotation): HttpResponse
     {
-        abort_unless(QuotationAccess::canView($request->user()), 403);
+        $this->authorize('view', $quotation);
 
         return $this->quotationDocument($request, $quotation)
             ->printResponse('admin.quotations.document')
@@ -279,14 +281,14 @@ class QuotationController extends Controller
 
     public function exportPdf(Request $request, Quotation $quotation): HttpResponse
     {
-        abort_unless(QuotationAccess::canView($request->user()), 403);
+        $this->authorize('view', $quotation);
 
         return $this->quotationDocument($request, $quotation)->pdfResponse();
     }
 
     public function exportWord(Request $request, Quotation $quotation): BinaryFileResponse
     {
-        abort_unless(QuotationAccess::canView($request->user()), 403);
+        $this->authorize('view', $quotation);
 
         return $this->quotationDocument($request, $quotation)->wordResponse();
     }
@@ -332,6 +334,7 @@ class QuotationController extends Controller
         abort_unless(QuotationAccess::canUpdate($request->user()), 403);
 
         $validated = $this->validatedQuotation($request, $quotation);
+        $this->assertReleasedTakeoff($validated);
 
         DB::transaction(function () use ($quotation, $validated, $request): void {
             $quotation->update([
@@ -1205,7 +1208,7 @@ class QuotationController extends Controller
                 ->values()
                 ->all(),
             'products' => Product::query()
-                ->with(['manufacturer', 'configurations', 'handings', 'constructions', 'glassType', 'glazingType', 'seal'])
+                ->with(['manufacturer', 'productKind', 'productSciStandard', 'productCamLiftHinge', 'productStcRating', 'productFireLabel', 'productThickness', 'configurations', 'handings', 'constructions', 'glassType', 'glazingType', 'seal'])
                 ->orderBy('name')
                 ->get()
                 ->map(fn (Product $product): array => [
@@ -1392,5 +1395,27 @@ class QuotationController extends Controller
     private function quotationListAmount(Quotation $quotation): float
     {
         return (float) ($quotation->project_amount ?? $quotation->total());
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function assertReleasedTakeoff(array $validated): void
+    {
+        if (! in_array($validated['status'] ?? null, ['sent', 'accepted'], true)) {
+            return;
+        }
+
+        $projectId = $validated['project_id'] ?? null;
+
+        if (! $projectId) {
+            return;
+        }
+
+        $project = Project::query()->find($projectId);
+
+        if ($project) {
+            TakeoffRelease::assertProjectReady($project);
+        }
     }
 }

@@ -1,3 +1,4 @@
+import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link } from '@inertiajs/react';
 import { Badge } from '@/Components/ui/badge';
@@ -10,6 +11,8 @@ import RecordActionLink from '@/Components/ContactDirectory/RecordActionLink';
 import { formSectionColors } from '@/Components/ContactDirectory/FormSection';
 import { notesToHtml } from '@/lib/notesHtml';
 import { formatPhoneDisplay } from '@/lib/phoneFormatting';
+import { formatAddress } from '@/lib/addressFormatting';
+import { NdaBadge, NdaBanner } from '@/Components/NdaFields';
 
 type Contact = {
     id: number;
@@ -31,11 +34,15 @@ type Company = {
     addresses: AddressRecord[];
     notes: string | null;
     is_active: boolean;
+    is_client?: boolean;
+    client_portal_enabled?: boolean;
+    company_type?: string | null;
+    is_nda?: boolean;
     phone_numbers: PhoneRecord[];
     email_addresses: EmailRecord[];
 };
 
-type Paginated<T> = { data: T[]; current_page: number; last_page: number; total: number };
+type Paginated<T> = Paginator & { data: T[] };
 
 type Props = PageProps<{
     company: Company & { contacts_count: number };
@@ -47,15 +54,24 @@ export default function CompaniesShow({ company, contacts, projects = [], auth }
     return (
         <AuthenticatedLayout fullWidth stickyTitle={company.name} header={<div>
             <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground"><Link href={route('contact-directory.companies.index')} className="transition hover:text-foreground">Companies</Link><span>/</span><span className="text-foreground">Details</span></nav>
-            <h2 className="break-words text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{company.name}</h2>
+            <h2 className="flex flex-wrap items-center gap-2 break-words text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{company.name}{company.is_nda ? <NdaBadge /> : null}</h2>
         </div>}>
             <Head title={company.name} />
             <div className="space-y-6 px-4 py-6 lg:px-8">
+                {company.is_nda ? <NdaBanner /> : null}
                 <div className="flex flex-wrap gap-2">
                     {auth.can.manageContactsDirectory && <RecordActionLink href={route('contact-directory.companies.edit', company.uuid)} label="Edit company" action="edit" compact={false} />}
                     <Badge variant={company.is_active ? 'default' : 'outline'}>
                         {company.is_active ? 'Active' : 'Inactive'}
                     </Badge>
+                    <Badge variant={company.is_client || company.company_type === 'client' ? 'default' : 'secondary'}>
+                        {company.is_client || company.company_type === 'client' ? 'Client' : 'Company'}
+                    </Badge>
+                    {company.is_client || company.company_type === 'client' ? (
+                        <Badge variant="outline">
+                            {company.client_portal_enabled ? 'Portal enabled' : 'Portal off'}
+                        </Badge>
+                    ) : null}
                     <Badge variant="secondary">
                         {company.contacts_count} contact
                         {company.contacts_count === 1 ? '' : 's'}
@@ -105,10 +121,7 @@ export default function CompaniesShow({ company, contacts, projects = [], auth }
                                 <Badge variant="secondary">{address.type?.name ?? 'Address'}</Badge>
                                 {address.is_headquarters && <Badge>Headquarters</Badge>}
                             </div>
-                            {address.address_line_1 && <p>{address.address_line_1}</p>}
-                            {address.address_line_2 && <p>{address.address_line_2}</p>}
-                            <p className="text-muted-foreground">{[address.city, [address.state, address.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</p>
-                            {address.country && <p className="text-muted-foreground">{address.country}</p>}
+                            <p>{formatAddress(address) || '—'}</p>
                         </div>)}
                     </CardContent>
                 </Card>
@@ -190,6 +203,7 @@ export default function CompaniesShow({ company, contacts, projects = [], auth }
                                 </div>
                             </div>
                         ))}
+                        <PaginationNav paginator={contacts} itemLabel="contacts" />
                     </CardContent>
                 </Card>
             </div>

@@ -2,23 +2,34 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\TwoFactorDeliveryException;
 use App\Http\Controllers\Controller;
+use App\Models\TwoFactorChallenge;
 use App\Models\User;
 use App\Models\UserLoginLog;
 use App\Models\UserPresenceDevice;
+use App\Services\TwoFactorAuthentication;
+use App\Services\UserActivityLogger;
 use App\Support\LoginAudit;
 use App\Support\LoginDevice;
-use App\Support\PasswordResetLink;
+use App\Support\LoginLockout;
+use App\Support\PasswordResetAudit;
+use App\Support\PasswordResetCompletion;
+use App\Support\PasswordResetGuard;
+use App\Support\PasswordResetPhone;
+use App\Support\PasswordResetRules;
+use App\Support\PasswordResetTokens;
+use App\Support\PhoneNumber;
 use App\Support\RegistrationAccess;
+use App\Support\RobotChallenge;
+use App\Support\Turnstile;
 use App\Support\UserPrivileges;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Events\Login;
-use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -70,6 +81,7 @@ class AuthController extends Controller
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
             RateLimiter::hit($this->loginThrottleKey($email, $request->ip()));
+            app(UserActivityLogger::class)->logFailedLogin($user, $request);
 
             throw ValidationException::withMessages([
                 'email' => trans('auth.failed'),
@@ -77,9 +89,152 @@ class AuthController extends Controller
         }
 
         RateLimiter::clear($this->loginThrottleKey($email, $request->ip()));
+        app(LoginLockout::class)->forgetAfterSignIn($user);
+
+        $twoFactor = app(TwoFactorAuthentication::class);
+
+        if ($user->two_factor_enabled && $twoFactor->ready() && ! $twoFactor->requires($user)) {
+            app(UserActivityLogger::class)->logFailedLogin(
+                $user,
+                $request,
+                'Sign-in codes are on for this account, but no email or verified mobile number can receive them.',
+            );
+
+            throw ValidationException::withMessages([
+                'email' => 'Sign-in codes are on for this account, but no email or verified mobile number can receive them.',
+            ]);
+        }
+
+        if ($twoFactor->requires($user)) {
+            try {
+                $challenge = $twoFactor->begin($user, $request->ip());
+            } catch (TwoFactorDeliveryException $exception) {
+                app(UserActivityLogger::class)->logFailedLogin($user, $request, $exception->getMessage());
+
+                throw ValidationException::withMessages([
+                    'email' => $exception->getMessage(),
+                ]);
+            }
+
+            app(UserActivityLogger::class)->logLoginAttempt(
+                $user,
+                $request,
+                'started two-factor',
+                "{$user->name} entered the correct password and needs a sign-in code.",
+            );
+
+            return response()->json([
+                'two_factor' => true,
+                ...$twoFactor->describe($challenge),
+                'challenge' => $challenge->uuid,
+                'expires_in' => TwoFactorAuthentication::TTL_MINUTES * 60,
+            ]);
+        }
+
         event(new Login('sanctum', $user, false));
 
         return response()->json($this->tokenResponse($user, $validated['device_name'] ?? null));
+    }
+
+    public function twoFactor(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'challenge' => ['required', 'uuid'],
+            'code' => ['required', 'string', 'max:12'],
+            'device_name' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $challenge = $twoFactor->findOpen($validated['challenge']);
+
+        if (! $challenge instanceof TwoFactorChallenge || ! $challenge->user instanceof User) {
+            throw ValidationException::withMessages([
+                'code' => 'This sign-in code expired. Sign in again to get a new one.',
+            ]);
+        }
+
+        $twoFactor->verify($challenge, $validated['code']);
+        $user = $challenge->user;
+        event(new Login('sanctum', $user, false));
+
+        return response()->json($this->tokenResponse($user, $validated['device_name'] ?? null));
+    }
+
+    public function twoFactorSend(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'challenge' => ['required', 'uuid'],
+            'channel' => ['required', 'in:sms,email'],
+        ]);
+
+        $challenge = $twoFactor->findOpen($validated['challenge']);
+
+        if (! $challenge instanceof TwoFactorChallenge) {
+            throw ValidationException::withMessages([
+                'challenge' => 'This sign-in code expired. Sign in again to get a new one.',
+            ]);
+        }
+
+        try {
+            $twoFactor->send($challenge, $validated['channel']);
+        } catch (TwoFactorDeliveryException $exception) {
+            throw ValidationException::withMessages([
+                'channel' => $exception->getMessage(),
+            ]);
+        }
+
+        return response()->json([
+            'two_factor' => true,
+            ...$twoFactor->describe($challenge->fresh()),
+            'challenge' => $challenge->uuid,
+        ]);
+    }
+
+    public function sendTwoFactorPhone(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'phone' => ['required', 'string', 'max:32'],
+        ]);
+
+        try {
+            $twoFactor->requestPhoneCode($request->user(), $validated['phone']);
+        } catch (TwoFactorDeliveryException $exception) {
+            throw ValidationException::withMessages([
+                'phone' => $exception->getMessage(),
+            ]);
+        }
+
+        return response()->json([
+            'message' => 'A verification code was sent to '.PhoneNumber::mask(PhoneNumber::e164($validated['phone'])).'.',
+        ]);
+    }
+
+    public function confirmTwoFactorPhone(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:12'],
+        ]);
+
+        $twoFactor->confirmPhone($request->user(), $validated['code']);
+
+        return response()->json([
+            'message' => 'The mobile number is verified.',
+            'user' => $this->userPayload($request->user()->fresh()),
+        ]);
+    }
+
+    public function updateTwoFactor(Request $request, TwoFactorAuthentication $twoFactor): JsonResponse
+    {
+        $validated = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'channel' => ['nullable', 'in:sms,email'],
+        ]);
+
+        $twoFactor->save($request->user(), $request->boolean('enabled'), $validated['channel'] ?? null);
+
+        return response()->json([
+            'message' => $request->boolean('enabled') ? 'Sign-in codes are on.' : 'Sign-in codes are off.',
+            'user' => $this->userPayload($request->user()->fresh()),
+        ]);
     }
 
     public function user(Request $request): JsonResponse
@@ -160,67 +315,126 @@ class AuthController extends Controller
         ]);
     }
 
-    public function forgotPassword(Request $request): JsonResponse
+    public function forgotPasswordChallenge(): JsonResponse
+    {
+        $challenge = RobotChallenge::enabled() ? RobotChallenge::make() : null;
+
+        return response()->json([
+            'robot_challenge' => RobotChallenge::publicPayload($challenge),
+            'turnstile_required' => Turnstile::enabled(),
+        ]);
+    }
+
+    public function forgotPassword(Request $request, PasswordResetGuard $guard, PasswordResetAudit $audit): JsonResponse
     {
         $request->merge([
             'email' => strtolower(trim((string) $request->input('email'))),
         ]);
 
+        $guard->assertHuman($request, false);
+
         $validated = $request->validate([
-            'email' => [
-                'required',
-                'string',
-                'lowercase',
-                'email',
-                'max:255',
-                Rule::exists(User::class, 'email'),
-            ],
-            'phone' => ['nullable', 'string', 'max:40'],
-        ], [
-            'email.exists' => 'We could not find an account with that email address.',
+            'email' => ['required', 'string', 'lowercase', 'email', 'max:255'],
         ]);
 
-        $user = User::query()->whereRaw('LOWER(email) = ?', [$validated['email']])->firstOrFail();
-        $result = app(PasswordResetLink::class)->send($user, $validated['phone'] ?? null);
+        $email = $validated['email'];
+        $generic = response()->json([
+            'message' => PasswordResetGuard::GENERIC_STATUS,
+        ]);
 
-        if ($result === PasswordResetLink::PHONE_REQUIRED) {
+        if ($guard->honeypotTriggered($request)) {
+            $guard->dummyWork();
+            $audit->record(null, $request, 'requested password reset', 'ignored', ['email' => $email]);
+
+            return $generic;
+        }
+
+        if ($guard->tooManyRequests($email, $request->ip())) {
+            $guard->dummyWork();
+            $audit->record(null, $request, 'requested password reset', 'rate limited', ['email' => $email]);
+
+            return $generic;
+        }
+
+        $guard->hitRequest($email, $request->ip());
+        $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if (! $user instanceof User) {
+            $guard->dummyWork();
+            $audit->record(null, $request, 'requested password reset', 'rejected', ['email' => $email, 'reason' => 'unknown account']);
+
             throw ValidationException::withMessages([
-                'phone' => 'Enter the phone number saved on this account.',
+                'email' => [PasswordResetGuard::UNKNOWN_ACCOUNT],
             ]);
         }
 
-        return response()->json([
-            'message' => 'The password reset email has been sent. Please check your inbox and spam folder. The link expires in 10 minutes.',
-        ]);
+        if (! $guard->eligibleAccount($user)) {
+            $guard->dummyWork();
+            $audit->record($user, $request, 'requested password reset', 'rejected', ['email' => $email, 'reason' => 'ineligible account']);
+
+            throw ValidationException::withMessages([
+                'email' => [PasswordResetGuard::INELIGIBLE_ACCOUNT],
+            ]);
+        }
+
+        $audit->record($user, $request, 'requested password reset', 'accepted', ['email' => $email]);
+        $guard->dispatchSend((int) $user->id);
+
+        return $generic;
     }
 
-    public function resetPassword(Request $request): JsonResponse
-    {
+    public function resetPassword(
+        Request $request,
+        PasswordResetTokens $tokens,
+        PasswordResetPhone $phone,
+        PasswordResetGuard $guard,
+        PasswordResetAudit $audit,
+        PasswordResetCompletion $completion,
+    ): JsonResponse {
+        $email = strtolower(trim((string) $request->input('email')));
+        $token = (string) $request->input('token');
+
+        if ($guard->tooManyTokenAttempts($request->ip())) {
+            throw ValidationException::withMessages([
+                'email' => ['This password reset link is invalid or has expired.'],
+            ]);
+        }
+
+        $guard->hitTokenAttempt($request->ip());
+        $user = $tokens->userFor($email, $token);
+
+        if (! $user instanceof User) {
+            $audit->record(null, $request, 'submitted password reset', 'rejected', ['email' => $email]);
+
+            throw ValidationException::withMessages([
+                'email' => ['This password reset link is invalid or has expired.'],
+            ]);
+        }
+
+        if ($phone->required($user) && ! filled($request->input('code'))) {
+            $phone->begin($user, $token, $request);
+            $audit->record($user, $request, 'sent password reset code', 'sent', ['email' => $user->email]);
+
+            throw ValidationException::withMessages([
+                'code' => 'Enter the verification code sent to your phone.',
+            ]);
+        }
+
+        try {
+            $phone->verify($user, $token, (string) $request->input('code'), $request);
+        } catch (ValidationException $exception) {
+            $audit->record($user, $request, 'verified password reset code', 'failed', ['email' => $user->email]);
+
+            throw $exception;
+        }
+
         $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'email'],
-            'password' => ['required', 'confirmed', Rules\Password::defaults()],
+            'password' => PasswordResetRules::for($user),
         ]);
 
-        $status = Password::reset(
-            $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user) use ($request): void {
-                $user->forceFill([
-                    'password' => Hash::make($request->password),
-                    'remember_token' => Str::random(60),
-                ])->save();
-
-                $user->tokens()->delete();
-
-                event(new PasswordReset($user));
-            }
-        );
-
-        if ($status !== Password::PASSWORD_RESET) {
-            throw ValidationException::withMessages([
-                'email' => [trans($status)],
-            ]);
-        }
+        $completion->finish($user, (string) $request->input('password'), $request);
 
         return response()->json([
             'message' => 'Your password has been reset. Sign in with the new password.',
@@ -292,6 +506,29 @@ class AuthController extends Controller
                 'count' => $user->webAuthnCredentials()->count(),
             ],
             'email_verified_at' => $user->email_verified_at,
+            'two_factor' => $this->twoFactorPayload($user),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function twoFactorPayload(User $user): ?array
+    {
+        $twoFactor = app(TwoFactorAuthentication::class);
+
+        if (! $twoFactor->ready()) {
+            return null;
+        }
+
+        $twoFactorEmail = $twoFactor->emailAddress($user);
+
+        return [
+            'enabled' => (bool) $user->two_factor_enabled,
+            'channel' => $user->two_factor_channel,
+            'phone_verified' => $user->phone_verified_at !== null,
+            'phone_masked' => $user->phone_verified_at ? PhoneNumber::mask($user->two_factor_phone) : null,
+            'email_masked' => filter_var($twoFactorEmail, FILTER_VALIDATE_EMAIL) ? PhoneNumber::maskEmail($twoFactorEmail) : null,
         ];
     }
 
@@ -304,6 +541,11 @@ class AuthController extends Controller
         }
 
         event(new Lockout(request()));
+        app(UserActivityLogger::class)->logFailedLogin(
+            User::query()->whereRaw('LOWER(email) = ?', [$email])->first(),
+            request(),
+            'Sign-in is paused for a moment.',
+        );
 
         $seconds = RateLimiter::availableIn($key);
 

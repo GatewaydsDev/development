@@ -63,7 +63,7 @@ export default function UpdatePasswordForm({
                 </p>
             </header>
 
-            <form onSubmit={updatePassword} className="mt-6 space-y-6">
+            <form onSubmit={updatePassword} autoComplete="off" className="mt-6 space-y-6">
                 <div>
                     <InputLabel
                         htmlFor="current_password"
@@ -77,9 +77,13 @@ export default function UpdatePasswordForm({
                         onChange={(e) =>
                             setData('current_password', e.target.value)
                         }
-                        type="password"
-                        className="mt-1 block w-full"
-                        autoComplete="current-password"
+                        type="text"
+                        name="current-secret"
+                        className="mt-1 block w-full [-webkit-text-security:disc]"
+                        autoComplete="off"
+                        data-1p-ignore="true"
+                        data-lpignore="true"
+                        data-bwignore="true"
                     />
 
                     <InputError
@@ -96,9 +100,13 @@ export default function UpdatePasswordForm({
                         ref={passwordInput}
                         value={data.password}
                         onChange={(e) => setData('password', e.target.value)}
-                        type="password"
-                        className="mt-1 block w-full"
-                        autoComplete="new-password"
+                        type="text"
+                        name="new-secret"
+                        className="mt-1 block w-full [-webkit-text-security:disc]"
+                        autoComplete="off"
+                        data-1p-ignore="true"
+                        data-lpignore="true"
+                        data-bwignore="true"
                     />
 
                     <InputError message={errors.password} className="mt-2" />
@@ -116,9 +124,13 @@ export default function UpdatePasswordForm({
                         onChange={(e) =>
                             setData('password_confirmation', e.target.value)
                         }
-                        type="password"
-                        className="mt-1 block w-full"
-                        autoComplete="new-password"
+                        type="text"
+                        name="new-secret-confirmation"
+                        className="mt-1 block w-full [-webkit-text-security:disc]"
+                        autoComplete="off"
+                        data-1p-ignore="true"
+                        data-lpignore="true"
+                        data-bwignore="true"
                     />
 
                     <InputError

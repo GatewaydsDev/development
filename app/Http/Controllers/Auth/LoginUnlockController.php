@@ -14,7 +14,7 @@ class LoginUnlockController extends Controller
 {
     public function show(Request $request, User $user): Response
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('unlock-accounts'), 403);
 
         return Inertia::render('Auth/UnlockAccount', [
             'target' => [
@@ -30,7 +30,7 @@ class LoginUnlockController extends Controller
 
     public function store(Request $request, User $user, LoginLockout $lockout): RedirectResponse
     {
-        abort_unless($request->user()?->isSuperAdmin(), 403);
+        abort_unless($request->user()?->hasPermission('unlock-accounts'), 403);
 
         $lockout->reset($user, 'dashboard', $request->user());
 

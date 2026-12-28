@@ -1,11 +1,13 @@
+import { productCatalogImage } from '@/lib/productCatalogImage';
+import { isScifConfigurationDoor } from '@/lib/productSpecs';
+import DoorProductSections from '@/Pages/Admin/Products/Partials/DoorProductSections';
+import WindowProductSections from '@/Pages/Admin/Products/Partials/WindowProductSections';
+import ProductCatalogImage from '@/Pages/Admin/Products/Partials/ProductCatalogImage';
 import CreatableSelect from '@/Components/CreatableSelect';
 import FormActionFab from '@/Components/FormActionFab';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
-import MaskedDecimalInput from '@/Components/MaskedDecimalInput';
 import TextInput from '@/Components/TextInput';
-import { Badge } from '@/Components/ui/badge';
-import { Button } from '@/Components/ui/button';
 import {
     Card,
     CardContent,
@@ -14,41 +16,20 @@ import {
     CardTitle,
 } from '@/Components/ui/card';
 import { cn } from '@/lib/utils';
-import {
-    applyMarkup,
-    applyTax,
-    applyTaxTotal,
-    formatCurrency,
-    inputToDecimal,
-    parseDecimal,
-} from '@/lib/money';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from '@inertiajs/react';
-import {
-    AppWindowIcon,
-    DoorOpenIcon,
-    FileTextIcon,
-    PackageIcon,
-    PlusIcon,
-    Trash2Icon,
-    XIcon,
-} from 'lucide-react';
-import { FormEventHandler, useMemo, useRef } from 'react';
+import { CheckIcon } from 'lucide-react';
+import { FormEventHandler, useEffect, useMemo, useRef, useState } from 'react';
 import {
     FieldErrors,
     FieldPath,
     PathValue,
-    useFieldArray,
     useForm,
     useWatch,
 } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import {
-    blankConstruction,
-    blankPart,
-    blankStatePrice,
-    existingModel,
     productToFormData,
     type ProductFormData,
     type ProductOptions,
@@ -66,13 +47,26 @@ type ProductFormProps = {
 };
 
 const schema = z.object({
-    product_type_id: z.string().trim().min(1, 'Select a type.'),
+    product_type_id: z.string().trim().min(1, 'Select Door, Window, or Parts.'),
+    product_category_id: z.string().trim().min(1, 'Select a category.'),
+    product_subcategory_id: z.string().trim().min(1, 'Select a subcategory.'),
     manufacturer_id: z.string(),
     name: z.string().trim().min(1, 'Enter a name.').max(255),
     abbreviation: z.string().trim().max(255),
-    description: z.string().trim().max(5000),
-    notes: z.string().trim().max(5000),
+    sku: z.string().trim().max(100),
+    description: z.string().max(65000),
+    description_title: z.string().trim().max(255),
+    spec_sections: z.array(
+        z.object({
+            key: z.string(),
+            title: z.string().max(255),
+            body: z.string().max(65000),
+        }),
+    ),
+    notes: z.string().max(65000),
     rf_shielding: z.string().max(255),
+    sci_standard: z.string().max(255),
+    cam_lift_hinge: z.string().max(255),
     stc_rating: z.string().max(255),
     ada: z.string(),
     fire_label: z.string().max(255),
@@ -82,13 +76,33 @@ const schema = z.object({
     window_glass_type_id: z.string(),
     window_glazing_type_id: z.string(),
     window_seal_id: z.string(),
+    window_stc_ratings: z.array(
+        z.object({
+            stc_rating_id: z.string(),
+        }),
+    ),
+    window_thicknesses: z.array(
+        z.object({
+            thickness_id: z.string(),
+        }),
+    ),
+    window_weights: z.array(
+        z.object({
+            weight_id: z.string(),
+        }),
+    ),
+    window_class_types: z.array(
+        z.object({
+            class_type_id: z.string(),
+        }),
+    ),
+    window_glasses: z.array(
+        z.object({
+            glass_type_id: z.string(),
+        }),
+    ),
     spec_pdf: z.union([z.instanceof(File), z.null()]),
     remove_spec_pdf: z.boolean(),
-    price: z.string(),
-    markup_percent: z.string(),
-    min_markup_percent: z.string(),
-    tax_state_id: z.string(),
-    tax_rate: z.string(),
     state_prices: z.array(
         z.object({
             tax_state_id: z.string(),
@@ -101,6 +115,41 @@ const schema = z.object({
     configurations: z.array(
         z.object({
             configuration_id: z.string(),
+        }),
+    ),
+    frames: z.array(
+        z.object({
+            frame_id: z.string(),
+        }),
+    ),
+    panels: z.array(
+        z.object({
+            panel_id: z.string(),
+        }),
+    ),
+    finishes: z.array(
+        z.object({
+            finish_id: z.string(),
+        }),
+    ),
+    hinges: z.array(
+        z.object({
+            hinge_id: z.string(),
+        }),
+    ),
+    sound_seals: z.array(
+        z.object({
+            sound_seal_id: z.string(),
+        }),
+    ),
+    vision_lights: z.array(
+        z.object({
+            vision_light_id: z.string(),
+        }),
+    ),
+    thresholds: z.array(
+        z.object({
+            threshold_id: z.string(),
         }),
     ),
     handings: z.array(
@@ -143,17 +192,14 @@ function errorMessage(
 export default function ProductForm({
     action,
     method = 'post',
-    title,
     description,
     options,
     product,
 }: ProductFormProps) {
     const defaultValues = useMemo(
-        () => productToFormData(product, options.types),
-        [product, options.types],
+        () => productToFormData(product),
+        [product],
     );
-    const specPdfInputRef = useRef<HTMLInputElement>(null);
-
     const {
         control,
         handleSubmit,
@@ -164,51 +210,6 @@ export default function ProductForm({
     } = useForm<ProductFormData>({
         resolver: zodResolver(schema),
         defaultValues,
-    });
-
-    const {
-        fields: partFields,
-        append: appendPart,
-        remove: removePart,
-    } = useFieldArray({
-        control,
-        name: 'parts',
-    });
-
-    const {
-        fields: configurationFields,
-        append: appendConfiguration,
-        remove: removeConfiguration,
-    } = useFieldArray({
-        control,
-        name: 'configurations',
-    });
-
-    const {
-        fields: handingFields,
-        append: appendHanding,
-        remove: removeHanding,
-    } = useFieldArray({
-        control,
-        name: 'handings',
-    });
-
-    const {
-        fields: constructionFields,
-        append: appendConstruction,
-        remove: removeConstruction,
-    } = useFieldArray({
-        control,
-        name: 'constructions',
-    });
-
-    const {
-        fields: statePriceFields,
-        append: appendStatePrice,
-        remove: removeStatePrice,
-    } = useFieldArray({
-        control,
-        name: 'state_prices',
     });
 
     const data = useWatch({
@@ -224,10 +225,7 @@ export default function ProductForm({
     const isWindow = selectedKind === 'window';
     const isDoor = selectedKind === 'door';
     const isAssembly = isDoor || isWindow;
-    const typeName = selectedType?.name ?? 'product';
     const previousTypeNameRef = useRef(selectedType?.name ?? '');
-    const hasExistingPdf =
-        Boolean(product?.spec_pdf_url) && !data.remove_spec_pdf && !data.spec_pdf;
 
     const setData = <Field extends FieldPath<ProductFormData>>(
         field: Field,
@@ -274,35 +272,302 @@ export default function ProductForm({
         applyTypeDefaults(type);
     };
 
-    const currentModelId = product?.product_model_id ?? product?.model?.id ?? null;
-
-    const checkModelName = (typed: string) => {
-        const existing = existingModel(
-            typed,
-            options.models,
-            currentModelId,
-        );
-
-        if (existing) {
-            setError('name', {
-                type: 'manual',
-                message: 'This model already exists.',
-            });
-
-            return false;
-        }
-
-        clearErrors('name');
-
-        return true;
+    const selectCategory = (categoryId: string) => {
+        setData('product_category_id', categoryId);
+        setData('product_subcategory_id', '');
+        setData('product_type_id', '');
     };
 
-    const submit = handleSubmit(
-        (values) => {
-            if (!checkModelName(values.name)) {
-                return;
+    const selectSubcategory = (
+        subcategoryId: string,
+        option?: { product_category_id?: number | string; kind?: string | null },
+    ) => {
+        const saved = (options.subcategories ?? []).find(
+            (item) => String(item.id) === String(subcategoryId),
+        );
+        const subcategory =
+            saved ??
+            (option?.kind
+                ? {
+                      id: Number(subcategoryId),
+                      product_category_id: Number(option.product_category_id),
+                      kind:
+                          option.kind === 'window'
+                              ? ('window' as const)
+                              : ('door' as const),
+                  }
+                : undefined);
+
+        setData('product_subcategory_id', subcategoryId);
+
+        if (!subcategory) {
+            return;
+        }
+
+        setData('product_category_id', String(subcategory.product_category_id));
+    };
+
+    const selectScreen = (kind: 'door' | 'window' | 'part') => {
+        const type = (options.types ?? []).find((item) => item.kind === kind);
+
+        if (type) {
+            selectType(type);
+
+            if (kind === 'door' && (data.ada ?? '') === '') {
+                setData('ada', '1');
             }
 
+            if (kind === 'part') {
+                setData('configurations', []);
+                setData('frames', []);
+                setData('panels', []);
+                setData('finishes', []);
+                setData('hinges', []);
+                setData('sound_seals', []);
+                setData('vision_lights', []);
+                setData('thresholds', []);
+                setData('handings', []);
+                setData('constructions', []);
+                setData('window_stc_ratings', []);
+                setData('window_thicknesses', []);
+                setData('window_weights', []);
+                setData('window_class_types', []);
+                setData('window_glasses', []);
+                setData('stc_rating', '');
+                setData('fire_label', '');
+                setData('thickness', '');
+                setData('sci_standard', '');
+                setData('cam_lift_hinge', '');
+                setData('rf_shielding', '');
+                setData('area_tested', '');
+                setData('weight', '');
+                setData('ada', '');
+                setData('window_glass_type_id', '');
+                setData('window_glazing_type_id', '');
+                setData('window_seal_id', '');
+            }
+        }
+    };
+
+    const subcategoryOptions = (options.subcategories ?? []).filter(
+        (item) =>
+            String(item.product_category_id) ===
+            String(data.product_category_id ?? ''),
+    );
+    const selectedCategoryName = (options.categories ?? []).find(
+        (item) => String(item.id) === String(data.product_category_id ?? ''),
+    )?.name;
+    const selectedSubcategoryName = (options.subcategories ?? []).find(
+        (item) =>
+            String(item.id) === String(data.product_subcategory_id ?? ''),
+    )?.name;
+    const selectedManufacturerName = (options.manufacturers ?? []).find(
+        (item) => String(item.id) === String(data.manufacturer_id ?? ''),
+    )?.name;
+    const catalogIdentityReady = Boolean(
+        data.product_category_id &&
+            data.product_subcategory_id &&
+            data.manufacturer_id,
+    );
+    const catalogLabel = [
+        selectedManufacturerName,
+        selectedSubcategoryName,
+        selectedCategoryName,
+    ]
+        .map((value) => (value ?? '').trim())
+        .filter((value) => value !== '')
+        .join(' · ');
+    const uploadedCatalogImage = (options.catalogImages ?? []).find(
+        (item) =>
+            String(item.product_category_id) ===
+                String(data.product_category_id ?? '') &&
+            String(item.product_subcategory_id) ===
+                String(data.product_subcategory_id ?? '') &&
+            String(item.manufacturer_id) === String(data.manufacturer_id ?? ''),
+    );
+    const drawing = productCatalogImage({
+        category: selectedCategoryName,
+        subcategory: selectedSubcategoryName,
+        manufacturer: selectedManufacturerName,
+    });
+    const [catalogPreview, setCatalogPreview] = useState<string | null>(null);
+    const [uploadingCatalogImage, setUploadingCatalogImage] = useState(false);
+
+    useEffect(() => {
+        setCatalogPreview((current) => {
+            if (current) {
+                URL.revokeObjectURL(current);
+            }
+
+            return null;
+        });
+    }, [
+        data.product_category_id,
+        data.product_subcategory_id,
+        data.manufacturer_id,
+    ]);
+    const shownCatalogImage = catalogPreview
+        ? { src: catalogPreview, alt: catalogLabel }
+        : uploadedCatalogImage
+          ? { src: uploadedCatalogImage.url, alt: catalogLabel }
+          : drawing;
+
+    const uploadCatalogImage = (file: File) => {
+        if (!catalogIdentityReady) {
+            return;
+        }
+
+        const nextPreview = URL.createObjectURL(file);
+        setCatalogPreview((current) => {
+            if (current) {
+                URL.revokeObjectURL(current);
+            }
+
+            return nextPreview;
+        });
+        setUploadingCatalogImage(true);
+        router.post(
+            route('admin.products.catalog-image.store'),
+            {
+                product_category_id: data.product_category_id,
+                product_subcategory_id: data.product_subcategory_id,
+                manufacturer_id: data.manufacturer_id,
+                image: file,
+            },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    router.reload({
+                        only: ['options'],
+                        preserveScroll: true,
+                        preserveState: true,
+                        onFinish: () => {
+                            setCatalogPreview((current) => {
+                                if (current) {
+                                    URL.revokeObjectURL(current);
+                                }
+
+                                return null;
+                            });
+                        },
+                    });
+                    toast.success('Image added.');
+                },
+                onError: (serverErrors) => {
+                    setCatalogPreview((current) => {
+                        if (current) {
+                            URL.revokeObjectURL(current);
+                        }
+
+                        return null;
+                    });
+                    toast.error(
+                        Object.values(serverErrors)[0] ||
+                            'The image could not be added. Use a JPG, PNG, WEBP, or GIF under 5 MB.',
+                    );
+                },
+                onFinish: () => setUploadingCatalogImage(false),
+            },
+        );
+    };
+
+    const modelCheckRequest = useRef(0);
+
+    const checkModelName = async (
+        typed: string,
+        manufacturerId = data.manufacturer_id ?? '',
+        categoryId = data.product_category_id ?? '',
+        subcategoryId = data.product_subcategory_id ?? '',
+    ) => {
+        const trimmed = typed.trim();
+        const requestId = ++modelCheckRequest.current;
+
+        if (
+            trimmed === '' ||
+            manufacturerId.trim() === '' ||
+            categoryId.trim() === '' ||
+            subcategoryId.trim() === ''
+        ) {
+            clearErrors('name');
+
+            return true;
+        }
+
+        const params = new URLSearchParams({
+            name: trimmed,
+            manufacturer_id: manufacturerId,
+            product_category_id: categoryId,
+            product_subcategory_id: subcategoryId,
+        });
+
+        if (product?.id) {
+            params.set('product_id', String(product.id));
+        }
+
+        try {
+            const response = await fetch(
+                `${route('admin.products.model-availability')}?${params.toString()}`,
+                {
+                    headers: {
+                        Accept: 'application/json',
+                    },
+                },
+            );
+
+            if (requestId !== modelCheckRequest.current) {
+                return true;
+            }
+
+            if (!response.ok) {
+                return true;
+            }
+
+            const result = (await response.json()) as { available: boolean };
+
+            if (!result.available) {
+                setError('name', {
+                    type: 'server',
+                    message:
+                        'This category, subcategory, and manufacturer already have this model.',
+                });
+
+                return false;
+            }
+
+            clearErrors('name');
+
+            return true;
+        } catch {
+            if (requestId !== modelCheckRequest.current) {
+                return true;
+            }
+
+            return true;
+        }
+    };
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            void checkModelName(
+                data.name ?? '',
+                data.manufacturer_id ?? '',
+                data.product_category_id ?? '',
+                data.product_subcategory_id ?? '',
+            );
+        }, 350);
+
+        return () => window.clearTimeout(timer);
+    }, [
+        data.name,
+        data.manufacturer_id,
+        data.product_category_id,
+        data.product_subcategory_id,
+    ]);
+
+    const submit = handleSubmit(
+        async (values) => {
             if (!values.manufacturer_id.trim()) {
                 setError('manufacturer_id', {
                     type: 'manual',
@@ -312,72 +577,155 @@ export default function ProductForm({
                 return;
             }
 
+            if (
+                !(await checkModelName(
+                    values.name,
+                    values.manufacturer_id,
+                    values.product_category_id,
+                    values.product_subcategory_id,
+                ))
+            ) {
+                return;
+            }
+
+            const subcategoryName =
+                (options.subcategories ?? []).find(
+                    (item) =>
+                        String(item.id) ===
+                        String(values.product_subcategory_id ?? ''),
+                )?.name ?? '';
+            const isPart = !isDoor && !isWindow;
+            const scifConfigurationDoor =
+                isDoor && isScifConfigurationDoor(subcategoryName);
             const payload = {
                 product_type_id: values.product_type_id,
+                product_category_id: values.product_category_id.trim() || null,
+                product_subcategory_id:
+                    values.product_subcategory_id.trim() || null,
                 manufacturer_id: values.manufacturer_id,
                 name: values.name.trim(),
                 abbreviation: values.abbreviation.trim() || null,
-                description: isAssembly
-                    ? values.description
-                    : values.description.trim() || typeName,
+                sku: values.sku.trim() || null,
+                description: values.description,
+                description_title: values.description_title,
+                spec_sections: isDoor ? values.spec_sections : [],
                 notes: values.notes,
-                price: isAssembly ? null : inputToDecimal(values.price) || null,
-                markup_percent: isAssembly
-                    ? null
-                    : inputToDecimal(values.markup_percent) || null,
-                min_markup_percent: isAssembly
-                    ? null
-                    : inputToDecimal(values.min_markup_percent) || null,
-                tax_state_id: isAssembly
-                    ? null
-                    : values.tax_state_id.trim() || null,
-                tax_rate: isAssembly
-                    ? null
-                    : inputToDecimal(values.tax_rate) || null,
-                state_prices: isAssembly
-                    ? values.state_prices
-                          .filter((item) => item.tax_state_id.trim() !== '')
-                          .map((item) => ({
-                              tax_state_id: item.tax_state_id,
-                              tax_rate: inputToDecimal(item.tax_rate) || null,
-                              price: inputToDecimal(item.price) || null,
-                              markup_percent:
-                                  inputToDecimal(item.markup_percent) || null,
-                              min_markup_percent:
-                                  inputToDecimal(item.min_markup_percent) ||
-                                  null,
-                          }))
-                    : [],
-                parts: isAssembly
-                    ? values.parts.filter((part) => part.part_id.trim() !== '')
-                    : [],
-                constructions: isDoor
-                    ? values.constructions.filter(
-                          (item) => item.construction_id.trim() !== '',
-                      )
-                    : [],
-                configurations: isDoor
-                    ? values.configurations.filter(
+                parts: isWindow
+                    ? undefined
+                    : isDoor
+                      ? undefined
+                      : values.parts.filter((part) => part.part_id.trim() !== ''),
+                window_stc_ratings: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_stc_ratings.filter(
+                            (item) => item.stc_rating_id.trim() !== '',
+                        )
+                      : undefined,
+                window_thicknesses: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_thicknesses.filter(
+                            (item) => item.thickness_id.trim() !== '',
+                        )
+                      : undefined,
+                window_weights: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_weights.filter(
+                            (item) => item.weight_id.trim() !== '',
+                        )
+                      : undefined,
+                window_class_types: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_class_types.filter(
+                            (item) => item.class_type_id.trim() !== '',
+                        )
+                      : undefined,
+                window_glasses: isPart
+                    ? []
+                    : isWindow
+                      ? values.window_glasses.filter(
+                            (item) => item.glass_type_id.trim() !== '',
+                        )
+                      : undefined,
+                constructions: isPart
+                    ? []
+                    : isDoor
+                      ? undefined
+                      : values.constructions.filter(
+                            (item) => item.construction_id.trim() !== '',
+                      ),
+                configurations: isPart || isWindow
+                    ? []
+                    : values.configurations.filter(
                           (item) => item.configuration_id.trim() !== '',
-                      )
-                    : [],
-                handings: isDoor
-                    ? values.handings.filter(
+                      ),
+                frames: isPart
+                    ? []
+                    : isDoor
+                      ? values.frames.filter((item) => item.frame_id.trim() !== '')
+                      : undefined,
+                panels: isPart
+                    ? []
+                    : isDoor
+                      ? values.panels.filter((item) => item.panel_id.trim() !== '')
+                      : undefined,
+                finishes: isPart
+                    ? []
+                    : isDoor || isWindow
+                      ? values.finishes.filter((item) => item.finish_id.trim() !== '')
+                      : undefined,
+                hinges: isPart
+                    ? []
+                    : isDoor
+                      ? scifConfigurationDoor
+                          ? []
+                          : values.hinges.filter((item) => item.hinge_id.trim() !== '')
+                      : undefined,
+                sound_seals: isPart
+                    ? []
+                    : isDoor
+                      ? values.sound_seals.filter(
+                            (item) => item.sound_seal_id.trim() !== '',
+                        )
+                      : undefined,
+                vision_lights: isPart
+                    ? []
+                    : isDoor
+                      ? scifConfigurationDoor
+                          ? []
+                          : values.vision_lights.filter(
+                                (item) => item.vision_light_id.trim() !== '',
+                            )
+                      : undefined,
+                thresholds: isPart
+                    ? []
+                    : isDoor
+                      ? values.thresholds.filter(
+                            (item) => item.threshold_id.trim() !== '',
+                        )
+                      : undefined,
+                handings: isPart || scifConfigurationDoor
+                    ? []
+                    : values.handings.filter(
                           (item) => item.handing_id.trim() !== '',
-                      )
-                    : [],
+                      ),
                 rf_shielding: isDoor ? values.rf_shielding : null,
+                sci_standard: isDoor ? values.sci_standard.trim() || null : null,
+                cam_lift_hinge: scifConfigurationDoor
+                    ? values.cam_lift_hinge.trim() || null
+                    : null,
                 stc_rating: isAssembly
-                    ? values.stc_rating.trim() || null
+                    ? values.stc_rating.trim().toUpperCase() || null
                     : null,
                 ada: isDoor && values.ada !== '' ? values.ada === '1' : null,
                 fire_label: isDoor ? values.fire_label : null,
                 thickness: isAssembly ? values.thickness : null,
                 area_tested: isWindow ? values.area_tested : null,
                 weight: isWindow ? values.weight.trim() || null : null,
-                window_glass_type_id: isWindow
-                    ? values.window_glass_type_id.trim() || null
-                    : null,
+                window_glass_type_id: null,
                 window_glazing_type_id: isWindow
                     ? values.window_glazing_type_id.trim() || null
                     : null,
@@ -391,6 +739,12 @@ export default function ProductForm({
                 remove_spec_pdf: isAssembly ? values.remove_spec_pdf : false,
                 ...(method === 'patch' ? { _method: 'patch' } : {}),
             };
+
+            Object.keys(payload).forEach((key) => {
+                if (payload[key as keyof typeof payload] === undefined) {
+                    delete payload[key as keyof typeof payload];
+                }
+            });
 
             router.post(action, payload, {
                 forceFormData: true,
@@ -417,1915 +771,229 @@ export default function ProductForm({
 
     const inputClassName =
         'h-11 w-full border-border bg-background text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring';
-    const sellPrice = applyMarkup(data.price, data.markup_percent);
-    const minSellPrice = applyMarkup(data.price, data.min_markup_percent);
-    const selectedTax = (options.taxStates ?? []).find(
-        (state) => String(state.id) === String(data.tax_state_id),
-    );
-    const taxRate = parseDecimal(data.tax_rate) ?? selectedTax?.rate ?? null;
-    const sellTax = applyTax(sellPrice, taxRate);
-    const sellTotal = applyTaxTotal(sellPrice, taxRate);
-    const minSellTax = applyTax(minSellPrice, taxRate);
-    const minSellTotal = applyTaxTotal(minSellPrice, taxRate);
-    const specPdfName =
-        data.spec_pdf instanceof File
-            ? data.spec_pdf.name
-            : product?.spec_pdf_name;
 
     return (
         <form onSubmit={submit} className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6">
             <Card className="overflow-visible shadow-sm border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
                 <CardHeader>
-                    <CardTitle>Product type</CardTitle>
+                    <CardTitle>Category</CardTitle>
                     <CardDescription>
-                        {description} Choose door, window, or part first and
-                        the rest of the form will adjust automatically.
+                        {description} Choose the category and subcategory,
+                        then click Door, Window, or Parts to open that form.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-5">
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        {(options.types ?? []).map((type) => {
-                            const selected =
-                                String(type.id) ===
-                                String(data.product_type_id);
-                            const typeKind =
-                                type.kind ??
-                                (type.allows_parts ? 'door' : 'part');
-                            const assemblyType =
-                                typeKind === 'door' || typeKind === 'window';
-
-                            return (
-                                <button
-                                    key={type.id}
-                                    type="button"
-                                    onClick={() => selectType(type)}
-                                    className={cn(
-                                        'flex items-start gap-3 rounded-xl border p-4 text-left transition',
-                                        selected
-                                            ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/30 dark:border-emerald-400 dark:bg-emerald-950/40'
-                                            : 'border-border bg-background hover:border-emerald-300 hover:bg-emerald-50/50 dark:hover:border-emerald-800',
-                                    )}
-                                >
-                                    <span
-                                        className={cn(
-                                            'mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-lg',
-                                            selected
-                                                ? 'bg-emerald-600 text-white'
-                                                : 'bg-muted text-muted-foreground',
-                                        )}
-                                    >
-                                        {typeKind === 'window' ? (
-                                            <AppWindowIcon className="size-5" />
-                                        ) : typeKind === 'door' ||
-                                          type.allows_parts ? (
-                                            <DoorOpenIcon className="size-5" />
-                                        ) : (
-                                            <PackageIcon className="size-5" />
-                                        )}
-                                    </span>
-                                    <span>
-                                        <span className="block font-semibold text-foreground">
-                                            {type.name}
-                                        </span>
-                                        <span className="mt-1 block text-sm text-muted-foreground">
-                                            {typeKind === 'window'
-                                                ? 'Typed STC, glass, glazing, seal, parts, and pricing.'
-                                                : assemblyType
-                                                    ? 'Model, construction, ratings, PDF, parts, and pricing.'
-                                                    : 'Model, pricing, and part details.'}
-                                        </span>
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                    <InputError
-                        message={errorMessage(
+                <CardContent className="flex flex-col items-stretch gap-4 lg:flex-row lg:items-start">
+                    <div className="grid min-w-0 flex-1 items-start gap-4 sm:grid-cols-2">
+                    <CreatableSelect
+                        id="product-category"
+                        label="Category"
+                        value={data.product_category_id ?? ''}
+                        options={options.categories ?? []}
+                        popup
+                        allowCreate
+                        showCreateFooter
+                        createRoute={route('admin.product-categories.store')}
+                        catalogKey="categories"
+                        entityLabel="category"
+                        placeholder="Select or add a category"
+                        hint="Select an existing category, or add a new one."
+                        error={errorMessage(
                             validationErrors,
-                            'product_type_id',
+                            'product_category_id',
                         )}
+                        onChange={(categoryId) => selectCategory(categoryId)}
                     />
-                </CardContent>
-            </Card>
-
-            {selectedType ? (
-                <>
-                    <Card className="overflow-visible shadow-sm border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
-                        <CardHeader>
-                            <CardTitle>
-                                {title || `${typeName} information`}
-                            </CardTitle>
-                            <CardDescription>
-                                {isAssembly
-                                    ? `Enter the ${typeName.toLowerCase()} model and specification details, then pricing.`
-                                    : `Enter the ${typeName.toLowerCase()} model, then pricing.`}
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="flex flex-col gap-5">
-                            <CreatableSelect
-                                id="product-manufacturer"
-                                label="Manufacturer"
-                                value={data.manufacturer_id ?? ''}
-                                options={options.manufacturers ?? []}
-                                createRoute={route(
-                                    'admin.manufacturers.store',
-                                )}
-                                catalogKey="manufacturers"
-                                entityLabel="manufacturer"
-                                placeholder="Select or add a manufacturer"
-                                hint="Who makes this product, for example Assa Abloy or Curries."
-                                error={errorMessage(
-                                    validationErrors,
-                                    'manufacturer_id',
-                                )}
-                                onChange={(manufacturerId) =>
-                                    setData('manufacturer_id', manufacturerId)
-                                }
-                            />
-                            <div className="flex flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="product-model"
-                                    value="Model"
-                                    className="text-emerald-700 dark:text-emerald-300"
-                                />
-                                <TextInput
-                                    id="product-model"
-                                    value={data.name ?? ''}
-                                    className={inputClassName}
-                                    placeholder={
-                                        isWindow
-                                            ? 'KriegerShield 46 dB Window'
-                                            : isDoor
-                                              ? 'KriegerShield 40 dB Hollow Metal Door'
-                                              : selectedType?.name ||
-                                                'Hinge, lockset, closer...'
-                                    }
-                                    onChange={(event) => {
-                                        setData('name', event.target.value);
-                                        clearErrors('name');
-                                    }}
-                                    onBlur={(event) =>
-                                        checkModelName(event.target.value)
-                                    }
-                                />
-                                <p className="text-sm text-muted-foreground">
-                                    Each product has one model. We check that
-                                    the name is not already used.
-                                </p>
-                                <InputError
-                                    message={errorMessage(
-                                        validationErrors,
-                                        'name',
-                                    )}
-                                />
-                            </div>
-                            <div className="flex flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="product-abbreviation"
-                                    value="Abbreviation"
-                                    className="text-emerald-700 dark:text-emerald-300"
-                                />
-                                <TextInput
-                                    id="product-abbreviation"
-                                    value={data.abbreviation ?? ''}
-                                    className={inputClassName}
-                                    placeholder={
-                                        isWindow
-                                            ? 'RF-W-46'
-                                            : isDoor
-                                              ? 'RF-HM-40dB'
-                                              : 'HD-Hinge'
-                                    }
-                                    onChange={(event) =>
-                                        setData(
-                                            'abbreviation',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <p className="text-sm text-muted-foreground">
-                                    Short code for this model, for example
-                                    RF-HM-40dB.
-                                </p>
-                                <InputError
-                                    message={errorMessage(
-                                        validationErrors,
-                                        'abbreviation',
-                                    )}
-                                />
-                            </div>
-
-                            {isWindow ? (
-                                <div className="flex flex-col gap-5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-                                    <div>
-                                        <h3 className="text-sm font-semibold text-foreground">
-                                            Window specifications
-                                        </h3>
-                                        <p className="text-sm text-muted-foreground">
-                                            Enter ratings, glass details, an
-                                            optional specification PDF, and the
-                                            parts used on this window.
-                                        </p>
-                                    </div>
-                                    <div className="grid gap-5 lg:grid-cols-2">
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-stc-rating"
-                                                value="STC Rating"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <MaskedDecimalInput
-                                                id="product-stc-rating"
-                                                value={data.stc_rating ?? ''}
-                                                className={inputClassName}
-                                                placeholder="46"
-                                                maxDecimals={0}
-                                                withThousands={false}
-                                                onChange={(value) =>
-                                                    setData('stc_rating', value)
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'stc_rating',
-                                                )}
-                                            />
-                                        </div>
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-weight"
-                                                value="Weight"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <MaskedDecimalInput
-                                                id="product-weight"
-                                                value={data.weight ?? ''}
-                                                className={inputClassName}
-                                                placeholder="30.1"
-                                                maxDecimals={2}
-                                                withThousands={false}
-                                                onChange={(value) =>
-                                                    setData('weight', value)
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'weight',
-                                                )}
-                                            />
-                                        </div>
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-thickness"
-                                                value="Thickness"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-thickness"
-                                                value={data.thickness ?? ''}
-                                                className={inputClassName}
-                                                placeholder='14"'
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'thickness',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'thickness',
-                                                )}
-                                            />
-                                        </div>
-                                        <CreatableSelect
-                                            id="product-glass-type"
-                                            label="Glass Type"
-                                            value={
-                                                data.window_glass_type_id ?? ''
-                                            }
-                                            options={options.glassTypes ?? []}
-                                            createRoute={route(
-                                                'admin.window-glass-types.store',
-                                            )}
-                                            catalogKey="glassTypes"
-                                            entityLabel="glass type"
-                                            placeholder='1/2" LAM x 1/4" LAM'
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'window_glass_type_id',
-                                            )}
-                                            onChange={(glassTypeId) =>
-                                                setData(
-                                                    'window_glass_type_id',
-                                                    glassTypeId,
-                                                )
-                                            }
-                                        />
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-area-tested"
-                                                value="Area Tested"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-area-tested"
-                                                value={data.area_tested ?? ''}
-                                                className={inputClassName}
-                                                placeholder="18 SQ. FT."
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'area_tested',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'area_tested',
-                                                )}
-                                            />
-                                        </div>
-                                        <CreatableSelect
-                                            id="product-seal"
-                                            label="Seal"
-                                            value={data.window_seal_id ?? ''}
-                                            options={options.seals ?? []}
-                                            createRoute={route(
-                                                'admin.window-seals.store',
-                                            )}
-                                            catalogKey="seals"
-                                            entityLabel="seal"
-                                            placeholder="NC3"
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'window_seal_id',
-                                            )}
-                                            onChange={(sealId) =>
-                                                setData(
-                                                    'window_seal_id',
-                                                    sealId,
-                                                )
-                                            }
-                                        />
-                                        <CreatableSelect
-                                            id="product-glazing-type"
-                                            label="Glazing Type"
-                                            value={
-                                                data.window_glazing_type_id ??
-                                                ''
-                                            }
-                                            options={
-                                                options.glazingTypes ?? []
-                                            }
-                                            createRoute={route(
-                                                'admin.window-glazing-types.store',
-                                            )}
-                                            catalogKey="glazingTypes"
-                                            entityLabel="glazing type"
-                                            placeholder="Neoprene"
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'window_glazing_type_id',
-                                            )}
-                                            onChange={(glazingTypeId) =>
-                                                setData(
-                                                    'window_glazing_type_id',
-                                                    glazingTypeId,
-                                                )
-                                            }
-                                        />
-                                    </div>
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="product-spec-pdf"
-                                            value="Specification PDF (optional)"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <input
-                                            ref={specPdfInputRef}
-                                            id="product-spec-pdf"
-                                            type="file"
-                                            accept="application/pdf"
-                                            className="block w-full text-sm text-muted-foreground file:mr-4 file:rounded-md file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-emerald-700"
-                                            onChange={(event) => {
-                                                const file =
-                                                    event.target.files?.[0] ??
-                                                    null;
-
-                                                setData('spec_pdf', file);
-                                                setData(
-                                                    'remove_spec_pdf',
-                                                    false,
-                                                );
-                                            }}
-                                        />
-                                        <p className="text-sm text-muted-foreground">
-                                            Optional manufacturer PDF. Window
-                                            ratings above are typed in, not
-                                            taken from this file.
-                                        </p>
-                                        {(hasExistingPdf ||
-                                            data.spec_pdf instanceof File) && (
-                                            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-background px-3 py-2 dark:border-emerald-900/70">
-                                                <FileTextIcon className="size-4 text-emerald-700 dark:text-emerald-300" />
-                                                {hasExistingPdf &&
-                                                product?.spec_pdf_url ? (
-                                                    <a
-                                                        href={
-                                                            product.spec_pdf_url
-                                                        }
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        className="text-sm font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
-                                                    >
-                                                        {specPdfName ||
-                                                            'Current PDF'}
-                                                    </a>
-                                                ) : (
-                                                    <span className="text-sm font-medium text-foreground">
-                                                        {specPdfName}
-                                                    </span>
-                                                )}
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => {
-                                                        setData(
-                                                            'spec_pdf',
-                                                            null,
-                                                        );
-                                                        setData(
-                                                            'remove_spec_pdf',
-                                                            true,
-                                                        );
-
-                                                        if (
-                                                            specPdfInputRef.current
-                                                        ) {
-                                                            specPdfInputRef.current.value =
-                                                                '';
-                                                        }
-                                                    }}
-                                                >
-                                                    Remove PDF
-                                                </Button>
-                                            </div>
-                                        )}
-                                        <InputError
-                                            message={errorMessage(
-                                                validationErrors,
-                                                'spec_pdf',
-                                            )}
-                                        />
-                                    </div>
-                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                        <div>
-                                            <h3 className="text-sm font-semibold text-foreground">
-                                                Window parts
-                                            </h3>
-                                            <p className="text-sm text-muted-foreground">
-                                                Attach reusable parts, or type a
-                                                new part name to create it.
-                                            </p>
-                                        </div>
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() =>
-                                                appendPart(blankPart())
-                                            }
-                                        >
-                                            <PlusIcon className="size-4" />
-                                            Add part
-                                        </Button>
-                                    </div>
-                                    <div className="flex flex-col gap-4">
-                                        {partFields.map((field, index) => {
-                                            const selectedIds = (
-                                                data.parts ?? []
-                                            )
-                                                .map((item, itemIndex) =>
-                                                    itemIndex === index
-                                                        ? ''
-                                                        : item.part_id,
-                                                )
-                                                .filter(Boolean);
-
-                                            return (
-                                                <div
-                                                    key={field.id}
-                                                    className="grid gap-4 overflow-visible rounded-lg border border-emerald-200 bg-background p-4 dark:border-emerald-900/70 lg:grid-cols-[minmax(0,1fr)_auto]"
-                                                >
-                                                    <CreatableSelect
-                                                        id={`product-window-part-${index}`}
-                                                        label="Part"
-                                                        value={
-                                                            data.parts?.[index]
-                                                                ?.part_id ?? ''
-                                                        }
-                                                        options={options.parts}
-                                                        disabledIds={
-                                                            selectedIds
-                                                        }
-                                                        createRoute={route(
-                                                            'admin.products.catalog',
-                                                        )}
-                                                        catalogKey="parts"
-                                                        entityLabel="part"
-                                                        createExtras={{
-                                                            kind: 'part',
-                                                        }}
-                                                        placeholder="Hinge, lockset, closer..."
-                                                        error={errorMessage(
-                                                            validationErrors,
-                                                            `parts.${index}.part_id`,
-                                                        )}
-                                                        onChange={(partId) =>
-                                                            setData(
-                                                                `parts.${index}.part_id`,
-                                                                partId,
-                                                            )
-                                                        }
-                                                    />
-                                                    <div className="flex items-start lg:pt-7">
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            aria-label={`Remove part ${index + 1}`}
-                                                            onClick={() =>
-                                                                removePart(
-                                                                    index,
-                                                                )
-                                                            }
-                                                        >
-                                                            <Trash2Icon className="size-4" />
-                                                        </Button>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            ) : null}
-
-                            {isDoor ? (
-                                <div className="flex flex-col gap-5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-                                    <div className="flex flex-col gap-3">
-                                        <CreatableSelect
-                                            id="product-configuration"
-                                            label="Configuration"
-                                            value=""
-                                            options={
-                                                options.configurations ?? []
-                                            }
-                                            disabledIds={configurationFields
-                                                .map(
-                                                    (_, index) =>
-                                                        data.configurations?.[
-                                                            index
-                                                        ]?.configuration_id ??
-                                                        '',
-                                                )
-                                                .filter(Boolean)}
-                                            createRoute={route(
-                                                'admin.door-configurations.store',
-                                            )}
-                                            catalogKey="configurations"
-                                            entityLabel="configuration"
-                                            clearOnSelect
-                                            placeholder="Single, Uneven, Double"
-                                            hint="Select a configuration to add it. A door can have more than one."
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'configurations',
-                                            )}
-                                            onChange={(configurationId) => {
-                                                if (
-                                                    !configurationId ||
-                                                    (
-                                                        data.configurations ??
-                                                        []
-                                                    ).some(
-                                                        (item) =>
-                                                            item.configuration_id ===
-                                                            configurationId,
-                                                    )
-                                                ) {
-                                                    return;
-                                                }
-
-                                                appendConfiguration({
-                                                    configuration_id:
-                                                        configurationId,
-                                                });
-                                            }}
-                                        />
-                                        {configurationFields.length > 0 ? (
-                                            <div className="flex flex-wrap gap-2">
-                                                {configurationFields.map(
-                                                    (field, index) => {
-                                                        const selectedId =
-                                                            data
-                                                                .configurations?.[
-                                                                index
-                                                            ]
-                                                                ?.configuration_id ??
-                                                            '';
-                                                        const selected = (
-                                                            options.configurations ??
-                                                            []
-                                                        ).find(
-                                                            (option) =>
-                                                                String(
-                                                                    option.id,
-                                                                ) ===
-                                                                selectedId,
-                                                        );
-
-                                                        if (
-                                                            !selected &&
-                                                            !selectedId
-                                                        ) {
-                                                            return null;
-                                                        }
-
-                                                        return (
-                                                            <Badge
-                                                                key={field.id}
-                                                                variant="outline"
-                                                                className="h-7 gap-1.5 border-emerald-200 bg-background pr-1 text-sm dark:border-emerald-900/70"
-                                                            >
-                                                                {selected?.name ??
-                                                                    'Configuration'}
-                                                                <button
-                                                                    type="button"
-                                                                    className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                                    aria-label={`Remove ${selected?.name ?? 'configuration'}`}
-                                                                    onClick={() =>
-                                                                        removeConfiguration(
-                                                                            index,
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <XIcon className="size-3.5" />
-                                                                </button>
-                                                            </Badge>
-                                                        );
-                                                    },
-                                                )}
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                    <div className="flex flex-col gap-3">
-                                        <CreatableSelect
-                                            id="product-handing"
-                                            label="Door handing"
-                                            value=""
-                                            options={options.handings ?? []}
-                                            disabledIds={handingFields
-                                                .map(
-                                                    (_, index) =>
-                                                        data.handings?.[index]
-                                                            ?.handing_id ?? '',
-                                                )
-                                                .filter(Boolean)}
-                                            createRoute={route(
-                                                'admin.door-handings.store',
-                                            )}
-                                            catalogKey="handings"
-                                            entityLabel="handing"
-                                            clearOnSelect
-                                            placeholder="Left Hand, Right Hand Reverse..."
-                                            hint="Select a handing to add it. A door can have more than one."
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'handings',
-                                            )}
-                                            onChange={(handingId) => {
-                                                if (
-                                                    !handingId ||
-                                                    (
-                                                        data.handings ?? []
-                                                    ).some(
-                                                        (item) =>
-                                                            item.handing_id ===
-                                                            handingId,
-                                                    )
-                                                ) {
-                                                    return;
-                                                }
-
-                                                appendHanding({
-                                                    handing_id: handingId,
-                                                });
-                                            }}
-                                        />
-                                        {handingFields.length > 0 ? (
-                                            <div className="flex flex-wrap gap-2">
-                                                {handingFields.map(
-                                                    (field, index) => {
-                                                        const selectedId =
-                                                            data.handings?.[
-                                                                index
-                                                            ]?.handing_id ?? '';
-                                                        const selected = (
-                                                            options.handings ??
-                                                            []
-                                                        ).find(
-                                                            (option) =>
-                                                                String(
-                                                                    option.id,
-                                                                ) ===
-                                                                selectedId,
-                                                        );
-
-                                                        if (
-                                                            !selected &&
-                                                            !selectedId
-                                                        ) {
-                                                            return null;
-                                                        }
-
-                                                        return (
-                                                            <Badge
-                                                                key={field.id}
-                                                                variant="outline"
-                                                                className="h-7 gap-1.5 border-emerald-200 bg-background pr-1 text-sm dark:border-emerald-900/70"
-                                                            >
-                                                                {selected?.name ??
-                                                                    'Handing'}
-                                                                <button
-                                                                    type="button"
-                                                                    className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                                    aria-label={`Remove ${selected?.name ?? 'handing'}`}
-                                                                    onClick={() =>
-                                                                        removeHanding(
-                                                                            index,
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <XIcon className="size-3.5" />
-                                                                </button>
-                                                            </Badge>
-                                                        );
-                                                    },
-                                                )}
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                        <div>
-                                            <h3 className="text-sm font-semibold text-foreground">
-                                                Construction
-                                            </h3>
-                                            <p className="text-sm text-muted-foreground">
-                                                Metal, wood, or another
-                                                construction. Add more if the
-                                                door uses more than one.
-                                            </p>
-                                        </div>
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() =>
-                                                appendConstruction(
-                                                    blankConstruction(),
-                                                )
-                                            }
-                                        >
-                                            <PlusIcon className="size-4" />
-                                            Add construction
-                                        </Button>
-                                    </div>
-                                    <div className="flex flex-col gap-4">
-                                        {constructionFields.map(
-                                            (field, index) => {
-                                                const selectedIds = (
-                                                    data.constructions ?? []
-                                                )
-                                                    .map((item, itemIndex) =>
-                                                        itemIndex === index
-                                                            ? ''
-                                                            : item.construction_id,
-                                                    )
-                                                    .filter(Boolean);
-
-                                                return (
-                                                    <div
-                                                        key={field.id}
-                                                        className="grid gap-4 overflow-visible rounded-lg border border-emerald-200 bg-background p-4 dark:border-emerald-900/70 lg:grid-cols-[minmax(0,1fr)_auto]"
-                                                    >
-                                                        <CreatableSelect
-                                                            id={`product-construction-${index}`}
-                                                            label="Construction"
-                                                            value={
-                                                                data
-                                                                    .constructions?.[
-                                                                    index
-                                                                ]
-                                                                    ?.construction_id ??
-                                                                ''
-                                                            }
-                                                            options={
-                                                                options.constructions ??
-                                                                []
-                                                            }
-                                                            disabledIds={
-                                                                selectedIds
-                                                            }
-                                                            createRoute={route(
-                                                                'admin.door-constructions.store',
-                                                            )}
-                                                            catalogKey="constructions"
-                                                            entityLabel="construction"
-                                                            placeholder="Metal, Wood..."
-                                                            error={errorMessage(
-                                                                validationErrors,
-                                                                `constructions.${index}.construction_id`,
-                                                            )}
-                                                            onChange={(
-                                                                constructionId,
-                                                            ) =>
-                                                                setData(
-                                                                    `constructions.${index}.construction_id`,
-                                                                    constructionId,
-                                                                )
-                                                            }
-                                                        />
-                                                        <div className="flex items-start lg:pt-7">
-                                                            <Button
-                                                                type="button"
-                                                                variant="outline"
-                                                                aria-label={`Remove construction ${index + 1}`}
-                                                                onClick={() =>
-                                                                    removeConstruction(
-                                                                        index,
-                                                                    )
-                                                                }
-                                                            >
-                                                                <Trash2Icon className="size-4" />
-                                                            </Button>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            },
-                                        )}
-                                    </div>
-
-                                    <div className="grid gap-5 lg:grid-cols-2">
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-rf-shielding"
-                                                value="RF shielding"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-rf-shielding"
-                                                value={data.rf_shielding ?? ''}
-                                                className={inputClassName}
-                                                placeholder="60 dB"
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'rf_shielding',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'rf_shielding',
-                                                )}
-                                            />
-                                        </div>
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-stc-rating"
-                                                value="STC rating"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-stc-rating"
-                                                value={data.stc_rating ?? ''}
-                                                className={inputClassName}
-                                                placeholder="50"
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'stc_rating',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'stc_rating',
-                                                )}
-                                            />
-                                        </div>
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-fire-label"
-                                                value="Fire label"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-fire-label"
-                                                value={data.fire_label ?? ''}
-                                                className={inputClassName}
-                                                placeholder="90 min"
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'fire_label',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'fire_label',
-                                                )}
-                                            />
-                                        </div>
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-thickness"
-                                                value="Thickness"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <TextInput
-                                                id="product-thickness"
-                                                value={data.thickness ?? ''}
-                                                className={inputClassName}
-                                                placeholder='1 3/4"'
-                                                onChange={(event) =>
-                                                    setData(
-                                                        'thickness',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'thickness',
-                                                )}
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            value="ADA"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <div className="grid grid-cols-2 gap-2 sm:max-w-sm">
-                                            {[
-                                                { value: '1', label: 'Yes' },
-                                                { value: '0', label: 'No' },
-                                            ].map((choice) => {
-                                                const selected =
-                                                    data.ada === choice.value;
-
-                                                return (
-                                                    <button
-                                                        key={choice.value}
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setData(
-                                                                'ada',
-                                                                selected
-                                                                    ? ''
-                                                                    : choice.value,
-                                                            )
-                                                        }
-                                                        className={cn(
-                                                            'h-11 rounded-md border text-sm font-medium transition',
-                                                            selected
-                                                                ? 'border-emerald-500 bg-emerald-600 text-white'
-                                                                : 'border-border bg-background text-foreground hover:border-emerald-300',
-                                                        )}
-                                                    >
-                                                        {choice.label}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                        <InputError
-                                            message={errorMessage(
-                                                validationErrors,
-                                                'ada',
-                                            )}
-                                        />
-                                    </div>
-
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="product-spec-pdf"
-                                            value={`${typeName} information PDF`}
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <input
-                                            ref={specPdfInputRef}
-                                            id="product-spec-pdf"
-                                            type="file"
-                                            accept="application/pdf"
-                                            className="block w-full text-sm text-muted-foreground file:mr-4 file:rounded-md file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-emerald-700"
-                                            onChange={(event) => {
-                                                const file =
-                                                    event.target.files?.[0] ??
-                                                    null;
-
-                                                setData('spec_pdf', file);
-                                                setData(
-                                                    'remove_spec_pdf',
-                                                    false,
-                                                );
-                                            }}
-                                        />
-                                        <p className="text-sm text-muted-foreground">
-                                            PDF up to 10 MB. Uploading a new
-                                            file replaces the current one.
-                                        </p>
-                                        {(hasExistingPdf ||
-                                            data.spec_pdf instanceof File) && (
-                                            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-background px-3 py-2 dark:border-emerald-900/70">
-                                                <FileTextIcon className="size-4 text-emerald-700 dark:text-emerald-300" />
-                                                {hasExistingPdf &&
-                                                product?.spec_pdf_url ? (
-                                                    <a
-                                                        href={
-                                                            product.spec_pdf_url
-                                                        }
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        className="text-sm font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
-                                                    >
-                                                        {specPdfName ||
-                                                            'Current PDF'}
-                                                    </a>
-                                                ) : (
-                                                    <span className="text-sm font-medium text-foreground">
-                                                        {specPdfName}
-                                                    </span>
-                                                )}
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => {
-                                                        setData(
-                                                            'spec_pdf',
-                                                            null,
-                                                        );
-                                                        setData(
-                                                            'remove_spec_pdf',
-                                                            true,
-                                                        );
-
-                                                        if (
-                                                            specPdfInputRef.current
-                                                        ) {
-                                                            specPdfInputRef.current.value =
-                                                                '';
-                                                        }
-                                                    }}
-                                                >
-                                                    Remove PDF
-                                                </Button>
-                                            </div>
-                                        )}
-                                        <InputError
-                                            message={errorMessage(
-                                                validationErrors,
-                                                'spec_pdf',
-                                            )}
-                                        />
-                                    </div>
-                                </div>
-                            ) : null}
-
-                            <div className="flex flex-col gap-4 rounded-xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
-                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                    <div>
-                                        <h3 className="text-base font-semibold text-foreground">
-                                            Pricing
-                                        </h3>
-                                        <p className="text-sm text-muted-foreground">
-                                            {isAssembly
-                                                ? 'Add a price for each state. You can create new states anytime, and each state can have its own price, markup, and tax percent.'
-                                                : 'Enter the product price, then the markup we sell it at and the lowest markup we can accept. Choose a state and tax percent to add that sales tax to the sell prices.'}
-                                        </p>
-                                    </div>
-                                    {isAssembly ? (
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() =>
-                                                appendStatePrice(
-                                                    blankStatePrice(),
-                                                )
-                                            }
-                                        >
-                                            <PlusIcon className="size-4" />
-                                            Add state price
-                                        </Button>
-                                    ) : null}
-                                </div>
-                                {isAssembly ? (
-                                    <div className="flex flex-col gap-4">
-                                        {statePriceFields.map(
-                                            (field, index) => {
-                                                const row =
-                                                    data.state_prices?.[
-                                                        index
-                                                    ];
-                                                const selectedIds = (
-                                                    data.state_prices ?? []
-                                                )
-                                                    .map((item, itemIndex) =>
-                                                        itemIndex === index
-                                                            ? ''
-                                                            : item.tax_state_id,
-                                                    )
-                                                    .filter(Boolean);
-                                                const selectedState = (
-                                                    options.taxStates ?? []
-                                                ).find(
-                                                    (state) =>
-                                                        String(state.id) ===
-                                                        String(
-                                                            row?.tax_state_id ??
-                                                                '',
-                                                        ),
-                                                );
-                                                const rowTaxRate =
-                                                    parseDecimal(
-                                                        row?.tax_rate ?? '',
-                                                    ) ??
-                                                    selectedState?.rate ??
-                                                    null;
-                                                const rowSellPrice =
-                                                    applyMarkup(
-                                                        row?.price,
-                                                        row?.markup_percent,
-                                                    );
-                                                const rowMinSellPrice =
-                                                    applyMarkup(
-                                                        row?.price,
-                                                        row?.min_markup_percent,
-                                                    );
-                                                const rowSellTax = applyTax(
-                                                    rowSellPrice,
-                                                    rowTaxRate,
-                                                );
-                                                const rowSellTotal =
-                                                    applyTaxTotal(
-                                                        rowSellPrice,
-                                                        rowTaxRate,
-                                                    );
-                                                const rowMinSellTax = applyTax(
-                                                    rowMinSellPrice,
-                                                    rowTaxRate,
-                                                );
-                                                const rowMinSellTotal =
-                                                    applyTaxTotal(
-                                                        rowMinSellPrice,
-                                                        rowTaxRate,
-                                                    );
-
-                                                return (
-                                                    <div
-                                                        key={field.id}
-                                                        className="flex flex-col gap-4 overflow-visible rounded-lg border border-emerald-200 bg-background p-4 dark:border-emerald-900/70"
-                                                    >
-                                                        <div className="flex items-start justify-between gap-3">
-                                                            <p className="text-sm font-semibold text-foreground">
-                                                                {selectedState?.name ||
-                                                                    `State ${index + 1}`}
-                                                            </p>
-                                                            {statePriceFields.length >
-                                                            1 ? (
-                                                                <Button
-                                                                    type="button"
-                                                                    variant="outline"
-                                                                    aria-label={`Remove state price ${index + 1}`}
-                                                                    onClick={() =>
-                                                                        removeStatePrice(
-                                                                            index,
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <Trash2Icon className="size-4" />
-                                                                    Remove
-                                                                </Button>
-                                                            ) : null}
-                                                        </div>
-                                                        <div className="grid grid-cols-[auto_7.5rem] items-start gap-3 sm:grid-cols-[auto_9rem] sm:gap-4">
-                                                            <CreatableSelect
-                                                                id={`product-state-price-${index}`}
-                                                                label="State"
-                                                                value={
-                                                                    row?.tax_state_id ??
-                                                                    ''
-                                                                }
-                                                                options={
-                                                                    options.taxStates ??
-                                                                    []
-                                                                }
-                                                                disabledIds={
-                                                                    selectedIds
-                                                                }
-                                                                createRoute={route(
-                                                                    'admin.tax-states.store',
-                                                                )}
-                                                                catalogKey="taxStates"
-                                                                entityLabel="state"
-                                                                withRate
-                                                                compact
-                                                                stateInitials
-                                                                placeholder="PA"
-                                                                error={errorMessage(
-                                                                    validationErrors,
-                                                                    `state_prices.${index}.tax_state_id`,
-                                                                )}
-                                                                onChange={(
-                                                                    taxStateId,
-                                                                    option,
-                                                                ) => {
-                                                                    setData(
-                                                                        `state_prices.${index}.tax_state_id`,
-                                                                        taxStateId,
-                                                                    );
-
-                                                                    if (
-                                                                        !taxStateId
-                                                                    ) {
-                                                                        setData(
-                                                                            `state_prices.${index}.tax_rate`,
-                                                                            '',
-                                                                        );
-                                                                        return;
-                                                                    }
-
-                                                                    if (
-                                                                        option?.rate !==
-                                                                            undefined &&
-                                                                        option.rate !==
-                                                                            null &&
-                                                                        option.rate !==
-                                                                            ''
-                                                                    ) {
-                                                                        setData(
-                                                                            `state_prices.${index}.tax_rate`,
-                                                                            String(
-                                                                                option.rate,
-                                                                            ),
-                                                                        );
-                                                                    }
-                                                                }}
-                                                            />
-                                                            <div className="flex flex-col gap-2">
-                                                                <InputLabel
-                                                                    htmlFor={`product-state-tax-rate-${index}`}
-                                                                    value="Tax percent"
-                                                                    className="text-emerald-700 dark:text-emerald-300"
-                                                                />
-                                                                <MaskedDecimalInput
-                                                                    id={`product-state-tax-rate-${index}`}
-                                                                    suffix="%"
-                                                                    withThousands={
-                                                                        false
-                                                                    }
-                                                                    maxDecimals={
-                                                                        3
-                                                                    }
-                                                                    value={
-                                                                        row?.tax_rate ??
-                                                                        ''
-                                                                    }
-                                                                    className={
-                                                                        inputClassName
-                                                                    }
-                                                                    placeholder="6.625"
-                                                                    onChange={(
-                                                                        value,
-                                                                    ) =>
-                                                                        setData(
-                                                                            `state_prices.${index}.tax_rate`,
-                                                                            value,
-                                                                        )
-                                                                    }
-                                                                />
-                                                                <InputError
-                                                                    message={errorMessage(
-                                                                        validationErrors,
-                                                                        `state_prices.${index}.tax_rate`,
-                                                                    )}
-                                                                />
-                                                            </div>
-                                                        </div>
-                                                        <div className="grid gap-5 lg:grid-cols-3">
-                                                            <div className="flex flex-col gap-2">
-                                                                <InputLabel
-                                                                    htmlFor={`product-state-price-amount-${index}`}
-                                                                    value="Price"
-                                                                    className="text-emerald-700 dark:text-emerald-300"
-                                                                />
-                                                                <MaskedDecimalInput
-                                                                    id={`product-state-price-amount-${index}`}
-                                                                    prefix="$"
-                                                                    value={
-                                                                        row?.price ??
-                                                                        ''
-                                                                    }
-                                                                    className={
-                                                                        inputClassName
-                                                                    }
-                                                                    placeholder="0.00"
-                                                                    onChange={(
-                                                                        value,
-                                                                    ) =>
-                                                                        setData(
-                                                                            `state_prices.${index}.price`,
-                                                                            value,
-                                                                        )
-                                                                    }
-                                                                />
-                                                                <InputError
-                                                                    message={errorMessage(
-                                                                        validationErrors,
-                                                                        `state_prices.${index}.price`,
-                                                                    )}
-                                                                />
-                                                            </div>
-                                                            <div className="flex flex-col gap-2">
-                                                                <InputLabel
-                                                                    htmlFor={`product-state-markup-${index}`}
-                                                                    value="Sell markup"
-                                                                    className="text-emerald-700 dark:text-emerald-300"
-                                                                />
-                                                                <MaskedDecimalInput
-                                                                    id={`product-state-markup-${index}`}
-                                                                    suffix="%"
-                                                                    withThousands={
-                                                                        false
-                                                                    }
-                                                                    value={
-                                                                        row?.markup_percent ??
-                                                                        ''
-                                                                    }
-                                                                    className={
-                                                                        inputClassName
-                                                                    }
-                                                                    placeholder="25"
-                                                                    onChange={(
-                                                                        value,
-                                                                    ) =>
-                                                                        setData(
-                                                                            `state_prices.${index}.markup_percent`,
-                                                                            value,
-                                                                        )
-                                                                    }
-                                                                />
-                                                                <InputError
-                                                                    message={errorMessage(
-                                                                        validationErrors,
-                                                                        `state_prices.${index}.markup_percent`,
-                                                                    )}
-                                                                />
-                                                            </div>
-                                                            <div className="flex flex-col gap-2">
-                                                                <InputLabel
-                                                                    htmlFor={`product-state-min-markup-${index}`}
-                                                                    value="Minimum markup"
-                                                                    className="text-emerald-700 dark:text-emerald-300"
-                                                                />
-                                                                <MaskedDecimalInput
-                                                                    id={`product-state-min-markup-${index}`}
-                                                                    suffix="%"
-                                                                    withThousands={
-                                                                        false
-                                                                    }
-                                                                    value={
-                                                                        row?.min_markup_percent ??
-                                                                        ''
-                                                                    }
-                                                                    className={
-                                                                        inputClassName
-                                                                    }
-                                                                    placeholder="15"
-                                                                    onChange={(
-                                                                        value,
-                                                                    ) =>
-                                                                        setData(
-                                                                            `state_prices.${index}.min_markup_percent`,
-                                                                            value,
-                                                                        )
-                                                                    }
-                                                                />
-                                                                <InputError
-                                                                    message={errorMessage(
-                                                                        validationErrors,
-                                                                        `state_prices.${index}.min_markup_percent`,
-                                                                    )}
-                                                                />
-                                                            </div>
-                                                        </div>
-                                                        <div className="grid gap-4 md:grid-cols-2">
-                                                            <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/70 dark:bg-emerald-950/20">
-                                                                <p className="text-sm text-muted-foreground">
-                                                                    Sell price
-                                                                </p>
-                                                                <p className="mt-1 text-lg font-semibold text-emerald-700 dark:text-emerald-300">
-                                                                    {rowSellPrice ===
-                                                                    null
-                                                                        ? 'Add a price and markup'
-                                                                        : formatCurrency(
-                                                                              rowSellPrice,
-                                                                          )}
-                                                                </p>
-                                                                {rowTaxRate !==
-                                                                    null &&
-                                                                rowSellTax !==
-                                                                    null ? (
-                                                                    <div className="mt-3 flex flex-col gap-1 text-sm">
-                                                                        <p className="text-muted-foreground">
-                                                                            {selectedState?.name ||
-                                                                                'State'}{' '}
-                                                                            tax
-                                                                            (
-                                                                            {
-                                                                                rowTaxRate
-                                                                            }
-                                                                            %){' '}
-                                                                            {formatCurrency(
-                                                                                rowSellTax,
-                                                                            )}
-                                                                        </p>
-                                                                        <p className="font-medium text-foreground">
-                                                                            Total
-                                                                            with
-                                                                            tax{' '}
-                                                                            {formatCurrency(
-                                                                                rowSellTotal,
-                                                                            )}
-                                                                        </p>
-                                                                    </div>
-                                                                ) : null}
-                                                            </div>
-                                                            <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/70 dark:bg-emerald-950/20">
-                                                                <p className="text-sm text-muted-foreground">
-                                                                    Minimum sell
-                                                                    price
-                                                                </p>
-                                                                <p className="mt-1 text-lg font-semibold text-foreground">
-                                                                    {rowMinSellPrice ===
-                                                                    null
-                                                                        ? 'Add a price and minimum markup'
-                                                                        : formatCurrency(
-                                                                              rowMinSellPrice,
-                                                                          )}
-                                                                </p>
-                                                                {rowTaxRate !==
-                                                                    null &&
-                                                                rowMinSellTax !==
-                                                                    null ? (
-                                                                    <div className="mt-3 flex flex-col gap-1 text-sm">
-                                                                        <p className="text-muted-foreground">
-                                                                            {selectedState?.name ||
-                                                                                'State'}{' '}
-                                                                            tax
-                                                                            (
-                                                                            {
-                                                                                rowTaxRate
-                                                                            }
-                                                                            %){' '}
-                                                                            {formatCurrency(
-                                                                                rowMinSellTax,
-                                                                            )}
-                                                                        </p>
-                                                                        <p className="font-medium text-foreground">
-                                                                            Total
-                                                                            with
-                                                                            tax{' '}
-                                                                            {formatCurrency(
-                                                                                rowMinSellTotal,
-                                                                            )}
-                                                                        </p>
-                                                                    </div>
-                                                                ) : null}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            },
-                                        )}
-                                    </div>
-                                ) : (
-                                <>
-                                <div className="flex flex-col gap-2">
-                                    <div className="grid grid-cols-[auto_7.5rem] items-start gap-3 sm:grid-cols-[auto_9rem] sm:gap-4">
-                                        <CreatableSelect
-                                            id="product-tax-state"
-                                            label="State tax"
-                                            value={data.tax_state_id ?? ''}
-                                            options={options.taxStates ?? []}
-                                            createRoute={route(
-                                                'admin.tax-states.store',
-                                            )}
-                                            catalogKey="taxStates"
-                                            entityLabel="state tax"
-                                            withRate
-                                            compact
-                                            stateInitials
-                                            placeholder="PA"
-                                            error={errorMessage(
-                                                validationErrors,
-                                                'tax_state_id',
-                                            )}
-                                            onChange={(
-                                                taxStateId,
-                                                option,
-                                            ) => {
-                                                setData(
-                                                    'tax_state_id',
-                                                    taxStateId,
-                                                );
-
-                                                if (!taxStateId) {
-                                                    setData('tax_rate', '');
-                                                    return;
-                                                }
-
-                                                if (
-                                                    option?.rate !==
-                                                        undefined &&
-                                                    option.rate !== null &&
-                                                    option.rate !== ''
-                                                ) {
-                                                    setData(
-                                                        'tax_rate',
-                                                        String(option.rate),
-                                                    );
-                                                }
-                                            }}
-                                        />
-                                        <div className="flex flex-col gap-2">
-                                            <InputLabel
-                                                htmlFor="product-tax-rate"
-                                                value="Tax percent"
-                                                className="text-emerald-700 dark:text-emerald-300"
-                                            />
-                                            <MaskedDecimalInput
-                                                id="product-tax-rate"
-                                                suffix="%"
-                                                withThousands={false}
-                                                maxDecimals={3}
-                                                value={data.tax_rate ?? ''}
-                                                className={inputClassName}
-                                                placeholder="6.625"
-                                                onChange={(value) =>
-                                                    setData('tax_rate', value)
-                                                }
-                                            />
-                                            <InputError
-                                                message={errorMessage(
-                                                    validationErrors,
-                                                    'tax_rate',
-                                                )}
-                                            />
-                                        </div>
-                                    </div>
-                                    <p className="text-sm text-muted-foreground">
-                                        {selectedTax
-                                            ? `Saved on ${selectedTax.name} and reused on other products. Change it here anytime.`
-                                            : 'Select a state, then enter or change its sales tax percent.'}
-                                    </p>
-                                </div>
-                                <div className="grid gap-5 lg:grid-cols-3">
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="product-price"
-                                            value="Price"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <MaskedDecimalInput
-                                            id="product-price"
-                                            prefix="$"
-                                            value={data.price ?? ''}
-                                            className={inputClassName}
-                                            placeholder="0.00"
-                                            onChange={(value) =>
-                                                setData('price', value)
-                                            }
-                                        />
-                                        <p className="text-sm text-muted-foreground">
-                                            Unit cost or catalog price.
-                                        </p>
-                                        <InputError
-                                            message={errorMessage(
-                                                validationErrors,
-                                                'price',
-                                            )}
-                                        />
-                                    </div>
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="product-markup"
-                                            value="Sell markup"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <MaskedDecimalInput
-                                            id="product-markup"
-                                            suffix="%"
-                                            withThousands={false}
-                                            value={data.markup_percent ?? ''}
-                                            className={inputClassName}
-                                            placeholder="25"
-                                            onChange={(value) =>
-                                                setData(
-                                                    'markup_percent',
-                                                    value,
-                                                )
-                                            }
-                                        />
-                                        <p className="text-sm text-muted-foreground">
-                                            Standard percent added when we sell.
-                                        </p>
-                                        <InputError
-                                            message={errorMessage(
-                                                validationErrors,
-                                                'markup_percent',
-                                            )}
-                                        />
-                                    </div>
-                                    <div className="flex flex-col gap-2">
-                                        <InputLabel
-                                            htmlFor="product-min-markup"
-                                            value="Minimum markup"
-                                            className="text-emerald-700 dark:text-emerald-300"
-                                        />
-                                        <MaskedDecimalInput
-                                            id="product-min-markup"
-                                            suffix="%"
-                                            withThousands={false}
-                                            value={
-                                                data.min_markup_percent ?? ''
-                                            }
-                                            className={inputClassName}
-                                            placeholder="15"
-                                            onChange={(value) =>
-                                                setData(
-                                                    'min_markup_percent',
-                                                    value,
-                                                )
-                                            }
-                                        />
-                                        <p className="text-sm text-muted-foreground">
-                                            Lowest percent we can sell this at.
-                                        </p>
-                                        <InputError
-                                            message={errorMessage(
-                                                validationErrors,
-                                                'min_markup_percent',
-                                            )}
-                                        />
-                                    </div>
-                                </div>
-                                <div className="grid gap-4 md:grid-cols-2">
-                                    <div className="rounded-lg border border-emerald-200 bg-background p-4 dark:border-emerald-900/70">
-                                        <p className="text-sm text-muted-foreground">
-                                            Sell price
-                                        </p>
-                                        <p className="mt-1 text-lg font-semibold text-emerald-700 dark:text-emerald-300">
-                                            {sellPrice === null
-                                                ? 'Add a price and markup'
-                                                : formatCurrency(sellPrice)}
-                                        </p>
-                                        {taxRate !== null &&
-                                        sellTax !== null ? (
-                                            <div className="mt-3 space-y-1 text-sm">
-                                                <p className="text-muted-foreground">
-                                                    {selectedTax?.name ||
-                                                        'State'}{' '}
-                                                    tax ({taxRate}%){' '}
-                                                    {formatCurrency(sellTax)}
-                                                </p>
-                                                <p className="font-medium text-foreground">
-                                                    Total with tax{' '}
-                                                    {formatCurrency(
-                                                        sellTotal,
-                                                    )}
-                                                </p>
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                    <div className="rounded-lg border border-emerald-200 bg-background p-4 dark:border-emerald-900/70">
-                                        <p className="text-sm text-muted-foreground">
-                                            Minimum sell price
-                                        </p>
-                                        <p className="mt-1 text-lg font-semibold text-foreground">
-                                            {minSellPrice === null
-                                                ? 'Add a price and minimum markup'
-                                                : formatCurrency(minSellPrice)}
-                                        </p>
-                                        {taxRate !== null &&
-                                        minSellTax !== null ? (
-                                            <div className="mt-3 space-y-1 text-sm">
-                                                <p className="text-muted-foreground">
-                                                    {selectedTax?.name ||
-                                                        'State'}{' '}
-                                                    tax ({taxRate}%){' '}
-                                                    {formatCurrency(
-                                                        minSellTax,
-                                                    )}
-                                                </p>
-                                                <p className="font-medium text-foreground">
-                                                    Total with tax{' '}
-                                                    {formatCurrency(
-                                                        minSellTotal,
-                                                    )}
-                                                </p>
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                </div>
-                                </>
-                                )}
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    {isDoor ? (
-                        <section className="flex flex-col gap-4 rounded-xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                <div>
-                                    <h3 className="text-base font-semibold text-foreground">
-                                        {typeName} parts
-                                    </h3>
-                                    <p className="text-sm text-muted-foreground">
-                                        Attach reusable parts, or type a new
-                                        part name to create it.
-                                    </p>
-                                </div>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => appendPart(blankPart())}
-                                >
-                                    <PlusIcon className="size-4" />
-                                    Add part
-                                </Button>
-                            </div>
-
-                            <div className="flex flex-col gap-4">
-                                {partFields.map((field, index) => {
-                                    const selectedIds = (data.parts ?? [])
-                                        .map((item, itemIndex) =>
-                                            itemIndex === index
-                                                ? ''
-                                                : item.part_id,
-                                        )
-                                        .filter(Boolean);
+                    <CreatableSelect
+                        id="product-subcategory"
+                        label="Subcategory"
+                        value={data.product_subcategory_id ?? ''}
+                        options={subcategoryOptions}
+                        popup
+                        allowCreate={Boolean(data.product_category_id)}
+                        disabled={!data.product_category_id}
+                        createRoute={route('admin.product-subcategories.store')}
+                        createExtras={{
+                            product_category_id: String(
+                                data.product_category_id ?? '',
+                            ),
+                        }}
+                        catalogKey="subcategories"
+                        entityLabel="subcategory"
+                        confirmOnLeave
+                        savedUnder={selectedCategoryName}
+                        placeholder={
+                            data.product_category_id
+                                ? 'Select or add a subcategory'
+                                : 'Select a category first'
+                        }
+                        hint={
+                            selectedCategoryName
+                                ? `Type a new subcategory, then leave this field. It will be saved under ${selectedCategoryName}.`
+                                : undefined
+                        }
+                        error={errorMessage(
+                            validationErrors,
+                            'product_subcategory_id',
+                        )}
+                        onChange={(subcategoryId, option) =>
+                            selectSubcategory(subcategoryId, option)
+                        }
+                    />
+                    <div className="sm:col-span-2">
+                        <CreatableSelect
+                            id="product-manufacturer"
+                            label="Manufacturer"
+                            value={data.manufacturer_id ?? ''}
+                            options={options.manufacturers ?? []}
+                            popup
+                            createRoute={route('admin.manufacturers.store')}
+                            catalogKey="manufacturers"
+                            entityLabel="manufacturer"
+                            placeholder="Select or add a manufacturer"
+                            hint="Who makes this product, for example Krieger or LockMasters."
+                            error={errorMessage(
+                                validationErrors,
+                                'manufacturer_id',
+                            )}
+                            onChange={(manufacturerId) =>
+                                setData('manufacturer_id', manufacturerId)
+                            }
+                        />
+                    </div>
+                    {data.product_subcategory_id ? (
+                        <div className="flex flex-col gap-2 sm:col-span-2">
+                            <p className="text-sm font-medium text-sky-800 dark:text-sky-200">
+                                Open a form
+                            </p>
+                            <div className="flex flex-wrap gap-5">
+                                {(
+                                    [
+                                        {
+                                            kind: 'door',
+                                            label: 'Door',
+                                            image: '/images/products/hollow-metal.svg',
+                                            position: 'center',
+                                        },
+                                        {
+                                            kind: 'window',
+                                            label: 'Window',
+                                            image: '/images/products/acoustic.svg',
+                                            position: 'right',
+                                        },
+                                        {
+                                            kind: 'part',
+                                            label: 'Parts',
+                                            image: '/images/products/lkm10k.svg',
+                                            position: 'center',
+                                        },
+                                    ] as const
+                                ).map((choice) => {
+                                    const selected =
+                                        selectedKind === choice.kind &&
+                                        Boolean(selectedType);
 
                                     return (
-                                        <div
-                                            key={field.id}
-                                            className="grid gap-4 overflow-visible rounded-lg border border-emerald-200 bg-background p-4 dark:border-emerald-900/70 lg:grid-cols-[minmax(0,1fr)_auto]"
+                                        <button
+                                            key={choice.kind}
+                                            type="button"
+                                            aria-pressed={selected}
+                                            onClick={() =>
+                                                selectScreen(choice.kind)
+                                            }
+                                            className={cn(
+                                                'relative flex w-48 flex-col gap-2 rounded-xl border bg-white p-2.5 text-left shadow-sm transition dark:bg-slate-950',
+                                                selected
+                                                    ? 'border-emerald-500 ring-2 ring-emerald-500/25'
+                                                    : 'border-sky-200 hover:border-emerald-300 hover:shadow dark:border-sky-800',
+                                            )}
                                         >
-                                            <CreatableSelect
-                                                id={`product-part-${index}`}
-                                                label="Part"
-                                                value={
-                                                    data.parts?.[index]
-                                                        ?.part_id ?? ''
-                                                }
-                                                options={options.parts}
-                                                disabledIds={selectedIds}
-                                                createRoute={route(
-                                                    'admin.products.catalog',
+                                            {selected ? (
+                                                <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+                                                    <CheckIcon className="size-3" />
+                                                </span>
+                                            ) : null}
+                                            <img
+                                                src={choice.image}
+                                                alt=""
+                                                className={cn(
+                                                    'h-24 w-full rounded-lg bg-slate-100 object-cover',
+                                                    choice.position === 'right'
+                                                        ? 'object-right'
+                                                        : 'object-center',
                                                 )}
-                                                catalogKey="parts"
-                                                entityLabel="part"
-                                                createExtras={{
-                                                    kind: 'part',
-                                                }}
-                                                placeholder="Hinge, lockset, closer..."
-                                                error={errorMessage(
-                                                    validationErrors,
-                                                    `parts.${index}.part_id`,
-                                                )}
-                                                onChange={(partId) =>
-                                                    setData(
-                                                        `parts.${index}.part_id`,
-                                                        partId,
-                                                    )
-                                                }
                                             />
-                                            <div className="flex items-start lg:pt-7">
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    aria-label={`Remove part ${index + 1}`}
-                                                    onClick={() =>
-                                                        removePart(index)
-                                                    }
-                                                >
-                                                    <Trash2Icon className="size-4" />
-                                                </Button>
-                                            </div>
-                                        </div>
+                                            <span className="px-1 pb-1 text-sm font-semibold text-foreground">
+                                                {choice.label}
+                                            </span>
+                                        </button>
                                     );
                                 })}
                             </div>
-                        </section>
-                    ) : !isWindow ? (
-                        <section className="flex flex-col gap-4 rounded-xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
-                            <div>
-                                <h3 className="text-base font-semibold text-foreground">
-                                    {typeName} details
-                                </h3>
-                                <p className="text-sm text-muted-foreground">
-                                    Default text for this{' '}
-                                    {typeName.toLowerCase()}. Edit it or add
-                                    more detail.
-                                </p>
-                            </div>
-                            <textarea
-                                id="product-type-details"
-                                value={data.description || typeName}
-                                rows={4}
-                                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
-                                placeholder={typeName}
-                                onChange={(event) =>
-                                    setData('description', event.target.value)
-                                }
+                            <InputError
+                                message={errorMessage(
+                                    validationErrors,
+                                    'product_type_id',
+                                )}
                             />
-                        </section>
+                        </div>
                     ) : null}
+                    </div>
+                    {catalogIdentityReady ? (
+                        <ProductCatalogImage
+                            image={shownCatalogImage}
+                            label={catalogLabel}
+                            hasPhoto={Boolean(uploadedCatalogImage || catalogPreview)}
+                            uploading={uploadingCatalogImage}
+                            onFile={uploadCatalogImage}
+                        />
+                    ) : null}
+                </CardContent>
+            </Card>
 
-                    <section className="flex flex-col gap-5 rounded-xl border border-violet-200 bg-violet-50/70 p-5 dark:border-violet-900/60 dark:bg-violet-950/30">
-                        <div>
-                            <h3 className="text-base font-semibold text-foreground">
-                                Additional information
-                            </h3>
-                            <p className="text-sm text-muted-foreground">
-                                Optional notes
-                                {isAssembly ? ' and description' : ''} kept separate
-                                from the {typeName.toLowerCase()}{' '}
-                                details above.
-                            </p>
-                        </div>
-                        {isAssembly ? (
-                            <div className="flex flex-col gap-2">
-                                <InputLabel
-                                    htmlFor="product-description"
-                                    value="Description"
-                                    className="text-emerald-700 dark:text-emerald-300"
-                                />
-                                <textarea
-                                    id="product-description"
-                                    value={data.description ?? ''}
-                                    rows={3}
-                                    className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
-                                    placeholder={`What this ${typeName.toLowerCase()} includes`}
-                                    onChange={(event) =>
-                                        setData(
-                                            'description',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                        ) : null}
-                        <div className="flex flex-col gap-2">
-                            <InputLabel
-                                htmlFor="product-notes"
-                                value="Notes"
-                                className="text-emerald-700 dark:text-emerald-300"
-                            />
-                            <textarea
-                                id="product-notes"
-                                value={data.notes ?? ''}
-                                rows={3}
-                                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
-                                placeholder="Optional internal notes"
-                                onChange={(event) =>
-                                    setData('notes', event.target.value)
-                                }
-                            />
-                        </div>
-                    </section>
-                </>
+            {selectedType && isDoor ? (
+                <DoorProductSections
+                    data={data}
+                    categories={options.categories ?? []}
+                    subcategories={options.subcategories ?? []}
+                    manufacturers={options.manufacturers ?? []}
+                    configurations={options.configurations ?? []}
+                    handings={options.handings ?? []}
+                    frames={options.frames ?? []}
+                    panels={options.panels ?? []}
+                    finishes={options.finishes ?? []}
+                    hinges={options.hinges ?? []}
+                    soundSeals={options.soundSeals ?? []}
+                    visionLights={options.visionLights ?? []}
+                    thresholds={options.thresholds ?? []}
+                    thicknesses={options.thicknesses ?? []}
+                    sciStandards={options.sciStandards ?? []}
+                    camLiftHinges={options.camLiftHinges ?? []}
+                    stcRatings={options.stcRatings ?? []}
+                    fireLabels={options.fireLabels ?? []}
+                    inputClassName={inputClassName}
+                    errors={validationErrors}
+                    setData={setData}
+                    clearNameError={() => clearErrors('name')}
+                    onModelBlur={(value) => {
+                        checkModelName(value);
+                    }}
+                />
             ) : null}
+
+            {selectedType && isWindow ? (
+                <WindowProductSections
+                    data={data}
+                    options={options}
+                    inputClassName={inputClassName}
+                    errors={validationErrors}
+                    setData={setData}
+                    clearNameError={() => clearErrors('name')}
+                    onModelBlur={(value) => {
+                        checkModelName(value);
+                    }}
+                />
+            ) : null}
+
 
             <FormActionFab
                 cancelHref={route('admin.products.index')}

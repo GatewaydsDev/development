@@ -4,6 +4,8 @@ import InputLabel from '@/Components/InputLabel';
 import PhoneInput, { phoneCountries } from '@/Components/PhoneInput';
 import TextInput from '@/Components/TextInput';
 import { ReactNode } from 'react';
+import { formRemoveButtonClassName } from '@/Components/ContactDirectory/FormSection';
+import { queueFocusAddedRow } from '@/lib/focusFirstField';
 import { Button } from '@/Components/ui/button';
 import { PlusIcon, Trash2Icon } from 'lucide-react';
 
@@ -11,6 +13,7 @@ export type UserContactRow = {
     value: string;
     country?: string;
     is_primary: boolean;
+    is_two_factor?: boolean;
     id?: number;
     label?: string;
     extension?: string;
@@ -28,10 +31,13 @@ type UserContactFieldsProps = {
     onChange: (rows: UserContactRow[]) => void;
     maxRows?: number;
     renderDetails?: (row: UserContactRow, index: number) => ReactNode;
+    renderAfterPrimary?: (row: UserContactRow, index: number) => ReactNode;
+    showTwoFactor?: boolean;
     preserveLegacyPhone?: boolean;
     stackPhonesOnMobile?: boolean;
     sectionClassName?: string;
     headingIcon?: ReactNode;
+    addAtBottom?: boolean;
 };
 
 const inputClassName =
@@ -41,6 +47,12 @@ const withPrimary = (rows: UserContactRow[], index: number): UserContactRow[] =>
     rows.map((row, rowIndex) => ({
         ...row,
         is_primary: rowIndex === index,
+    }));
+
+const withTwoFactor = (rows: UserContactRow[], index: number): UserContactRow[] =>
+    rows.map((row, rowIndex) => ({
+        ...row,
+        is_two_factor: rowIndex === index ? !row.is_two_factor : false,
     }));
 
 export default function UserContactFields({
@@ -55,10 +67,13 @@ export default function UserContactFields({
     onChange,
     maxRows = 20,
     renderDetails,
+    renderAfterPrimary,
+    showTwoFactor = false,
     preserveLegacyPhone = false,
     stackPhonesOnMobile = false,
     sectionClassName,
     headingIcon,
+    addAtBottom = false,
 }: UserContactFieldsProps) {
     const updateValue = (index: number, value: string) => {
         onChange(
@@ -68,15 +83,17 @@ export default function UserContactFields({
         );
     };
 
-    const addRow = () => {
+    const addRow = (event: { currentTarget: HTMLElement }) => {
         onChange([
             ...rows,
             {
                 value: '',
                 is_primary: rows.length === 0,
+                ...(showTwoFactor ? { is_two_factor: false } : {}),
                 ...(field === 'phones' ? { country: 'US' } : {}),
             },
         ]);
+        queueFocusAddedRow(event.currentTarget.closest('[data-add-scope]'));
     };
 
     const updateCountry = (index: number, country: string) => {
@@ -97,10 +114,27 @@ export default function UserContactFields({
         onChange(next);
     };
 
+    const addButton = (
+        <Button
+            type="button"
+            variant={addAtBottom ? 'create' : sectionClassName ? 'default' : 'outline'}
+            className={
+                addAtBottom
+                    ? 'ml-auto h-8 w-auto self-end px-3 text-xs'
+                    : `h-11 shrink-0 ${sectionClassName ? 'bg-emerald-600 text-white hover:bg-emerald-700' : ''}`
+            }
+            onClick={(event) => addRow(event)}
+            disabled={rows.length >= maxRows}
+        >
+            <PlusIcon className={addAtBottom ? 'size-3.5' : 'size-4'} />
+            {addLabel}
+        </Button>
+    );
+
     return (
-        <fieldset className={`flex min-w-0 flex-col gap-3 border p-4 ${sectionClassName ? `rounded-lg sm:p-6 ${sectionClassName}` : 'rounded-xl border-border'}`}>
+        <fieldset data-add-scope className={`flex min-w-0 flex-col gap-3 border p-4 ${sectionClassName ? `rounded-lg sm:p-6 ${sectionClassName}` : 'rounded-xl border-border'}`}>
             <legend className="sr-only">{legend}</legend>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className={addAtBottom ? undefined : 'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'}>
                 <div>
                     <h3 className={sectionClassName ? 'flex items-center gap-2 text-lg font-semibold text-foreground' : 'text-sm font-medium text-emerald-700 dark:text-emerald-300'}>
                         {headingIcon}
@@ -110,27 +144,89 @@ export default function UserContactFields({
                         {description}
                     </p>
                 </div>
-                <Button
-                    type="button"
-                    variant={sectionClassName ? 'default' : 'outline'}
-                    className={`h-11 shrink-0 ${sectionClassName ? 'bg-emerald-600 text-white hover:bg-emerald-700' : ''}`}
-                    onClick={addRow}
-                    disabled={rows.length >= maxRows}
-                >
-                    <PlusIcon className="size-4" />
-                    {addLabel}
-                </Button>
+                {addAtBottom ? null : addButton}
             </div>
 
-            {rows.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
-                    None added yet.
-                </p>
-            ) : (
-                <div className="flex flex-col gap-3">
-                    {rows.map((row, index) => (
+            {rows.length > 0 && (
+                <div data-add-list className="flex flex-col gap-3">
+                    {rows.map((row, index) => {
+                        const emailError =
+                            errors[`${field}.${index}.value`] ||
+                            errors[
+                                field === 'emails'
+                                    ? `emails.${index}.email`
+                                    : `phones.${index}.phone`
+                            ];
+                        const removeButton = (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                title={`Remove ${legend} ${index + 1}`}
+                                className={formRemoveButtonClassName}
+                                aria-label={`Remove ${legend} ${index + 1}`}
+                                onClick={() => removeRow(index)}
+                            >
+                                <Trash2Icon className="size-4" />
+                            </Button>
+                        );
+
+                        if (showTwoFactor && field === 'emails') {
+                            return (
+                                <div
+                                    key={`${field}-${index}`}
+                                    data-add-row
+                                    className="flex flex-col gap-2"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <div className="min-w-0 flex-1">
+                                            <EmailAddressInput
+                                                id={`${field}-${index}`}
+                                                value={row.value}
+                                                placeholder={placeholder}
+                                                className={inputClassName}
+                                                aria-label={`${legend} ${index + 1}`}
+                                                onChange={(value) =>
+                                                    updateValue(index, value)
+                                                }
+                                            />
+                                        </div>
+                                        {removeButton}
+                                    </div>
+                                    <div className="flex flex-col gap-2">
+                                        <label className="flex items-center gap-2 text-sm text-foreground">
+                                            <input
+                                                type="checkbox"
+                                                className={sectionClassName ? 'accent-emerald-600' : undefined}
+                                                aria-label={`Primary ${legend} ${index + 1}`}
+                                                checked={row.is_primary}
+                                                onChange={() =>
+                                                    onChange(withPrimary(rows, index))
+                                                }
+                                            />
+                                            Primary
+                                        </label>
+                                        <label className="flex items-center gap-2 text-sm text-foreground">
+                                            <input
+                                                type="checkbox"
+                                                className={sectionClassName ? 'accent-emerald-600' : undefined}
+                                                aria-label={`This is the 2 step verification email ${index + 1}`}
+                                                checked={Boolean(row.is_two_factor)}
+                                                onChange={() =>
+                                                    onChange(withTwoFactor(rows, index))
+                                                }
+                                            />
+                                            This is the 2 step verification email
+                                        </label>
+                                    </div>
+                                    <InputError message={emailError} />
+                                </div>
+                            );
+                        }
+
+                        return (
                         <div
                             key={`${field}-${index}`}
+                            data-add-row
                             className={
                                 field === 'phones'
                                     ? 'flex flex-wrap items-center gap-2'
@@ -192,37 +288,25 @@ export default function UserContactFields({
                                 />
                                 Primary
                             </label>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className={(field === 'phones' ? 'h-9 px-3' : 'h-11') + (sectionClassName ? ' border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:border-rose-800/60 dark:text-rose-300 dark:hover:bg-rose-950/40' : '')}
-                                aria-label={`Remove ${legend} ${index + 1}`}
-                                onClick={() => removeRow(index)}
-                            >
-                                <Trash2Icon className="size-4" />
-                            </Button>
+                            {renderAfterPrimary?.(row, index)}
+                            {removeButton}
                             <InputError
                                 className={
                                     field === 'phones'
                                         ? 'basis-full'
                                         : 'sm:col-span-3'
                                 }
-                                message={
-                                    errors[`${field}.${index}.value`] ||
-                                    errors[
-                                        field === 'emails'
-                                            ? `emails.${index}.email`
-                                            : `phones.${index}.phone`
-                                    ]
-                                }
+                                message={emailError}
                             />
                             {renderDetails && <div className="basis-full sm:col-span-3">{renderDetails(row, index)}</div>}
                         </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
             <InputError message={errors[field]} />
             {rows.length >= maxRows && <p className="text-xs text-muted-foreground">Maximum {maxRows} entries.</p>}
+            {addAtBottom ? addButton : null}
         </fieldset>
     );
 }

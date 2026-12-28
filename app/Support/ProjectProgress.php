@@ -7,7 +7,9 @@ use App\Models\DailyTaskPhoto;
 use App\Models\Employee;
 use App\Models\EmployeeWorkSchedule;
 use App\Models\Project;
+use App\Models\ProjectClientPhoto;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Client-safe view of how a job is going: crew, task progress and photos.
@@ -20,7 +22,7 @@ class ProjectProgress
     /**
      * @return array<string, mixed>
      */
-    public static function for(Project $project): array
+    public static function for(Project $project, bool $clientVisibleOnly = false): array
     {
         $today = now()->toDateString();
 
@@ -62,7 +64,8 @@ class ProjectProgress
                 'crew' => self::crew($schedule),
             ])->values()->all(),
             'tasks' => $tasks->values()->all(),
-            'photos' => self::photos($completions),
+            'photos' => self::photos($project, $completions, $clientVisibleOnly, false),
+            'videos' => self::photos($project, $completions, $clientVisibleOnly, true),
         ];
     }
 
@@ -129,23 +132,64 @@ class ProjectProgress
     /**
      * @return list<array<string, mixed>>
      */
-    private static function photos(Collection $completions): array
+    private static function photos(Project $project, Collection $completions, bool $clientVisibleOnly, bool $videosOnly = false): array
     {
         $byCompletion = $completions->keyBy('id');
 
-        return DailyTaskPhoto::query()
+        $photos = DailyTaskPhoto::query()
             ->whereIn('daily_task_completion_id', $byCompletion->keys())
+            ->when(
+                $clientVisibleOnly && Schema::hasColumn('daily_task_photos', 'client_visible'),
+                fn ($query) => $query->where('client_visible', true)->where('is_draft', false),
+            )
             ->with('completion.task:id,title')
             ->latest('id')
             ->limit(self::PHOTO_LIMIT)
             ->get()
+            ->filter(fn (DailyTaskPhoto $photo): bool => self::isVideo($photo->mime_type, $photo->original_name ?? $photo->path) === $videosOnly)
             ->map(fn (DailyTaskPhoto $photo): array => [
                 'uuid' => $photo->uuid,
                 'caption' => $photo->caption,
                 'task' => $photo->completion?->task?->title,
                 'taken_at' => ($photo->taken_at ?? $photo->created_at)?->toDateTimeString(),
                 'work_date' => $photo->completion?->work_date?->toDateString(),
-            ])
-            ->all();
+                'source' => 'job',
+                'kind' => $videosOnly ? 'video' : 'photo',
+            ]);
+
+        if ($clientVisibleOnly && Schema::hasTable('project_client_photos')) {
+            $clientPhotos = ProjectClientPhoto::query()
+                ->where('project_id', $project->id)
+                ->where('client_visible', true)
+                ->where('is_draft', false)
+                ->latest('id')
+                ->limit(self::PHOTO_LIMIT)
+                ->get()
+                ->filter(fn (ProjectClientPhoto $photo): bool => self::isVideo($photo->mime_type, $photo->original_name ?? $photo->path) === $videosOnly)
+                ->map(fn (ProjectClientPhoto $photo): array => [
+                    'uuid' => $photo->uuid,
+                    'caption' => $photo->caption,
+                    'task' => 'Client photo',
+                    'taken_at' => $photo->created_at?->toDateTimeString(),
+                    'work_date' => $photo->created_at?->toDateString(),
+                    'source' => 'client',
+                    'kind' => $videosOnly ? 'video' : 'photo',
+                ]);
+
+            $photos = $photos->concat($clientPhotos)->sortByDesc('taken_at')->take(self::PHOTO_LIMIT)->values();
+        }
+
+        return $photos->values()->all();
+    }
+
+    public static function isVideo(?string $mime, ?string $name): bool
+    {
+        if (is_string($mime) && str_starts_with(strtolower($mime), 'video/')) {
+            return true;
+        }
+
+        $extension = strtolower(pathinfo((string) $name, PATHINFO_EXTENSION));
+
+        return in_array($extension, ['mp4', 'mov', 'webm', 'm4v'], true);
     }
 }

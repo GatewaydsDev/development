@@ -36,6 +36,8 @@ return [
 
     'idle_timeout_minutes' => (int) env('SESSION_IDLE_TIMEOUT_MINUTES', env('SESSION_LIFETIME', 120)),
 
+    'absolute_timeout_minutes' => (int) env('SESSION_ABSOLUTE_TIMEOUT_MINUTES', 720),
+
     'expire_on_close' => env('SESSION_EXPIRE_ON_CLOSE', false),
 
     /*
@@ -49,7 +51,7 @@ return [
     |
     */
 
-    'encrypt' => env('SESSION_ENCRYPT', false),
+    'encrypt' => env('SESSION_ENCRYPT', true),
 
     /*
     |--------------------------------------------------------------------------
@@ -171,7 +173,7 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE'),
+    'secure' => env('SESSION_SECURE_COOKIE', true),
 
     /*
     |--------------------------------------------------------------------------

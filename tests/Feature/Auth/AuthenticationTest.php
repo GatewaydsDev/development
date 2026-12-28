@@ -23,6 +23,17 @@ test('the login page is not kept for the browser back button', function () {
         ->and($cacheControl)->toContain('no-cache');
 });
 
+test('login opens the dashboard instead of the page requested before sign-in', function () {
+    $user = User::factory()->create();
+
+    $this->get(route('admin.projects.index'));
+
+    $this->post('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertRedirect(route('dashboard', absolute: false));
+});
+
 test('users can authenticate using the login screen', function () {
     $user = User::factory()->create();
 
@@ -33,6 +44,21 @@ test('users can authenticate using the login screen', function () {
 
     $this->assertAuthenticated();
     $response->assertRedirect(route('dashboard', absolute: false));
+});
+
+test('json login without two-factor reports the dashboard destination', function () {
+    $user = User::factory()->create();
+
+    $this->postJson('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertOk()
+        ->assertJson([
+            'two_factor' => false,
+            'redirect' => route('dashboard', absolute: false),
+        ]);
+
+    $this->assertAuthenticatedAs($user);
 });
 
 test('an inertia login keeps the session for the next page', function () {
@@ -62,6 +88,30 @@ test('users can not authenticate with invalid password', function () {
     ]);
 
     $this->assertGuest();
+});
+
+test('too many sign-in tries stay on the login page with a pause', function () {
+    $user = User::factory()->create();
+
+    foreach (range(1, 5) as $attempt) {
+        $this->from('/login')->post('/login', [
+            'email' => $user->email,
+            'password' => 'wrong-password',
+        ])->assertRedirect('/login');
+    }
+
+    $this->from('/login')->post('/login', [
+        'email' => $user->email,
+        'password' => 'wrong-password',
+    ])->assertRedirect('/login')
+        ->assertSessionHas('login_alert.type', 'cooldown');
+
+    $this->get('/login')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Auth/Login')
+            ->where('loginAlert.type', 'cooldown')
+            ->where('loginAlert.seconds', fn ($seconds) => (int) $seconds >= 1));
 });
 
 test('users can logout', function () {
@@ -112,8 +162,8 @@ function lockoutSuperAdmin(): User
 {
     return User::factory()->create([
         'role' => 'super_admin',
-        'email' => 'boss@example.com',
-        'microsoft_mailbox' => 'boss@gateway-ds.com',
+        'email' => (string) config('mail.fixtures.admin', 'admin@sink.test'),
+        'microsoft_mailbox' => (string) config('mail.fixtures.admin_mailbox', 'admin-mailbox@sink.test'),
     ]);
 }
 
@@ -130,7 +180,7 @@ test('a third failed password blocks the account and emails the super administra
     $user = User::factory()->create(['role' => 'employee']);
     fakeGraphMail()->shouldReceive('sendFromMailbox')->once()->withArgs(
         fn ($from, $to, $subject, $html) => $from === 'ricardo@gateway-ds.com'
-            && $to === 'boss@gateway-ds.com'
+            && $to === (string) config('mail.fixtures.admin_mailbox', 'admin-mailbox@sink.test')
             && str_contains($subject, $user->email)
             && str_contains($html, 'login-unlock/'.$user->id),
     );
@@ -294,4 +344,52 @@ test('a manual block emails the super administrator from the Ricardo mailbox', f
     $this->actingAs($admin)->patch(route('admin.users.status', $user), ['status' => 'blocked', 'reason' => 'Suspicious activity']);
 
     expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->first()->emails_sent)->toBe(1);
+});
+
+test('the unblock email uses a sign-in layout and the block log leaves after that person signs in', function () {
+    $admin = User::factory()->create(['role' => 'super_admin']);
+    $user = User::factory()->create(['role' => 'user', 'name' => 'Kale Ohara', 'email' => 'return@example.com']);
+    $html = '';
+    fakeGraphMail()->shouldReceive('sendFromMailbox')->once()->withArgs(
+        function ($from, $to, $subject, $body) use (&$html, $user) {
+            $html = $body;
+
+            return $from === 'ricardo@gateway-ds.com'
+                && $to === $user->email
+                && str_contains($subject, 'active again');
+        },
+    );
+
+    app(\App\Support\LoginLockout::class)->setStatus($user, 'blocked', 'user_management', $admin, 'Locked for review');
+    $this->actingAs($admin)->patch(route('admin.users.status', $user), [
+        'status' => 'active',
+        'reason' => 'Restored',
+    ])->assertSessionHas('success');
+
+    $log = \App\Models\LoginBlockLog::where('user_id', $user->id)->firstOrFail();
+    $this->actingAs($admin)->post(route('admin.users.block-logs.notify', $log))->assertSessionHas('success');
+
+    expect($html)->toContain('Sign in to Gateway')
+        ->and($html)->toContain('Gateway Door Systems')
+        ->and($html)->toContain($user->name)
+        ->and($log->fresh()->user_notified_at)->not->toBeNull()
+        ->and($log->fresh()->user_notified_email)->toBe($user->email);
+
+    auth()->logout();
+    $this->post('/login', ['email' => $user->email, 'password' => 'password']);
+
+    expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->count())->toBe(0);
+});
+
+test('a block log stays when the person signs in without the unblock email', function () {
+    $admin = User::factory()->create(['role' => 'super_admin']);
+    $user = User::factory()->create(['role' => 'user', 'email' => 'stay@example.com']);
+
+    app(\App\Support\LoginLockout::class)->setStatus($user, 'blocked', 'user_management', $admin, 'Locked for review');
+    app(\App\Support\LoginLockout::class)->setStatus($user, 'active', 'user_management', $admin, 'Restored');
+
+    auth()->logout();
+    $this->post('/login', ['email' => $user->email, 'password' => 'password']);
+
+    expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->count())->toBe(1);
 });

@@ -16,7 +16,13 @@ class StoreEmailTemplateRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         if (is_string($this->input('body'))) {
-            $this->merge(['body' => app(\App\Services\ContactDirectory\EmailTemplateRenderer::class)->sanitize($this->input('body'))]);
+            $body = app(\App\Services\ContactDirectory\EmailTemplateRenderer::class)->sanitize($this->input('body'));
+            $text = trim(html_entity_decode(strip_tags(str_replace(['<br>', '<br/>', '<br />'], ' ', $body))));
+            $this->merge(['body' => $text === '' ? '' : $body]);
+        }
+
+        if (is_string($this->input('category'))) {
+            $this->merge(['category' => trim($this->input('category'))]);
         }
     }
 
@@ -24,7 +30,7 @@ class StoreEmailTemplateRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'category' => ['required', 'string', Rule::in(EmailTemplate::CATEGORIES)],
+            'category' => ['required', 'string', 'max:255'],
             'subject' => ['required', 'string', 'max:255'],
             'body' => ['required', 'string', 'max:50000'],
             'is_active' => ['nullable', 'boolean'],
