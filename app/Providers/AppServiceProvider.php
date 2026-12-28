@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Database\PostgresConnection;
+use App\Listeners\GuardOutboundMail;
 use App\Listeners\LogOutgoingMail;
 use App\Models\Bid;
 use App\Models\Company;
@@ -46,6 +47,7 @@ use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
@@ -93,6 +95,7 @@ class AppServiceProvider extends ServiceProvider
         Password::defaults(fn (): Password => Password::min(12)->mixedCase()->numbers()->symbols());
         WordSettings::setOutputEscapingEnabled(true);
         ProductionHttps::enforce();
+        Event::listen(MessageSending::class, GuardOutboundMail::class);
         Event::listen(MessageSent::class, LogOutgoingMail::class);
         $this->registerActivityAuditing();
         $this->registerApiRateLimiter();
@@ -203,6 +206,7 @@ class AppServiceProvider extends ServiceProvider
                 }
 
                 $user->forceFill($attributes)->saveQuietly();
+                app(LoginLockout::class)->forgetAfterSignIn($user);
             }
 
             app(UserActivityLogger::class)->log(

@@ -6,7 +6,8 @@ import { Button } from '@/Components/ui/button';
 import LoginMotion from '@/Components/LoginMotion';
 import SystemUseNotice from '@/Components/SystemUseNotice';
 import PublicLayout from '@/Layouts/PublicLayout';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { beginSaving, endSaving } from '@/Components/SavingNotice';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import { conditionalPasskeysAvailable, loginWithPasskey, passkeysSupported } from '@/lib/passkeys';
 import {
     BanIcon,
@@ -157,14 +158,33 @@ export default function Login({
 }) {
     const { t } = useTranslation('auth');
     const [showPassword, setShowPassword] = useState(false);
-    const { data, setData, post, processing, errors, reset } = useForm({
+    const { data, setData, processing, errors, reset, setError, clearErrors } = useForm({
         email: '',
         password: '',
         remember: false as boolean,
     });
 
+    const [signingIn, setSigningIn] = useState(false);
     const [passkeyBusy, setPasskeyBusy] = useState(false);
     const [passkeyError, setPasskeyError] = useState<string | null>(null);
+    const busy = processing || signingIn;
+
+    const csrfToken = () =>
+        decodeURIComponent(document.cookie.split('; ').find((row) => row.startsWith('XSRF-TOKEN='))?.slice('XSRF-TOKEN='.length) ?? '');
+
+    const continueAfterSignIn = (redirect: string, twoFactor: boolean) => {
+        reset('password');
+
+        if (twoFactor || redirect.includes('/two-factor')) {
+            router.visit(redirect);
+            return;
+        }
+
+        beginSaving('dashboard');
+        window.requestAnimationFrame(() => {
+            window.location.assign(redirect);
+        });
+    };
 
     const autofillAbort = useRef<AbortController | null>(null);
 
@@ -183,7 +203,7 @@ export default function Login({
                 signal: controller.signal,
             })
                 .then((redirect) => {
-                    window.location.href = redirect;
+                    continueAfterSignIn(redirect, redirect.includes('/two-factor'));
                 })
                 .catch(() => undefined);
         });
@@ -197,9 +217,12 @@ export default function Login({
         setPasskeyError(null);
 
         try {
-            window.location.href = await loginWithPasskey(
-                route('webauthn.login.options'),
-                route('webauthn.login'),
+            continueAfterSignIn(
+                await loginWithPasskey(
+                    route('webauthn.login.options'),
+                    route('webauthn.login'),
+                ),
+                false,
             );
         } catch (error) {
             const name = (error as Error).name;
@@ -212,12 +235,48 @@ export default function Login({
         }
     };
 
-    const submit: FormEventHandler = (e) => {
+    const submit: FormEventHandler = async (e) => {
         e.preventDefault();
+        clearErrors();
+        setSigningIn(true);
 
-        post(route('login'), {
-            onFinish: () => reset('password'),
-        });
+        try {
+            const response = await fetch(route('login'), {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-XSRF-TOKEN': csrfToken(),
+                },
+                body: JSON.stringify({
+                    email: data.email,
+                    password: data.password,
+                    remember: data.remember,
+                }),
+            });
+
+            const payload = await response.json().catch(() => ({} as { two_factor?: boolean; redirect?: string; errors?: Record<string, string[]>; message?: string }));
+
+            if (!response.ok) {
+                const emailError = payload.errors?.email?.[0] ?? payload.errors?.password?.[0] ?? payload.message;
+                if (emailError) {
+                    setError('email', emailError);
+                }
+                reset('password');
+                router.reload({ only: ['loginAlert', 'status'] });
+                setSigningIn(false);
+                return;
+            }
+
+            continueAfterSignIn(payload.redirect ?? route('dashboard'), Boolean(payload.two_factor));
+        } catch {
+            reset('password');
+            setSigningIn(false);
+            endSaving('dashboard');
+            endSaving('two-factor');
+        }
     };
 
     return (
@@ -376,7 +435,7 @@ export default function Login({
                                     type="submit"
                                     size="lg"
                                     className="w-full"
-                                    disabled={processing}
+                                    disabled={busy}
                                 >
                                     {t('signIn')}
                                 </Button>

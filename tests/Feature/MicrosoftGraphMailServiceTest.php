@@ -84,7 +84,7 @@ test('outbound mail keeps a readable logo and replies to the sending mailbox', f
     });
 
     app(MicrosoftGraphMailService::class)->send(
-        'buyer@example.com',
+        'buyer@gateway-ds.com',
         'Project update',
         '<p style="display:none">Hidden offer</p><img src="/images/Gateway_Door_Systems_Logo.png"><p>The opening is ready.</p>',
     );

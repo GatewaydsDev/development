@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Auth;
 
-use App\Exceptions\TwoFactorDeliveryException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Services\TwoFactorAuthentication;
@@ -44,22 +43,19 @@ class AuthenticatedSessionController extends Controller
         $pending = $request->pendingTwoFactorUser();
 
         if ($pending !== null) {
-            try {
-                $challenge = $twoFactor->begin($pending, $request->ip());
-            } catch (TwoFactorDeliveryException $exception) {
-                app(UserActivityLogger::class)->logFailedLogin(
-                    $pending,
-                    $request,
-                    $exception->getMessage(),
-                );
-
-                return back()->withErrors(['email' => $exception->getMessage()]);
-            }
+            $challenge = $twoFactor->begin($pending, $request->ip(), false);
 
             $request->session()->put('two_factor_login', [
                 'challenge' => $challenge->uuid,
                 'remember' => $request->boolean('remember'),
             ]);
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'two_factor' => true,
+                    'redirect' => route('two-factor.login'),
+                ]);
+            }
 
             return redirect()->route('two-factor.login');
         }
@@ -72,6 +68,13 @@ class AuthenticatedSessionController extends Controller
             : route('dashboard', absolute: false);
 
         $request->session()->forget('url.intended');
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'two_factor' => false,
+                'redirect' => $home,
+            ]);
+        }
 
         return Inertia::location($home);
     }

@@ -341,6 +341,7 @@ test('the reset email is sent from the account microsoft 365 mailbox', function 
     ]);
 
     $user = User::factory()->create([
+        'email' => 'reset-larry@gateway-ds.com',
         'microsoft_mailbox' => 'larryd@gateway-ds.com',
     ]);
 
@@ -385,7 +386,9 @@ test('the reset email uses the machine microsoft 365 mailbox when the account ha
         'is_master' => true,
         'microsoft_mailbox' => 'ricardo@gateway-ds.com',
     ]);
-    $user = User::factory()->create();
+    $user = User::factory()->create([
+        'email' => 'reset-user@gateway-ds.com',
+    ]);
 
     $this->post('/forgot-password', ['email' => $user->email])
         ->assertSessionHas('status', PasswordResetGuard::GENERIC_STATUS);

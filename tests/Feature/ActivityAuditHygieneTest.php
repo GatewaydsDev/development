@@ -89,14 +89,14 @@ test('outgoing mail records the recipient and subject without the message body',
     $this->actingAs($sender);
 
     Mail::raw('The full letter stays out of the audit.', function ($message): void {
-        $message->to('buyer@example.com')->subject('Door schedule');
+        $message->to('buyer@gateway-ds.com')->subject('Door schedule');
     });
 
     $activity = UserActivity::query()->where('event_type', UserActivity::TYPE_EMAIL_SENT)->first();
 
     expect($activity)->not->toBeNull()
         ->and($activity->user_id)->toBe($sender->id)
-        ->and($activity->metadata['recipients'])->toBe(['buyer@example.com'])
+        ->and($activity->metadata['recipients'])->toBe(['buyer@gateway-ds.com'])
         ->and($activity->metadata['subject'])->toBe('Door schedule')
         ->and(json_encode($activity->metadata))->not->toContain('full letter');
 });
@@ -107,7 +107,7 @@ test('a contract email records the signing record and template', function () {
     $signing->id = 42;
     $this->actingAs($sender);
 
-    Mail::to('owner@example.com')->send(
+    Mail::to('owner@gateway-ds.com')->send(
         (new ContractSigningMail('Please sign', '<p>Sign the contract.</p>'))
             ->withSymfonyMessage(function (\Symfony\Component\Mime\Email $email) use ($signing): void {
                 $email->getHeaders()->addTextHeader('X-Gateway-Audit-Model', $signing::class);
@@ -121,7 +121,7 @@ test('a contract email records the signing record and template', function () {
     expect($activity)->not->toBeNull()
         ->and($activity->subject_type)->toBe(ContractSigning::class)
         ->and($activity->subject_id)->toBe(42)
-        ->and($activity->metadata['recipients'])->toBe(['owner@example.com'])
+        ->and($activity->metadata['recipients'])->toBe(['owner@gateway-ds.com'])
         ->and(json_encode($activity->metadata))->not->toContain('Sign the contract');
 });
 

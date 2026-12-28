@@ -86,7 +86,7 @@ class TwoFactorAuthentication
         return $channels;
     }
 
-    public function begin(User $user, ?string $ip): TwoFactorChallenge
+    public function begin(User $user, ?string $ip, bool $send = true): TwoFactorChallenge
     {
         $channel = $this->defaultChannel($user);
         $challenge = new TwoFactorChallenge([
@@ -99,9 +99,23 @@ class TwoFactorAuthentication
             'ip_address' => $ip,
         ]);
         $challenge->save();
-        $this->send($challenge, $channel, true);
 
-        return $challenge->fresh();
+        if ($send) {
+            $this->send($challenge, $channel, true);
+
+            return $challenge->fresh();
+        }
+
+        return $challenge;
+    }
+
+    public function sendIfPending(TwoFactorChallenge $challenge): void
+    {
+        if ($challenge->code_hash !== hash('sha256', 'pending')) {
+            return;
+        }
+
+        $this->send($challenge, (string) $challenge->channel, true);
     }
 
     public function send(TwoFactorChallenge $challenge, string $channel, bool $initial = false): void

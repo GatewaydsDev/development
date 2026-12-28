@@ -29,11 +29,12 @@ function savedMailboxMessage($request, string $mailbox): bool
         && str_ends_with($path, '/users/'.$mailbox.'/sendMail');
 }
 
-function mailboxUser(?string $mailbox = 'ricardo@gateway-ds.com'): User
+function mailboxUser(?string $mailbox = 'ricardo@gateway-ds.com', array $attributes = []): User
 {
     return User::factory()->create([
         'microsoft_mailbox' => $mailbox,
         'permission_overrides' => ['view-mailbox' => true],
+        ...$attributes,
     ]);
 }
 
@@ -454,7 +455,7 @@ test('guests cannot open the mailbox', function () {
         'attachment' => EmailPlainText::encodeMessageId('file-1'),
     ]))->assertRedirect(route('login'));
     $this->post(route('mailbox.send'), [
-        'to' => 'buyer@example.com',
+        'to' => 'buyer@gateway-ds.com',
         'subject' => 'Hello',
         'body' => 'Message',
     ])->assertRedirect(route('login'));
@@ -478,7 +479,7 @@ test('a user without a mailbox cannot read or send mail', function () {
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Hello',
             'body' => 'Message',
             'mailbox' => 'sales@gateway-ds.com',
@@ -507,7 +508,7 @@ test('a reply address can include the sender name', function () {
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'Buyer <buyer@example.com>',
+            'to' => 'Buyer <buyer@gateway-ds.com>',
             'subject' => 'Re: Project update',
             'body' => 'Thanks for the note.',
         ])
@@ -521,7 +522,7 @@ test('a reply address can include the sender name', function () {
 
         $recipient = $request->data()['message']['toRecipients'][0]['emailAddress']['address'] ?? null;
 
-        return $recipient === 'buyer@example.com';
+        return $recipient === 'buyer@gateway-ds.com';
     });
 });
 
@@ -532,7 +533,7 @@ test('mail requests use the signed-in user mailbox and ignore a submitted sender
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Project update',
             'body' => 'The opening is ready.',
             'mailbox' => 'sales@gateway-ds.com',
@@ -569,7 +570,7 @@ test('larry sends from larry mailbox and melissa sends from sales mailbox', func
 
     $this->actingAs($larry)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'From Larry',
             'body' => 'Larry mailbox.',
             'mailbox' => 'sales@gateway-ds.com',
@@ -579,7 +580,7 @@ test('larry sends from larry mailbox and melissa sends from sales mailbox', func
 
     $this->actingAs($melissa)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'From Melissa',
             'body' => 'Sales mailbox.',
             'mailbox' => 'larryd@gateway-ds.com',
@@ -600,8 +601,7 @@ test('larry sends from larry mailbox and melissa sends from sales mailbox', func
 
 test('an administrator impersonating melissa sends through her mailbox', function () {
     Queue::fake();
-    $master = mailboxUser('ricardo@gateway-ds.com');
-    $master->forceFill(['is_master' => true, 'role' => 'super_admin'])->save();
+    $master = mailboxUser('ricardo@gateway-ds.com', ['is_master' => true, 'role' => 'super_admin']);
     $melissa = mailboxUser('sales@gateway-ds.com');
     $melissa->forceFill(['name' => 'Melissa'])->save();
     fakeMailboxGraph();
@@ -613,7 +613,7 @@ test('an administrator impersonating melissa sends through her mailbox', functio
     $this->assertAuthenticatedAs($melissa);
 
     $this->post(route('mailbox.send'), [
-        'to' => 'buyer@example.com',
+        'to' => 'buyer@gateway-ds.com',
         'subject' => 'While signed in as Melissa',
         'body' => 'This must leave the sales mailbox.',
         'mailbox' => 'larryd@gateway-ds.com',
@@ -651,13 +651,12 @@ test('an administrator impersonating melissa sends through her mailbox', functio
 
 test('a super admin still sends from their own assigned mailbox', function () {
     $level = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_ADMIN]);
-    $user = mailboxUser('larryd@gateway-ds.com');
-    $user->forceFill(['level_id' => $level->id])->save();
+    $user = mailboxUser('larryd@gateway-ds.com', ['level_id' => $level->id]);
     fakeMailboxGraph();
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'From Larry',
             'body' => 'Checking the mailbox.',
             'mailbox' => 'sales@gateway-ds.com',
@@ -677,7 +676,7 @@ test('a message must contain at least 8 characters', function () {
     $this->actingAs($user)
         ->from(route('mailbox.index'))
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Short note',
             'body' => 'Hello',
         ])
@@ -687,7 +686,7 @@ test('a message must contain at least 8 characters', function () {
     $this->actingAs($user)
         ->from(route('mailbox.index'))
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Short reply',
             'body' => '<p>Hi</p><hr><p>On Monday, Buyer wrote:</p><blockquote><p>This original message is much longer than eight characters.</p></blockquote>',
         ])
@@ -698,7 +697,7 @@ test('a message must contain at least 8 characters', function () {
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Long enough',
             'body' => 'Hello yo',
         ])
@@ -745,7 +744,7 @@ test('a graph send rejection is not treated as sent', function () {
     $this->actingAs($user)
         ->from(route('mailbox.index'))
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Project update',
             'body' => 'The opening is ready.',
         ])
@@ -1367,8 +1366,8 @@ test('reply all drops this mailbox and keeps a name that contains a comma', func
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'Doe, Jane <jane@example.com>',
-            'cc' => 'ricardo@gateway-ds.com, jane@example.com, Bob Smith <bob@example.com>',
+            'to' => 'Doe, Jane <jane@gateway-ds.com>',
+            'cc' => 'ricardo@gateway-ds.com, jane@gateway-ds.com, Bob Smith <bob@gateway-ds.com>',
             'subject' => 'Re: Project update',
             'body' => '<p>Replying to everyone on this thread.</p>',
         ])
@@ -1384,8 +1383,8 @@ test('reply all drops this mailbox and keeps a name that contains a comma', func
         $to = array_column(array_column($message['toRecipients'], 'emailAddress'), 'address');
         $cc = array_column(array_column($message['ccRecipients'] ?? [], 'emailAddress'), 'address');
 
-        return $to === ['jane@example.com']
-            && $cc === ['bob@example.com'];
+        return $to === ['jane@gateway-ds.com']
+            && $cc === ['bob@gateway-ds.com'];
     });
 });
 
@@ -1414,7 +1413,7 @@ test('an uncertain graph send is not retried', function () {
     });
 
     expect(fn () => app(MicrosoftGraphMailService::class)->send(
-        'buyer@example.com',
+        'buyer@gateway-ds.com',
         'Quote',
         '<p>Hello</p>',
     ))->toThrow(MicrosoftGraphException::class, 'not sent again');
@@ -1428,7 +1427,7 @@ test('a composed message can include copies, importance, an attachment, and save
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com, sales@gateway-ds.com',
+            'to' => 'buyer@gateway-ds.com, sales@gateway-ds.com',
             'cc' => 'melissa@gateway-ds.com',
             'bcc' => 'larryd@gateway-ds.com',
             'subject' => 'Project update',
@@ -1461,7 +1460,7 @@ test('a composed message can include copies, importance, an attachment, and save
 
     expect(MailSavedRecipient::query()->where('user_id', $user->id)->pluck('email')->all())
         ->toEqualCanonicalizing([
-            'buyer@example.com',
+            'buyer@gateway-ds.com',
             'sales@gateway-ds.com',
             'melissa@gateway-ds.com',
             'larryd@gateway-ds.com',
@@ -1693,7 +1692,7 @@ test('outgoing mail writes the signature into the message and does not attach a 
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Project update',
             'body' => '<p>The opening is ready.</p>',
         ])
@@ -1750,7 +1749,7 @@ test('saved stationery is part of the message and a placed signature is not adde
 
     $this->actingAs($user)
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Project update',
             'body' => '<div data-gateway-mail="letter"><p>The opening is ready.</p><div data-mail-section="signature"><p>Ricardo Scarpim</p></div></div>',
         ])
@@ -2148,7 +2147,7 @@ test('checking for unread mail does not block sending', function () {
     }
 
     $this->post(route('mailbox.send'), [
-        'to' => 'buyer@example.com',
+        'to' => 'buyer@gateway-ds.com',
         'subject' => 'Hello',
         'body' => '<p>The opening is ready.</p>',
     ])->assertRedirect(route('mailbox.index', ['folder' => 'sent']));
@@ -2162,7 +2161,7 @@ test('sending too many messages stays on the form', function () {
 
     foreach (range(1, 20) as $ignored) {
         $this->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Hello',
             'body' => '<p>The opening is ready.</p>',
         ])->assertRedirect(route('mailbox.index', ['folder' => 'sent']));
@@ -2170,7 +2169,7 @@ test('sending too many messages stays on the form', function () {
 
     $this->from(route('mailbox.index'))
         ->post(route('mailbox.send'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Hello',
             'body' => '<p>The opening is ready.</p>',
         ])
@@ -2218,7 +2217,7 @@ test('an unsent message can be saved in drafts', function () {
                 'id' => 'draft-1',
                 'subject' => 'Hold this',
                 'from' => ['emailAddress' => ['address' => 'ricardo@gateway-ds.com']],
-                'toRecipients' => [['emailAddress' => ['address' => 'buyer@example.com']]],
+                'toRecipients' => [['emailAddress' => ['address' => 'buyer@gateway-ds.com']]],
                 'bodyPreview' => 'Not ready',
                 'receivedDateTime' => '2026-11-19T18:00:00Z',
                 'isRead' => false,
@@ -2228,7 +2227,7 @@ test('an unsent message can be saved in drafts', function () {
 
     $this->actingAs($user)
         ->post(route('mailbox.drafts.store'), [
-            'to' => 'buyer@example.com',
+            'to' => 'buyer@gateway-ds.com',
             'subject' => 'Hold this',
             'body' => '<p>Not ready to send.</p>',
         ])

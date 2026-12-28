@@ -7,6 +7,7 @@ use App\Models\MicrosoftAccount;
 use App\Models\User;
 use App\Support\EmailPlainText;
 use App\Support\MailBounceFilter;
+use App\Support\MailSandbox;
 use App\Support\MicrosoftAccountLookup;
 use App\Support\OutboundMailHtml;
 use Carbon\CarbonImmutable;
@@ -187,6 +188,10 @@ class MicrosoftGraphMailService
         array $attachments = [],
     ): string {
         $mailbox = $this->resolveMailbox($mailbox);
+        MailSandbox::assertProductionSender($mailbox);
+        $to = MailSandbox::deliverable($to);
+        $cc = MailSandbox::deliverable($cc);
+        $bcc = MailSandbox::deliverable($bcc);
         $files = $this->attachmentPayload($attachments);
         $subject = trim(preg_replace('/\s+/u', ' ', $subject) ?? $subject);
 
@@ -1480,6 +1485,15 @@ class MicrosoftGraphMailService
         ?string $fromName = null,
     ): void {
         $mailbox = $this->resolveMailbox($mailbox);
+        MailSandbox::assertProductionSender($mailbox);
+        $to = MailSandbox::deliverable(is_array($to) ? $to : [$to]);
+        $cc = MailSandbox::deliverable($cc);
+        $bcc = MailSandbox::deliverable($bcc);
+
+        if ($to === []) {
+            return;
+        }
+
         $files = $this->attachmentPayload($attachments);
         $subject = trim(preg_replace('/\s+/u', ' ', $subject) ?? $subject);
 
@@ -1495,7 +1509,7 @@ class MicrosoftGraphMailService
                 'contentType' => $contentType,
                 'content' => $content,
             ],
-            'toRecipients' => $this->emailRecipients(is_array($to) ? $to : [$to]),
+            'toRecipients' => $this->emailRecipients($to),
             'replyTo' => [
                 [
                     'emailAddress' => [
@@ -1546,7 +1560,7 @@ class MicrosoftGraphMailService
         }
 
         try {
-            $recipients = array_merge(is_array($to) ? $to : [$to], $cc, $bcc);
+            $recipients = array_merge($to, $cc, $bcc);
             $this->auditSend($mailbox, $recipients, $subject);
         } catch (\Throwable $exception) {
             report($exception);
@@ -2104,8 +2118,10 @@ class MicrosoftGraphMailService
         }
 
         $detail = preg_replace('/access_token[^,\s"]*/i', '[redacted]', $detail) ?? '';
+        $detail = preg_replace('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', '[redacted-email]', $detail) ?? '';
+        $detail = preg_replace('/<[^>]+>/', '', $detail) ?? '';
 
-        return trim($detail);
+        return trim(mb_substr($detail, 0, 180));
     }
 
     private function folderUrl(string $mailbox, string $folder, string $status = 'all', string $query = ''): string

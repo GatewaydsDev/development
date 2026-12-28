@@ -52,7 +52,7 @@ class WebAuthnLoginController
             }
 
             try {
-                $challenge = $twoFactor->begin($user, $request->ip());
+                $challenge = $twoFactor->begin($user, $request->ip(), false);
             } catch (TwoFactorDeliveryException $exception) {
                 return response()->json([
                     'message' => $exception->getMessage(),

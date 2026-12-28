@@ -26,6 +26,8 @@
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="MAIL_MAILER" value="array"/>
+        <env name="MAIL_SANDBOX_ONLY" value="true"/>
+        <env name="MAIL_FIXTURE_DOMAIN" value="sink.test"/>
         <env name="MICROSOFT_READ_MAIL" value="true"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="BROADCAST_CONNECTION" value="null"/>

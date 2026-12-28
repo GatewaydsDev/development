@@ -108,6 +108,11 @@ function twoFactorSent(): object
     return (new ReflectionClass($graph))->getProperty('sent')->getValue($graph);
 }
 
+function openTwoFactorChallenge(): void
+{
+    test()->get(route('two-factor.login'))->assertOk();
+}
+
 test('phone numbers are stored in e164 and masked', function () {
     expect(PhoneNumber::e164('(570) 555-0199'))->toBe('+15705550199')
         ->and(PhoneNumber::e164('+1 570 555 0199'))->toBe('+15705550199')
@@ -175,6 +180,10 @@ test('the master account uses a sign-in code when it is turned on', function () 
     ])->assertRedirect(route('two-factor.login'));
 
     $this->assertGuest();
+    expect($sent->messages)->toBeEmpty();
+
+    openTwoFactorChallenge();
+
     expect($sent->messages)->toHaveCount(1)
         ->and($sent->messages[0]['from'])->toBe('ricardo@gateway-ds.com')
         ->and($sent->messages[0]['fromName'])->toBe('GDS 2 Factor')
@@ -222,6 +231,7 @@ test('an unverified email still receives the sign-in code', function () {
     ])->assertRedirect(route('two-factor.login'));
 
     $this->assertGuest();
+    openTwoFactorChallenge();
     $this->post('/two-factor', ['code' => mailedCode()]);
     $this->assertAuthenticatedAs($user);
 });
@@ -272,6 +282,7 @@ test('the sign-in code can switch between text and email', function () {
         'password' => 'password',
     ])->assertRedirect(route('two-factor.login'));
 
+    openTwoFactorChallenge();
     $emailCode = mailedCode();
 
     $this->post(route('two-factor.send'), ['channel' => 'sms'])
@@ -305,6 +316,7 @@ test('wrong expired and repeated codes are rejected', function () {
         'action' => 'started two-factor',
     ]);
 
+    openTwoFactorChallenge();
     $this->post('/two-factor', ['code' => '000000'])->assertSessionHasErrors('code');
     $this->assertGuest();
 
@@ -328,6 +340,8 @@ test('five wrong codes lock the challenge', function () {
         'password' => 'password',
     ]);
 
+    openTwoFactorChallenge();
+
     foreach (range(1, 5) as $attempt) {
         $this->post('/two-factor', ['code' => '11111'.$attempt])->assertSessionHasErrors('code');
     }
@@ -347,6 +361,8 @@ test('resend waits and then stops after too many sends', function () {
         'email' => $user->email,
         'password' => 'password',
     ]);
+
+    openTwoFactorChallenge();
 
     $this->post(route('two-factor.send'), ['channel' => 'email'])
         ->assertSessionHasErrors('channel');
@@ -440,6 +456,9 @@ test('the sign-in code uses the machine microsoft 365 mailbox when the account h
         'password' => 'password',
     ])->assertRedirect(route('two-factor.login'));
 
+    expect($sent->messages)->toBeEmpty();
+    openTwoFactorChallenge();
+
     expect($sent->messages)->toHaveCount(1)
         ->and($sent->messages[0]['from'])->toBe('ricardo@gateway-ds.com')
         ->and($sent->messages[0]['fromName'])->toBe('GDS 2 Factor')
@@ -462,9 +481,35 @@ test('the sign-in code can send from the dedicated 2 factor mailbox', function (
         'password' => 'password',
     ])->assertRedirect(route('two-factor.login'));
 
+    expect($sent->messages)->toBeEmpty();
+    openTwoFactorChallenge();
+
     expect($sent->messages)->toHaveCount(1)
         ->and($sent->messages[0]['from'])->toBe('2factor@gateway-ds.com')
         ->and($sent->messages[0]['fromName'])->toBe('GDS 2 Factor')
         ->and($sent->messages[0]['html'])->toContain('GDS 2 Factor')
         ->and($sent->messages[0]['html'])->toContain('2factor@gateway-ds.com');
+});
+
+test('json login reports two-factor before the sign-in code is sent', function () {
+    $sent = twoFactorSent();
+    $user = User::factory()->create([
+        'two_factor_enabled' => true,
+        'two_factor_channel' => 'email',
+    ]);
+
+    $this->postJson('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertOk()
+        ->assertJson([
+            'two_factor' => true,
+            'redirect' => route('two-factor.login'),
+        ]);
+
+    $this->assertGuest();
+    expect($sent->messages)->toBeEmpty();
+
+    openTwoFactorChallenge();
+    expect($sent->messages)->toHaveCount(1);
 });

@@ -3032,7 +3032,7 @@ test('a supplier quotation email can be saved and sent to the sales team', funct
     $salesLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_SALES_MANAGER]);
     User::factory()->create([
         'name' => 'Melissa Sales',
-        'email' => 'sales.team@example.com',
+        'email' => 'sales.team@gateway-ds.com',
         'level_id' => $salesLevel->id,
     ]);
     $project = Project::create([
@@ -3130,7 +3130,7 @@ test('a supplier quotation email can be saved and sent to the sales team', funct
         $message = $request->data()['message'] ?? [];
         $to = array_column(array_column($message['toRecipients'] ?? [], 'emailAddress'), 'address');
 
-        return $to === ['sales.team@example.com']
+        return $to === ['sales.team@gateway-ds.com']
             && ($message['subject'] ?? '') === 'Supplier quotation Q-100 — North wing'
             && str_contains($message['body']['content'] ?? '', 'Krieger')
             && ($message['attachments'][0]['name'] ?? null) === 'krieger.pdf';
@@ -3143,7 +3143,7 @@ test('a quotation request can be sent for a project that has no takeoff', functi
     $salesLevel = UserLevel::firstOrCreate(['name' => UserLevel::SUPER_SALES_MANAGER]);
     User::factory()->create([
         'name' => 'Melissa Sales',
-        'email' => 'sales.team@example.com',
+        'email' => 'sales.team@gateway-ds.com',
         'level_id' => $salesLevel->id,
     ]);
     $project = Project::create([
@@ -3199,7 +3199,7 @@ test('a quotation request can be sent for a project that has no takeoff', functi
         $message = $request->data()['message'] ?? [];
         $to = array_column(array_column($message['toRecipients'] ?? [], 'emailAddress'), 'address');
 
-        return $to === ['sales.team@example.com']
+        return $to === ['sales.team@gateway-ds.com']
             && ($message['subject'] ?? '') === 'Quotation request for Hangar doors'
             && str_contains($message['body']['content'] ?? '', 'P-90')
             && ($message['attachments'] ?? []) === [];
@@ -3493,7 +3493,7 @@ test('a supplier request is sent from the signed-in microsoft 365 mailbox', func
         ->post(route('admin.supplier-quotations.send'), [
             'subject' => 'Material quote',
             'body' => 'Please quote the doors.',
-            'recipients' => ['sales@krieger.example', 'not-an-email'],
+            'recipients' => ['sales@krieger-supply.com', 'not-an-email'],
         ])
         ->assertSessionHasErrors('recipients.1');
 
@@ -3501,7 +3501,7 @@ test('a supplier request is sent from the signed-in microsoft 365 mailbox', func
         ->post(route('admin.supplier-quotations.send'), [
             'subject' => 'Material quote',
             'body' => 'Please quote the doors.',
-            'recipients' => ['sales@krieger.example'],
+            'recipients' => ['sales@krieger-supply.com'],
         ])
         ->assertRedirect()
         ->assertSessionHas('success');
@@ -3515,7 +3515,7 @@ test('a supplier request is sent from the signed-in microsoft 365 mailbox', func
         $to = array_column(array_column($message['toRecipients'] ?? [], 'emailAddress'), 'address');
 
         return str_contains($request->url(), 'ricardo%40gateway-ds.com')
-            && $to === ['sales@krieger.example']
+            && $to === ['sales@krieger-supply.com']
             && ($message['subject'] ?? '') === 'Material quote';
     });
 });
@@ -3554,7 +3554,7 @@ test('a sent supplier request is listed under the quotation', function () {
         ->post(route('admin.supplier-quotations.send'), [
             'subject' => 'Material quote',
             'body' => 'Please quote the doors.',
-            'recipients' => ['sales@krieger.example'],
+            'recipients' => ['sales@krieger-supply.com'],
             'quotation' => $quotation->uuid,
         ])
         ->assertRedirect()
@@ -3564,7 +3564,7 @@ test('a sent supplier request is listed under the quotation', function () {
         ->get(route('admin.supplier-quotations.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->where('takeoffs.data.0.quotes.0.sends.0.recipient', 'sales@krieger.example')
+            ->where('takeoffs.data.0.quotes.0.sends.0.recipient', 'sales@krieger-supply.com')
             ->where('takeoffs.data.0.quotes.0.sends.0.subject', 'Material quote')
             ->where('takeoffs.data.0.quotes.0.sends.0.sender', 'Ricardo Scarpim'));
 });

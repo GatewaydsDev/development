@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\TwoFactorChallenge;
 use App\Models\User;
 use App\Services\TwoFactorAuthentication;
+use App\Services\UserActivityLogger;
 use App\Support\SystemUseNotice;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,6 +25,28 @@ class TwoFactorLoginController extends Controller
         if (! $challenge instanceof TwoFactorChallenge) {
             return redirect()->route('login');
         }
+
+        $challenge->loadMissing('user');
+
+        try {
+            $twoFactor->sendIfPending($challenge);
+        } catch (TwoFactorDeliveryException $exception) {
+            $user = $challenge->user;
+
+            if ($user instanceof User) {
+                app(UserActivityLogger::class)->logFailedLogin(
+                    $user,
+                    $request,
+                    $exception->getMessage(),
+                );
+            }
+
+            $request->session()->forget('two_factor_login');
+
+            return redirect()->route('login')->withErrors(['email' => $exception->getMessage()]);
+        }
+
+        $challenge = $challenge->fresh() ?? $challenge;
 
         return Inertia::render('Auth/TwoFactor', [
             ...$twoFactor->describe($challenge),

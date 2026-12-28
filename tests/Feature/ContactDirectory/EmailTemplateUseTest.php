@@ -156,14 +156,14 @@ it('sends a contact email from the user\'s own mailbox and refuses leftover plac
     $contact = ContactDirectoryContact::create(['first_name' => 'Pat', 'last_name' => 'Lee', 'owner_id' => $this->admin->id]);
     ContactEmailAddress::create([
         'contact_id' => $contact->id,
-        'email_address' => 'pat@example.com',
+        'email_address' => 'pat@gateway-ds.com',
         'label' => 'work',
         'is_primary' => true,
     ]);
 
     $this->actingAs($this->admin)
         ->post(route('contact-directory.contacts.email.send', $contact), [
-            'recipients' => ['pat@example.com'],
+            'recipients' => ['pat@gateway-ds.com'],
             'subject' => 'Hi {{contact_first_name}}',
             'body' => '<p>Hello</p>',
         ])
@@ -173,7 +173,7 @@ it('sends a contact email from the user\'s own mailbox and refuses leftover plac
 
     $this->actingAs($this->admin)
         ->post(route('contact-directory.contacts.email.send', $contact), [
-            'recipients' => ['pat@example.com'],
+            'recipients' => ['pat@gateway-ds.com'],
             'subject' => 'Hi Pat',
             'body' => '<p>Hello Pat</p>',
         ])
@@ -199,24 +199,24 @@ it('prefills the composer from the contact and saves a template only when asked'
     });
 
     $contact = ContactDirectoryContact::create(['first_name' => 'Pat', 'last_name' => 'Lee', 'owner_id' => $this->admin->id]);
-    ContactEmailAddress::create(['contact_id' => $contact->id, 'email_address' => 'pat@example.com', 'label' => 'work', 'is_primary' => false]);
+    ContactEmailAddress::create(['contact_id' => $contact->id, 'email_address' => 'pat@gateway-ds.com', 'label' => 'work', 'is_primary' => false]);
     \App\Models\ContactDirectory\ContactFollowUp::create([
         'contact_id' => $contact->id, 'title' => 'Revised pricing', 'assigned_user_id' => $this->admin->id,
         'created_by' => $this->admin->id, 'due_at' => now()->addDay(), 'priority' => 'normal', 'status' => 'pending',
     ]);
 
     $this->actingAs($this->admin)
-        ->get(route('contact-directory.contacts.email.compose', [$contact, 'recipient' => 'pat@example.com']))
-        ->assertInertia(fn ($page) => $page->where('recipient', 'pat@example.com')->has('tasks', 1)->where('tasks.0.title', 'Revised pricing'));
+        ->get(route('contact-directory.contacts.email.compose', [$contact, 'recipient' => 'pat@gateway-ds.com']))
+        ->assertInertia(fn ($page) => $page->where('recipient', 'pat@gateway-ds.com')->has('tasks', 1)->where('tasks.0.title', 'Revised pricing'));
 
     $before = EmailTemplate::count();
     $this->actingAs($this->admin)->post(route('contact-directory.contacts.email.send', $contact), [
-        'recipients' => ['pat@example.com'], 'subject' => 'One', 'body' => '<p>One</p>',
+        'recipients' => ['pat@gateway-ds.com'], 'subject' => 'One', 'body' => '<p>One</p>',
     ])->assertSessionHasNoErrors();
     expect(EmailTemplate::count())->toBe($before);
 
     $this->actingAs($this->admin)->post(route('contact-directory.contacts.email.send', $contact), [
-        'recipients' => ['pat@example.com'], 'subject' => 'Two', 'body' => '<p>Two</p>',
+        'recipients' => ['pat@gateway-ds.com'], 'subject' => 'Two', 'body' => '<p>Two</p>',
         'save_as_template' => true, 'template_name' => 'My follow-up',
     ])->assertSessionHasNoErrors();
     expect(EmailTemplate::where('name', 'My follow-up')->where('visibility', 'private')->where('owner_id', $this->admin->id)->exists())->toBeTrue();

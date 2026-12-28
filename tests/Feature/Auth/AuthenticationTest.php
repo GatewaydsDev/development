@@ -46,6 +46,21 @@ test('users can authenticate using the login screen', function () {
     $response->assertRedirect(route('dashboard', absolute: false));
 });
 
+test('json login without two-factor reports the dashboard destination', function () {
+    $user = User::factory()->create();
+
+    $this->postJson('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertOk()
+        ->assertJson([
+            'two_factor' => false,
+            'redirect' => route('dashboard', absolute: false),
+        ]);
+
+    $this->assertAuthenticatedAs($user);
+});
+
 test('an inertia login keeps the session for the next page', function () {
     $user = User::factory()->create();
 
@@ -147,8 +162,8 @@ function lockoutSuperAdmin(): User
 {
     return User::factory()->create([
         'role' => 'super_admin',
-        'email' => 'boss@example.com',
-        'microsoft_mailbox' => 'boss@gateway-ds.com',
+        'email' => (string) config('mail.fixtures.admin', 'admin@sink.test'),
+        'microsoft_mailbox' => (string) config('mail.fixtures.admin_mailbox', 'admin-mailbox@sink.test'),
     ]);
 }
 
@@ -165,7 +180,7 @@ test('a third failed password blocks the account and emails the super administra
     $user = User::factory()->create(['role' => 'employee']);
     fakeGraphMail()->shouldReceive('sendFromMailbox')->once()->withArgs(
         fn ($from, $to, $subject, $html) => $from === 'ricardo@gateway-ds.com'
-            && $to === 'boss@gateway-ds.com'
+            && $to === (string) config('mail.fixtures.admin_mailbox', 'admin-mailbox@sink.test')
             && str_contains($subject, $user->email)
             && str_contains($html, 'login-unlock/'.$user->id),
     );
@@ -333,7 +348,7 @@ test('a manual block emails the super administrator from the Ricardo mailbox', f
 
 test('the unblock email uses a sign-in layout and the block log leaves after that person signs in', function () {
     $admin = User::factory()->create(['role' => 'super_admin']);
-    $user = User::factory()->create(['role' => 'user', 'email' => 'return@example.com']);
+    $user = User::factory()->create(['role' => 'user', 'name' => 'Kale Ohara', 'email' => 'return@example.com']);
     $html = '';
     fakeGraphMail()->shouldReceive('sendFromMailbox')->once()->withArgs(
         function ($from, $to, $subject, $body) use (&$html, $user) {
