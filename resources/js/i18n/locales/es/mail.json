@@ -264,5 +264,21 @@
   "replySending": "Enviando…",
   "replySent": "La respuesta se envió.",
   "replyTemplateSaved": "La plantilla se guardó. Revise la respuesta y apruébela para enviarla.",
-  "replyOpenMessage": "Abrir mensaje"
+  "replyOpenMessage": "Abrir mensaje",
+  "replyWatchTitle": "Aprobación de respuestas",
+  "replyWatchHelp": "Revise cada respuesta en cola. No se envía nada hasta que usted lo apruebe.",
+  "replyWatchOriginal": "Correo original",
+  "replyWatchDraft": "Borrador de respuesta",
+  "replyWatchTemplate": "Plantilla",
+  "replyWatchNewTemplate": "Plantilla nueva — se requiere aprobación",
+  "replyWatchSaveTemplateToggle": "Guardar plantilla",
+  "replyWatchSaveApproveTemplate": "Guardar y aprobar plantilla",
+  "replyWatchSaveDraft": "Editar y guardar borrador",
+  "replyWatchSkip": "Omitir",
+  "replyWatchSnooze": "Omitir / posponer",
+  "replyWatchBlock": "Marcar bloqueado",
+  "replyWatchAcknowledge": "Revisé las marcas [VERIFY]",
+  "replyWatchReconnect": "Hay que volver a conectar Microsoft 365 antes de revisar el correo nuevo.",
+  "replyWatchPrev": "Anterior",
+  "replyWatchNext": "Siguiente"
 }

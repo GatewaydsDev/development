@@ -973,7 +973,7 @@ class MicrosoftGraphMailService
         $url = is_string($deltaLink) && $deltaLink !== ''
             ? $deltaLink
             : $this->userUrl($mailbox)."/mailFolders/{$graphFolder}/messages/delta?".http_build_query([
-                '$select' => 'id,conversationId,subject,from,toRecipients,receivedDateTime,sentDateTime,bodyPreview,isRead,hasAttachments',
+                '$select' => 'id,conversationId,subject,from,toRecipients,receivedDateTime,sentDateTime,bodyPreview,isRead,hasAttachments,flag,importance',
                 '$top' => 50,
             ]);
 
@@ -2248,6 +2248,8 @@ class MicrosoftGraphMailService
             'sent_at' => $item['sentDateTime'] ?? null,
             'is_read' => (bool) ($item['isRead'] ?? false),
             'has_attachments' => ($item['hasAttachments'] ?? false) === true,
+            'flagged' => (($item['flag']['flagStatus'] ?? '') === 'flagged'),
+            'importance' => (string) ($item['importance'] ?? 'normal'),
             'folder' => $folder,
         ];
     }

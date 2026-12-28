@@ -92,7 +92,22 @@ class MailboxReplyAssistant
     }
 
     /**
-     * @param  array{to: string, cc?: string, subject: string, body: string}  $draft
+     * @param  array<string, mixed>  $summary
+     * @return array<string, mixed>
+     */
+    public function draftCard(User $user, array $summary): array
+    {
+        $mailbox = $this->mailbox($user);
+
+        if ($mailbox === null) {
+            throw new MicrosoftGraphException('No Microsoft 365 mailbox is assigned to this account.');
+        }
+
+        return $this->card($user, $mailbox, $summary);
+    }
+
+    /**
+     * @param  array{to: string, cc?: string, subject: string, body: string, acknowledge_flags?: bool}  $draft
      */
     public function approve(User $user, array $draft): void
     {
@@ -116,8 +131,8 @@ class MailboxReplyAssistant
             throw new MicrosoftGraphException('Write a subject and a reply before approving.');
         }
 
-        if (preg_match('/\[VERIFY:/', $text) === 1) {
-            throw new MicrosoftGraphException('Fill in or remove every [VERIFY: ...] flag before sending.');
+        if (preg_match('/\[VERIFY:/', $text) === 1 && ($draft['acknowledge_flags'] ?? false) !== true) {
+            throw new MicrosoftGraphException('Fill in, remove, or acknowledge every [VERIFY: ...] flag before sending.');
         }
 
         $leftover = $this->renderer->leftoverPlaceholders($text);
@@ -141,6 +156,31 @@ class MailboxReplyAssistant
             $composed['type'],
             $cc,
         );
+    }
+
+    /**
+     * @param  array{to?: string, cc?: string, subject?: string, body?: string}  $draft
+     */
+    public function saveDraft(User $user, array $draft): string
+    {
+        $mailbox = $this->mailbox($user);
+
+        if ($mailbox === null) {
+            throw new MicrosoftGraphException('No Microsoft 365 mailbox is assigned to this account.');
+        }
+
+        $to = $this->addresses((string) ($draft['to'] ?? ''), $mailbox);
+        $cc = $this->addresses((string) ($draft['cc'] ?? ''), $mailbox, $to);
+        $subject = trim((string) ($draft['subject'] ?? ''));
+        $body = trim((string) ($draft['body'] ?? ''));
+
+        if ($subject === '' && $body === '' && $to === []) {
+            throw new MicrosoftGraphException('Write a subject, a recipient, or a message before saving the draft.');
+        }
+
+        $type = $body !== strip_tags($body) ? 'HTML' : 'Text';
+
+        return $this->graph->actingAs($user)->saveDraft('', null, $to, $subject !== '' ? $subject : '(No subject)', $body, $type, $cc);
     }
 
     /**
@@ -215,7 +255,7 @@ class MailboxReplyAssistant
         if ($template instanceof EmailTemplate) {
             $rendered = $this->renderer->render($template, $values);
             $draft = $this->draftFromTemplate($user, $template, $rendered, $metadata, $message, $thread, $recipients, $senderName, $flags);
-            $action = 'Reply';
+            $action = $recipients['cc'] !== '' ? 'Reply All' : 'Reply';
             $templateName = $template->name;
             $proposed = null;
         } else {
@@ -253,12 +293,21 @@ class MailboxReplyAssistant
             'deadline' => $metadata['deadline'],
             'questions' => $metadata['questions'],
             'has_attachments' => $metadata['has_attachments'],
+            'received_at' => $message['received_at'] ?? $summary['received_at'] ?? null,
+            'to_recipients' => is_array($message['to'] ?? null) ? $message['to'] : [],
+            'cc_recipients' => is_array($message['cc'] ?? null) ? $message['cc'] : [],
+            'original_body' => mb_substr((string) ($message['body'] ?? $summary['preview'] ?? ''), 0, 4000),
+            'attachments_note' => $metadata['has_attachments']
+                ? 'This message has attachments or links. Open the original before sending files.'
+                : 'No attachments were listed on this message.',
             'thread' => array_map(fn (array $item): array => [
                 'from' => (string) ($item['from'] ?? ''),
                 'subject' => (string) ($item['subject'] ?? ''),
                 'preview' => (string) ($item['preview'] ?? ''),
             ], $thread),
             'proposed_template' => $proposed,
+            'template_id' => $template instanceof EmailTemplate ? $template->id : null,
+            'status' => $proposed === null ? 'pending_approval' : 'pending_template_approval',
             'href' => route('mailbox.index', ['folder' => 'inbox', 'message' => $encodedId]),
         ];
     }
@@ -426,8 +475,86 @@ class MailboxReplyAssistant
             'name' => $intent,
             'category' => 'mailbox',
             'subject' => 'RE: {{project_name}}',
-            'body' => '<p>Hello {{contact_name}},</p><p>Thank you for the note about {{project_name}}.</p><p>[VERIFY: answer the sender using only confirmed facts]</p><p>'.$senderName.'</p>',
+            'body' => '<p>Hello {{contact_name}},</p><p>Thank you for the note about {{project_name}} {{rfq_number}}.</p><p>Due date: {{due_date}}</p><p>[VERIFY: answer the sender using only confirmed facts]</p><p>'.$senderName.'</p>',
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $card
+     * @return array<string, mixed>
+     */
+    public function fillFromTemplate(User $user, EmailTemplate $template, array $card): array
+    {
+        $mailbox = $this->mailbox($user);
+
+        if ($mailbox === null) {
+            throw new MicrosoftGraphException('No Microsoft 365 mailbox is assigned to this account.');
+        }
+
+        $metadata = [
+            'sender' => (string) ($card['sender'] ?? ''),
+            'sender_email' => MailboxReplyMetadata::email((string) ($card['sender'] ?? '')),
+            'subject' => (string) ($card['incoming_subject'] ?? ''),
+            'project_name' => (string) ($card['project_name'] ?? ''),
+            'rfq_number' => (string) ($card['rfq_number'] ?? ''),
+            'deadline' => (string) ($card['deadline'] ?? ''),
+            'questions' => is_array($card['questions'] ?? null) ? $card['questions'] : [],
+            'has_attachments' => (bool) ($card['has_attachments'] ?? false),
+        ];
+        $project = $this->project($user, $metadata['project_name'], $metadata['subject']);
+        $values = $this->values($user, $metadata, $project);
+        $rendered = $this->renderer->render($template, $values);
+        $recipients = [
+            'to' => (string) ($card['to'] ?? ''),
+            'cc' => (string) ($card['cc'] ?? ''),
+        ];
+        $flags = MailboxReplyMetadata::flags($metadata['subject'].' '.(string) ($card['original_body'] ?? ''));
+        $draft = $this->draftFromTemplate(
+            $user,
+            $template,
+            $rendered,
+            $metadata,
+            ['body' => (string) ($card['original_body'] ?? '')],
+            is_array($card['thread'] ?? null) ? $card['thread'] : [],
+            $recipients,
+            $this->senderName($user, $mailbox),
+            $flags,
+        );
+
+        foreach ($this->renderer->leftoverPlaceholders($draft['subject'].' '.$draft['body']) as $placeholder) {
+            $flags[] = '[VERIFY: fill {{'.$placeholder.'}}]';
+        }
+
+        $card['to'] = $draft['to'];
+        $card['cc'] = $draft['cc'];
+        $card['subject'] = $draft['subject'];
+        $card['body'] = $draft['body'];
+        $card['template_used'] = $template->name;
+        $card['template_id'] = $template->id;
+        $card['proposed_template'] = null;
+        $card['status'] = 'pending_approval';
+        $card['action'] = $recipients['cc'] !== '' ? 'Reply All' : 'Reply';
+        $card['flags'] = array_values(array_unique($flags));
+
+        return $card;
+    }
+
+    /**
+     * @return list<array{id: int, uuid: string, name: string, subject: string}>
+     */
+    public function templatesFor(User $user): array
+    {
+        return EmailTemplate::query()
+            ->availableTo($user)
+            ->orderBy('name')
+            ->get(['id', 'uuid', 'name', 'subject'])
+            ->map(fn (EmailTemplate $template): array => [
+                'id' => $template->id,
+                'uuid' => $template->uuid,
+                'name' => $template->name,
+                'subject' => $template->subject,
+            ])
+            ->all();
     }
 
     /**
@@ -482,6 +609,8 @@ class MailboxReplyAssistant
             'lead_job_name' => $metadata['project_name'],
             'lead_email' => $metadata['sender_email'],
             'response_due_date' => $metadata['deadline'],
+            'rfq_number' => $metadata['rfq_number'],
+            'due_date' => $metadata['deadline'],
         ];
 
         if ($project instanceof Project) {

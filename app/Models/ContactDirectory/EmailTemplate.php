@@ -106,6 +106,8 @@ class EmailTemplate extends Model
             'inquiry_title' => 'Title',
             'price_request_title' => 'Price request title',
             'response_due_date' => 'Response due date',
+            'rfq_number' => 'RFQ number',
+            'due_date' => 'Due date',
         ],
         'Openings' => [
             'opening_label' => 'Opening',

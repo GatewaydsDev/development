@@ -264,5 +264,21 @@
   "replySending": "Sending…",
   "replySent": "The reply was sent.",
   "replyTemplateSaved": "The template was saved. Review the reply, then approve it to send.",
-  "replyOpenMessage": "Open message"
+  "replyOpenMessage": "Open message",
+  "replyWatchTitle": "Email reply approval",
+  "replyWatchHelp": "Review each queued reply. Nothing is sent until you approve it.",
+  "replyWatchOriginal": "Original email",
+  "replyWatchDraft": "Reply draft",
+  "replyWatchTemplate": "Template",
+  "replyWatchNewTemplate": "New Template — Approval Required",
+  "replyWatchSaveTemplateToggle": "Save Template",
+  "replyWatchSaveApproveTemplate": "Save & Approve Template",
+  "replyWatchSaveDraft": "Edit & Save Draft",
+  "replyWatchSkip": "Skip",
+  "replyWatchSnooze": "Skip / Snooze",
+  "replyWatchBlock": "Mark Blocked",
+  "replyWatchAcknowledge": "I reviewed the [VERIFY] flags",
+  "replyWatchReconnect": "Microsoft 365 needs to be reconnected before new mail can be checked.",
+  "replyWatchPrev": "Previous",
+  "replyWatchNext": "Next"
 }

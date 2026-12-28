@@ -38,6 +38,7 @@ class MailboxReplyAssistController extends Controller
             'cc' => ['nullable', 'string', 'max:2000'],
             'subject' => ['required', 'string', 'max:255'],
             'body' => ['required', 'string', 'max:20000'],
+            'acknowledge_flags' => ['sometimes', 'boolean'],
         ]);
 
         try {

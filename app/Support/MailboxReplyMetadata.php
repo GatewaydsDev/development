@@ -61,6 +61,14 @@ class MailboxReplyMetadata
             $flags[] = '[VERIFY: pricing, quote, or lead time]';
         }
 
+        if (preg_match('/\b(spec|specification|hardware|finish|rating|fire[- ]rated)\b/i', $text) === 1) {
+            $flags[] = '[VERIFY: specs or product details]';
+        }
+
+        if (preg_match('/\b(due|deadline|bid date|return(?:ed)? by|needed by)\b/i', $text) === 1) {
+            $flags[] = '[VERIFY: bid deadline]';
+        }
+
         if (preg_match('/\b(SAM|CAGE|DLA|C5ISR|cybersecurity survey|contract award)\b/i', $text) === 1) {
             $flags[] = '[VERIFY: government, compliance, or contract matter]';
         }

@@ -88,6 +88,7 @@ use App\Http\Controllers\InternalChatController;
 use App\Http\Controllers\LegalPageController;
 use App\Http\Controllers\MailboxController;
 use App\Http\Controllers\MailboxReplyAssistController;
+use App\Http\Controllers\MailboxReplyWatchController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicHelpController;
@@ -299,6 +300,30 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
         Route::post('/email/reply-check/template', [MailboxReplyAssistController::class, 'saveTemplate'])
             ->middleware('throttle:12,1,mailbox-reply-template')
             ->name('mailbox.reply-check.template');
+        Route::get('/email/reply-watch', [MailboxReplyWatchController::class, 'poll'])
+            ->middleware('throttle:20,1,mailbox-reply-watch')
+            ->name('mailbox.reply-watch');
+        Route::post('/email/reply-watch/approve', [MailboxReplyWatchController::class, 'approve'])
+            ->middleware('throttle:20,1,mailbox-reply-watch-approve')
+            ->name('mailbox.reply-watch.approve');
+        Route::post('/email/reply-watch/draft', [MailboxReplyWatchController::class, 'saveDraft'])
+            ->middleware('throttle:20,1,mailbox-reply-watch-draft')
+            ->name('mailbox.reply-watch.draft');
+        Route::post('/email/reply-watch/template', [MailboxReplyWatchController::class, 'saveTemplate'])
+            ->middleware('throttle:12,1,mailbox-reply-watch-template')
+            ->name('mailbox.reply-watch.template');
+        Route::post('/email/reply-watch/apply-template', [MailboxReplyWatchController::class, 'applyTemplate'])
+            ->middleware('throttle:20,1,mailbox-reply-watch-apply')
+            ->name('mailbox.reply-watch.apply-template');
+        Route::post('/email/reply-watch/skip', [MailboxReplyWatchController::class, 'skip'])
+            ->middleware('throttle:30,1,mailbox-reply-watch-skip')
+            ->name('mailbox.reply-watch.skip');
+        Route::post('/email/reply-watch/snooze', [MailboxReplyWatchController::class, 'snooze'])
+            ->middleware('throttle:30,1,mailbox-reply-watch-snooze')
+            ->name('mailbox.reply-watch.snooze');
+        Route::post('/email/reply-watch/block', [MailboxReplyWatchController::class, 'block'])
+            ->middleware('throttle:30,1,mailbox-reply-watch-block')
+            ->name('mailbox.reply-watch.block');
         Route::post('/email/recipients', [MailboxController::class, 'storeRecipient'])
             ->name('mailbox.recipients.store');
         Route::delete('/email/recipients/{recipient}', [MailboxController::class, 'destroyRecipient'])
