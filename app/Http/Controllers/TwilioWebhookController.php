@@ -42,11 +42,13 @@ class TwilioWebhookController extends Controller
             ]);
         } else {
             $status = strtolower(trim((string) $request->input('MessageStatus', 'received')));
+            $errorCode = trim((string) $request->input('ErrorCode', ''));
             $activity->logSms(null, 'sms status', 'A text message is '.$status.'.', [
                 'phone_mask' => $mask,
                 'message_sid' => $sid,
+                'message_status' => $status,
                 'status' => $status,
-                'error_code' => $request->input('ErrorCode'),
+                'error_code' => $errorCode,
             ]);
         }
 

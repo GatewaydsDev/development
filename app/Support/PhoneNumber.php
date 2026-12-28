@@ -24,6 +24,13 @@ class PhoneNumber
         return null;
     }
 
+    public static function usE164(?string $value): ?string
+    {
+        $e164 = self::e164($value);
+
+        return is_string($e164) && preg_match('/^\+1\d{10}$/', $e164) === 1 ? $e164 : null;
+    }
+
     public static function mask(?string $e164): string
     {
         $digits = preg_replace('/\D+/', '', (string) $e164) ?? '';

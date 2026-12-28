@@ -61,6 +61,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->validateCsrfTokens(except: [
             'authorize-net/webhook',
+            'webhooks/twilio',
         ]);
         // Layout text, table cells, and imported paragraphs must round-trip exactly.
         $middleware->trimStrings(except: [

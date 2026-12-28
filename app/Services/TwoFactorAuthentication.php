@@ -65,7 +65,7 @@ class TwoFactorAuthentication
     {
         $channels = [];
 
-        if ($user->phone_verified_at !== null && PhoneNumber::e164($user->two_factor_phone) !== null) {
+        if ($user->phone_verified_at !== null && PhoneNumber::usE164($user->two_factor_phone) !== null) {
             $channels[] = [
                 'id' => 'sms',
                 'label' => 'Text message',
@@ -242,7 +242,7 @@ class TwoFactorAuthentication
 
     public function requestPhoneCode(User $user, string $phone): void
     {
-        $e164 = PhoneNumber::e164($phone);
+        $e164 = PhoneNumber::usE164($phone);
 
         if ($e164 === null) {
             throw ValidationException::withMessages([
@@ -275,7 +275,7 @@ class TwoFactorAuthentication
             'attempts' => 0,
         ], now()->addMinutes(self::TTL_MINUTES));
         RateLimiter::hit($key.':send', 600);
-        $this->sms->send($e164, $this->smsBody($code));
+        $this->sms->send($e164, $this->smsBody($code), true);
     }
 
     public function confirmPhone(User $user, string $code): void
@@ -381,9 +381,9 @@ class TwoFactorAuthentication
         $limitKey = 'two-factor-send:'.$user->id;
 
         $ipKey = 'two-factor-send-ip:'.(request()->ip() ?? 'unknown');
-        $phoneKey = 'two-factor-send-phone:'.(PhoneNumber::e164($user->two_factor_phone) ?? 'none');
+        $phoneKey = 'two-factor-send-phone:'.(PhoneNumber::usE164($user->two_factor_phone) ?? 'none');
 
-        if (RateLimiter::tooManyAttempts($limitKey, 5) || RateLimiter::tooManyAttempts($ipKey, 10) || ($channel === 'sms' && RateLimiter::tooManyAttempts($phoneKey, 5))) {
+        if (RateLimiter::tooManyAttempts($limitKey, 5) || RateLimiter::tooManyAttempts($ipKey, 5) || ($channel === 'sms' && RateLimiter::tooManyAttempts($phoneKey, 5))) {
             throw ValidationException::withMessages([
                 'channel' => 'Too many codes were sent. Wait a few minutes and try again.',
             ]);
@@ -406,7 +406,7 @@ class TwoFactorAuthentication
     private function deliver(User $user, string $channel, string $code): void
     {
         if ($channel === 'sms') {
-            $this->sms->send((string) PhoneNumber::e164($user->two_factor_phone), $this->smsBody($code));
+            $this->sms->send((string) PhoneNumber::usE164($user->two_factor_phone), $this->smsBody($code), true);
 
             return;
         }

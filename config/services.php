@@ -64,6 +64,8 @@ return [
         'token' => env('TWILIO_AUTH_TOKEN', env('TWILIO_TOKEN')),
         'from' => env('TWILIO_FROM'),
         'to' => env('TWILIO_TO'),
+        'messaging_service_sid' => env('TWILIO_MESSAGING_SERVICE_SID'),
+        'status_callback_url' => env('TWILIO_STATUS_CALLBACK_URL'),
     ],
 
     'microsoft' => [

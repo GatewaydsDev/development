@@ -2,10 +2,12 @@
 
 namespace App\Services\Sms;
 
+use App\Exceptions\TwoFactorDeliveryException;
+
 interface SmsSender
 {
     /**
-     * @throws \App\Exceptions\TwoFactorDeliveryException
+     * @throws TwoFactorDeliveryException
      */
-    public function send(string $to, string $message): void;
+    public function send(string $to, string $message, bool $authentication = false): void;
 }

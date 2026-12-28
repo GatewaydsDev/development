@@ -95,6 +95,7 @@ use App\Http\Controllers\PublicHelpController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\SecurityQuizController;
 use App\Http\Controllers\SeoController;
+use App\Http\Controllers\TwilioWebhookController;
 use App\Http\Controllers\TwoFactorSettingsController;
 use App\Http\Controllers\WebAuthn\WebAuthnRegisterController;
 use App\Models\Company;
@@ -175,6 +176,9 @@ Route::get('/presence/{user}/activities', [PresenceController::class, 'activitie
 
 Route::post('/authorize-net/webhook', [ClientPaymentController::class, 'webhook'])
     ->name('authorize-net.webhook');
+Route::post('/webhooks/twilio', [TwilioWebhookController::class, 'store'])
+    ->middleware('throttle:60,1')
+    ->name('twilio.webhook.status');
 
 Route::get('/contract-signature/{signing}', [ContractSigningController::class, 'sign'])
     ->middleware('signed')

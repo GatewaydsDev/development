@@ -75,9 +75,13 @@ class AppServiceProvider extends ServiceProvider
             $sid = config('services.twilio.sid');
             $token = config('services.twilio.token');
             $from = config('services.twilio.from');
+            $messagingService = config('services.twilio.messaging_service_sid');
             $configured = is_string($sid) && $sid !== ''
                 && is_string($token) && $token !== ''
-                && is_string($from) && $from !== '';
+                && (
+                    (is_string($messagingService) && $messagingService !== '')
+                    || (is_string($from) && $from !== '')
+                );
 
             if ($app->environment('testing') || ! $configured) {
                 return new LogSmsSender;

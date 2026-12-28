@@ -93,3 +93,25 @@ test('stop help and delivery status are logged without the full phone number', f
 test('the public sms test route is gone', function () {
     $this->get('/send-sms')->assertNotFound();
 });
+
+test('the twilio status webhook accepts a signed post without a csrf token', function () {
+    config(['services.twilio.token' => 'twilio-test-token']);
+    $params = [
+        'From' => '+15551234567',
+        'MessageSid' => 'SMbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        'MessageStatus' => 'undelivered',
+        'ErrorCode' => '30034',
+    ];
+    $url = route('twilio.webhook.status');
+
+    $this->post($url, $params, [
+        'X-Twilio-Signature' => twilioSignature($url, $params),
+    ])->assertNoContent();
+
+    $statusLog = UserActivity::query()->where('action', 'sms status')->latest('id')->first();
+
+    expect($statusLog)->not->toBeNull()
+        ->and($statusLog->metadata['message_sid'])->toBe('SMbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
+        ->and($statusLog->metadata['message_status'])->toBe('undelivered')
+        ->and($statusLog->metadata['error_code'])->toBe('30034');
+});

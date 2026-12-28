@@ -9,8 +9,16 @@ use Illuminate\Support\Facades\Log;
 
 class LogSmsSender implements SmsSender
 {
-    public function send(string $to, string $message): void
+    public function send(string $to, string $message, bool $authentication = false): void
     {
+        $normalized = $authentication ? PhoneNumber::usE164($to) : PhoneNumber::e164($to);
+
+        if ($normalized === null) {
+            throw new TwoFactorDeliveryException('The text message could not be sent. Try email, or try again in a moment.');
+        }
+
+        $to = $normalized;
+
         if (SmsSuppression::blocked($to)) {
             throw new TwoFactorDeliveryException('This number has opted out of text messages. Use email.');
         }

@@ -116,7 +116,7 @@ class PasswordResetPhone
         ]);
 
         try {
-            $this->sms->send($phone, $this->smsBody($code));
+            $this->sms->send($phone, $this->smsBody($code), true);
         } catch (TwoFactorDeliveryException $exception) {
             throw ValidationException::withMessages([
                 'code' => $exception->getMessage(),

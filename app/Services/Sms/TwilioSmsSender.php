@@ -7,14 +7,15 @@ use App\Models\SmsSuppression;
 use App\Services\UserActivityLogger;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 use Twilio\Rest\Client;
 
 class TwilioSmsSender implements SmsSender
 {
-    public function send(string $to, string $message): void
+    public function send(string $to, string $message, bool $authentication = false): void
     {
-        $e164 = PhoneNumber::e164($to);
+        $e164 = $authentication ? PhoneNumber::usE164($to) : PhoneNumber::e164($to);
 
         if ($e164 === null) {
             throw new TwoFactorDeliveryException('The text message could not be sent. Try email, or try again in a moment.');
@@ -24,23 +25,25 @@ class TwilioSmsSender implements SmsSender
             throw new TwoFactorDeliveryException('This number has opted out of text messages. Use email.');
         }
 
+        if ($authentication) {
+            $this->limitAuthenticationSend($e164);
+        }
+
         try {
             $client = new Client(
                 (string) config('services.twilio.sid'),
                 (string) config('services.twilio.token'),
             );
 
-            $sent = $client->messages->create($e164, [
-                'from' => (string) config('services.twilio.from'),
-                'body' => $message,
-                'statusCallback' => route('twilio.webhook'),
-            ]);
+            $sent = $client->messages->create($e164, $this->payload($message, $authentication));
 
             $mask = PhoneNumber::mask($e164);
             app(UserActivityLogger::class)->logSms(null, 'sent sms', 'A text message was sent to '.$mask.'.', [
                 'phone_mask' => $mask,
                 'message_sid' => is_string($sent->sid ?? null) ? $sent->sid : '',
             ]);
+        } catch (TwoFactorDeliveryException $exception) {
+            throw $exception;
         } catch (Throwable $exception) {
             Log::warning('SMS delivery failed.', [
                 'to' => PhoneNumber::mask($e164),
@@ -49,5 +52,58 @@ class TwilioSmsSender implements SmsSender
 
             throw new TwoFactorDeliveryException('The text message could not be sent. Try email, or try again in a moment.');
         }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function payload(string $message, bool $authentication): array
+    {
+        $payload = [
+            'body' => $message,
+            'statusCallback' => $this->statusCallback(),
+        ];
+
+        if ($authentication) {
+            $service = trim((string) config('services.twilio.messaging_service_sid'));
+
+            if ($service === '') {
+                throw new TwoFactorDeliveryException('Text messages are not set up yet. Use email, or ask an administrator to finish the SMS sender.');
+            }
+
+            $payload['messagingServiceSid'] = $service;
+
+            return $payload;
+        }
+
+        $from = trim((string) config('services.twilio.from'));
+
+        if ($from === '') {
+            throw new TwoFactorDeliveryException('Text messages are not set up yet. Use email, or ask an administrator to finish the SMS sender.');
+        }
+
+        $payload['from'] = $from;
+
+        return $payload;
+    }
+
+    private function statusCallback(): string
+    {
+        $configured = trim((string) config('services.twilio.status_callback_url'));
+
+        return $configured !== '' ? $configured : route('twilio.webhook');
+    }
+
+    private function limitAuthenticationSend(string $e164): void
+    {
+        $ipKey = 'two-factor-otp-ip:'.(request()->ip() ?? 'unknown');
+        $phoneKey = 'two-factor-otp-phone:'.$e164;
+
+        if (RateLimiter::tooManyAttempts($ipKey, 5) || RateLimiter::tooManyAttempts($phoneKey, 5)) {
+            throw new TwoFactorDeliveryException('Too many codes were sent. Wait a few minutes and try again.');
+        }
+
+        RateLimiter::hit($ipKey, 600);
+        RateLimiter::hit($phoneKey, 600);
     }
 }
