@@ -79,7 +79,7 @@ function fakeReplyAssistGraph(array $messages, string $body = 'Please confirm th
                     ['emailAddress' => ['address' => 'larryd@gateway-ds.com']],
                 ],
                 'ccRecipients' => [],
-                'receivedDateTime' => '2026-12-28T15:00:00Z',
+                'receivedDateTime' => $match['received_at'] ?? now()->utc()->toIso8601String(),
                 'body' => [
                     'contentType' => 'text',
                     'content' => $body,
@@ -100,7 +100,7 @@ function fakeReplyAssistGraph(array $messages, string $body = 'Please confirm th
                         ['emailAddress' => ['address' => 'larryd@gateway-ds.com']],
                     ],
                     'bodyPreview' => $body,
-                    'receivedDateTime' => '2026-12-28T15:00:00Z',
+                    'receivedDateTime' => $message['received_at'] ?? now()->utc()->toIso8601String(),
                     'isRead' => false,
                 ], $messages),
             ]);
@@ -116,7 +116,7 @@ function fakeReplyAssistGraph(array $messages, string $body = 'Please confirm th
                     ['emailAddress' => ['address' => 'ricardo@gateway-ds.com']],
                 ],
                 'bodyPreview' => $message['preview'] ?? $body,
-                'receivedDateTime' => '2026-12-28T15:00:00Z',
+                'receivedDateTime' => $message['received_at'] ?? now()->utc()->toIso8601String(),
                 'isRead' => false,
                 'hasAttachments' => false,
             ], $messages),
@@ -182,7 +182,7 @@ test('marketing and blocked mail are left out of the reply check', function () {
         ->postJson(route('mailbox.reply-check'))
         ->assertOk()
         ->assertJsonPath('cards', [])
-        ->assertJsonPath('notice', 'No unread inbox messages need a reply. Spam, blocked notices, and marketing mail were left out.');
+        ->assertJsonPath('notice', 'No unread inbox messages from today need a reply. Older unread mail was left out.');
 });
 
 test('an unmatched email proposes a template and does not send a reply', function () {

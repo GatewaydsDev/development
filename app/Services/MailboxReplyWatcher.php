@@ -8,6 +8,7 @@ use App\Models\MailboxReplyWatchState;
 use App\Models\User;
 use App\Support\EmailPlainText;
 use App\Support\MailboxReplyFilter;
+use App\Support\MailboxReplyFreshness;
 use App\Support\MailboxReplyMetadata;
 use Illuminate\Support\Carbon;
 
@@ -53,6 +54,7 @@ class MailboxReplyWatcher
         ]);
 
         try {
+            $this->forgetStale($user, $mailbox);
             $this->collect($user, $mailbox, $state);
             $state->paused_reason = null;
             $state->last_polled_at = now();
@@ -78,7 +80,7 @@ class MailboxReplyWatcher
 
         return $this->payload(
             $items === []
-                ? 'No new inbox messages need a reply. Processed, sent, draft, blocked, spam, and marketing mail were left out.'
+                ? 'No new inbox messages from today need a reply. Older unread mail was left out.'
                 : 'Review each draft. Nothing is sent until you approve it.',
             $items,
             $user,
@@ -146,6 +148,11 @@ class MailboxReplyWatcher
             }
 
             $seen[$encodedId] = true;
+
+            if (! MailboxReplyFreshness::isFresh($summary['received_at'] ?? null)) {
+                continue;
+            }
+
             $backlog[] = $summary;
         }
 
@@ -199,6 +206,10 @@ class MailboxReplyWatcher
                 return true;
             }
 
+            return false;
+        }
+
+        if (! MailboxReplyFreshness::isFresh($summary['received_at'] ?? null)) {
             return false;
         }
 
@@ -322,6 +333,11 @@ class MailboxReplyWatcher
             })
             ->orderBy('id')
             ->get()
+            ->filter(function (MailboxReplyWatch $watch): bool {
+                $card = is_array($watch->card) ? $watch->card : [];
+
+                return MailboxReplyFreshness::isFresh($card['received_at'] ?? $watch->created_at?->toIso8601String());
+            })
             ->map(function (MailboxReplyWatch $watch): array {
                 $card = is_array($watch->card) ? $watch->card : [];
                 $card['watch_id'] = $watch->id;
@@ -356,6 +372,31 @@ class MailboxReplyWatcher
             'items' => $items,
             'templates' => $this->assistant->templatesFor($user),
         ];
+    }
+
+    private function forgetStale(User $user, string $mailbox): void
+    {
+        MailboxReplyWatch::query()
+            ->where('user_id', $user->id)
+            ->where('mailbox', $mailbox)
+            ->whereIn('status', [
+                MailboxReplyWatch::PENDING_APPROVAL,
+                MailboxReplyWatch::PENDING_TEMPLATE,
+                MailboxReplyWatch::DRAFTED,
+                MailboxReplyWatch::SNOOZED,
+            ])
+            ->get()
+            ->each(function (MailboxReplyWatch $watch): void {
+                $card = is_array($watch->card) ? $watch->card : [];
+                $received = $card['received_at'] ?? $watch->created_at?->toIso8601String();
+
+                if (MailboxReplyFreshness::isFresh($received)) {
+                    return;
+                }
+
+                $watch->status = MailboxReplyWatch::SKIPPED;
+                $watch->save();
+            });
     }
 
     private function mailbox(User $user): ?string

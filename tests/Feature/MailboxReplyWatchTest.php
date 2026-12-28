@@ -89,7 +89,7 @@ function fakeReplyWatchGraph(array $messages, string $body = 'Please confirm the
                     ['emailAddress' => ['address' => 'larryd@gateway-ds.com']],
                 ],
                 'ccRecipients' => [],
-                'receivedDateTime' => '2026-12-28T15:00:00Z',
+                'receivedDateTime' => $match['received_at'] ?? now()->utc()->toIso8601String(),
                 'body' => [
                     'contentType' => 'text',
                     'content' => $body,
@@ -109,7 +109,7 @@ function fakeReplyWatchGraph(array $messages, string $body = 'Please confirm the
                     ['emailAddress' => ['address' => 'larryd@gateway-ds.com']],
                 ],
                 'bodyPreview' => $message['preview'] ?? $body,
-                'receivedDateTime' => '2026-12-28T15:00:00Z',
+                'receivedDateTime' => $message['received_at'] ?? now()->utc()->toIso8601String(),
                 'isRead' => false,
                 'hasAttachments' => false,
             ], $messages),
@@ -349,6 +349,43 @@ test('a graph 401 pauses the watcher and asks to reconnect', function () {
         ->assertJsonPath('reconnect', true)
         ->assertJsonPath('paused', true)
         ->assertJsonPath('items', []);
+});
+
+test('the reply watcher leaves older unread mail out of the AI queue', function () {
+    $user = replyWatchUser();
+    EmailTemplate::query()->create([
+        'name' => 'Company Introduction',
+        'category' => 'Bid Invitations',
+        'subject' => 'Bid Inquiry: {{project_name}}',
+        'body' => '<p>Hello {{contact_name}},</p><p>Thank you for the {{project_name}} inquiry.</p>',
+        'is_active' => true,
+        'owner_id' => $user->id,
+        'visibility' => 'organization',
+    ]);
+    fakeReplyWatchGraph([
+        [
+            'id' => 'msg-old',
+            'subject' => 'Lobby doors bid inquiry',
+            'from_name' => 'Buyer',
+            'from_email' => 'buyer@gateway-ds.com',
+            'received_at' => now()->subDays(3)->utc()->toIso8601String(),
+        ],
+        [
+            'id' => 'msg-today',
+            'subject' => 'Lobby doors bid inquiry',
+            'from_name' => 'Buyer',
+            'from_email' => 'buyer@gateway-ds.com',
+            'received_at' => now()->utc()->toIso8601String(),
+        ],
+    ]);
+
+    $response = $this->actingAs($user)
+        ->getJson(route('mailbox.reply-watch'))
+        ->assertOk()
+        ->assertJsonCount(1, 'items');
+
+    expect($response->json('items.0.id'))->toBe(EmailPlainText::encodeMessageId('msg-today'));
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), 'ai.test') && str_contains((string) $request->body(), 'msg-old'));
 });
 
 test('local mail listing stays off for the reply watcher', function () {

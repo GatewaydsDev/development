@@ -12,6 +12,7 @@ use App\Support\AiSecretScanner;
 use App\Support\EmailPlainText;
 use App\Support\MailboxComposition;
 use App\Support\MailboxReplyFilter;
+use App\Support\MailboxReplyFreshness;
 use App\Support\MailboxReplyMetadata;
 use App\Support\ProjectEmailContext;
 use Illuminate\Support\Str;
@@ -67,6 +68,10 @@ class MailboxReplyAssistant
             $subject = (string) ($summary['subject'] ?? '');
             $preview = (string) ($summary['preview'] ?? '');
 
+            if (! MailboxReplyFreshness::isFresh($summary['received_at'] ?? null)) {
+                continue;
+            }
+
             if (MailboxReplyFilter::skip($from, $subject, $preview)) {
                 continue;
             }
@@ -80,7 +85,7 @@ class MailboxReplyAssistant
 
         if ($cards === []) {
             return [
-                'notice' => 'No unread inbox messages need a reply. Spam, blocked notices, and marketing mail were left out.',
+                'notice' => 'No unread inbox messages from today need a reply. Older unread mail was left out.',
                 'cards' => [],
             ];
         }
