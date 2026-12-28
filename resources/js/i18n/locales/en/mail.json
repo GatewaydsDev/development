@@ -252,5 +252,17 @@
   "layoutProject": "Project update",
   "layoutProjectDetail": "A labeled update with your letterhead.",
   "layoutFollowUp": "Follow-up",
-  "layoutFollowUpDetail": "A short follow-up under your header."
+  "layoutFollowUpDetail": "A short follow-up under your header.",
+  "replyCheck": "Check emails",
+  "replyChecking": "Checking emails…",
+  "replyCheckTitle": "Unread mail replies",
+  "replyCheckHelp": "Review each draft. Nothing is sent until you approve it.",
+  "replyCheckFailed": "The mailbox check could not finish.",
+  "replyNewTemplate": "New template — approval needed before a reply",
+  "replySaveTemplate": "Save template",
+  "replyApprove": "Approve and send",
+  "replySending": "Sending…",
+  "replySent": "The reply was sent.",
+  "replyTemplateSaved": "The template was saved. Review the reply, then approve it to send.",
+  "replyOpenMessage": "Open message"
 }

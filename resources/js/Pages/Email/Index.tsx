@@ -1,4 +1,5 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import ReplyAssist from '@/Pages/Email/ReplyAssist';
 import ComposeMail, {
     mailboxAddress,
     quotePlainText,
@@ -1152,6 +1153,7 @@ export default function Index({
                                     {graphError}
                                 </p>
                             ) : null}
+                            <ReplyAssist autoStart={composeParams.get('check') === '1'} />
 
                             {showCompose ? (
                                 <ComposeMail

@@ -252,5 +252,17 @@
   "layoutProject": "Actualización",
   "layoutProjectDetail": "Una actualización con su membrete.",
   "layoutFollowUp": "Seguimiento",
-  "layoutFollowUpDetail": "Un seguimiento breve bajo su encabezado."
+  "layoutFollowUpDetail": "Un seguimiento breve bajo su encabezado.",
+  "replyCheck": "Revisar correos",
+  "replyChecking": "Revisando correos…",
+  "replyCheckTitle": "Respuestas al correo no leído",
+  "replyCheckHelp": "Revise cada borrador. No se envía nada hasta que usted lo apruebe.",
+  "replyCheckFailed": "No se pudo terminar la revisión del buzón.",
+  "replyNewTemplate": "Plantilla nueva — hace falta aprobarla antes de responder",
+  "replySaveTemplate": "Guardar plantilla",
+  "replyApprove": "Aprobar y enviar",
+  "replySending": "Enviando…",
+  "replySent": "La respuesta se envió.",
+  "replyTemplateSaved": "La plantilla se guardó. Revise la respuesta y apruébela para enviarla.",
+  "replyOpenMessage": "Abrir mensaje"
 }

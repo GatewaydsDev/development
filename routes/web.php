@@ -87,6 +87,7 @@ use App\Http\Controllers\DashboardThemeController;
 use App\Http\Controllers\InternalChatController;
 use App\Http\Controllers\LegalPageController;
 use App\Http\Controllers\MailboxController;
+use App\Http\Controllers\MailboxReplyAssistController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicHelpController;
@@ -289,6 +290,15 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
         Route::post('/email/templates', [MailboxController::class, 'storeTemplate'])
             ->middleware('throttle:20,1,mailbox-template')
             ->name('mailbox.templates.store');
+        Route::post('/email/reply-check', [MailboxReplyAssistController::class, 'check'])
+            ->middleware('throttle:8,1,mailbox-reply-check')
+            ->name('mailbox.reply-check');
+        Route::post('/email/reply-check/approve', [MailboxReplyAssistController::class, 'approve'])
+            ->middleware('throttle:20,1,mailbox-reply-approve')
+            ->name('mailbox.reply-check.approve');
+        Route::post('/email/reply-check/template', [MailboxReplyAssistController::class, 'saveTemplate'])
+            ->middleware('throttle:12,1,mailbox-reply-template')
+            ->name('mailbox.reply-check.template');
         Route::post('/email/recipients', [MailboxController::class, 'storeRecipient'])
             ->name('mailbox.recipients.store');
         Route::delete('/email/recipients/{recipient}', [MailboxController::class, 'destroyRecipient'])

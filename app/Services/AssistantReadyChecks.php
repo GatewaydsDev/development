@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Exceptions\MicrosoftGraphException;
 use App\Models\Lead;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\MailboxReplyFilter;
 use App\Support\ProjectAccess;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -25,6 +27,10 @@ class AssistantReadyChecks
 
         if (preg_match('/\bcheck\b.*\bprojects?\b/u', $text) === 1) {
             return ['reply' => $this->projects($user)];
+        }
+
+        if (preg_match('/\bcheck\b.*\b(e-?mails?|inbox|mail)\b/u', $text) === 1) {
+            return ['reply' => $this->emails($user)];
         }
 
         return null;
@@ -98,6 +104,60 @@ class AssistantReadyChecks
             $status = trim((string) ($project->status?->name ?: 'In progress'));
             $lines[] = '- ['.$project->name.']('.route('admin.projects.show', $project).') — '.$status;
         }
+
+        return implode("\n", $lines);
+    }
+
+    private function emails(User $user): string
+    {
+        if (! $user->hasPermission('view-mailbox')) {
+            return 'The mailbox is not available for this account.';
+        }
+
+        $mailbox = strtolower(trim((string) $user->microsoft_mailbox));
+
+        if ($mailbox === '') {
+            return 'No Microsoft 365 mailbox is assigned to this account.';
+        }
+
+        if (! (bool) config('services.microsoft.read_mail')) {
+            return "Microsoft 365 mail listing is off in this environment.\n- [Open Email](".route('mailbox.index', ['folder' => 'inbox', 'check' => 1]).')';
+        }
+
+        try {
+            $unread = app(MicrosoftGraphMailService::class)->actingAs($user)->recentUnread($mailbox);
+        } catch (MicrosoftGraphException $exception) {
+            return $exception->getMessage()."\n- [Open Email](".route('mailbox.index', ['folder' => 'inbox', 'check' => 1]).')';
+        }
+
+        $lines = [];
+
+        foreach ($unread as $message) {
+            $from = (string) ($message['from'] ?? '');
+            $subject = (string) ($message['subject'] ?? '');
+            $preview = (string) ($message['preview'] ?? '');
+
+            if (MailboxReplyFilter::skip($from, $subject, $preview)) {
+                continue;
+            }
+
+            $id = (string) ($message['id'] ?? '');
+            $href = $id !== ''
+                ? route('mailbox.index', ['folder' => 'inbox', 'message' => $id, 'check' => 1])
+                : route('mailbox.index', ['folder' => 'inbox', 'check' => 1]);
+            $lines[] = '- ['.($subject !== '' ? $subject : '(No subject)').']('.$href.') — '.$from;
+
+            if (count($lines) >= 8) {
+                break;
+            }
+        }
+
+        if ($lines === []) {
+            return "No unread inbox messages need a reply.\n- [Open Email](".route('mailbox.index', ['folder' => 'inbox', 'check' => 1]).')';
+        }
+
+        array_unshift($lines, 'Unread mail that may need a reply:');
+        $lines[] = 'Open Email and click Check emails to draft replies. Nothing is sent until you approve it.';
 
         return implode("\n", $lines);
     }

@@ -19,7 +19,7 @@ type ChatMessage = {
 
 const MESSAGE_LIMIT = 4000;
 const ASSISTANT_STORAGE_KEY = 'gateway-ai-assistant';
-const STARTER_PROMPTS = ['Check for leads', 'Check for Projects', 'Draft an introduction email', 'How do I add a user?'];
+const STARTER_PROMPTS = ['Check for leads', 'Check for Projects', 'Check for emails', 'Draft an introduction email', 'How do I add a user?'];
 const EMAIL_PROMPTS = [
     { id: 'follow_up_quote', label: 'Follow up on quote / bid' },
     { id: 'supplier_pricing', label: 'Request supplier pricing' },
@@ -661,7 +661,7 @@ export default function AiAssistant() {
                     <div className="flex flex-1 flex-col items-center justify-center px-3 text-center">
                         <p className="text-xl font-medium tracking-tight">How can I help?</p>
                         <p className="mt-2 max-w-[18rem] text-sm leading-5 text-muted-foreground">
-                            Ask about the workspace, check the leads and projects that repeat, or start an email from a saved template. Nothing is sent until you send it.
+                            Ask about the workspace, check the leads, projects, and unread mail that repeat, or start an email from a saved template. Nothing is sent until you send it.
                         </p>
                         <div className="mt-5 flex w-full flex-col gap-2">
                             {STARTER_PROMPTS.map((prompt) => (

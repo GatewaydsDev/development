@@ -387,6 +387,7 @@ class MicrosoftGraphMailService
                     $url = $this->folderUrl($mailbox, $folder);
                     $seen = [];
                     $pages = 0;
+
                     continue;
                 }
 
@@ -399,6 +400,7 @@ class MicrosoftGraphMailService
                 $messages = [];
                 $seen = [];
                 $pages = 0;
+
                 continue;
             }
 
@@ -840,6 +842,51 @@ class MicrosoftGraphMailService
 
             return $message;
         }, $messages);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function conversationThread(string $mailbox, string $conversationId): array
+    {
+        if (! $this->readsRemoteMail() || trim($conversationId) === '') {
+            return [];
+        }
+
+        $escaped = str_replace("'", "''", $conversationId);
+        $url = $this->userUrl($mailbox).'/messages?'.http_build_query([
+            '$select' => 'id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,bodyPreview,isRead,hasAttachments',
+            '$filter' => "conversationId eq '{$escaped}'",
+            '$top' => 12,
+        ]);
+
+        try {
+            $response = $this->graph('GET', $url, null, false);
+        } catch (MicrosoftGraphException) {
+            return [];
+        }
+
+        if ($response->failed()) {
+            return [];
+        }
+
+        $messages = [];
+
+        foreach ($response->json('value') ?? [] as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $summary = $this->summary($item, 'inbox');
+            $summary['cc'] = $this->addresses($item['ccRecipients'] ?? []);
+            $messages[] = $summary;
+        }
+
+        usort($messages, function (array $left, array $right): int {
+            return strcmp((string) ($left['received_at'] ?? $left['sent_at'] ?? ''), (string) ($right['received_at'] ?? $right['sent_at'] ?? ''));
+        });
+
+        return $messages;
     }
 
     /**
