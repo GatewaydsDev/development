@@ -52,6 +52,7 @@ use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
@@ -76,14 +77,23 @@ class AppServiceProvider extends ServiceProvider
             $token = config('services.twilio.token');
             $from = config('services.twilio.from');
             $messagingService = config('services.twilio.messaging_service_sid');
-            $configured = is_string($sid) && $sid !== ''
-                && is_string($token) && $token !== ''
+            $configured = is_string($sid) && trim($sid) !== ''
+                && is_string($token) && trim($token) !== ''
                 && (
-                    (is_string($messagingService) && $messagingService !== '')
-                    || (is_string($from) && $from !== '')
+                    (is_string($messagingService) && trim($messagingService) !== '')
+                    || (is_string($from) && trim($from) !== '')
                 );
 
             if ($app->environment('testing') || ! $configured) {
+                if (! $app->environment('testing') && ! $app->environment('local')) {
+                    Log::warning('SMS sender is using the log fallback because Twilio is not fully configured.', [
+                        'has_sid' => is_string($sid) && trim($sid) !== '',
+                        'has_token' => is_string($token) && trim($token) !== '',
+                        'has_from' => is_string($from) && trim($from) !== '',
+                        'has_messaging_service' => is_string($messagingService) && trim($messagingService) !== '',
+                    ]);
+                }
+
                 return new LogSmsSender;
             }
 

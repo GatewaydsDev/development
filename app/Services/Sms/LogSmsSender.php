@@ -38,6 +38,11 @@ class LogSmsSender implements SmsSender
 
         Log::warning('SMS was not sent because Twilio is not configured.', [
             'to' => PhoneNumber::mask($to),
+            'authentication' => $authentication,
+            'has_sid' => trim((string) config('services.twilio.sid')) !== '',
+            'has_token' => trim((string) config('services.twilio.token')) !== '',
+            'has_from' => trim((string) config('services.twilio.from')) !== '',
+            'has_messaging_service' => trim((string) config('services.twilio.messaging_service_sid')) !== '',
         ]);
 
         throw new TwoFactorDeliveryException('Text messages are not set up yet. Use email, or ask an administrator to finish the SMS sender.');

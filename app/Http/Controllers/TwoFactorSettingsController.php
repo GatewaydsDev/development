@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\TwoFactorDeliveryException;
+use App\Services\Sms\SmsSender;
 use App\Services\TwoFactorAuthentication;
 use App\Support\PhoneNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class TwoFactorSettingsController extends Controller
@@ -23,6 +25,16 @@ class TwoFactorSettingsController extends Controller
         try {
             $twoFactor->requestPhoneCode($request->user(), $validated['phone']);
         } catch (TwoFactorDeliveryException $exception) {
+            Log::warning('Profile 2FA text delivery failed.', [
+                'user_id' => $request->user()?->id,
+                'sender' => app(SmsSender::class)::class,
+                'has_sid' => trim((string) config('services.twilio.sid')) !== '',
+                'has_token' => trim((string) config('services.twilio.token')) !== '',
+                'has_from' => trim((string) config('services.twilio.from')) !== '',
+                'has_messaging_service' => trim((string) config('services.twilio.messaging_service_sid')) !== '',
+                'reason' => $exception->getMessage(),
+            ]);
+
             throw ValidationException::withMessages([
                 'phone' => $exception->getMessage(),
             ]);

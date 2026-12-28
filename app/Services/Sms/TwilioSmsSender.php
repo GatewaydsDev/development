@@ -35,7 +35,7 @@ class TwilioSmsSender implements SmsSender
                 (string) config('services.twilio.token'),
             );
 
-            $sent = $client->messages->create($e164, $this->payload($message, $authentication));
+            $sent = $this->createMessage($client, $e164, $this->payload($message, $authentication));
 
             $mask = PhoneNumber::mask($e164);
             app(UserActivityLogger::class)->logSms(null, 'sent sms', 'A text message was sent to '.$mask.'.', [
@@ -64,27 +64,36 @@ class TwilioSmsSender implements SmsSender
             'statusCallback' => $this->statusCallback(),
         ];
 
-        if ($authentication) {
-            $service = trim((string) config('services.twilio.messaging_service_sid'));
+        $service = trim((string) config('services.twilio.messaging_service_sid'));
+        $from = trim((string) config('services.twilio.from'));
 
-            if ($service === '') {
-                throw new TwoFactorDeliveryException('Text messages are not set up yet. Use email, or ask an administrator to finish the SMS sender.');
-            }
-
+        if ($authentication && $service !== '') {
             $payload['messagingServiceSid'] = $service;
 
             return $payload;
         }
 
-        $from = trim((string) config('services.twilio.from'));
+        if ($from !== '') {
+            $payload['from'] = $from;
 
-        if ($from === '') {
-            throw new TwoFactorDeliveryException('Text messages are not set up yet. Use email, or ask an administrator to finish the SMS sender.');
+            return $payload;
         }
 
-        $payload['from'] = $from;
+        if ($service !== '') {
+            $payload['messagingServiceSid'] = $service;
 
-        return $payload;
+            return $payload;
+        }
+
+        throw new TwoFactorDeliveryException('Text messages are not set up yet. Use email, or ask an administrator to finish the SMS sender.');
+    }
+
+    /**
+     * @param  array<string, string>  $payload
+     */
+    protected function createMessage(Client $client, string $to, array $payload): object
+    {
+        return $client->messages->create($to, $payload);
     }
 
     private function statusCallback(): string
