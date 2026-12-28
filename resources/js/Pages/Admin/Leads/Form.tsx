@@ -17,7 +17,7 @@ import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, router, useForm } from '@inertiajs/react';
-import { BellIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
+import { BellIcon, BookmarkIcon, BriefcaseIcon, Building2Icon, MapPinIcon, NotebookPenIcon, PlusIcon, Trash2Icon, UserPlusIcon, UsersIcon } from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
 
 type Choice = { value: string; label: string };
@@ -132,6 +132,11 @@ function roleLabel(role?: string | null): string {
 
 const fieldClass = 'h-11 w-full';
 const areaClass = 'min-h-28 w-full rounded-md border-input bg-background text-foreground shadow-sm placeholder:text-muted-foreground focus:border-ring focus:ring-ring';
+const selectClass = 'h-11 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring';
+
+function phoneTypeLabel(value: string): string {
+    return value.charAt(0).toUpperCase() + value.slice(1);
+}
 
 const emptyFollowUp = (): FollowUpRow => ({
     date: '',
@@ -651,88 +656,123 @@ export default function Form({ lead, today, sources, statuses, partyRoles, sende
                     </FormSection>
                 </form>
                 <Dialog open={contractorOpen} onOpenChange={setContractorOpen}>
-                    <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-                        <DialogHeader>
+                    <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl sm:p-0">
+                        <DialogHeader className="shrink-0 border-b border-border px-4 pt-4 pr-16 pb-4 sm:px-6 sm:pt-6">
                             <DialogTitle>New contractor</DialogTitle>
                             <DialogDescription>Save the company in Contractors. The next lead can pick the same record.</DialogDescription>
                         </DialogHeader>
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <div className="space-y-2 sm:col-span-2">
-                                <InputLabel htmlFor="new-contractor-role" value="Role" />
-                                <MenuSelect id="new-contractor-role" value={contractorDraft.role} options={partyRoles} onChange={(role) => setContractorDraft((current) => ({ ...current, role }))} />
-                            </div>
-                            <div className="space-y-2">
-                                <InputLabel htmlFor="new-contractor-name" value="Company name" />
-                                <TextInput id="new-contractor-name" value={contractorDraft.name} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, name: event.target.value }))} />
-                                <InputError message={contractorErrors.name} />
-                            </div>
-                            <div className="space-y-2">
-                                <InputLabel htmlFor="new-contractor-website" value="Website" />
-                                <TextInput id="new-contractor-website" type="url" value={contractorDraft.website} className={fieldClass} placeholder="https://" onChange={(event) => setContractorDraft((current) => ({ ...current, website: event.target.value }))} />
-                                <InputError message={contractorErrors.website} />
-                            </div>
-                            <div className="space-y-2 sm:col-span-2">
-                                <InputLabel htmlFor="new-contractor-address" value="Address" />
-                                <AddressAutocomplete
-                                    id="new-contractor-address"
-                                    value={contractorDraft.address_line_1}
-                                    className={fieldClass}
-                                    autofill={{
-                                        street: 'new-contractor-address',
-                                        city: 'new-contractor-city',
-                                        state: 'new-contractor-state',
-                                        postcode: 'new-contractor-postal',
-                                    }}
-                                    onChange={(value) => setContractorDraft((current) => ({ ...current, address_line_1: value }))}
-                                    onSelect={(suggestion) => setContractorDraft((current) => ({
-                                        ...current,
-                                        address_line_1: suggestion.address_line1 || suggestion.label,
-                                        city: suggestion.city || current.city,
-                                        state: suggestion.state || current.state,
-                                        postal_code: suggestion.postcode || current.postal_code,
-                                    }))}
-                                />
-                                <InputError message={contractorErrors.address_line_1} />
-                            </div>
-                            <div className="space-y-2">
-                                <InputLabel htmlFor="new-contractor-city" value="City" />
-                                <TextInput id="new-contractor-city" value={contractorDraft.city} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, city: event.target.value }))} />
-                                <InputError message={contractorErrors.city} />
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <InputLabel htmlFor="new-contractor-state" value="State" />
-                                    <TextInput id="new-contractor-state" value={contractorDraft.state} maxLength={2} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, state: event.target.value.toUpperCase() }))} />
-                                    <InputError message={contractorErrors.state} />
+                        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
+                            <section className="grid gap-4 rounded-xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900/60 dark:bg-sky-950/30 sm:grid-cols-2 sm:p-5">
+                                <h3 className="flex items-center gap-2 text-base font-semibold text-foreground sm:col-span-2">
+                                    <Building2Icon className="size-5 text-sky-600 dark:text-sky-300" aria-hidden="true" />
+                                    Company information
+                                </h3>
+                                <div className="space-y-2 sm:col-span-2">
+                                    <InputLabel htmlFor="new-contractor-role" value="Who is this?" />
+                                    <select id="new-contractor-role" value={contractorDraft.role} className={selectClass} onChange={(event) => setContractorDraft((current) => ({ ...current, role: event.target.value }))}>
+                                        {partyRoles.map((role) => (
+                                            <option key={role.value} value={role.value}>{role.label}</option>
+                                        ))}
+                                    </select>
                                 </div>
                                 <div className="space-y-2">
-                                    <InputLabel htmlFor="new-contractor-postal" value="Postal code" />
-                                    <TextInput id="new-contractor-postal" value={contractorDraft.postal_code} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, postal_code: event.target.value }))} />
-                                    <InputError message={contractorErrors.postal_code} />
+                                    <InputLabel htmlFor="new-contractor-name" value="Company name" />
+                                    <TextInput id="new-contractor-name" value={contractorDraft.name} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, name: event.target.value }))} />
+                                    <InputError message={contractorErrors.name} />
                                 </div>
-                            </div>
-                            <div className="space-y-2 sm:col-span-2">
-                                <InputLabel htmlFor="new-contractor-contact" value="Contact name" />
-                                <TextInput id="new-contractor-contact" value={contractorDraft.contact_name} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, contact_name: event.target.value }))} />
-                                <InputError message={contractorErrors['contacts.0.name']} />
-                            </div>
-                            <div className="space-y-2">
-                                <InputLabel htmlFor="new-contractor-email" value="Email" />
-                                <TextInput id="new-contractor-email" type="email" value={contractorDraft.email} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, email: event.target.value }))} />
-                                <InputError message={contractorErrors['contacts.0.email']} />
-                            </div>
-                            <div className="space-y-2 w-full max-w-56">
-                                <InputLabel htmlFor="new-contractor-phone" value="Phone" />
-                                <PhoneInput id="new-contractor-phone" value={contractorDraft.phone} className={fieldClass} onValueChange={(phone) => setContractorDraft((current) => ({ ...current, phone }))} />
-                                <InputError message={contractorErrors['contacts.0.phone_number']} />
-                            </div>
-                            <div className="space-y-2 sm:col-span-2">
-                                <InputLabel htmlFor="new-contractor-phone-type" value="Phone type" />
-                                <MenuSelect id="new-contractor-phone-type" value={contractorDraft.phone_type} placeholder="Select a type" options={phoneTypes.map((type) => ({ value: type, label: type.charAt(0).toUpperCase() + type.slice(1) }))} onChange={(phoneType) => setContractorDraft((current) => ({ ...current, phone_type: phoneType }))} />
-                                <InputError message={contractorErrors['contacts.0.phone_type']} />
-                            </div>
+                                <div className="space-y-2">
+                                    <InputLabel htmlFor="new-contractor-website" value="Website" />
+                                    <TextInput id="new-contractor-website" type="url" value={contractorDraft.website} className={fieldClass} placeholder="https://" onChange={(event) => setContractorDraft((current) => ({ ...current, website: event.target.value }))} />
+                                    <InputError message={contractorErrors.website} />
+                                </div>
+                            </section>
+                            <section className="grid gap-4 rounded-xl border border-violet-200 bg-violet-50/70 p-4 dark:border-violet-900/60 dark:bg-violet-950/30 sm:grid-cols-2 sm:p-5">
+                                <h3 className="flex items-center gap-2 text-base font-semibold text-foreground sm:col-span-2">
+                                    <MapPinIcon className="size-5 text-violet-600 dark:text-violet-300" aria-hidden="true" />
+                                    Address
+                                </h3>
+                                <div className="space-y-2 sm:col-span-2">
+                                    <InputLabel htmlFor="new-contractor-address" value="Street" />
+                                    <AddressAutocomplete
+                                        id="new-contractor-address"
+                                        value={contractorDraft.address_line_1}
+                                        className={fieldClass}
+                                        autofill={{
+                                            street: 'new-contractor-address',
+                                            city: 'new-contractor-city',
+                                            state: 'new-contractor-state',
+                                            postcode: 'new-contractor-postal',
+                                        }}
+                                        onChange={(value) => setContractorDraft((current) => ({ ...current, address_line_1: value }))}
+                                        onSelect={(suggestion) => setContractorDraft((current) => ({
+                                            ...current,
+                                            address_line_1: suggestion.address_line1 || suggestion.label,
+                                            city: suggestion.city || current.city,
+                                            state: suggestion.state || current.state,
+                                            postal_code: suggestion.postcode || current.postal_code,
+                                        }))}
+                                    />
+                                    <InputError message={contractorErrors.address_line_1} />
+                                </div>
+                                <div className="space-y-2">
+                                    <InputLabel htmlFor="new-contractor-city" value="City" />
+                                    <TextInput id="new-contractor-city" value={contractorDraft.city} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, city: event.target.value }))} />
+                                    <InputError message={contractorErrors.city} />
+                                </div>
+                                <div className="grid grid-cols-2 gap-4">
+                                    <div className="space-y-2">
+                                        <InputLabel htmlFor="new-contractor-state" value="State" />
+                                        <TextInput id="new-contractor-state" value={contractorDraft.state} maxLength={2} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, state: event.target.value.toUpperCase() }))} />
+                                        <InputError message={contractorErrors.state} />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <InputLabel htmlFor="new-contractor-postal" value="Postal code" />
+                                        <TextInput id="new-contractor-postal" value={contractorDraft.postal_code} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, postal_code: event.target.value }))} />
+                                        <InputError message={contractorErrors.postal_code} />
+                                    </div>
+                                </div>
+                            </section>
+                            <section className="grid gap-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/30 sm:grid-cols-2 sm:p-5">
+                                <div className="sm:col-span-2">
+                                    <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                                        <UsersIcon className="size-5 text-emerald-600 dark:text-emerald-300" aria-hidden="true" />
+                                        Contact information
+                                    </h3>
+                                    <p className="mt-1 text-sm text-muted-foreground">The primary person for this contractor. You can add more contacts later.</p>
+                                </div>
+                                <div className="space-y-2">
+                                    <InputLabel htmlFor="new-contractor-contact" value="Contact name" />
+                                    <TextInput id="new-contractor-contact" value={contractorDraft.contact_name} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, contact_name: event.target.value }))} />
+                                    <InputError message={contractorErrors['contacts.0.name']} />
+                                </div>
+                                <div className="space-y-2">
+                                    <InputLabel htmlFor="new-contractor-email" value="Email address" />
+                                    <TextInput id="new-contractor-email" type="email" value={contractorDraft.email} className={fieldClass} onChange={(event) => setContractorDraft((current) => ({ ...current, email: event.target.value }))} />
+                                    <InputError message={contractorErrors['contacts.0.email']} />
+                                </div>
+                                <div className="space-y-2">
+                                    <InputLabel htmlFor="new-contractor-phone" value="Phone number" />
+                                    <PhoneInput id="new-contractor-phone" value={contractorDraft.phone} className={fieldClass} onValueChange={(phone) => setContractorDraft((current) => ({ ...current, phone }))} />
+                                    <InputError message={contractorErrors['contacts.0.phone_number']} />
+                                </div>
+                                <div className="space-y-2">
+                                    <InputLabel htmlFor="new-contractor-phone-type" value="Phone type" />
+                                    <select
+                                        id="new-contractor-phone-type"
+                                        value={contractorDraft.phone_type}
+                                        className={selectClass}
+                                        onChange={(event) => setContractorDraft((current) => ({ ...current, phone_type: event.target.value }))}
+                                    >
+                                        <option value="">Select a type</option>
+                                        {phoneTypes.map((type) => (
+                                            <option key={type} value={type}>{phoneTypeLabel(type)}</option>
+                                        ))}
+                                    </select>
+                                    <InputError message={contractorErrors['contacts.0.phone_type']} />
+                                </div>
+                            </section>
                         </div>
-                        <DialogFooter>
+                        <DialogFooter className="shrink-0 border-t border-border px-4 py-4 sm:px-6">
                             <Button type="button" variant="outline" onClick={() => setContractorOpen(false)}>Cancel</Button>
                             <Button type="button" variant="create" disabled={contractorSaving} onClick={saveContractor}>{contractorSaving ? 'Saving…' : 'Save contractor'}</Button>
                         </DialogFooter>

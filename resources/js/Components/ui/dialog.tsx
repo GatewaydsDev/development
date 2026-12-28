@@ -46,10 +46,19 @@ const DialogOverlay = React.forwardRef<
   )
 })
 
+function portaledMenuTarget(event: { target: EventTarget | null; detail?: { originalEvent?: Event } }) {
+  const original = event.detail?.originalEvent?.target ?? event.target
+
+  return original instanceof Element && Boolean(original.closest('[role="listbox"]'))
+}
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onPointerDownOutside,
+  onInteractOutside,
+  onFocusOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -63,6 +72,24 @@ function DialogContent({
           "fixed left-1/2 top-1/2 z-50 grid max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto overscroll-contain rounded-xl border border-border bg-background p-4 pr-14 text-foreground shadow-lg duration-200 sm:p-6 sm:pr-16 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
+        onPointerDownOutside={(event) => {
+          if (portaledMenuTarget(event)) {
+            event.preventDefault()
+          }
+          onPointerDownOutside?.(event)
+        }}
+        onInteractOutside={(event) => {
+          if (portaledMenuTarget(event)) {
+            event.preventDefault()
+          }
+          onInteractOutside?.(event)
+        }}
+        onFocusOutside={(event) => {
+          if (portaledMenuTarget(event)) {
+            event.preventDefault()
+          }
+          onFocusOutside?.(event)
+        }}
         {...props}
       >
         {children}

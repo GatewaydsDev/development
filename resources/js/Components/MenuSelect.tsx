@@ -102,6 +102,7 @@ export default function MenuSelect({ id, value, onChange, options, placeholder, 
                         ref={listRef}
                         id={listId}
                         role="listbox"
+                        data-menu-select=""
                         style={{ top: menuStyle.top, left: menuStyle.left, width: menuStyle.width }}
                         className="fixed z-[80] max-h-60 overflow-auto rounded-md border border-border bg-background py-1 shadow-lg"
                     >
