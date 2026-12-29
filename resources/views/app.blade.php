@@ -31,6 +31,7 @@
         <link rel="manifest" href="/manifest.webmanifest">
         <link rel="apple-touch-icon" href="/images/App-Logo.png">
         <meta name="theme-color" content="#047857">
+        <meta name="app-version" content="{{ \App\Support\AppDeployStatus::version() }}">
         <meta name="vapid-public-key" content="{{ config('webpush.public_key') }}">
 
         <!-- Scripts -->

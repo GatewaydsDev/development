@@ -5,6 +5,7 @@ import './i18n';
 
 import PageSkeleton from '@/Components/PageSkeleton';
 import SavingNotice from '@/Components/SavingNotice';
+import SystemUpdatingNotice from '@/Components/SystemUpdatingNotice';
 import { ThemeProvider } from '@/Components/ThemeProvider';
 import { Toaster } from '@/Components/ui/sonner';
 import { TooltipProvider } from '@/Components/ui/tooltip';
@@ -60,6 +61,7 @@ createInertiaApp({
                     <App {...props} />
                     <PageSkeleton />
                     <SavingNotice />
+                    <SystemUpdatingNotice />
                     <Toaster />
                 </TooltipProvider>
             </ThemeProvider>,

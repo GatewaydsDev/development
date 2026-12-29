@@ -2,6 +2,8 @@
   "app": {
     "name": "Gateway Door Systems"
   },
+  "systemUpdating": "El sistema se está actualizando — espere. Esta página se actualizará sola.",
+  "systemUpdateComplete": "Actualización lista — recargando…",
   "navigation": {
     "home": "Inicio",
     "about": "Nosotros",

@@ -15,6 +15,8 @@ return [
 
     'name' => env('APP_NAME', 'Gateway Door Systems'),
 
+    'version' => env('APP_VERSION', ''),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

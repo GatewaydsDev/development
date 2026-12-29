@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\PresenceController;
+use App\Http\Controllers\Api\AppVersionController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BidController;
 use App\Http\Controllers\Api\ClientPortalController;
@@ -26,12 +27,25 @@ use App\Http\Controllers\Api\UserLevelController;
 use App\Http\Controllers\Api\UserProfileController;
 use App\Http\Controllers\PostmarkWebhookController;
 use App\Http\Controllers\TwilioWebhookController;
+use App\Http\Middleware\ApplyAccessContext;
+use App\Http\Middleware\LogAccessDenied;
+use App\Http\Middleware\TrackPresence;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/status', fn (): array => [
     'status' => 'ok',
     'app' => config('app.name'),
 ]);
+
+Route::get('/app-version', AppVersionController::class)
+    ->withoutMiddleware([
+        ApplyAccessContext::class,
+        LogAccessDenied::class,
+        TrackPresence::class,
+        'throttle:api',
+    ])
+    ->middleware('throttle:60,1')
+    ->name('api.app-version');
 
 Route::prefix('auth')->group(function () {
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');

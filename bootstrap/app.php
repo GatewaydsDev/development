@@ -56,6 +56,9 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->trustProxies(at: '*');
+        $middleware->preventRequestsDuringMaintenance(except: [
+            'api/app-version',
+        ]);
         $middleware->encryptCookies(except: [
             ApplicationDatabase::RECOVERY_COOKIE,
         ]);

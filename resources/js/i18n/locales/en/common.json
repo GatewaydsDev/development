@@ -2,6 +2,8 @@
   "app": {
     "name": "Gateway Door Systems"
   },
+  "systemUpdating": "System is updating — please wait. This page will refresh automatically.",
+  "systemUpdateComplete": "Update complete — refreshing…",
   "navigation": {
     "home": "Home",
     "about": "About us",
