@@ -86,6 +86,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DashboardThemeController;
 use App\Http\Controllers\InternalChatController;
 use App\Http\Controllers\LegalPageController;
+use App\Http\Controllers\MailboxAiDraftController;
 use App\Http\Controllers\MailboxController;
 use App\Http\Controllers\MailboxReplyAssistController;
 use App\Http\Controllers\MailboxReplyWatchController;
@@ -295,6 +296,9 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
         Route::post('/email/templates', [MailboxController::class, 'storeTemplate'])
             ->middleware('throttle:20,1,mailbox-template')
             ->name('mailbox.templates.store');
+        Route::post('/email/ai-draft', [MailboxAiDraftController::class, 'store'])
+            ->middleware('throttle:8,1,mailbox-ai-draft')
+            ->name('mailbox.ai-draft');
         Route::post('/email/reply-check', [MailboxReplyAssistController::class, 'check'])
             ->middleware('throttle:8,1,mailbox-reply-check')
             ->name('mailbox.reply-check');

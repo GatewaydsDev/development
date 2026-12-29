@@ -897,7 +897,7 @@ class MicrosoftGraphMailService
         $this->guardRemoteRead();
 
         $query = http_build_query([
-            '$select' => 'id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,body,bodyPreview,hasAttachments,isDraft',
+            '$select' => 'id,conversationId,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,body,bodyPreview,hasAttachments,isDraft',
         ]);
         $url = $this->userUrl($mailbox).'/messages/'.rawurlencode($messageId).'?'.$query;
 
@@ -934,6 +934,7 @@ class MicrosoftGraphMailService
 
         return [
             'id' => EmailPlainText::encodeMessageId($graphId),
+            'conversation_id' => (string) ($item['conversationId'] ?? ''),
             'subject' => (string) ($item['subject'] ?? ''),
             'from' => $this->address($item['from'] ?? null),
             'to' => $this->addresses($item['toRecipients'] ?? []),

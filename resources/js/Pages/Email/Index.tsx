@@ -1,4 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import MailAiAssistant, { type MailAiDraft } from '@/Components/MailAiAssistant';
+import { replyAllRecipients, replySubject, stopMailRowAction } from '@/lib/mailAiAssistant';
 import ReplyAssist from '@/Pages/Email/ReplyAssist';
 import ComposeMail, {
     mailboxAddress,
@@ -592,6 +594,8 @@ export default function Index({
     const [selectedId, setSelectedId] = useState<string | null>(message?.id ?? null);
     const [loadingBody, setLoadingBody] = useState(false);
     const [bodyError, setBodyError] = useState<string | null>(null);
+    const [aiDraftError, setAiDraftError] = useState<string | null>(null);
+    const [aiDrafting, setAiDrafting] = useState(false);
     const [showImages, setShowImages] = useState(false);
     const reading = opened;
     const composeParams = new URLSearchParams(page.url.split('?')[1] ?? '');
@@ -965,6 +969,94 @@ export default function Index({
         setShowCompose(true);
     };
 
+    const listedMessage = (messageId: string) => list.find((item) => item.id === messageId) ?? null;
+
+    const replyDraftFor = (messageId: string): ComposeDraft => {
+        const listed = listedMessage(messageId);
+        const openedMessage = reading?.id === messageId ? reading : null;
+        const source = openedMessage ?? {
+            from: listed?.from ?? '',
+            to: listed?.to ?? [],
+            cc: [],
+            subject: listed?.subject ?? '',
+            body: listed?.preview ?? '',
+            received_at: listed?.received_at ?? null,
+            sent_at: listed?.sent_at ?? null,
+        };
+        const recipients = replyAllRecipients(source, mailbox ?? '');
+
+        return {
+            to: recipients.to,
+            cc: recipients.cc,
+            bcc: '',
+            subject: replySubject(source.subject),
+            body: quotePlainText(source.body, `${source.from} wrote:`),
+        };
+    };
+
+    const applyAiDraft = (messageId: string, next: MailAiDraft) => {
+        const base = replyDraftFor(messageId);
+        const fromAssistant = next.to.trim() !== '';
+
+        openCompose({
+            ...base,
+            to: fromAssistant ? next.to : base.to,
+            cc: fromAssistant ? next.cc : base.cc,
+            subject: next.subject.trim() !== '' ? next.subject : base.subject,
+            body: next.body.trim() !== '' ? `${next.body}${base.body ? `<p></p>${base.body}` : ''}` : base.body,
+        });
+    };
+
+    const replyBackWithAi = (messageId: string) => {
+        setAiDraftError(null);
+        setAiDrafting(true);
+        openCompose(replyDraftFor(messageId));
+
+        void fetch(route('mailbox.ai-draft'), {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': decodeURIComponent(document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/)?.[1] ?? ''),
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+                message: messageId,
+                mode: 'reply_all',
+                folder,
+                status,
+            }),
+        })
+            .then(async (response) => {
+                const payload = (await response.json().catch(() => ({}))) as MailAiDraft & { message?: string };
+
+                if (!response.ok) {
+                    throw new Error(typeof payload.message === 'string' ? payload.message : t('mailAiFailed'));
+                }
+
+                applyAiDraft(messageId, payload);
+            })
+            .catch((error: unknown) => {
+                setAiDraftError(error instanceof Error ? error.message : t('mailAiFailed'));
+            })
+            .finally(() => setAiDrafting(false));
+    };
+
+    const sendAiDraft = (messageId: string, next: MailAiDraft) => {
+        const base = replyDraftFor(messageId);
+        const fromAssistant = next.to.trim() !== '';
+
+        applyAiDraft(messageId, next);
+        router.post(route('mailbox.send'), {
+            to: fromAssistant ? next.to : base.to,
+            cc: fromAssistant ? next.cc : base.cc,
+            bcc: '',
+            subject: next.subject.trim() !== '' ? next.subject : base.subject,
+            body: next.body,
+        });
+    };
+
     const folderTitle = folder === 'sent' ? t('sent') : folder === 'archive' ? t('archive') : folder === 'drafts' ? t('drafts') : t('inbox');
 
     const changeRead = (messageId: string, isRead: boolean) => {
@@ -1113,6 +1205,17 @@ export default function Index({
                             {flash?.error ? (
                                 <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                                     {flash.error}
+                                </p>
+                            ) : null}
+                            {aiDrafting ? (
+                                <div className="grid gap-2 rounded-md border border-border px-3 py-2" aria-busy="true" aria-live="polite">
+                                    <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+                                    <div className="h-3 w-2/3 animate-pulse rounded bg-muted" />
+                                </div>
+                            ) : null}
+                            {aiDraftError ? (
+                                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                                    {aiDraftError}
                                 </p>
                             ) : null}
                             {deliveryProblems.length > 0 ? (
@@ -1305,7 +1408,21 @@ export default function Index({
                                                                 : 'border-border',
                                                     )}
                                                 >
-                                                    <div className="absolute end-0 top-0 z-10">
+                                                    <div
+                                                        className="absolute end-0 top-0 z-10 flex items-center"
+                                                        onClick={stopMailRowAction}
+                                                        onPointerDown={stopMailRowAction}
+                                                    >
+                                                        <MailAiAssistant
+                                                            messageId={item.id}
+                                                            folder={folder}
+                                                            status={status}
+                                                            templates={emailTemplates}
+                                                            compact
+                                                            onReplyBack={replyBackWithAi}
+                                                            onApply={(next) => applyAiDraft(item.id, next)}
+                                                            onSend={(next) => sendAiDraft(item.id, next)}
+                                                        />
                                                         <MessageOptions
                                                             messageId={item.id}
                                                             folder={folder}
@@ -1319,7 +1436,7 @@ export default function Index({
                                                     aria-current={readingRow ? 'true' : undefined}
                                                     onClick={() => openListedMessage(item)}
                                                     className={cn(
-                                                        'block min-h-11 w-full min-w-0 rounded-md py-3.5 pe-12 ps-3 text-left touch-manipulation sm:py-3',
+                                                        'block min-h-11 w-full min-w-0 rounded-md py-3.5 pe-24 ps-3 text-left touch-manipulation sm:py-3',
                                                         readingRow
                                                             ? 'hover:bg-emerald-200/80 dark:hover:bg-emerald-900/60'
                                                             : 'hover:bg-muted',
@@ -1432,11 +1549,11 @@ export default function Index({
                                             <p className="text-sm text-destructive">{bodyError}</p>
                                         ) : reading ? (
                                             <div className="grid gap-3">
-                                                <div className="grid grid-cols-3 gap-1.5 md:flex md:flex-wrap md:gap-2">
+                                                <div className="grid grid-cols-2 gap-1.5 md:flex md:flex-wrap md:gap-2">
                                                     {folder === 'drafts' ? (
                                                         <Button
                                                             type="button"
-                                                            className="col-span-3 min-h-11 bg-emerald-700 text-white touch-manipulation hover:bg-emerald-800 md:col-span-1"
+                                                            className="col-span-2 min-h-11 bg-emerald-700 text-white touch-manipulation hover:bg-emerald-800 md:col-span-1"
                                                             onClick={() =>
                                                                 openCompose({
                                                                     id: reading.id,
@@ -1515,6 +1632,15 @@ export default function Index({
                                                         <ForwardIcon className="size-4" />
                                                         {t('forward')}
                                                     </Button>
+                                                    <MailAiAssistant
+                                                        messageId={reading.id}
+                                                        folder={folder}
+                                                        status={status}
+                                                        templates={emailTemplates}
+                                                        onReplyBack={replyBackWithAi}
+                                                        onApply={(next) => applyAiDraft(reading.id, next)}
+                                                        onSend={(next) => sendAiDraft(reading.id, next)}
+                                                    />
                                                     {folder === 'sent' || folder === 'drafts' ? (
                                                         <Button
                                                             type="button"

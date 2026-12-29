@@ -10,10 +10,12 @@ use App\Models\User;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Support\AiSecretScanner;
 use App\Support\EmailPlainText;
+use App\Support\MailboxAiContext;
 use App\Support\MailboxComposition;
 use App\Support\MailboxReplyFilter;
 use App\Support\MailboxReplyFreshness;
 use App\Support\MailboxReplyMetadata;
+use App\Support\MailHtmlSanitizer;
 use App\Support\ProjectEmailContext;
 use Illuminate\Support\Str;
 
@@ -440,6 +442,105 @@ class MailboxReplyAssistant
         ];
     }
 
+    private function templateFor(User $user, string $uuid): ?EmailTemplate
+    {
+        $uuid = trim($uuid);
+
+        if ($uuid === '') {
+            return null;
+        }
+
+        $template = EmailTemplate::query()->availableTo($user)->where('uuid', $uuid)->first();
+
+        return $template instanceof EmailTemplate ? $template : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     * @param  list<array<string, mixed>>  $thread
+     * @param  array{current: string, previous: string}  $split
+     * @param  array{rfq_numbers: list<string>, project_names: list<string>, specs: list<string>, contacts: list<string>}  $detected
+     * @param  array<string, mixed>  $metadata
+     * @param  array{to: string, cc: string}  $recipients
+     * @param  array{subject: string, body: string, unresolved?: list<string>}  $rendered
+     */
+    private function messageInstructions(
+        User $user,
+        array $message,
+        array $thread,
+        array $split,
+        array $detected,
+        array $metadata,
+        array $recipients,
+        string $senderName,
+        ?EmailTemplate $template,
+        array $rendered,
+        string $instruction,
+        string $folder,
+        string $status,
+    ): string {
+        $threadLines = [];
+
+        foreach ($thread as $item) {
+            $threadLines[] = trim(($item['from'] ?? '').' | '.($item['subject'] ?? '').' | '.($item['preview'] ?? ''));
+        }
+
+        $lines = [
+            'You draft mailbox replies for Gateway Door Systems staff. Do not send email.',
+            'Use only facts in the blocks below. Never invent a price, lead time, rating, recipient, job address, or date.',
+            'If a fact is missing, write [VERIFY: what is missing].',
+            'Answer explicit questions in the current message, including job-address requests, pending sizes, no-quote notices, and closed-office notes.',
+            'Keep every reply-all recipient already on the thread, including larryd@gateway-ds.com and ricardo@gateway-ds.com when they are present.',
+            'Sign off as '.$senderName.'.',
+            'Return only this shape:',
+            'ACTION: Reply or Reply All',
+            'TO: addresses',
+            'CC: addresses',
+            'SUBJECT: RE: ...',
+            'FLAGS: none or [VERIFY: ...]',
+            'BODY:',
+            'the reply as short HTML paragraphs.',
+            '<incoming_email>',
+            'from: '.($message['from'] ?? ''),
+            'to: '.implode(', ', is_array($message['to'] ?? null) ? $message['to'] : []),
+            'cc: '.implode(', ', is_array($message['cc'] ?? null) ? $message['cc'] : []),
+            'subject: '.($metadata['subject'] ?? ''),
+            'folder: '.$folder,
+            'status: '.$status,
+            'project: '.($metadata['project_name'] ?? ''),
+            'rfq: '.($metadata['rfq_number'] ?? ''),
+            'deadline: '.($metadata['deadline'] ?? ''),
+            'questions: '.implode(' | ', $metadata['questions'] ?? []),
+            'body_current: '.mb_substr($split['current'], 0, 4000),
+            'body_previous_reply: '.mb_substr($split['previous'], 0, 3000),
+            '</incoming_email>',
+            '<detected>',
+            'rfq_numbers: '.implode(', ', $detected['rfq_numbers']),
+            'project_names: '.implode(', ', $detected['project_names']),
+            'specs: '.implode(', ', $detected['specs']),
+            'contacts: '.implode(', ', $detected['contacts']),
+            '</detected>',
+            '<thread>'.implode("\n", $threadLines).'</thread>',
+            '<recipients>to: '.$recipients['to'].' cc: '.$recipients['cc'].'</recipients>',
+            '<sender>'.$senderName.' '.($user->email ?? '').'</sender>',
+        ];
+
+        if ($template instanceof EmailTemplate) {
+            $lines[] = '<template>';
+            $lines[] = 'name: '.$template->name;
+            $lines[] = 'subject: '.$rendered['subject'];
+            $lines[] = 'body: '.mb_substr(strip_tags($rendered['body']), 0, 3000);
+            $lines[] = 'Fill leftover placeholders from the thread. Do not invent unverified pricing or specs.';
+            $lines[] = '</template>';
+        }
+
+        if ($instruction !== '') {
+            $lines[] = '<instruction>'.mb_substr($instruction, 0, 500).'</instruction>';
+        }
+
+        return implode("\n", $lines);
+    }
+
     private function matchTemplate(User $user, string $haystack): ?EmailTemplate
     {
         $best = null;
@@ -545,6 +646,129 @@ class MailboxReplyAssistant
     }
 
     /**
+     * Draft a reply for one mailbox message. Recipients stay on the reply rules;
+     * the model only fills subject and body. Nothing is sent.
+     *
+     * @param  array{mode?: string, instruction?: string, template_uuid?: string, folder?: string, status?: string}  $options
+     * @return array<string, mixed>
+     */
+    public function draftForMessage(User $user, string $encodedId, array $options = []): array
+    {
+        $mailbox = $this->mailbox($user);
+
+        if ($mailbox === null) {
+            throw new MicrosoftGraphException('No Microsoft 365 mailbox is assigned to this account.');
+        }
+
+        if (! (bool) config('services.microsoft.read_mail')) {
+            throw new MicrosoftGraphException('Microsoft 365 mail listing is off in this environment. Open the live mailbox to draft a reply.');
+        }
+
+        $messageId = EmailPlainText::decodeMessageId($encodedId);
+
+        if ($messageId === null) {
+            throw new MicrosoftGraphException('That message could not be opened.');
+        }
+
+        $opened = $this->graph->actingAs($user)->readMessage($mailbox, $messageId, false, false);
+        $html = trim((string) ($opened['html'] ?? ''));
+        $raw = $html !== '' ? $html : (string) ($opened['body'] ?? '');
+        $body = MailHtmlSanitizer::sanitize($raw);
+        $plain = EmailPlainText::fromGraph($html !== '' ? 'html' : 'text', $body);
+        $opened['body'] = $plain !== '' ? $plain : strip_tags($body);
+        $thread = $this->graph->actingAs($user)->conversationThread(
+            $mailbox,
+            (string) ($opened['conversation_id'] ?? ''),
+        );
+        $split = MailboxAiContext::splitBodies((string) $opened['body']);
+        $detected = MailboxAiContext::detect($opened);
+        $metadata = MailboxReplyMetadata::extract(['subject' => (string) ($opened['subject'] ?? '')], $opened);
+        $project = $this->project($user, $metadata['project_name'], $metadata['subject']);
+        $values = $this->values($user, $metadata, $project);
+        $mode = in_array(($options['mode'] ?? 'reply_all'), ['reply', 'reply_all', 'ai_mode'], true)
+            ? (string) $options['mode']
+            : 'reply_all';
+        $recipients = $this->draftRecipients($mailbox, $opened, $thread, $mode === 'reply' ? 'reply' : 'reply_all');
+        $template = $this->templateFor($user, (string) ($options['template_uuid'] ?? ''));
+        $rendered = $template instanceof EmailTemplate
+            ? $this->renderer->render($template, $values)
+            : ['subject' => '', 'body' => '', 'unresolved' => []];
+        $senderName = $this->senderName($user, $mailbox);
+        $flags = MailboxReplyMetadata::flags($metadata['subject'].' '.$opened['body']);
+        $instruction = trim((string) ($options['instruction'] ?? ''));
+
+        if ($this->secrets->detect($metadata['subject'].' '.$opened['body'].' '.$instruction) !== null) {
+            $flags[] = '[VERIFY: message looks like it contains a secret]';
+        }
+
+        $fallbackBody = $rendered['body'] !== ''
+            ? $this->plainDraft($rendered['body'], $senderName, $flags)
+            : $this->plainDraft('<p>Thank you for the message.</p>', $senderName, $flags);
+        $fallback = [
+            'to' => $recipients['to'],
+            'cc' => $recipients['cc'],
+            'subject' => $this->replySubject($rendered['subject'] !== '' ? $rendered['subject'] : $metadata['subject']),
+            'body' => $fallbackBody,
+        ];
+        $draft = $fallback;
+        $error = null;
+
+        try {
+            $result = $this->assistant->reply(
+                [['role' => 'user', 'content' => 'Draft the reply for this mailbox message.']],
+                null,
+                null,
+                $this->messageInstructions(
+                    $user,
+                    $opened,
+                    $thread,
+                    $split,
+                    $detected,
+                    $metadata,
+                    $recipients,
+                    $senderName,
+                    $template,
+                    $rendered,
+                    $instruction,
+                    (string) ($options['folder'] ?? 'inbox'),
+                    (string) ($options['status'] ?? ''),
+                ),
+            );
+            $parsed = $this->parseDraft($result['reply'], $fallback);
+            $draft = [
+                'to' => $recipients['to'],
+                'cc' => $recipients['cc'],
+                'subject' => $this->replySubject($parsed['subject'] !== '' ? $parsed['subject'] : $fallback['subject']),
+                'body' => MailHtmlSanitizer::sanitize($parsed['body']),
+            ];
+        } catch (AiDraftException $exception) {
+            $error = $exception->getMessage();
+        }
+
+        foreach ($this->renderer->leftoverPlaceholders($draft['subject'].' '.$draft['body']) as $placeholder) {
+            $flags[] = '[VERIFY: fill {{'.$placeholder.'}}]';
+        }
+
+        return [
+            'to' => $draft['to'],
+            'cc' => $draft['cc'],
+            'subject' => $draft['subject'],
+            'body' => $draft['body'],
+            'flags' => array_values(array_unique($flags)),
+            'template_used' => $template?->name,
+            'template_uuid' => $template?->uuid,
+            'from' => (string) ($opened['from'] ?? ''),
+            'body_current' => $split['current'],
+            'body_previous_reply' => $split['previous'],
+            'detected' => $detected,
+            'folder' => (string) ($options['folder'] ?? 'inbox'),
+            'status' => (string) ($options['status'] ?? ''),
+            'fallback' => $error !== null,
+            'message' => $error ?? 'Review the draft. Nothing is sent until you confirm.',
+        ];
+    }
+
+    /**
      * @return list<array{id: int, uuid: string, name: string, subject: string}>
      */
     public function templatesFor(User $user): array
@@ -560,6 +784,57 @@ class MailboxReplyAssistant
                 'subject' => $template->subject,
             ])
             ->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     * @param  list<array<string, mixed>>  $thread
+     * @return array{to: string, cc: string}
+     */
+    public function draftRecipients(string $mailbox, array $message, array $thread, string $mode = 'reply_all'): array
+    {
+        $from = MailboxReplyMetadata::email((string) ($message['from'] ?? ''));
+        $own = strtolower($mailbox);
+        $fromUs = $from === $own;
+        $to = [];
+        $cc = [];
+
+        if ($fromUs) {
+            foreach ($message['to'] ?? [] as $address) {
+                $email = MailboxReplyMetadata::email((string) $address);
+
+                if ($email !== '' && $email !== $own) {
+                    $to[] = $email;
+                }
+            }
+        } elseif ($from !== '') {
+            $to[] = $from;
+        }
+
+        if ($mode !== 'reply') {
+            foreach ([...($message['to'] ?? []), ...($message['cc'] ?? [])] as $address) {
+                $email = MailboxReplyMetadata::email((string) $address);
+
+                if ($email !== '' && $email !== $own && ! in_array($email, $to, true)) {
+                    $cc[] = $email;
+                }
+            }
+
+            foreach ($thread as $item) {
+                foreach ([...($item['to'] ?? []), ...($item['cc'] ?? [])] as $address) {
+                    $email = MailboxReplyMetadata::email((string) $address);
+
+                    if ($email !== '' && $email !== $own && ! in_array($email, $to, true) && ! in_array($email, $cc, true)) {
+                        $cc[] = $email;
+                    }
+                }
+            }
+        }
+
+        return [
+            'to' => implode(', ', array_values(array_unique($to))),
+            'cc' => implode(', ', array_values(array_unique($cc))),
+        ];
     }
 
     /**
