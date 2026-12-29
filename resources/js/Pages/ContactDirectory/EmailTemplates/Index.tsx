@@ -1,20 +1,17 @@
-import CreatableSelect from '@/Components/CreatableSelect';
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
+import EmailTemplateBuilder from '@/Components/EmailTemplates/EmailTemplateBuilder';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import FormActionFab from '@/Components/FormActionFab';
 import { Link, router, usePage } from '@inertiajs/react';
 import { FileUpIcon, MailIcon, PencilIcon, PowerIcon, Trash2Icon } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/Components/ui/collapsible';
 import SimpleSelect from '@/Components/ContactDirectory/SimpleSelect';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import ActionHint from '@/Components/ActionHint';
-import InputError from '@/Components/InputError';
-import TextInput from '@/Components/TextInput';
-import RichTextEditor, { EMAIL_FIELD_LIST_DRAG } from '@/Components/RichTextEditor';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -25,6 +22,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
+import { createSection, renderTemplateBody, type CompanyBrand } from '@/lib/emailTemplateBuilder';
 import { cn } from '@/lib/utils';
 import type { PageProps } from '@/types';
 
@@ -49,9 +47,21 @@ type Props = PageProps<{
     placeholders: Record<string, string>;
     fieldTables?: { table: string; fields: { key: string; label: string }[] }[];
     visibilityOptions?: { value: string; label: string }[];
+    companyBrand?: CompanyBrand;
 }>;
 
 const CATEGORY_LABELS: Record<string, string> = {};
+
+const EMPTY_BRAND: CompanyBrand = {
+    name: '',
+    address: '',
+    phone: '',
+    email: '',
+    website: '',
+    logo_url: '',
+    license: '',
+    cage: '',
+};
 
 export default function EmailTemplatesIndex({
     filters,
@@ -60,21 +70,13 @@ export default function EmailTemplatesIndex({
     placeholders,
     fieldTables = [],
     visibilityOptions = [],
+    companyBrand = EMPTY_BRAND,
 }: Props) {
     const page = usePage<Props>();
     const flash = page.props.flash;
     const can = (page.props.auth.can ?? {}) as Record<string, boolean>;
     const canManage = Boolean(can.manageEmailTemplates);
     const canPickTableFields = Boolean(can.manageUserLevels);
-    const emailFields = useMemo(
-        () =>
-            Object.entries(placeholders).map(([key, label]) => ({
-                key,
-                label,
-                group: 'Email',
-            })),
-        [placeholders],
-    );
 
     const [search, setSearch] = useState(filters.search ?? '');
     const [draftName, setDraftName] = useState('');
@@ -82,18 +84,15 @@ export default function EmailTemplatesIndex({
     const [draftSubject, setDraftSubject] = useState('');
     const [draftBody, setDraftBody] = useState('');
     const [draftVisibility, setDraftVisibility] = useState('organization');
-        const [createOpen, setCreateOpen] = useState(false);
+    const [createOpen, setCreateOpen] = useState(false);
+    const [listOpen, setListOpen] = useState(true);
     const [editingId, setEditingId] = useState<number | null>(null);
     const [editorKey, setEditorKey] = useState(0);
     const [toDelete, setToDelete] = useState<Template | null>(null);
     const [saving, setSaving] = useState(false);
     const [importing, setImporting] = useState(false);
     const fileRef = useRef<HTMLInputElement>(null);
-    const insertHtmlRef = useRef<((html: string) => void) | null>(null);
     const [errors, setErrors] = useState<Record<string, string>>({});
-    const [fieldRows, setFieldRows] = useState<{ key: string; label: string }[]>([]);
-    const [fieldName, setFieldName] = useState('');
-    const [selectedTable, setSelectedTable] = useState('');
     const categoryOptions = useMemo(() => {
         const names = new Map<string, string>();
 
@@ -105,8 +104,11 @@ export default function EmailTemplatesIndex({
 
         return [...names.entries()].map(([id, name]) => ({ id, name }));
     }, [categories, draftCategory]);
+
+    const seedBody = (body = '') => body.trim() !== '' ? body : renderTemplateBody([createSection('text', companyBrand)]);
+
     useEffect(() => {
-        const fill = (template: { name?: string; category?: string; subject?: string; body?: string; visibility?: string; fields?: Array<{ key?: string; label?: string }> }) => {
+        const fill = (template: { name?: string; category?: string; subject?: string; body?: string; visibility?: string }) => {
             if (!template.name || !template.subject || !template.body) {
                 return;
             }
@@ -118,11 +120,6 @@ export default function EmailTemplatesIndex({
                 body: template.body,
                 visibility: template.visibility ?? 'organization',
             });
-            setFieldRows(
-                (template.fields ?? [])
-                    .filter((field): field is { key: string; label: string } => typeof field.key === 'string' && typeof field.label === 'string')
-                    .map((field) => ({ key: field.key, label: field.label })),
-            );
         };
 
         const onFill = (event: Event) => {
@@ -136,7 +133,7 @@ export default function EmailTemplatesIndex({
 
             if (stored) {
                 window.sessionStorage.removeItem('gateway-email-template-draft');
-                fill(JSON.parse(stored) as { name?: string; category?: string; subject?: string; body?: string; visibility?: string; fields?: Array<{ key?: string; label?: string }> });
+                fill(JSON.parse(stored) as { name?: string; category?: string; subject?: string; body?: string; visibility?: string });
             }
         } catch {
             window.sessionStorage.removeItem('gateway-email-template-draft');
@@ -154,9 +151,7 @@ export default function EmailTemplatesIndex({
         setDraftBody('');
         setDraftCategory('');
         setDraftVisibility('organization');
-        setFieldRows([]);
-        setFieldName('');
-        setSelectedTable('');
+        setListOpen(true);
     };
 
     const loadIntoForm = (template: { name: string; category: string; subject: string; body: string; visibility?: string }, id: number | null = null) => {
@@ -164,12 +159,25 @@ export default function EmailTemplatesIndex({
         setDraftName(template.name);
         setDraftCategory(template.category);
         setDraftSubject(template.subject);
-        setDraftBody(template.body);
+        setDraftBody(seedBody(template.body));
         setDraftVisibility(template.visibility ?? 'organization');
         setEditorKey((key) => key + 1);
         setCreateOpen(true);
+        setListOpen(false);
         setErrors({});
-        window.setTimeout(() => document.getElementById('directory-template-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+    };
+
+    const openNew = () => {
+        setEditingId(null);
+        setDraftName('');
+        setDraftCategory('');
+        setDraftSubject('');
+        setDraftBody(seedBody());
+        setDraftVisibility('organization');
+        setEditorKey((key) => key + 1);
+        setCreateOpen(true);
+        setListOpen(false);
+        setErrors({});
     };
 
     const toggleActive = (template: Template) => {
@@ -243,61 +251,15 @@ export default function EmailTemplatesIndex({
                 }
 
                 const loadedName = (page.props as Props).flash?.importedEmailTemplateName ?? '';
-                setDraftBody(loaded);
+                setDraftBody(seedBody(loaded));
                 setDraftName((current) => current.trim() === '' ? loadedName : current);
                 setDraftSubject((current) => current.trim() === '' ? loadedName : current);
                 setEditorKey((key) => key + 1);
                 setCreateOpen(true);
+                setListOpen(false);
                 setErrors({});
             },
         });
-    };
-
-    const addField = (label: string, key?: string) => {
-        const name = label.trim();
-        const token = (key ?? name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')).slice(0, 80);
-
-        if (name === '' || token === '') {
-            toast.error('Enter a field name.');
-            return;
-        }
-
-        setFieldRows((rows) => rows.some((row) => row.key === token) ? rows : [...rows, { key: token, label: name }]);
-        setFieldName('');
-    };
-
-    const fieldListHtml = (rows: { key: string; label: string }[]) => rows.map((row) => {
-        const label = row.label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-        return `<p><strong>${label}:</strong> {{${row.key}}}</p>`;
-    }).join('');
-
-    const startFieldDrag = (event: DragEvent, rows: { key: string; label: string }[]) => {
-        const html = fieldListHtml(rows);
-
-        if (html === '') {
-            event.preventDefault();
-            return;
-        }
-
-        event.dataTransfer.setData(EMAIL_FIELD_LIST_DRAG, html);
-        event.dataTransfer.effectAllowed = 'copy';
-    };
-
-    const insertFieldList = () => {
-        const html = fieldListHtml(fieldRows);
-
-        if (html === '') {
-            toast.error('Add at least one field.');
-            return;
-        }
-
-        if (insertHtmlRef.current) {
-            insertHtmlRef.current(html);
-            return;
-        }
-
-        setDraftBody((body) => `${body}${html}`);
     };
 
     const editing = createOpen && editingId !== null;
@@ -370,7 +332,7 @@ export default function EmailTemplatesIndex({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <CardTitle className="text-base">{editingId !== null ? 'Edit template' : 'Create a template'}</CardTitle>
                                 <div className="flex flex-wrap gap-2">
-                                    {!createOpen && <Button type="button" onClick={() => setCreateOpen(true)}>New template</Button>}
+                                    {!createOpen && <Button type="button" onClick={openNew}>New template</Button>}
                                     <Button type="button" variant="outline" disabled={importing} onClick={() => fileRef.current?.click()}>
                                         <FileUpIcon data-icon="inline-start" />
                                         {importing ? 'Loading…' : 'Load file'}
@@ -391,232 +353,102 @@ export default function EmailTemplatesIndex({
                                 }}
                             />
                         </CardHeader>
-                        {createOpen && <CardContent>
-                            <form id="directory-template-form" noValidate onSubmit={createTemplate} className="grid min-w-0 gap-5 pr-4 pb-28 sm:pr-20 lg:grid-cols-3 lg:pb-6">
-                                <FormActionFab form="directory-template-form" cancelHref={route('contact-directory.email-templates.index')} saveLabel={editing ? 'Save changes' : 'Save template'} onCancel={closeEditor} disabled={saving} />
-                                {Object.keys(errors).length > 0 && <div role="alert" className="text-sm text-destructive lg:col-span-3">{Object.values(errors).join(' ')}</div>}
-                                <div>
-                                    <label htmlFor="template-name" className="mb-2 block text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                                        Name
-                                    </label>
-                                    <TextInput
-                                        id="template-name"
-                                        className="h-11 w-full min-w-0 border-border"
-                                        value={draftName}
-                                        onChange={(event) => setDraftName(event.target.value)}
-                                    />
-                                    <InputError message={errors.name} />
-                                </div>
-                                <CreatableSelect
-                                    id="template-category"
-                                    label="Category"
-                                    value={draftCategory}
-                                    options={categoryOptions}
-                                    popup
-                                    allowCreate
-                                    showCreateFooter
-                                    entityLabel="category"
-                                    placeholder="Select or add a category"
-                                    hint="Select an existing category, or add a new one."
-                                    error={errors.category}
-                                    onChange={(id) => {
-                                        const next = categoryOptions.find((option) => String(option.id) === String(id));
-                                        setDraftCategory(next ? String(next.id) : String(id));
-                                    }}
-                                    onCreateName={(name) => setDraftCategory(name.trim().slice(0, 255))}
+                        {createOpen && (
+                            <CardContent>
+                                <EmailTemplateBuilder
+                                    editing={editing}
+                                    saving={saving}
+                                    importing={importing}
+                                    errors={errors}
+                                    categories={categoryOptions}
+                                    visibilityOptions={visibilityOptions}
+                                    fieldTables={fieldTables}
+                                    canPickTableFields={canPickTableFields}
+                                    placeholders={placeholders}
+                                    companyBrand={companyBrand}
+                                    editorKey={editorKey}
+                                    draftName={draftName}
+                                    draftCategory={draftCategory}
+                                    draftSubject={draftSubject}
+                                    draftBody={draftBody}
+                                    draftVisibility={draftVisibility}
+                                    onName={setDraftName}
+                                    onCategory={setDraftCategory}
+                                    onSubject={setDraftSubject}
+                                    onBody={setDraftBody}
+                                    onVisibility={setDraftVisibility}
+                                    onLoadFile={() => fileRef.current?.click()}
+                                    onCancel={closeEditor}
+                                    onSubmit={createTemplate}
                                 />
-                                <SimpleSelect
-                                    label="Visibility"
-                                    value={draftVisibility}
-                                    onChange={setDraftVisibility}
-                                    error={errors.visibility}
-                                    options={visibilityOptions}
-                                />
-                                <div className="lg:col-span-3">
-                                    <label htmlFor="template-subject" className="mb-2 block text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                                        Subject
-                                    </label>
-                                    <TextInput
-                                        id="template-subject"
-                                        className="h-11 w-full min-w-0 border-border"
-                                        value={draftSubject}
-                                        onChange={(event) => setDraftSubject(event.target.value)}
-                                    />
-                                    <InputError message={errors.subject} />
-                                </div>
-                                <div className="grid gap-4 lg:col-span-3 lg:grid-cols-2">
-                                    <div className="flex flex-col gap-3 rounded-md border border-border bg-background px-3 py-3">
-                                        <div>
-                                            <p className="text-sm font-medium">Fields</p>
-                                            <p className="text-xs text-muted-foreground">Chosen fields stay in the list until you insert them.</p>
-                                        </div>
-                                        {canPickTableFields && (
-                                            <>
-                                                <SimpleSelect
-                                                    label="Table"
-                                                    value={selectedTable}
-                                                    placeholder="Select a table"
-                                                    options={fieldTables.map((table) => ({ value: table.table, label: table.table }))}
-                                                    onChange={setSelectedTable}
-                                                />
-                                                <SimpleSelect
-                                                    label="Field"
-                                                    value=""
-                                                    placeholder={selectedTable === '' ? 'Select a table first' : 'Select a field'}
-                                                    options={selectedTable === '' ? [] : (fieldTables.find((table) => table.table === selectedTable)?.fields ?? []).map((field) => ({ value: field.key, label: field.label }))}
-                                                    onChange={(key) => {
-                                                        const field = fieldTables.find((table) => table.table === selectedTable)?.fields.find((item) => item.key === key);
-
-                                                        if (field) {
-                                                            addField(`${selectedTable} ${field.label}`, field.key);
-                                                        }
-                                                    }}
-                                                />
-                                            </>
-                                        )}
-                                        <div className="flex items-end gap-2">
-                                            <div className="min-w-0 flex-1">
-                                                <label htmlFor="template-field-name" className="mb-1 block text-xs font-medium text-muted-foreground">Add a field</label>
-                                                <TextInput
-                                                    id="template-field-name"
-                                                    className="h-11 w-full"
-                                                    value={fieldName}
-                                                    placeholder="Field name"
-                                                    onChange={(event) => setFieldName(event.target.value)}
-                                                    onKeyDown={(event) => {
-                                                        if (event.key === 'Enter') {
-                                                            event.preventDefault();
-                                                            addField(fieldName);
-                                                        }
-                                                    }}
-                                                />
-                                            </div>
-                                            <Button type="button" variant="outline" className="h-11" onClick={() => addField(fieldName)}>Add</Button>
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-col gap-3 rounded-md border border-border bg-background px-3 py-3">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <p className="text-sm font-medium">Field list</p>
-                                            <Button type="button" disabled={fieldRows.length === 0} onClick={insertFieldList}>Insert fields</Button>
-                                        </div>
-                                        <p className="text-xs text-muted-foreground">Drag the list into the letter, or click Insert fields to place it at the cursor.</p>
-                                        {fieldRows.length === 0 ? (
-                                            <p className="text-sm text-muted-foreground">No fields yet.</p>
-                                        ) : (
-                                            <ul className="divide-y divide-border">
-                                                <li
-                                                    draggable
-                                                    onDragStart={(event) => startFieldDrag(event, fieldRows)}
-                                                    className="flex cursor-grab items-center justify-between gap-2 py-2 active:cursor-grabbing"
-                                                >
-                                                    <span className="text-sm font-medium">Drag this list</span>
-                                                </li>
-                                                {fieldRows.map((row) => (
-                                                    <li
-                                                        key={row.key}
-                                                        draggable
-                                                        onDragStart={(event) => startFieldDrag(event, [row])}
-                                                        className="flex cursor-grab items-center justify-between gap-2 py-2 active:cursor-grabbing"
-                                                    >
-                                                        <span className="min-w-0 truncate text-sm">{row.label}</span>
-                                                        <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setFieldRows((rows) => rows.filter((item) => item.key !== row.key))}>
-                                                            Remove
-                                                        </button>
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        )}
-                                    </div>
-                                </div>
-                                <div className="lg:col-span-3">
-                                    <label htmlFor="template-body" className="mb-2 block text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                                        Body
-                                    </label>
-                                    <RichTextEditor
-                                        key={editorKey}
-                                        id="template-body"
-                                        roomy
-                                        placeholderCatalog="provided"
-                                        placeholderFields={emailFields}
-                                        placeholderGroupOrder={['Email']}
-                                        allowCreatePlaceholder={false}
-                                        placeholderIntro="Insert a field where the cursor is. It is replaced when the template is used."
-                                        placeholderSearchPlaceholder="Search contact, company, project…"
-                                        placeholderTriggerLabel="Insert field"
-                                        placeholderTriggerTitle="Insert a field where the cursor is"
-                                        value={draftBody}
-                                        onChange={setDraftBody}
-                                        insertHtmlRef={insertHtmlRef}
-                                        error={errors.body}
-                                    />
-                                    <InputError message={errors.body} />
-                                </div>
-                            </form>
-                        </CardContent>}
+                            </CardContent>
+                        )}
                     </Card>
                 )}
 
-                <div className="overflow-hidden rounded-lg border border-emerald-200 bg-card dark:border-emerald-900">
+                <Collapsible open={listOpen} onOpenChange={setListOpen} className="overflow-hidden rounded-lg border border-emerald-200 bg-card dark:border-emerald-900">
                     <div className="flex items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/40">
-                        <h3 className="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+                        <CollapsibleTrigger className="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
                             <MailIcon className="size-4" aria-hidden="true" />
                             Email templates
-                        </h3>
+                        </CollapsibleTrigger>
                         <span className="text-xs text-emerald-800 dark:text-emerald-300">{templates.total} total</span>
                     </div>
-                    {templates.data.length === 0 ? (
-                        <p className="px-4 py-10 text-center text-sm text-muted-foreground">No email templates yet.</p>
-                    ) : (
-                        <ul className="divide-y divide-border">
-                            <li className={cn(
-                                'hidden items-center gap-4 bg-muted/40 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid',
-                                canManage ? 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem_7.5rem]' : 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem]',
-                            )}>
-                                <span>Name</span>
-                                <span>Subject</span>
-                                <span>Category</span>
-                                <span>Status</span>
-                                {canManage ? <span className="text-right">Actions</span> : null}
-                            </li>
-                            {templates.data.map((template) => (
-                                <li
-                                    key={template.id}
-                                    className={cn(
-                                        'grid min-w-0 items-center gap-2 px-4 py-3 hover:bg-emerald-50/40 lg:gap-4 dark:hover:bg-emerald-950/20',
-                                        canManage ? 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem_7.5rem]' : 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem]',
-                                    )}
-                                >
-                                    <p className="truncate text-sm font-semibold">{template.name}</p>
-                                    <p className="truncate text-sm text-muted-foreground">{template.subject}</p>
-                                    <div><Badge variant="secondary">{CATEGORY_LABELS[template.category] ?? template.category}</Badge></div>
-                                    <div><Badge variant={template.is_active ? 'default' : 'outline'}>{template.is_active ? 'Active' : 'Inactive'}</Badge></div>
-                                    {canManage ? (
-                                        <div className="flex justify-start gap-2 lg:justify-end">
-                                            <ActionHint hint={`Edit ${template.name}`}>
-                                                <Button type="button" variant="outline" size="icon-sm" aria-label={`Edit ${template.name}`} onClick={() => loadIntoForm(template, template.id)}>
-                                                    <PencilIcon aria-hidden="true" />
-                                                </Button>
-                                            </ActionHint>
-                                            <ActionHint hint={template.is_active ? `Deactivate ${template.name}` : `Activate ${template.name}`}>
-                                                <Button type="button" variant="outline" size="icon-sm" aria-label={template.is_active ? `Deactivate ${template.name}` : `Activate ${template.name}`} onClick={() => toggleActive(template)}>
-                                                    <PowerIcon aria-hidden="true" />
-                                                </Button>
-                                            </ActionHint>
-                                            <ActionHint hint={`Delete ${template.name}`}>
-                                                <Button type="button" variant="outline" size="icon-sm" className="text-destructive" aria-label={`Delete ${template.name}`} onClick={() => setToDelete(template)}>
-                                                    <Trash2Icon aria-hidden="true" />
-                                                </Button>
-                                            </ActionHint>
-                                        </div>
-                                    ) : null}
+                    <CollapsibleContent>
+                        {templates.data.length === 0 ? (
+                            <p className="px-4 py-10 text-center text-sm text-muted-foreground">No email templates yet.</p>
+                        ) : (
+                            <ul className="divide-y divide-border">
+                                <li className={cn(
+                                    'hidden items-center gap-4 bg-muted/40 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid',
+                                    canManage ? 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem_7.5rem]' : 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem]',
+                                )}>
+                                    <span>Name</span>
+                                    <span>Subject</span>
+                                    <span>Category</span>
+                                    <span>Status</span>
+                                    {canManage ? <span className="text-right">Actions</span> : null}
                                 </li>
-                            ))}
-                        </ul>
-                    )}
-                    <div className="px-4 pb-1">
-                        <PaginationNav paginator={templates} itemLabel="templates" />
-                    </div>
-                </div>
+                                {templates.data.map((template) => (
+                                    <li
+                                        key={template.id}
+                                        className={cn(
+                                            'grid min-w-0 items-center gap-2 px-4 py-3 hover:bg-emerald-50/40 lg:gap-4 dark:hover:bg-emerald-950/20',
+                                            canManage ? 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem_7.5rem]' : 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem]',
+                                        )}
+                                    >
+                                        <p className="truncate text-sm font-semibold">{template.name}</p>
+                                        <p className="truncate text-sm text-muted-foreground">{template.subject}</p>
+                                        <div><Badge variant="secondary">{CATEGORY_LABELS[template.category] ?? template.category}</Badge></div>
+                                        <div><Badge variant={template.is_active ? 'default' : 'outline'}>{template.is_active ? 'Active' : 'Inactive'}</Badge></div>
+                                        {canManage ? (
+                                            <div className="flex justify-start gap-2 lg:justify-end">
+                                                <ActionHint hint={`Edit ${template.name}`}>
+                                                    <Button type="button" variant="outline" size="icon-sm" aria-label={`Edit ${template.name}`} onClick={() => loadIntoForm(template, template.id)}>
+                                                        <PencilIcon aria-hidden="true" />
+                                                    </Button>
+                                                </ActionHint>
+                                                <ActionHint hint={template.is_active ? `Deactivate ${template.name}` : `Activate ${template.name}`}>
+                                                    <Button type="button" variant="outline" size="icon-sm" aria-label={template.is_active ? `Deactivate ${template.name}` : `Activate ${template.name}`} onClick={() => toggleActive(template)}>
+                                                        <PowerIcon aria-hidden="true" />
+                                                    </Button>
+                                                </ActionHint>
+                                                <ActionHint hint={`Delete ${template.name}`}>
+                                                    <Button type="button" variant="outline" size="icon-sm" className="text-destructive" aria-label={`Delete ${template.name}`} onClick={() => setToDelete(template)}>
+                                                        <Trash2Icon aria-hidden="true" />
+                                                    </Button>
+                                                </ActionHint>
+                                            </div>
+                                        ) : null}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                        <div className="px-4 pb-1">
+                            <PaginationNav paginator={templates} itemLabel="templates" />
+                        </div>
+                    </CollapsibleContent>
+                </Collapsible>
             </div>
 
             <AlertDialog open={toDelete !== null} onOpenChange={(open) => !open && setToDelete(null)}>

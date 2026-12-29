@@ -521,6 +521,10 @@ Route::middleware(['auth', 'prevent-back-history', 'can:view-contacts-directory'
                 ->middleware('can:manage-email-templates');
             Route::post('/import', [EmailTemplateController::class, 'import'])->name('import')
                 ->middleware('can:manage-email-templates');
+            Route::post('/ai-build', [EmailTemplateController::class, 'aiBuild'])->name('ai-build')
+                ->middleware(['can:manage-email-templates', 'throttle:8,1,email-template-ai']);
+            Route::post('/image', [EmailTemplateController::class, 'uploadImage'])->name('image')
+                ->middleware('can:manage-email-templates');
             Route::patch('/{emailTemplate}', [EmailTemplateController::class, 'update'])->name('update')
                 ->middleware('can:manage-email-templates');
             Route::delete('/{emailTemplate}', [EmailTemplateController::class, 'destroy'])->name('destroy')

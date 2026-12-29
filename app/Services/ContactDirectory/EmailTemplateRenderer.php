@@ -130,6 +130,41 @@ class EmailTemplateRenderer
     }
 
     /**
+     * Company details used by the visual template builder.
+     *
+     * @return array{name: string, address: string, phone: string, email: string, website: string, logo_url: string, license: string, cage: string}
+     */
+    public function brandPayload(): array
+    {
+        $company = Company::query()
+            ->where('is_active', true)
+            ->latest('id')
+            ->first(['name', 'legal_name', 'email', 'phone_number', 'address_line_1', 'address_line_2', 'city', 'state', 'postal_code', 'website_url', 'logo_path']);
+        $legal = trim((string) ($company?->legal_name ?? ''));
+        $name = trim((string) ($company?->name ?? ''));
+        $cityLine = collect([$company?->city, $company?->state])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', ');
+        $postal = trim((string) ($company?->postal_code ?? ''));
+        $logo = is_string($company?->logo_path) && $company->logo_path !== ''
+            ? asset('storage/'.$company->logo_path)
+            : asset('images/Gateway_Door_Systems_Logo.png');
+
+        return [
+            'name' => $legal !== '' ? $legal : ($name !== '' ? $name : 'Gateway Door Systems LLC'),
+            'address' => collect([
+                $company?->address_line_1,
+                $company?->address_line_2,
+                trim($cityLine.($postal !== '' ? ' '.$postal : '')),
+            ])->map(fn (mixed $part): string => trim((string) $part))->filter()->implode(', '),
+            'phone' => trim((string) ($company?->phone_number ?? '')),
+            'email' => trim((string) ($company?->email ?? '')),
+            'website' => trim((string) ($company?->website_url ?? '')),
+            'logo_url' => $logo,
+            'license' => '',
+            'cage' => '',
+        ];
+    }
+
+    /**
      * Placeholder values known from the sender alone.
      *
      * @return array<string, string>

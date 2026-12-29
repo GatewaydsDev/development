@@ -7,9 +7,12 @@ use App\Http\Requests\ContactDirectory\PreviewEmailTemplateRequest;
 use App\Http\Requests\ContactDirectory\StoreEmailTemplateRequest;
 use App\Http\Requests\ContactDirectory\UpdateEmailTemplateRequest;
 use App\Models\ContactDirectory\EmailTemplate;
+use App\Services\ContactDirectory\EmailTemplateAiBuilder;
 use App\Services\ContactDirectory\EmailTemplateRenderer;
 use App\Support\BidApplicationText;
+use App\Support\EditorImage;
 use App\Support\IntroductionEmailLayout;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -54,6 +57,40 @@ class EmailTemplateController extends Controller
                 ->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])
                 ->values()
                 ->all(),
+            'companyBrand' => $renderer->brandPayload(),
+        ]);
+    }
+
+    public function aiBuild(Request $request, EmailTemplateAiBuilder $builder): JsonResponse
+    {
+        abort_unless($request->user()?->hasPermission('manage-email-templates'), 403);
+
+        $validated = $request->validate([
+            'prompt' => ['required', 'string', 'max:2000'],
+            'mode' => ['required', 'in:full,section'],
+            'chip' => ['nullable', 'string', 'max:40'],
+        ]);
+
+        return response()->json($builder->build(
+            $request->user(),
+            $validated['prompt'],
+            $validated['mode'],
+            (string) ($validated['chip'] ?? ''),
+        ));
+    }
+
+    public function uploadImage(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->hasPermission('manage-email-templates'), 403);
+
+        $validated = $request->validate([
+            'image' => ['required', 'file', 'image', 'mimes:jpeg,jpg,png,webp', 'max:5120'],
+        ]);
+
+        $path = EditorImage::store($validated['image']);
+
+        return response()->json([
+            'url' => '/storage/'.$path,
         ]);
     }
 
