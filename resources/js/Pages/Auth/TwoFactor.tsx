@@ -4,7 +4,7 @@ import SystemUseNotice from '@/Components/SystemUseNotice';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { MailIcon, ShieldCheckIcon, SmartphoneIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 type Channel = {
@@ -32,12 +32,17 @@ export default function TwoFactor({
     const form = useForm({ code: '' });
     const sender = useForm({ channel });
     const [wait, setWait] = useState(resendIn);
+    const codeInput = useRef<HTMLInputElement>(null);
     const selected = channels.find((item) => item.id === channel) ?? channels[0];
     const only = channels.length < 2;
 
     useEffect(() => {
         setWait(resendIn);
     }, [resendIn, channel]);
+
+    useEffect(() => {
+        codeInput.current?.focus();
+    }, [channel, status, form.errors.code]);
 
     useEffect(() => {
         if (wait <= 0) {
@@ -144,10 +149,12 @@ export default function TwoFactor({
                                     {t('twoFactor.codeLabel')}
                                 </label>
                                 <input
+                                    ref={codeInput}
                                     id="code"
                                     name="code"
                                     inputMode="numeric"
                                     autoComplete="one-time-code"
+                                    autoFocus
                                     maxLength={6}
                                     value={form.data.code}
                                     onChange={(event) => form.setData('code', event.target.value.replace(/\D/g, '').slice(0, 6))}
