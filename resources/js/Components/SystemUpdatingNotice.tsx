@@ -31,7 +31,7 @@ export default function SystemUpdatingNotice() {
         const schedule = (delay: number) => {
             clearTimer();
 
-            if (cancelled || reloading || document.hidden) {
+            if (cancelled || reloading) {
                 return;
             }
 
@@ -41,7 +41,7 @@ export default function SystemUpdatingNotice() {
         };
 
         const tick = async () => {
-            if (cancelled || reloading || document.hidden) {
+            if (cancelled || reloading) {
                 return;
             }
 
@@ -69,8 +69,9 @@ export default function SystemUpdatingNotice() {
 
                 if (shouldReloadAfterUpdate(payload.updating, payload.version, initialVersion, sawUpdating)) {
                     reloading = true;
-                    setUpdating(false);
-                    setComplete(true);
+                    sawUpdating = true;
+                    setComplete(false);
+                    setUpdating(true);
                     window.setTimeout(() => {
                         window.location.reload();
                     }, 1000);
@@ -94,13 +95,9 @@ export default function SystemUpdatingNotice() {
         };
 
         const onVisibility = () => {
-            if (document.hidden) {
-                clearTimer();
-
-                return;
+            if (!document.hidden) {
+                void tick();
             }
-
-            void tick();
         };
 
         document.addEventListener('visibilitychange', onVisibility);

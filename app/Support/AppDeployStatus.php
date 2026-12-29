@@ -4,6 +4,8 @@ namespace App\Support;
 
 class AppDeployStatus
 {
+    public const RECENT_RELEASE_SECONDS = 300;
+
     public static function flagPath(): string
     {
         return storage_path('app/deploying.flag');
@@ -25,8 +27,12 @@ class AppDeployStatus
             return true;
         }
 
-        return app()->environment('production')
-            && ! is_file(public_path('build/manifest.json'));
+        if (! app()->environment('production')) {
+            return false;
+        }
+
+        return ! is_file(public_path('build/manifest.json'))
+            || self::releaseChangedRecently();
     }
 
     public static function version(): string
@@ -82,6 +88,49 @@ class AppDeployStatus
         ];
     }
 
+    public static function releaseChangedRecently(?int $now = null): bool
+    {
+        $now ??= time();
+        $newest = 0;
+
+        foreach (self::releaseWatchPaths() as $path) {
+            if (! is_file($path)) {
+                continue;
+            }
+
+            $mtime = filemtime($path);
+
+            if (is_int($mtime) && $mtime > $newest) {
+                $newest = $mtime;
+            }
+        }
+
+        return $newest > 0 && ($now - $newest) <= self::RECENT_RELEASE_SECONDS;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function releaseWatchPaths(): array
+    {
+        $paths = [
+            public_path('build/manifest.json'),
+            base_path('composer.lock'),
+            base_path('package-lock.json'),
+            base_path('app/Support/AppDeployStatus.php'),
+            base_path('.git/HEAD'),
+            base_path('.git/packed-refs'),
+        ];
+
+        $ref = self::gitRefPath();
+
+        if ($ref !== '') {
+            $paths[] = $ref;
+        }
+
+        return $paths;
+    }
+
     private static function gitVersion(): string
     {
         $headPath = base_path('.git/HEAD');
@@ -110,6 +159,26 @@ class AppDeployStatus
         return preg_match('/^[0-9a-f]{7,40}$/i', $head) === 1
             ? strtolower(substr($head, 0, 7))
             : '';
+    }
+
+    private static function gitRefPath(): string
+    {
+        $headPath = base_path('.git/HEAD');
+
+        if (! is_file($headPath)) {
+            return '';
+        }
+
+        $head = trim((string) file_get_contents($headPath));
+
+        if (! str_starts_with($head, 'ref:')) {
+            return $headPath;
+        }
+
+        $ref = trim(substr($head, 4));
+        $refPath = base_path('.git/'.$ref);
+
+        return is_file($refPath) ? $refPath : '';
     }
 
     private static function packedRef(string $ref): string
