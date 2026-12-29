@@ -1,5 +1,4 @@
-export function stopMailRowAction(event: { preventDefault: () => void; stopPropagation: () => void }): void {
-    event.preventDefault();
+export function stopMailRowAction(event: { stopPropagation: () => void }): void {
     event.stopPropagation();
 }
 

@@ -16,7 +16,7 @@ test('row AI actions stop the message card from opening or changing read state',
     });
 
     assert.equal(stopped, true);
-    assert.equal(prevented, true);
+    assert.equal(prevented, false);
     assert.equal(mailAiSourcesUseStopPropagation(), true);
 });
 

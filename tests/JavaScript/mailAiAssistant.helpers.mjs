@@ -1,5 +1,4 @@
 export function stopMailRowAction(event) {
-    event.preventDefault();
     event.stopPropagation();
 }
 
@@ -48,5 +47,12 @@ export function mailAiSourcesUseStopPropagation() {
     const index = readFileSync(new URL('../../resources/js/Pages/Email/Index.tsx', import.meta.url), 'utf8');
     const menu = readFileSync(new URL('../../resources/js/Components/MailAiAssistant.tsx', import.meta.url), 'utf8');
 
-    return index.includes('MailAiAssistant') && menu.includes('stopMailRowAction') && menu.includes('onClick={stopMailRowAction}');
+    const helper = readFileSync(new URL('../../resources/js/lib/mailAiAssistant.ts', import.meta.url), 'utf8');
+
+    return index.includes('MailAiAssistant')
+        && !index.includes('ReplyAssist')
+        && menu.includes('stopMailRowAction')
+        && menu.includes('onClick={stopMailRowAction}')
+        && helper.includes('event.stopPropagation()')
+        && !helper.includes('preventDefault');
 }
