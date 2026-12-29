@@ -3,7 +3,7 @@ export type AppVersionPayload = {
     version: string;
 };
 
-export const APP_VERSION_POLL_MS = 15_000;
+export const APP_VERSION_POLL_MS = 5_000;
 export const APP_VERSION_FAST_POLL_MS = 3_000;
 export const APP_VERSION_FAILURES_BEFORE_NOTICE = 2;
 

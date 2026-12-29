@@ -91,6 +91,20 @@ sudo apt-get install -y unattended-upgrades
 sudo dpkg-reconfigure -plow unattended-upgrades
 ```
 
+## Deploy banner
+
+The site detects a Forge deploy on its own. Open pages poll `/api/app-version`, show “System is updating — please wait. This page will refresh automatically.” while Git is locked, the frontend manifest is being rebuilt, or maintenance mode is on, then refresh when the release fingerprint changes.
+
+The optional deploy-status commands still work if you want an explicit flag:
+
+```bash
+php artisan app:deploy-status start
+```
+
+```bash
+php artisan app:deploy-status done
+```
+
 ## Dependency audit during deploy
 
 Put this after `php artisan migrate --force` in the Forge deploy script. `security:audit` writes the result to the deploy log and to the Laravel log, then exits 0, so a known advisory does not skip later deploy steps.

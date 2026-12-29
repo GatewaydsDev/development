@@ -5,6 +5,7 @@ use App\Support\AppDeployStatus;
 afterEach(function () {
     @unlink(AppDeployStatus::flagPath());
     @unlink(AppDeployStatus::versionPath());
+    @unlink(base_path('.git/index.lock'));
 
     if (app()->isDownForMaintenance()) {
         $this->artisan('up');
@@ -12,40 +13,38 @@ afterEach(function () {
 });
 
 test('guests can read the app version without a database-backed session', function () {
-    file_put_contents(AppDeployStatus::versionPath(), json_encode(['version' => 'feedbee']));
+    $version = AppDeployStatus::version();
 
     $response = $this->getJson('/api/app-version')
         ->assertOk()
         ->assertExactJson([
             'updating' => false,
-            'version' => 'feedbee',
+            'version' => $version,
         ]);
 
-    expect((string) $response->headers->get('Cache-Control'))->toContain('no-store');
+    expect($version)->not->toBe('dev')
+        ->and((string) $response->headers->get('Cache-Control'))->toContain('no-store');
 });
 
 test('the app version endpoint reports updating while a deploy flag is present', function () {
     file_put_contents(AppDeployStatus::flagPath(), '1');
-    file_put_contents(AppDeployStatus::versionPath(), json_encode(['version' => 'feedbee']));
 
     $this->getJson('/api/app-version')
         ->assertOk()
         ->assertJson([
             'updating' => true,
-            'version' => 'feedbee',
+            'version' => AppDeployStatus::version(),
         ]);
 });
 
 test('the app version endpoint stays available during maintenance mode', function () {
-    file_put_contents(AppDeployStatus::versionPath(), json_encode(['version' => 'feedbee']));
-
     $this->artisan('down')->assertSuccessful();
 
     $this->getJson('/api/app-version')
         ->assertOk()
         ->assertJson([
             'updating' => true,
-            'version' => 'feedbee',
+            'version' => AppDeployStatus::version(),
         ]);
 
     $this->get('/login')->assertStatus(503);

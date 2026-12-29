@@ -16,8 +16,8 @@ try {
     await server.close();
 }
 
-test('polling stays at 15 seconds until an update or a failed check', () => {
-    assert.equal(watch.nextPollDelay(false, false), 15_000);
+test('polling stays at 5 seconds until an update or a failed check', () => {
+    assert.equal(watch.nextPollDelay(false, false), 5_000);
     assert.equal(watch.nextPollDelay(true, false), 3_000);
     assert.equal(watch.nextPollDelay(false, true), 3_000);
 });
