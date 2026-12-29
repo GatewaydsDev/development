@@ -20,7 +20,6 @@ import {
 } from '@/Components/RevisionAssignments';
 import LogoutConfirmDialog from '@/Components/LogoutConfirmDialog';
 import ThemeModeToggle from '@/Components/ThemeModeToggle';
-import EmailReplyWatcher from '@/Components/EmailReplyWatcher';
 import UnreadMailButton from '@/Components/UnreadMailButton';
 import AccessContextSwitcher from '@/Components/AccessContextSwitcher';
 import UserAvatar from '@/Components/UserAvatar';
@@ -1113,7 +1112,6 @@ export default function Authenticated({
             <QuickSearch />
             <InternalChat />
             {can.viewDashboard ? <AiAssistant /> : null}
-            {can.viewMailbox ? <EmailReplyWatcher /> : null}
         </div>
     );
 }
