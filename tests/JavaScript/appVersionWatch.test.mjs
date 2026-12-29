@@ -22,12 +22,6 @@ test('polling stays at 5 seconds until an update or a failed check', () => {
     assert.equal(watch.nextPollDelay(false, true), 3_000);
 });
 
-test('the updating notice waits for consecutive failed checks', () => {
-    assert.equal(watch.shouldShowUpdatingNotice(false, 1), false);
-    assert.equal(watch.shouldShowUpdatingNotice(false, 2), true);
-    assert.equal(watch.shouldShowUpdatingNotice(true, 0), true);
-});
-
 test('the page reloads after updating ends or the version changes', () => {
     assert.equal(watch.shouldReloadAfterUpdate(true, 'bbb', 'aaa', true), false);
     assert.equal(watch.shouldReloadAfterUpdate(false, 'aaa', 'aaa', false), false);

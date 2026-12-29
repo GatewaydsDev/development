@@ -4,6 +4,7 @@
   },
   "systemUpdating": "El sistema se está actualizando — espere. Esta página se actualizará sola.",
   "systemUpdateComplete": "Actualización lista — recargando…",
+  "systemUpdatedAutomatically": "El sistema se actualizó automáticamente.",
   "navigation": {
     "home": "Inicio",
     "about": "Nosotros",

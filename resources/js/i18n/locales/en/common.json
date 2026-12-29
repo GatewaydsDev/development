@@ -4,6 +4,7 @@
   },
   "systemUpdating": "System is updating — please wait. This page will refresh automatically.",
   "systemUpdateComplete": "Update complete — refreshing…",
+  "systemUpdatedAutomatically": "System has been updated automatically.",
   "navigation": {
     "home": "Home",
     "about": "About us",

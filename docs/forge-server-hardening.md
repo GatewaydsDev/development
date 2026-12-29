@@ -93,7 +93,7 @@ sudo dpkg-reconfigure -plow unattended-upgrades
 
 ## Deploy banner
 
-The site detects a Forge or FileZilla deploy on its own. Open pages keep polling `/api/app-version` even in a background tab, and show “System is updating — please wait. This page will refresh automatically.” while Git is locked, the frontend manifest is being rebuilt, maintenance mode is on, or release files such as the Git ref, lock files, or `manifest.json` changed in the last five minutes. After that window, the page refreshes onto the new release.
+The site detects a Forge or FileZilla deploy on its own. Open pages keep polling `/api/app-version`. When the live release changes, the page refreshes automatically and shows a green toast: “System has been updated automatically.”
 
 The optional deploy-status commands still work if you want an explicit flag:
 

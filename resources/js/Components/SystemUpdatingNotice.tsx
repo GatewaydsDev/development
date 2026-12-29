@@ -2,23 +2,29 @@ import {
     fetchAppVersion,
     nextPollDelay,
     readMetaAppVersion,
-    shouldReloadAfterUpdate,
-    shouldShowUpdatingNotice,
 } from '@/lib/appVersionWatch';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+
+const UPDATED_FLAG = 'gateway-system-updated';
 
 export default function SystemUpdatingNotice() {
     const { t } = useTranslation('common');
-    const [updating, setUpdating] = useState(false);
-    const [complete, setComplete] = useState(false);
 
     useEffect(() => {
+        if (window.sessionStorage.getItem(UPDATED_FLAG) === '1') {
+            window.sessionStorage.removeItem(UPDATED_FLAG);
+            window.setTimeout(() => {
+                toast.success(t('systemUpdatedAutomatically'), {
+                    duration: 7000,
+                });
+            }, 250);
+        }
+
         let cancelled = false;
         let timer: number | null = null;
         let initialVersion = readMetaAppVersion();
-        let sawUpdating = false;
-        let consecutiveFailures = 0;
         let reloading = false;
 
         const clearTimer = () => {
@@ -40,6 +46,12 @@ export default function SystemUpdatingNotice() {
             }, delay);
         };
 
+        const refreshAfterUpdate = () => {
+            reloading = true;
+            window.sessionStorage.setItem(UPDATED_FLAG, '1');
+            window.location.reload();
+        };
+
         const tick = async () => {
             if (cancelled || reloading) {
                 return;
@@ -52,44 +64,24 @@ export default function SystemUpdatingNotice() {
                     return;
                 }
 
-                consecutiveFailures = 0;
-
                 if (initialVersion === '' && payload.version !== '') {
                     initialVersion = payload.version;
                 }
 
+                if (payload.version !== '' && initialVersion !== '' && payload.version !== initialVersion) {
+                    refreshAfterUpdate();
+
+                    return;
+                }
+
                 if (payload.updating) {
-                    sawUpdating = true;
-                    setComplete(false);
-                    setUpdating(true);
                     schedule(nextPollDelay(true, false));
 
                     return;
                 }
 
-                if (shouldReloadAfterUpdate(payload.updating, payload.version, initialVersion, sawUpdating)) {
-                    reloading = true;
-                    sawUpdating = true;
-                    setComplete(false);
-                    setUpdating(true);
-                    window.setTimeout(() => {
-                        window.location.reload();
-                    }, 1000);
-
-                    return;
-                }
-
-                setUpdating(false);
                 schedule(nextPollDelay(false, false));
             } catch {
-                consecutiveFailures += 1;
-
-                if (shouldShowUpdatingNotice(false, consecutiveFailures)) {
-                    sawUpdating = true;
-                    setComplete(false);
-                    setUpdating(true);
-                }
-
                 schedule(nextPollDelay(false, true));
             }
         };
@@ -108,25 +100,7 @@ export default function SystemUpdatingNotice() {
             clearTimer();
             document.removeEventListener('visibilitychange', onVisibility);
         };
-    }, []);
+    }, [t]);
 
-    if (!updating && !complete) {
-        return null;
-    }
-
-    return (
-        <div
-            className="fixed inset-x-0 top-0 z-[200] flex justify-center px-3 pt-3"
-            role="alertdialog"
-            aria-modal="true"
-            aria-live="assertive"
-            aria-labelledby="system-updating-title"
-        >
-            <div className="w-full max-w-xl rounded-md border border-amber-500/40 bg-amber-50 px-4 py-3 text-sm text-amber-950 shadow-lg dark:border-amber-400/40 dark:bg-amber-950 dark:text-amber-50">
-                <p id="system-updating-title" className="font-medium">
-                    {complete ? t('systemUpdateComplete') : t('systemUpdating')}
-                </p>
-            </div>
-        </div>
-    );
+    return null;
 }
