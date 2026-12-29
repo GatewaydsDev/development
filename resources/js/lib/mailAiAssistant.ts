@@ -43,3 +43,87 @@ export function replySubject(subject: string): string {
 
     return /^\s*re\s*:/i.test(value) ? value : `RE: ${value || '(No subject)'}`;
 }
+
+export function forwardSubject(subject: string): string {
+    const value = String(subject ?? '').trim();
+
+    return /^\s*fw\s*:/i.test(value) ? value : `FW: ${value || '(No subject)'}`;
+}
+
+export function splitAddresses(value: string): string[] {
+    return String(value ?? '')
+        .split(/[,;]+/)
+        .map((item) => mailboxAddress(item))
+        .filter((item) => item !== '');
+}
+
+export function joinAddresses(values: string[]): string {
+    const seen = new Set<string>();
+    const kept: string[] = [];
+
+    for (const value of values) {
+        const email = mailboxAddress(value);
+        const key = email.toLowerCase();
+
+        if (email === '' || seen.has(key)) {
+            continue;
+        }
+
+        seen.add(key);
+        kept.push(email);
+    }
+
+    return kept.join(', ');
+}
+
+export function toggleAddress(list: string, email: string): string {
+    const next = mailboxAddress(email);
+    const current = splitAddresses(list);
+    const key = next.toLowerCase();
+
+    if (next === '') {
+        return joinAddresses(current);
+    }
+
+    if (current.some((item) => item.toLowerCase() === key)) {
+        return joinAddresses(current.filter((item) => item.toLowerCase() !== key));
+    }
+
+    return joinAddresses([...current, next]);
+}
+
+export function threadCandidates(
+    message: { from?: string; to?: string[]; cc?: string[] },
+    mailbox: string,
+    saved: Array<{ email?: string; name?: string | null }> = [],
+): Array<{ email: string; label: string }> {
+    const own = mailboxAddress(mailbox).toLowerCase();
+    const seen = new Set<string>();
+    const items: Array<{ email: string; label: string }> = [];
+    const add = (value: string, label = '') => {
+        const email = mailboxAddress(value);
+        const key = email.toLowerCase();
+
+        if (email === '' || key === own || seen.has(key)) {
+            return;
+        }
+
+        seen.add(key);
+        items.push({
+            email,
+            label: label.trim() !== '' ? label.trim() : email,
+        });
+    };
+
+    add(message.from ?? '', String(message.from ?? '').replace(/<[^>]+>/, '').trim());
+
+    for (const value of [...(message.to ?? []), ...(message.cc ?? [])]) {
+        add(value, String(value).replace(/<[^>]+>/, '').trim());
+    }
+
+    for (const recipient of saved) {
+        add(recipient.email ?? '', recipient.name ?? '');
+    }
+
+    return items;
+}

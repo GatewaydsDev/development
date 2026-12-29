@@ -478,6 +478,7 @@ class MailboxReplyAssistant
         string $instruction,
         string $folder,
         string $status,
+        string $mode = 'reply_all',
     ): string {
         $threadLines = [];
 
@@ -486,17 +487,21 @@ class MailboxReplyAssistant
         }
 
         $lines = [
-            'You draft mailbox replies for Gateway Door Systems staff. Do not send email.',
+            $mode === 'forward'
+                ? 'You draft a short forward note for Gateway Door Systems staff. Do not send email. Leave To and Cc empty so the user can choose recipients.'
+                : 'You draft mailbox replies for Gateway Door Systems staff. Do not send email.',
             'Use only facts in the blocks below. Never invent a price, lead time, rating, recipient, job address, or date.',
             'If a fact is missing, write [VERIFY: what is missing].',
-            'Answer explicit questions in the current message, including job-address requests, pending sizes, no-quote notices, and closed-office notes.',
+            $mode === 'forward'
+                ? 'Write a brief note that introduces the forwarded message. Do not answer as if this were a reply to the sender.'
+                : 'Answer explicit questions in the current message, including job-address requests, pending sizes, no-quote notices, and closed-office notes.',
             'Keep every reply-all recipient already on the thread, including larryd@gateway-ds.com and ricardo@gateway-ds.com when they are present.',
             'Sign off as '.$senderName.'.',
             'Return only this shape:',
-            'ACTION: Reply or Reply All',
+            $mode === 'forward' ? 'ACTION: Forward' : 'ACTION: Reply or Reply All',
             'TO: addresses',
             'CC: addresses',
-            'SUBJECT: RE: ...',
+            $mode === 'forward' ? 'SUBJECT: FW: ...' : 'SUBJECT: RE: ...',
             'FLAGS: none or [VERIFY: ...]',
             'BODY:',
             'the reply as short HTML paragraphs.',
@@ -685,10 +690,13 @@ class MailboxReplyAssistant
         $metadata = MailboxReplyMetadata::extract(['subject' => (string) ($opened['subject'] ?? '')], $opened);
         $project = $this->project($user, $metadata['project_name'], $metadata['subject']);
         $values = $this->values($user, $metadata, $project);
-        $mode = in_array(($options['mode'] ?? 'reply_all'), ['reply', 'reply_all', 'ai_mode'], true)
+        $mode = in_array(($options['mode'] ?? 'reply_all'), ['reply', 'reply_all', 'forward', 'ai_mode'], true)
             ? (string) $options['mode']
             : 'reply_all';
-        $recipients = $this->draftRecipients($mailbox, $opened, $thread, $mode === 'reply' ? 'reply' : 'reply_all');
+        $forward = $mode === 'forward';
+        $recipients = $forward
+            ? ['to' => '', 'cc' => '']
+            : $this->draftRecipients($mailbox, $opened, $thread, $mode === 'reply' ? 'reply' : 'reply_all');
         $template = $this->templateFor($user, (string) ($options['template_uuid'] ?? ''));
         $rendered = $template instanceof EmailTemplate
             ? $this->renderer->render($template, $values)
@@ -707,7 +715,9 @@ class MailboxReplyAssistant
         $fallback = [
             'to' => $recipients['to'],
             'cc' => $recipients['cc'],
-            'subject' => $this->replySubject($rendered['subject'] !== '' ? $rendered['subject'] : $metadata['subject']),
+            'subject' => $forward
+                ? $this->forwardSubject($rendered['subject'] !== '' ? $rendered['subject'] : $metadata['subject'])
+                : $this->replySubject($rendered['subject'] !== '' ? $rendered['subject'] : $metadata['subject']),
             'body' => $fallbackBody,
         ];
         $draft = $fallback;
@@ -732,13 +742,16 @@ class MailboxReplyAssistant
                     $instruction,
                     (string) ($options['folder'] ?? 'inbox'),
                     (string) ($options['status'] ?? ''),
+                    $mode,
                 ),
             );
             $parsed = $this->parseDraft($result['reply'], $fallback);
             $draft = [
                 'to' => $recipients['to'],
                 'cc' => $recipients['cc'],
-                'subject' => $this->replySubject($parsed['subject'] !== '' ? $parsed['subject'] : $fallback['subject']),
+                'subject' => $forward
+                    ? $this->forwardSubject($parsed['subject'] !== '' ? $parsed['subject'] : $fallback['subject'])
+                    : $this->replySubject($parsed['subject'] !== '' ? $parsed['subject'] : $fallback['subject']),
                 'body' => MailHtmlSanitizer::sanitize($parsed['body']),
             ];
         } catch (AiDraftException $exception) {
@@ -763,6 +776,8 @@ class MailboxReplyAssistant
             'detected' => $detected,
             'folder' => (string) ($options['folder'] ?? 'inbox'),
             'status' => (string) ($options['status'] ?? ''),
+            'action' => $forward ? 'forward' : ($mode === 'reply' ? 'reply' : 'reply_all'),
+            'candidates' => $this->recipientCandidates($mailbox, $opened, $thread),
             'fallback' => $error !== null,
             'message' => $error ?? 'Review the draft. Nothing is sent until you confirm.',
         ];
@@ -835,6 +850,48 @@ class MailboxReplyAssistant
             'to' => implode(', ', array_values(array_unique($to))),
             'cc' => implode(', ', array_values(array_unique($cc))),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     * @param  list<array<string, mixed>>  $thread
+     * @return list<array{email: string, label: string}>
+     */
+    public function recipientCandidates(string $mailbox, array $message, array $thread): array
+    {
+        $own = strtolower($mailbox);
+        $seen = [];
+        $items = [];
+        $add = function (string $value) use (&$seen, &$items, $own): void {
+            $email = MailboxReplyMetadata::email($value);
+            $label = trim(preg_replace('/<[^>]+>/', '', $value) ?? $value);
+
+            if ($email === '' || $email === $own || isset($seen[$email])) {
+                return;
+            }
+
+            $seen[$email] = true;
+            $items[] = [
+                'email' => $email,
+                'label' => $label !== '' && ! str_contains($label, '@') ? $label : $email,
+            ];
+        };
+
+        $add((string) ($message['from'] ?? ''));
+
+        foreach ([...($message['to'] ?? []), ...($message['cc'] ?? [])] as $address) {
+            $add((string) $address);
+        }
+
+        foreach ($thread as $item) {
+            $add((string) ($item['from'] ?? ''));
+
+            foreach ([...($item['to'] ?? []), ...($item['cc'] ?? [])] as $address) {
+                $add((string) $address);
+            }
+        }
+
+        return $items;
     }
 
     /**
@@ -946,6 +1003,13 @@ class MailboxReplyAssistant
         $subject = trim($subject);
 
         return preg_match('/^\s*re\s*:/i', $subject) === 1 ? $subject : 'RE: '.$subject;
+    }
+
+    private function forwardSubject(string $subject): string
+    {
+        $subject = trim($subject);
+
+        return preg_match('/^\s*fw\s*:/i', $subject) === 1 ? $subject : 'FW: '.$subject;
     }
 
     /**

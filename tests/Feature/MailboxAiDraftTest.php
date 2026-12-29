@@ -213,3 +213,26 @@ test('a plain reply keeps the sender on to and leaves cc empty', function () {
         ->assertJsonPath('to', 'fred@example.com')
         ->assertJsonPath('cc', '');
 });
+
+test('a forward draft leaves recipients empty so the user can choose them', function () {
+    $user = mailAiUser();
+    fakeMailAiGraph([
+        'id' => 'msg-rfq',
+        'subject' => 'GDS RFQ 1228-03 | Three overhead door packages',
+        'from_name' => 'Lori Nenstiel',
+        'from_email' => 'lori@example.com',
+    ], 'Please forward the job address for freight.');
+
+    $response = $this->actingAs($user)
+        ->postJson(route('mailbox.ai-draft'), [
+            'message' => EmailPlainText::encodeMessageId('msg-rfq'),
+            'mode' => 'forward',
+        ])
+        ->assertOk()
+        ->assertJsonPath('to', '')
+        ->assertJsonPath('cc', '')
+        ->assertJsonPath('action', 'forward');
+
+    expect($response->json('subject'))->toStartWith('FW:')
+        ->and($response->json('candidates'))->not->toBeEmpty();
+});

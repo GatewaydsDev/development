@@ -19,7 +19,7 @@ class MailboxAiDraftController extends Controller
 
         $validated = $request->validate([
             'message' => ['required', 'string', 'max:500'],
-            'mode' => ['nullable', 'in:reply,reply_all,ai_mode'],
+            'mode' => ['nullable', 'in:reply,reply_all,forward,ai_mode'],
             'instruction' => ['nullable', 'string', 'max:500'],
             'template_uuid' => ['nullable', 'string', 'max:80'],
             'folder' => ['nullable', 'in:inbox,drafts,sent,archive'],

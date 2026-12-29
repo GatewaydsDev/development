@@ -41,6 +41,86 @@ export function replySubject(subject) {
     return /^\s*re\s*:/i.test(value) ? value : `RE: ${value || '(No subject)'}`;
 }
 
+export function forwardSubject(subject) {
+    const value = String(subject ?? '').trim();
+
+    return /^\s*fw\s*:/i.test(value) ? value : `FW: ${value || '(No subject)'}`;
+}
+
+export function splitAddresses(value) {
+    return String(value ?? '')
+        .split(/[,;]+/)
+        .map((item) => mailboxAddress(item))
+        .filter((item) => item !== '');
+}
+
+export function joinAddresses(values) {
+    const seen = new Set();
+    const kept = [];
+
+    for (const value of values) {
+        const email = mailboxAddress(value);
+        const key = email.toLowerCase();
+
+        if (email === '' || seen.has(key)) {
+            continue;
+        }
+
+        seen.add(key);
+        kept.push(email);
+    }
+
+    return kept.join(', ');
+}
+
+export function toggleAddress(list, email) {
+    const next = mailboxAddress(email);
+    const current = splitAddresses(list);
+    const key = next.toLowerCase();
+
+    if (next === '') {
+        return joinAddresses(current);
+    }
+
+    if (current.some((item) => item.toLowerCase() === key)) {
+        return joinAddresses(current.filter((item) => item.toLowerCase() !== key));
+    }
+
+    return joinAddresses([...current, next]);
+}
+
+export function threadCandidates(message, mailbox, saved = []) {
+    const own = mailboxAddress(mailbox).toLowerCase();
+    const seen = new Set();
+    const items = [];
+    const add = (value, label = '') => {
+        const email = mailboxAddress(value);
+        const key = email.toLowerCase();
+
+        if (email === '' || key === own || seen.has(key)) {
+            return;
+        }
+
+        seen.add(key);
+        items.push({
+            email,
+            label: String(label).trim() !== '' ? String(label).trim() : email,
+        });
+    };
+
+    add(message.from ?? '', String(message.from ?? '').replace(/<[^>]+>/, '').trim());
+
+    for (const value of [...(message.to ?? []), ...(message.cc ?? [])]) {
+        add(value, String(value).replace(/<[^>]+>/, '').trim());
+    }
+
+    for (const recipient of saved) {
+        add(recipient.email ?? '', recipient.name ?? '');
+    }
+
+    return items;
+}
+
 import { readFileSync } from 'node:fs';
 
 export function mailAiSourcesUseStopPropagation() {

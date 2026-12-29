@@ -1,6 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import MailAiAssistant, { type MailAiDraft } from '@/Components/MailAiAssistant';
-import { replyAllRecipients, replySubject, stopMailRowAction } from '@/lib/mailAiAssistant';
+import { forwardSubject, replyAllRecipients, replySubject, stopMailRowAction } from '@/lib/mailAiAssistant';
 import ComposeMail, {
     mailboxAddress,
     quotePlainText,
@@ -993,9 +993,44 @@ export default function Index({
         };
     };
 
+    const mailAiMessage = (messageId: string) => {
+        const listed = listedMessage(messageId);
+        const openedMessage = reading?.id === messageId ? reading : null;
+
+        return {
+            from: openedMessage?.from ?? listed?.from ?? '',
+            to: openedMessage?.to ?? listed?.to ?? [],
+            cc: openedMessage?.cc ?? [],
+            subject: openedMessage?.subject ?? listed?.subject ?? '',
+        };
+    };
+
+    const forwardDraftFor = (messageId: string): ComposeDraft => {
+        const listed = listedMessage(messageId);
+        const openedMessage = reading?.id === messageId ? reading : null;
+        const source = openedMessage ?? {
+            from: listed?.from ?? '',
+            to: listed?.to ?? [],
+            cc: [],
+            subject: listed?.subject ?? '',
+            body: listed?.preview ?? '',
+            received_at: listed?.received_at ?? null,
+            sent_at: listed?.sent_at ?? null,
+        };
+
+        return {
+            to: '',
+            cc: '',
+            bcc: '',
+            subject: forwardSubject(source.subject),
+            body: quotePlainText(source.body, forwardIntro(source as MailMessage)),
+        };
+    };
+
     const applyAiDraft = (messageId: string, next: MailAiDraft) => {
-        const base = replyDraftFor(messageId);
-        const fromAssistant = next.to.trim() !== '';
+        const forward = next.action === 'forward';
+        const base = forward ? forwardDraftFor(messageId) : replyDraftFor(messageId);
+        const fromAssistant = forward || next.to.trim() !== '' || next.cc.trim() !== '';
 
         openCompose({
             ...base,
@@ -1043,8 +1078,9 @@ export default function Index({
     };
 
     const sendAiDraft = (messageId: string, next: MailAiDraft) => {
-        const base = replyDraftFor(messageId);
-        const fromAssistant = next.to.trim() !== '';
+        const forward = next.action === 'forward';
+        const base = forward ? forwardDraftFor(messageId) : replyDraftFor(messageId);
+        const fromAssistant = forward || next.to.trim() !== '' || next.cc.trim() !== '';
 
         applyAiDraft(messageId, next);
         router.post(route('mailbox.send'), {
@@ -1414,7 +1450,10 @@ export default function Index({
                                                             messageId={item.id}
                                                             folder={folder}
                                                             status={status}
+                                                            mailbox={mailbox ?? ''}
+                                                            message={mailAiMessage(item.id)}
                                                             templates={emailTemplates}
+                                                            savedRecipients={savedRecipients}
                                                             compact
                                                             onReplyBack={replyBackWithAi}
                                                             onApply={(next) => applyAiDraft(item.id, next)}
@@ -1629,15 +1668,20 @@ export default function Index({
                                                         <ForwardIcon className="size-4" />
                                                         {t('forward')}
                                                     </Button>
-                                                    <MailAiAssistant
-                                                        messageId={reading.id}
-                                                        folder={folder}
-                                                        status={status}
-                                                        templates={emailTemplates}
-                                                        onReplyBack={replyBackWithAi}
-                                                        onApply={(next) => applyAiDraft(reading.id, next)}
-                                                        onSend={(next) => sendAiDraft(reading.id, next)}
-                                                    />
+                                                    <div className="col-span-2 md:col-span-1">
+                                                        <MailAiAssistant
+                                                            messageId={reading.id}
+                                                            folder={folder}
+                                                            status={status}
+                                                            mailbox={mailbox ?? ''}
+                                                            message={mailAiMessage(reading.id)}
+                                                            templates={emailTemplates}
+                                                            savedRecipients={savedRecipients}
+                                                            onReplyBack={replyBackWithAi}
+                                                            onApply={(next) => applyAiDraft(reading.id, next)}
+                                                            onSend={(next) => sendAiDraft(reading.id, next)}
+                                                        />
+                                                    </div>
                                                     {folder === 'sent' || folder === 'drafts' ? (
                                                         <Button
                                                             type="button"

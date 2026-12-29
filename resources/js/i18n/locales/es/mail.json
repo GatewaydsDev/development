@@ -301,5 +301,10 @@
   "mailAiApply": "Aplicar al redactor",
   "mailAiSend": "Enviar con Microsoft Graph",
   "mailAiSendConfirm": "¿Enviar esta respuesta ahora por Microsoft 365? No se envía nada hasta que usted lo confirme.",
-  "mailAiSendNow": "Confirmar envío"
+  "mailAiSendNow": "Confirmar envío",
+  "mailAiPickPeople": "Elegir destinatarios",
+  "mailAiNoPeople": "Todavía no hay direcciones de este mensaje. Escriba un correo abajo.",
+  "mailAiAddEmail": "Agregar un correo",
+  "mailAiAdd": "Agregar",
+  "mailAiDraftBody": "Borrador"
 }
