@@ -104,12 +104,15 @@ export default function DailySecurityQuiz() {
             return;
         }
 
-        const previous = document.body.style.overflow;
+        const previousBody = document.body.style.overflow;
+        const previousHtml = document.documentElement.style.overflow;
         document.body.style.overflow = 'hidden';
+        document.documentElement.style.overflow = 'hidden';
         dialogRef.current?.focus();
 
         return () => {
-            document.body.style.overflow = previous;
+            document.body.style.overflow = previousBody;
+            document.documentElement.style.overflow = previousHtml;
         };
     }, [required, current?.id]);
 
@@ -296,7 +299,7 @@ export default function DailySecurityQuiz() {
         const answering = !showSummary && !result?.released;
 
         return createPortal(
-            <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-6">
+            <div className="fixed inset-0 z-[100] flex h-[100dvh] w-full items-stretch justify-center overflow-hidden bg-black/55 backdrop-blur-sm sm:items-center sm:p-6">
                 <QuizFireworks burst={burst} />
                 <div
                     ref={dialogRef}
@@ -305,7 +308,7 @@ export default function DailySecurityQuiz() {
                     aria-labelledby={titleId}
                     tabIndex={-1}
                     onKeyDown={onKeyDown}
-                    className="relative z-20 flex max-h-[100dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-border bg-card text-card-foreground shadow-sm outline-none sm:max-h-[min(100dvh-2rem,44rem)] sm:rounded-2xl"
+                    className="relative z-20 grid h-full max-h-[100dvh] w-full max-w-xl min-h-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-none border border-border bg-card text-card-foreground shadow-sm outline-none sm:h-[min(92dvh,44rem)] sm:max-h-[min(92dvh,44rem)] sm:rounded-2xl"
                 >
                     <div className="shrink-0 border-b border-border bg-card px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 sm:px-8 sm:pt-6">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -330,7 +333,7 @@ export default function DailySecurityQuiz() {
                         )}
                     </div>
 
-                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-8">
+                    <div className="min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] [-webkit-overflow-scrolling:touch] sm:px-8 sm:pb-8">
                     {result?.released ? (
                         <div className="mt-6">
                             <h3 className="text-lg font-semibold">{t('releasedTitle')}</h3>
