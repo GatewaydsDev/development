@@ -40,6 +40,7 @@ use App\Support\LoginDevice;
 use App\Support\LoginLockout;
 use App\Support\ProductionHttps;
 use App\Support\SessionControl;
+use App\Support\SmsSendTrace;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffOptionCache;
 use Illuminate\Auth\Events\Login;
@@ -71,6 +72,8 @@ class AppServiceProvider extends ServiceProvider
         Connection::resolverFor('pgsql', function ($connection, $database, $prefix, $config) {
             return new PostgresConnection($connection, $database, $prefix, $config);
         });
+
+        $this->app->singleton(SmsSendTrace::class);
 
         $this->app->bind(SmsSender::class, function ($app): SmsSender {
             $sid = config('services.twilio.sid');

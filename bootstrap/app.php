@@ -148,19 +148,34 @@ return Application::configure(basePath: dirname(__DIR__))
                 ]);
             }
 
-            if ($response->getStatusCode() === 429 && $request->is('login') && $request->isMethod('POST') && ! $request->expectsJson()) {
+            if ($response->getStatusCode() === 429 && $request->is('login') && $request->isMethod('POST')) {
                 $seconds = max(1, (int) $response->headers->get('Retry-After', 60));
-
-                return back()->withErrors([
-                    'email' => 'Sign-in is paused for a moment.',
-                ])->with('login_alert', [
+                $alert = [
                     'type' => 'cooldown',
                     'attempt' => 0,
                     'max' => 0,
                     'left' => 0,
                     'emailed' => false,
                     'seconds' => $seconds,
-                ]);
+                ];
+
+                if ($request->expectsJson()) {
+                    session()->flash('login_alert', $alert);
+
+                    return response()->json([
+                        'message' => 'Sign-in is paused for a moment.',
+                        'errors' => [
+                            'email' => ['Sign-in is paused for a moment.'],
+                        ],
+                        'retry_after' => $seconds,
+                    ], 429)->withHeaders([
+                        'Retry-After' => (string) $seconds,
+                    ]);
+                }
+
+                return back()->withErrors([
+                    'email' => 'Sign-in is paused for a moment.',
+                ])->with('login_alert', $alert);
             }
 
             $status = $response->getStatusCode();

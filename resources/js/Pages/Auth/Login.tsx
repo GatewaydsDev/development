@@ -260,7 +260,9 @@ export default function Login({
             const payload = await response.json().catch(() => ({} as { two_factor?: boolean; redirect?: string; errors?: Record<string, string[]>; message?: string }));
 
             if (!response.ok) {
-                const emailError = payload.errors?.email?.[0] ?? payload.errors?.password?.[0] ?? payload.message;
+                const emailError = response.status === 429
+                    ? (payload.errors?.email?.[0] ?? 'Sign-in is paused for a moment.')
+                    : (payload.errors?.email?.[0] ?? payload.errors?.password?.[0] ?? payload.message);
                 if (emailError) {
                     setError('email', emailError);
                 }

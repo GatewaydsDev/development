@@ -44,17 +44,17 @@ Route::get('/app-version', AppVersionController::class)
         TrackPresence::class,
         'throttle:api',
     ])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:60,1,app-version')
     ->name('api.app-version');
 
 Route::prefix('auth')->group(function () {
-    Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
-    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1');
-    Route::post('two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:10,1');
-    Route::post('two-factor/send', [AuthController::class, 'twoFactorSend'])->middleware('throttle:6,1');
-    Route::get('forgot-password/challenge', [AuthController::class, 'forgotPasswordChallenge'])->middleware('throttle:10,1');
-    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
-    Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
+    Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1,api-register');
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:5,1,api-login');
+    Route::post('two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:10,1,api-two-factor');
+    Route::post('two-factor/send', [AuthController::class, 'twoFactorSend'])->middleware('throttle:6,1,api-two-factor-send');
+    Route::get('forgot-password/challenge', [AuthController::class, 'forgotPasswordChallenge'])->middleware('throttle:10,1,api-forgot-password-challenge');
+    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1,api-forgot-password');
+    Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1,api-reset-password');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('user', [AuthController::class, 'user']);
@@ -63,8 +63,8 @@ Route::prefix('auth')->group(function () {
         Route::get('passkeys', [PasskeyController::class, 'index']);
         Route::delete('passkeys/{credential}', [PasskeyController::class, 'destroy']);
         Route::post('logout', [AuthController::class, 'logout']);
-        Route::post('two-factor/phone', [AuthController::class, 'sendTwoFactorPhone'])->middleware('throttle:6,1');
-        Route::post('two-factor/phone/confirm', [AuthController::class, 'confirmTwoFactorPhone'])->middleware('throttle:10,1');
+        Route::post('two-factor/phone', [AuthController::class, 'sendTwoFactorPhone'])->middleware('throttle:6,1,api-two-factor-phone');
+        Route::post('two-factor/phone/confirm', [AuthController::class, 'confirmTwoFactorPhone'])->middleware('throttle:10,1,api-two-factor-phone-confirm');
         Route::put('two-factor', [AuthController::class, 'updateTwoFactor']);
         Route::post('profile', [AuthController::class, 'updateProfile']);
         Route::put('password', [AuthController::class, 'updatePassword']);
@@ -216,8 +216,8 @@ Route::middleware('auth:sanctum')->prefix('projects')->group(function () {
 });
 
 Route::post('/webhooks/postmark', [PostmarkWebhookController::class, 'store'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:60,1,postmark-webhook')
     ->name('webhooks.postmark');
 Route::post('/webhooks/twilio', [TwilioWebhookController::class, 'store'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:60,1,twilio-webhook')
     ->name('twilio.webhook');

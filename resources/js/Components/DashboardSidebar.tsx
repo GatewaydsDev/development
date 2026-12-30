@@ -1084,8 +1084,7 @@ export default function DashboardSidebar({
     useEffect(() => {
         const frame = window.requestAnimationFrame(() => {
             const container = navRef.current;
-            const node = container?.querySelector<HTMLElement>('[data-sidebar-group-open="true"]')
-                ?? container?.querySelector<HTMLElement>('[aria-current="page"]');
+            const node = container?.querySelector<HTMLElement>('[aria-current="page"]');
 
             if (!node || !container) {
                 return;
@@ -1105,7 +1104,48 @@ export default function DashboardSidebar({
         });
 
         return () => window.cancelAnimationFrame(frame);
-    }, [page.url, collapsed, openGroups]);
+    }, [page.url, collapsed]);
+
+    useEffect(() => {
+        if (collapsed || openGroups.length === 0) {
+            return;
+        }
+
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const timer = window.setTimeout(() => {
+            const container = navRef.current;
+            const label = openGroups[openGroups.length - 1];
+            const group = label
+                ? container?.querySelector<HTMLElement>(`[data-sidebar-group="${CSS.escape(label)}"]`)
+                : null;
+            const items = group?.querySelector<HTMLElement>('[data-sidebar-group-items]');
+            const target = items ?? group;
+
+            if (!container || !target) {
+                return;
+            }
+
+            const targetRect = target.getBoundingClientRect();
+            const containerRect = container.getBoundingClientRect();
+            const hiddenBelow = targetRect.bottom > containerRect.bottom - 8;
+            const hiddenAbove = targetRect.top < containerRect.top + 8;
+
+            if (!hiddenBelow && !hiddenAbove) {
+                return;
+            }
+
+            const nextTop = hiddenBelow
+                ? container.scrollTop + (targetRect.bottom - containerRect.bottom) + 12
+                : container.scrollTop - (containerRect.top - targetRect.top) - 12;
+
+            container.scrollTo({
+                top: Math.max(nextTop, 0),
+                behavior: reduceMotion ? 'auto' : 'smooth',
+            });
+        }, reduceMotion ? 0 : 520);
+
+        return () => window.clearTimeout(timer);
+    }, [collapsed, openGroups]);
 
     const displayLevel = page.props.auth.accessContext?.levelName ?? user.level?.name ?? 'Standard Access';
 
@@ -1268,6 +1308,7 @@ export default function DashboardSidebar({
                         return (
                         <div
                             key={group.label}
+                            data-sidebar-group={group.label}
                             className={cn(
                                 'flex flex-col transition-[gap,padding,border-color] duration-500 ease-in-out motion-reduce:transition-none',
                                 collapsed ? 'gap-1' : 'gap-1.5',
@@ -1310,6 +1351,7 @@ export default function DashboardSidebar({
                                 )}
                             >
                             <div
+                                data-sidebar-group-items
                                 aria-hidden={open ? undefined : true}
                                 className={cn(
                                     'flex min-h-0 flex-col gap-1 overflow-hidden',

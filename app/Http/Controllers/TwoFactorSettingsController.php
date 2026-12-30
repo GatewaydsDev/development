@@ -6,6 +6,7 @@ use App\Exceptions\TwoFactorDeliveryException;
 use App\Services\Sms\SmsSender;
 use App\Services\TwoFactorAuthentication;
 use App\Support\PhoneNumber;
+use App\Support\SmsSendTrace;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -13,18 +14,35 @@ use Illuminate\Validation\ValidationException;
 
 class TwoFactorSettingsController extends Controller
 {
-    public function sendPhone(Request $request, TwoFactorAuthentication $twoFactor): RedirectResponse
+    public function sendPhone(Request $request, TwoFactorAuthentication $twoFactor, SmsSendTrace $trace): RedirectResponse
     {
-        $validated = $request->validate([
-            'phone' => ['required', 'string', 'max:32'],
-            'sms_consent' => ['accepted'],
-        ], [
-            'sms_consent.accepted' => 'Check the box to agree to one-time sign-in codes by text before a code is sent.',
-        ]);
+        $trace->reset();
+        $trace->add('Send verification code was clicked.');
+
+        try {
+            $validated = $request->validate([
+                'phone' => ['required', 'string', 'max:32'],
+                'sms_consent' => ['accepted'],
+            ], [
+                'sms_consent.accepted' => 'Check the box to agree to one-time sign-in codes by text before a code is sent.',
+            ]);
+        } catch (ValidationException $exception) {
+            $trace->add('The form is missing a mobile number or SMS consent, so Twilio was not contacted.');
+            session()->flash('smsProcess', $trace->text());
+
+            throw $exception;
+        }
+
+        $trace->add('SMS consent is checked.');
 
         try {
             $twoFactor->requestPhoneCode($request->user(), $validated['phone']);
+        } catch (ValidationException $exception) {
+            session()->flash('smsProcess', $trace->text());
+
+            throw $exception;
         } catch (TwoFactorDeliveryException $exception) {
+            session()->flash('smsProcess', $trace->text());
             Log::warning('Profile 2FA text delivery failed.', [
                 'user_id' => $request->user()?->id,
                 'sender' => app(SmsSender::class)::class,
@@ -40,7 +58,9 @@ class TwoFactorSettingsController extends Controller
             ]);
         }
 
-        return back()->with('status', 'Gateway Door Systems LLC sent a one-time sign-in code to '.PhoneNumber::mask(PhoneNumber::e164($validated['phone'])).'. Reply STOP to opt out or HELP for help. Message and data rates may apply.');
+        return back()
+            ->with('status', 'Gateway Door Systems LLC sent a one-time sign-in code to '.PhoneNumber::mask(PhoneNumber::e164($validated['phone'])).'. Reply STOP to opt out or HELP for help. Message and data rates may apply.')
+            ->with('smsProcess', $trace->text());
     }
 
     public function confirmPhone(Request $request, TwoFactorAuthentication $twoFactor): RedirectResponse

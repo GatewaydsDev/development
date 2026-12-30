@@ -1,8 +1,12 @@
 <?php
 
+use App\Models\LoginBlockLog;
 use App\Models\User;
 use App\Models\UserLevel;
+use App\Services\MicrosoftGraphMailService;
+use App\Support\LoginLockout;
 use Inertia\SessionKey;
+use Mockery\MockInterface;
 
 test('signed-in users leave the login page for the dashboard', function () {
     $user = User::factory()->create();
@@ -114,6 +118,42 @@ test('too many sign-in tries stay on the login page with a pause', function () {
             ->where('loginAlert.seconds', fn ($seconds) => (int) $seconds >= 1));
 });
 
+test('version checks on the sign-in page do not block login', function () {
+    foreach (range(1, 6) as $attempt) {
+        $this->getJson('/api/app-version')->assertOk();
+    }
+
+    $user = User::factory()->create();
+
+    $this->postJson('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertOk()
+        ->assertJson([
+            'two_factor' => false,
+        ]);
+
+    $this->assertAuthenticatedAs($user);
+});
+
+test('a json login pause stays on the form instead of too many attempts', function () {
+    $user = User::factory()->create();
+
+    foreach (range(1, 5) as $attempt) {
+        $this->postJson('/login', [
+            'email' => $user->email,
+            'password' => 'wrong-password',
+        ]);
+    }
+
+    $this->postJson('/login', [
+        'email' => $user->email,
+        'password' => 'wrong-password',
+    ])->assertStatus(429)
+        ->assertJsonPath('message', 'Sign-in is paused for a moment.')
+        ->assertJsonPath('errors.email.0', 'Sign-in is paused for a moment.');
+});
+
 test('users can logout', function () {
     $user = User::factory()->create();
 
@@ -167,10 +207,10 @@ function lockoutSuperAdmin(): User
     ]);
 }
 
-function fakeGraphMail(): \Mockery\MockInterface
+function fakeGraphMail(): MockInterface
 {
-    $mock = Mockery::mock(\App\Services\MicrosoftGraphMailService::class);
-    app()->instance(\App\Services\MicrosoftGraphMailService::class, $mock);
+    $mock = Mockery::mock(MicrosoftGraphMailService::class);
+    app()->instance(MicrosoftGraphMailService::class, $mock);
 
     return $mock;
 }
@@ -225,7 +265,7 @@ test('only a super administrator can allow a blocked user to try again', functio
     $admin = lockoutSuperAdmin();
     $user = User::factory()->create(['role' => 'employee', 'login_locked_at' => now(), 'account_status' => 'blocked', 'failed_login_attempts' => 3]);
     $other = User::factory()->create(['role' => 'employee']);
-    $url = app(\App\Support\LoginLockout::class)->unlockUrl($user);
+    $url = app(LoginLockout::class)->unlockUrl($user);
 
     $this->actingAs($other)->get($url)->assertForbidden();
     $this->actingAs($other)->post(route('login.unlock.store', $user))->assertForbidden();
@@ -241,7 +281,7 @@ test('only a super administrator can allow a blocked user to try again', functio
 
 test('super administrators change a user status from the users list', function () {
     $admin = lockoutSuperAdmin();
-    $level = \App\Models\UserLevel::query()->firstOrCreate(['name' => 'Employee']);
+    $level = UserLevel::query()->firstOrCreate(['name' => 'Employee']);
     $user = User::factory()->create(['level_id' => $level->id, 'role' => 'employee']);
 
     $this->actingAs($admin)->patch(route('admin.users.status', $user), ['status' => 'deactivated', 'reason' => 'Test reason']);
@@ -262,7 +302,7 @@ test('super administrators change a user status from the users list', function (
 
 test('the one-click email link unlocks once without signing in', function () {
     $user = User::factory()->create(['role' => 'user']);
-    $lockout = app(\App\Support\LoginLockout::class);
+    $lockout = app(LoginLockout::class);
     $user->forceFill(['login_locked_at' => now(), 'account_status' => 'blocked', 'failed_login_attempts' => 3])->save();
     $url = $lockout->quickUnlockUrl($user->fresh());
 
@@ -275,9 +315,9 @@ test('the one-click email link unlocks once without signing in', function () {
 
 test('each block is logged with its details and release', function () {
     $user = User::factory()->create(['role' => 'user', 'email' => 'blk@example.com']);
-    $mock = Mockery::mock(\App\Services\MicrosoftGraphMailService::class);
+    $mock = Mockery::mock(MicrosoftGraphMailService::class);
     $mock->shouldReceive('sendFromMailbox')->andReturnNull();
-    app()->instance(\App\Services\MicrosoftGraphMailService::class, $mock);
+    app()->instance(MicrosoftGraphMailService::class, $mock);
     User::factory()->create(['role' => 'super_admin', 'microsoft_mailbox' => 'sa@example.com']);
 
     for ($i = 0; $i < 3; $i++) {
@@ -289,7 +329,7 @@ test('each block is logged with its details and release', function () {
     $admin = User::where('role', 'super_admin')->first();
     $this->actingAs($admin)->patch(route('admin.users.status', $user), ['status' => 'active', 'reason' => 'Test reason']);
 
-    $log = \App\Models\LoginBlockLog::first();
+    $log = LoginBlockLog::first();
     expect($log->released_at)->not->toBeNull()
         ->and($log->release_method)->toBe('user_management')
         ->and($log->released_by)->toBe($admin->name)
@@ -312,7 +352,7 @@ test('manual blocks are logged and shown in each user history', function () {
         ->where('users.data', fn ($rows) => collect($rows)->firstWhere('id', $user->id)['block_history'][0]['source'] === 'manual'));
 
     $this->actingAs($admin)->patch(route('admin.users.status', $user), ['status' => 'active', 'reason' => 'Test reason']);
-    expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->first()->released_at)->not->toBeNull();
+    expect(LoginBlockLog::where('user_id', $user->id)->first()->released_at)->not->toBeNull();
 });
 
 test('changing status requires a reason that is stored with who and when', function () {
@@ -325,7 +365,7 @@ test('changing status requires a reason that is stored with who and when', funct
 
     $this->actingAs($admin)->patch(route('admin.users.status', $user), ['status' => 'blocked', 'reason' => 'Suspicious activity']);
 
-    $log = \App\Models\LoginBlockLog::where('user_id', $user->id)->first();
+    $log = LoginBlockLog::where('user_id', $user->id)->first();
     expect($log->reason)->toBe('Suspicious activity')
         ->and($log->blocked_by)->toBe($admin->name)
         ->and($log->blocked_at)->not->toBeNull();
@@ -343,7 +383,7 @@ test('a manual block emails the super administrator from the Ricardo mailbox', f
 
     $this->actingAs($admin)->patch(route('admin.users.status', $user), ['status' => 'blocked', 'reason' => 'Suspicious activity']);
 
-    expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->first()->emails_sent)->toBe(1);
+    expect(LoginBlockLog::where('user_id', $user->id)->first()->emails_sent)->toBe(1);
 });
 
 test('the unblock email uses a sign-in layout and the block log leaves after that person signs in', function () {
@@ -360,13 +400,13 @@ test('the unblock email uses a sign-in layout and the block log leaves after tha
         },
     );
 
-    app(\App\Support\LoginLockout::class)->setStatus($user, 'blocked', 'user_management', $admin, 'Locked for review');
+    app(LoginLockout::class)->setStatus($user, 'blocked', 'user_management', $admin, 'Locked for review');
     $this->actingAs($admin)->patch(route('admin.users.status', $user), [
         'status' => 'active',
         'reason' => 'Restored',
     ])->assertSessionHas('success');
 
-    $log = \App\Models\LoginBlockLog::where('user_id', $user->id)->firstOrFail();
+    $log = LoginBlockLog::where('user_id', $user->id)->firstOrFail();
     $this->actingAs($admin)->post(route('admin.users.block-logs.notify', $log))->assertSessionHas('success');
 
     expect($html)->toContain('Sign in to Gateway')
@@ -378,18 +418,18 @@ test('the unblock email uses a sign-in layout and the block log leaves after tha
     auth()->logout();
     $this->post('/login', ['email' => $user->email, 'password' => 'password']);
 
-    expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->count())->toBe(0);
+    expect(LoginBlockLog::where('user_id', $user->id)->count())->toBe(0);
 });
 
 test('a block log stays when the person signs in without the unblock email', function () {
     $admin = User::factory()->create(['role' => 'super_admin']);
     $user = User::factory()->create(['role' => 'user', 'email' => 'stay@example.com']);
 
-    app(\App\Support\LoginLockout::class)->setStatus($user, 'blocked', 'user_management', $admin, 'Locked for review');
-    app(\App\Support\LoginLockout::class)->setStatus($user, 'active', 'user_management', $admin, 'Restored');
+    app(LoginLockout::class)->setStatus($user, 'blocked', 'user_management', $admin, 'Locked for review');
+    app(LoginLockout::class)->setStatus($user, 'active', 'user_management', $admin, 'Restored');
 
     auth()->logout();
     $this->post('/login', ['email' => $user->email, 'password' => 'password']);
 
-    expect(\App\Models\LoginBlockLog::where('user_id', $user->id)->count())->toBe(1);
+    expect(LoginBlockLog::where('user_id', $user->id)->count())->toBe(1);
 });

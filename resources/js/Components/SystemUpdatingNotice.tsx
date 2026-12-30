@@ -9,6 +9,71 @@ import { toast } from 'sonner';
 
 const UPDATED_FLAG = 'gateway-system-updated';
 
+type LatestUpdate = {
+    title: string;
+    summary: string | null;
+    released_label: string | null;
+};
+
+type LatestPayload = {
+    updates: LatestUpdate[];
+    href: string;
+};
+
+function latestUpdatesUrl(): string {
+    return typeof route === 'function'
+        ? route('admin.system-updates.latest')
+        : '/administration/system-updates/latest';
+}
+
+function updatesPageUrl(): string {
+    return typeof route === 'function'
+        ? route('admin.system-updates.index')
+        : '/administration/system-updates';
+}
+
+async function fetchLatestUpdates(): Promise<LatestPayload | null> {
+    const response = await fetch(latestUpdatesUrl(), {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+        },
+    });
+
+    if (!response.ok) {
+        return null;
+    }
+
+    const payload = (await response.json()) as Partial<LatestPayload>;
+
+    return {
+        updates: Array.isArray(payload.updates) ? payload.updates : [],
+        href: typeof payload.href === 'string' && payload.href !== ''
+            ? payload.href
+            : updatesPageUrl(),
+    };
+}
+
+function updateSummary(updates: LatestUpdate[], fallback: string): string {
+    const lines = updates
+        .map((update) => {
+            const title = update.title.trim();
+            const summary = (update.summary ?? '').trim();
+
+            if (title === '') {
+                return summary;
+            }
+
+            return summary !== '' ? `${title}: ${summary}` : title;
+        })
+        .filter((line) => line !== '');
+
+    return lines.slice(0, 2).join(' ') || fallback;
+}
+
 export default function SystemUpdatingNotice() {
     const { t } = useTranslation('common');
 
@@ -16,9 +81,35 @@ export default function SystemUpdatingNotice() {
         if (window.sessionStorage.getItem(UPDATED_FLAG) === '1') {
             window.sessionStorage.removeItem(UPDATED_FLAG);
             window.setTimeout(() => {
-                toast.success(t('systemUpdatedAutomatically'), {
-                    duration: 7000,
-                });
+                void fetchLatestUpdates()
+                    .then((payload) => {
+                        if (payload === null) {
+                            toast.success(t('systemUpdatedAutomatically'), {
+                                duration: 7000,
+                            });
+
+                            return;
+                        }
+
+                        toast.success(t('systemUpdatedAutomatically'), {
+                            duration: 12000,
+                            description: updateSummary(
+                                payload.updates,
+                                t('systemUpdatedSummaryFallback'),
+                            ),
+                            action: {
+                                label: t('systemUpdatedMoreInfo'),
+                                onClick: () => {
+                                    window.location.assign(payload.href);
+                                },
+                            },
+                        });
+                    })
+                    .catch(() => {
+                        toast.success(t('systemUpdatedAutomatically'), {
+                            duration: 7000,
+                        });
+                    });
             }, 250);
         }
 

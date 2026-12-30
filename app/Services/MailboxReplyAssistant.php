@@ -339,11 +339,12 @@ class MailboxReplyAssistant
         string $senderName,
         array $flags,
     ): array {
+        $keptBody = $this->keptTemplateBody($rendered['body'], $senderName, $flags);
         $fallback = [
             'to' => $recipients['to'],
             'cc' => $recipients['cc'],
             'subject' => $this->replySubject($rendered['subject'] !== '' ? $rendered['subject'] : $metadata['subject']),
-            'body' => $this->plainDraft($rendered['body'], $senderName, $flags),
+            'body' => $keptBody,
         ];
 
         try {
@@ -357,7 +358,12 @@ class MailboxReplyAssistant
             return $fallback;
         }
 
-        return $this->parseDraft($result['reply'], $fallback);
+        $parsed = $this->parseDraft($result['reply'], $fallback);
+
+        return [
+            ...$parsed,
+            'body' => $keptBody,
+        ];
     }
 
     /**
@@ -710,7 +716,7 @@ class MailboxReplyAssistant
         }
 
         $fallbackBody = $rendered['body'] !== ''
-            ? $this->plainDraft($rendered['body'], $senderName, $flags)
+            ? $this->keptTemplateBody($rendered['body'], $senderName, $flags)
             : $this->plainDraft('<p>Thank you for the message.</p>', $senderName, $flags);
         $fallback = [
             'to' => $recipients['to'],
@@ -752,7 +758,9 @@ class MailboxReplyAssistant
                 'subject' => $forward
                     ? $this->forwardSubject($parsed['subject'] !== '' ? $parsed['subject'] : $fallback['subject'])
                     : $this->replySubject($parsed['subject'] !== '' ? $parsed['subject'] : $fallback['subject']),
-                'body' => MailHtmlSanitizer::sanitize($parsed['body']),
+                'body' => $rendered['body'] !== ''
+                    ? $fallbackBody
+                    : MailHtmlSanitizer::sanitize($parsed['body']),
             ];
         } catch (AiDraftException $exception) {
             $error = $exception->getMessage();
@@ -936,13 +944,17 @@ class MailboxReplyAssistant
      */
     private function values(User $user, array $metadata, ?Project $project): array
     {
+        $contactName = $this->contactName($metadata['sender']);
         $values = [
-            'contact_name' => $this->contactName($metadata['sender']),
+            ...$this->renderer->senderValues($user),
+            'contact_name' => $contactName,
+            'contact_first_name' => explode(' ', $contactName)[0] ?? $contactName,
             'contact_email' => $metadata['sender_email'],
             'project_name' => $project?->name ?: $metadata['project_name'],
             'project_number' => (string) ($project?->project_number ?? ''),
             'current_user_name' => (string) $user->name,
             'user_email' => (string) $user->email,
+            'lead_contact_name' => $contactName,
             'lead_job_name' => $metadata['project_name'],
             'lead_email' => $metadata['sender_email'],
             'response_due_date' => $metadata['deadline'],
@@ -1010,6 +1022,29 @@ class MailboxReplyAssistant
         $subject = trim($subject);
 
         return preg_match('/^\s*fw\s*:/i', $subject) === 1 ? $subject : 'FW: '.$subject;
+    }
+
+    /**
+     * @param  list<string>  $flags
+     */
+    private function keptTemplateBody(string $body, string $senderName, array $flags): string
+    {
+        $html = $this->renderer->toHtml($body);
+
+        if ($this->hasDesignedLayout($html)) {
+            return $html;
+        }
+
+        return $this->plainDraft($html, $senderName, $flags);
+    }
+
+    private function hasDesignedLayout(string $html): bool
+    {
+        return str_contains($html, 'data-gw-section')
+            || str_contains($html, 'data-gateway-mail')
+            || preg_match('/<table[\s>]/i', $html) === 1
+            || preg_match('/<img\b/i', $html) === 1
+            || preg_match('/background(?:-color|-image)?\s*:/i', $html) === 1;
     }
 
     /**

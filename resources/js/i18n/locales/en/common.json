@@ -5,6 +5,8 @@
   "systemUpdating": "System is updating — please wait. This page will refresh automatically.",
   "systemUpdateComplete": "Update complete — refreshing…",
   "systemUpdatedAutomatically": "System has been updated automatically.",
+  "systemUpdatedMoreInfo": "More info",
+  "systemUpdatedSummaryFallback": "Open System updates for the latest changes.",
   "navigation": {
     "home": "Home",
     "about": "About us",

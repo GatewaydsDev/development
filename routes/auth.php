@@ -16,49 +16,49 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['guest', 'prevent-back-history'])->group(function () {
     Route::post('webauthn/login/options', [WebAuthnLoginController::class, 'options'])
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:20,1,webauthn-login-options')
         ->name('webauthn.login.options');
     Route::post('webauthn/login', [WebAuthnLoginController::class, 'login'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:10,1,webauthn-login')
         ->name('webauthn.login');
 
     Route::get('login', [AuthenticatedSessionController::class, 'create'])
         ->name('login');
 
     Route::post('login', [AuthenticatedSessionController::class, 'store'])
-        ->middleware('throttle:5,1');
+        ->middleware('throttle:5,1,login');
 
     Route::get('two-factor', [TwoFactorLoginController::class, 'create'])
         ->name('two-factor.login');
     Route::post('two-factor', [TwoFactorLoginController::class, 'store'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:10,1,two-factor')
         ->name('two-factor.store');
     Route::post('two-factor/send', [TwoFactorLoginController::class, 'send'])
-        ->middleware('throttle:6,1')
+        ->middleware('throttle:6,1,two-factor-send')
         ->name('two-factor.send');
 
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');
 
     Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
-        ->middleware('throttle:5,1')
+        ->middleware('throttle:5,1,password-email')
         ->name('password.email');
 
     Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:20,1,password-reset')
         ->name('password.reset');
 
     Route::post('reset-password/code', [NewPasswordController::class, 'sendCode'])
-        ->middleware('throttle:6,1')
+        ->middleware('throttle:6,1,password-code')
         ->name('password.code');
 
     Route::post('reset-password', [NewPasswordController::class, 'store'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:10,1,password-store')
         ->name('password.store');
 });
 
 Route::get('login-unlock/{user}/allow', [LoginUnlockController::class, 'quick'])
-    ->middleware(['signed', 'throttle:20,1'])
+    ->middleware(['signed', 'throttle:20,1,login-unlock'])
     ->name('login.unlock.quick');
 
 Route::middleware(['auth', 'prevent-back-history'])->group(function () {
@@ -88,7 +88,7 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
 });
 
 Route::post('session/unlock', [AuthenticatedSessionController::class, 'unlock'])
-    ->middleware(['auth', 'throttle:10,1'])
+    ->middleware(['auth', 'throttle:10,1,session-unlock'])
     ->name('session.unlock');
 
 Route::middleware(['auth', 'prevent-back-history', 'can:manage-profile'])->group(function () {
@@ -96,11 +96,11 @@ Route::middleware(['auth', 'prevent-back-history', 'can:manage-profile'])->group
         ->name('verification.notice');
 
     Route::get('verify-email/{id}/{hash}', VerifyEmailController::class)
-        ->middleware(['signed', 'throttle:6,1'])
+        ->middleware(['signed', 'throttle:6,1,verification-verify'])
         ->name('verification.verify');
 
     Route::post('email/verification-notification', [EmailVerificationNotificationController::class, 'store'])
-        ->middleware('throttle:6,1')
+        ->middleware('throttle:6,1,verification-send')
         ->name('verification.send');
 
     Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])

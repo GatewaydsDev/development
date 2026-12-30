@@ -195,6 +195,44 @@ test('a saved template is merged into the ai draft without inventing a new recip
         && str_contains((string) $request->body(), 'material-only'));
 });
 
+test('a designed template keeps its layout when the ai draft loads it', function () {
+    $user = mailAiUser();
+    $template = EmailTemplate::query()->create([
+        'name' => 'Designed RFQ reply',
+        'category' => 'Bid Invitations',
+        'subject' => 'RE: {{project_name}}',
+        'body' => '<table role="presentation" data-gw-section="header" style="background-color:#065f46;"><tr><td><img src="/images/Gateway_Door_Systems_Logo.png" alt=""><p>Hello {{contact_name}},</p><p>Please send the job address for {{rfq_number}}.</p></td></tr></table>',
+        'is_active' => true,
+        'owner_id' => $user->id,
+        'visibility' => 'organization',
+    ]);
+    fakeMailAiGraph([
+        'id' => 'msg-rfq',
+        'subject' => 'GDS RFQ 1228-03 | Three overhead door packages',
+        'from_name' => 'Lori Nenstiel',
+        'from_email' => 'lori@example.com',
+    ], 'Please quote the overhead doors and send freight pricing.', '<p>Hello Lori Nenstiel,</p><p>Please send the job address for GDS RFQ 1228-03.</p>');
+
+    $response = $this->actingAs($user)
+        ->postJson(route('mailbox.ai-draft'), [
+            'message' => EmailPlainText::encodeMessageId('msg-rfq'),
+            'mode' => 'ai_mode',
+            'template_uuid' => $template->uuid,
+            'instruction' => 'Include job address request',
+        ])
+        ->assertOk()
+        ->assertJsonPath('template_used', 'Designed RFQ reply');
+
+    expect($response->json('body'))->toContain('data-gw-section="header"')
+        ->and($response->json('body'))->toContain('background-color:#065f46')
+        ->and($response->json('body'))->toContain('/images/Gateway_Door_Systems_Logo.png')
+        ->and($response->json('body'))->toContain('job address')
+        ->and($response->json('body'))->not->toContain('{{contact_name}}');
+
+    Http::assertSent(fn ($request) => str_contains($request->url(), 'ai.test')
+        && str_contains((string) $request->body(), 'Designed RFQ reply'));
+});
+
 test('a plain reply keeps the sender on to and leaves cc empty', function () {
     $user = mailAiUser();
     fakeMailAiGraph([

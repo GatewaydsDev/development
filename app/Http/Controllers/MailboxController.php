@@ -17,9 +17,9 @@ use App\Services\MicrosoftGraphPageCursor;
 use App\Services\UserActivityLogger;
 use App\Support\EmailPlainText;
 use App\Support\MailAuthentication;
-use App\Support\MailHtmlSanitizer;
 use App\Support\MailBounceFilter;
 use App\Support\MailboxComposition;
+use App\Support\MailHtmlSanitizer;
 use App\Support\MailStationery;
 use App\Support\ProjectAccess;
 use App\Support\ProjectEmailContext;
@@ -723,6 +723,7 @@ class MailboxController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'category' => ['nullable', 'string', 'max:255'],
             'subject' => ['required', 'string', 'max:255'],
             'body' => ['required', 'string', 'max:50000'],
         ]);
@@ -738,7 +739,7 @@ class MailboxController extends Controller
 
         EmailTemplate::query()->create([
             'name' => trim($validated['name']),
-            'category' => 'mailbox',
+            'category' => trim((string) ($validated['category'] ?? '')) !== '' ? trim((string) $validated['category']) : 'mailbox',
             'subject' => trim($validated['subject']),
             'body' => $body,
             'is_active' => true,
@@ -1050,6 +1051,16 @@ class MailboxController extends Controller
                     $user,
                     array_merge($this->projectContext($user), $this->leadContext($user)),
                     is_string(request()->query('template')) ? request()->query('template') : null,
+                )
+                : [],
+            'composeTemplateValues' => $user
+                ? array_map(
+                    fn (mixed $value): string => trim((string) $value),
+                    [
+                        ...app(EmailTemplateRenderer::class)->senderValues($user),
+                        ...$this->projectContext($user),
+                        ...$this->leadContext($user),
+                    ],
                 )
                 : [],
             'unreadCount' => $unreadCount,

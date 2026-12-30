@@ -23,6 +23,13 @@ class MailboxAiComposeController extends Controller
             'subject' => ['nullable', 'string', 'max:255'],
             'body' => ['nullable', 'string', 'max:50000'],
             'template_uuid' => ['nullable', 'string', 'max:80'],
+            'company_uuid' => ['nullable', 'string', 'max:80'],
+            'company_source' => ['nullable', 'string', 'in:company,contact'],
+            'record_uuid' => ['nullable', 'string', 'max:80'],
+            'record_table' => ['nullable', 'string', 'max:40'],
+            'record_source' => ['nullable', 'string', 'max:40'],
+            'known_values' => ['nullable', 'array'],
+            'known_values.*' => ['nullable', 'string', 'max:2000'],
         ]);
 
         $draft = $assistant->draft($user, $validated);

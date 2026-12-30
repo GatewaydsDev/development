@@ -171,6 +171,8 @@ class EmailTemplateAiBuilder
 
         if ($mode === 'section') {
             $sections = [end($sections) ?: $sections[0]];
+        } else {
+            $sections = $this->withBrandLayout($sections, $brand);
         }
 
         return [
@@ -256,8 +258,19 @@ class EmailTemplateAiBuilder
         $marker = rawurlencode((string) json_encode($section));
         $style = is_array($section['style'] ?? null) ? $section['style'] : [];
         $background = e((string) ($style['backgroundColor'] ?? '#ffffff'));
+        $image = trim((string) ($style['backgroundImage'] ?? ''));
         $color = e((string) ($style['textColor'] ?? '#111827'));
         $align = e((string) ($style['align'] ?? 'left'));
+        $padding = match ((string) ($style['padding'] ?? 'normal')) {
+            'compact' => '12px 16px',
+            'spacious' => '32px 28px',
+            default => '20px 24px',
+        };
+        $radius = ! empty($style['rounded']) ? '12px' : '0';
+        $border = ! empty($style['bordered']) ? '1px solid #d1d5db' : '0';
+        $fill = $image !== ''
+            ? 'background-color:'.$background.';background-image:url(\''.e($image).'\');background-repeat:no-repeat;background-size:cover;background-position:center;'
+            : 'background-color:'.$background.';';
         $heading = trim((string) ($section['heading'] ?? ''));
         $inner = $heading !== '' ? '<p style="margin:0 0 8px 0;font-size:20px;font-weight:bold;color:'.$color.';">'.$heading.'</p>' : '';
         $inner .= (string) ($section['body'] ?? '');
@@ -266,7 +279,7 @@ class EmailTemplateAiBuilder
             $inner = '<img src="'.e((string) $section['logoUrl']).'" alt="" width="160" style="display:block;width:160px;max-width:100%;height:auto;border:0;margin:0 0 12px 0;">'.$inner;
         }
 
-        return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" data-gw-section="'.$marker.'" style="width:100%;border-collapse:collapse;margin:0 0 12px 0;"><tr><td style="background-color:'.$background.';padding:20px 24px;text-align:'.$align.';color:'.$color.';font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;">'.$inner.'</td></tr></table>';
+        return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" data-gw-section="'.$marker.'" style="width:100%;border-collapse:collapse;margin:0 0 12px 0;"><tr><td style="'.$fill.'padding:'.$padding.';text-align:'.$align.';color:'.$color.';border:'.$border.';border-radius:'.$radius.';font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;">'.$inner.'</td></tr></table>';
     }
 
     /**
@@ -297,6 +310,37 @@ class EmailTemplateAiBuilder
             'sections' => $sections,
             'body' => $this->renderSections($sections),
         ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $sections
+     * @param  array<string, string>  $brand
+     * @return list<array<string, mixed>>
+     */
+    private function withBrandLayout(array $sections, array $brand): array
+    {
+        $types = array_map(fn (array $section): string => (string) ($section['type'] ?? ''), $sections);
+
+        if (! in_array('header', $types, true)) {
+            array_unshift($sections, $this->section('header', [
+                'heading' => '{{company_name}}',
+                'body' => '',
+            ], $brand, 90));
+        }
+
+        if (! in_array('footer', $types, true)) {
+            $sections[] = $this->section('footer', [
+                'body' => '<p>{{company_name}}</p><p>{{company_address}}</p><p>{{company_phone}} · {{company_email}}</p>',
+            ], $brand, 91);
+        }
+
+        foreach ($sections as $index => $section) {
+            if (($section['type'] ?? '') === 'header' && trim((string) ($section['logoUrl'] ?? '')) === '') {
+                $sections[$index]['logoUrl'] = $brand['logo_url'];
+            }
+        }
+
+        return array_values($sections);
     }
 
     private function chipFromPrompt(string $prompt): string

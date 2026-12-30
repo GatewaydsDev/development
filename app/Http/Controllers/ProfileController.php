@@ -29,6 +29,7 @@ class ProfileController extends Controller
             'status' => session('status'),
             'titles' => $this->titles(),
             'twoFactor' => $this->twoFactor($request->user(), app(TwoFactorAuthentication::class)),
+            'smsProcess' => session('smsProcess'),
             'passkeys' => $request->user()->webAuthnCredentials()->get()->map(fn ($credential) => [
                 'id' => $credential->id,
                 'alias' => $credential->alias ?? 'Passkey',

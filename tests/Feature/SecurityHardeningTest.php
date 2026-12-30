@@ -28,6 +28,23 @@ test('a privileged account without sign-in codes can open the workspace', functi
         ->assertOk();
 });
 
+test('local pages allow the vite development scripts in the report-only policy', function () {
+    $this->app['env'] = 'local';
+
+    $policy = (string) $this->get(route('login'))->headers->get('Content-Security-Policy-Report-Only');
+
+    expect($policy)->toContain('http://[::1]:5173')
+        ->and($policy)->toContain('http://127.0.0.1:5173')
+        ->and($policy)->toContain('ws://[::1]:5173');
+});
+
+test('testing pages keep the report-only script policy on this origin', function () {
+    $policy = (string) $this->get(route('login'))->headers->get('Content-Security-Policy-Report-Only');
+
+    expect($policy)->toContain("script-src 'self'")
+        ->and($policy)->not->toContain('http://[::1]:5173');
+});
+
 test('the sign-in page shows the system use notice', function () {
     $this->get(route('login'))
         ->assertOk()

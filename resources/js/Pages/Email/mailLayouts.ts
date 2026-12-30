@@ -127,10 +127,18 @@ export function layoutForTemplate(template: { name: string; category: string; bo
 }
 
 export function hasTemplateLayout(html: string): boolean {
-    return html.includes('data-gateway-mail');
+    return html.includes('data-gateway-mail')
+        || html.includes('data-gw-section')
+        || html.includes('data-gw-')
+        || /<table[\s>]/i.test(html)
+        || /<t[dh]\b/i.test(html)
+        || /<img\b/i.test(html)
+        || /background(?:-color|-image)?\s*:/i.test(html)
+        || /\sbgcolor\s*=/i.test(html)
+        || /\sbackground\s*=/i.test(html);
 }
 
-function previewHtml(html: string): string {
+export function previewHtml(html: string): string {
     return html
         .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
         .replace(/<script\b[^>]*>/gi, '')

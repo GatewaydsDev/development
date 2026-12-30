@@ -121,15 +121,15 @@ class TakeoffController extends Controller
         }
 
         if (! str_contains((string) $request->header('Accept'), 'text/event-stream')) {
-            return $this->createTakeoff($data, $file, $user);
+            return $this->createTakeoff($request, $data, $file, $user);
         }
 
-        return response()->stream(function () use ($data, $file, $user): void {
+        return response()->stream(function () use ($request, $data, $file, $user): void {
             @ini_set('zlib.output_compression', '0');
             @ini_set('implicit_flush', '1');
 
             try {
-                $redirect = $this->createTakeoff($data, $file, $user, function (int $percent, string $label): void {
+                $redirect = $this->createTakeoff($request, $data, $file, $user, function (int $percent, string $label): void {
                     $this->emitTakeoffProgress($percent, $label);
                 });
                 $error = session('error');
@@ -160,7 +160,7 @@ class TakeoffController extends Controller
     /**
      * @param  array<string, mixed>  $data
      */
-    private function createTakeoff(array $data, ?UploadedFile $file, User $user, ?callable $report = null): RedirectResponse
+    private function createTakeoff(Request $request, array $data, ?UploadedFile $file, User $user, ?callable $report = null): RedirectResponse
     {
         $report ??= static function (int $percent, string $label): void {};
         $createdProject = null;

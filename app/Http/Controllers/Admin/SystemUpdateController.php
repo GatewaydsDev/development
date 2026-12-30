@@ -7,6 +7,7 @@ use App\Models\SystemUpdate;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Support\SystemUpdateAccess;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -15,6 +16,30 @@ use Inertia\Response;
 
 class SystemUpdateController extends Controller
 {
+    public function latest(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User && SystemUpdateAccess::canSeeDeployNotes($user), 403);
+
+        $updates = SystemUpdate::query()
+            ->recent()
+            ->orderByDesc('released_on')
+            ->orderByDesc('id')
+            ->limit(3)
+            ->get()
+            ->map(fn (SystemUpdate $update): array => [
+                'title' => $update->title,
+                'summary' => $update->summary,
+                'released_label' => $update->released_on?->format('M j, Y'),
+            ])
+            ->values();
+
+        return response()->json([
+            'updates' => $updates,
+            'href' => route('admin.system-updates.index'),
+        ]);
+    }
+
     public function index(Request $request): Response
     {
         $user = $this->viewer($request);

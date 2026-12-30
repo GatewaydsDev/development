@@ -17,4 +17,9 @@ class SystemUpdateAccess
         return $user->hasPermission('view-system-updates')
             || ($user->level_id !== null && SystemUpdate::query()->recent()->visibleTo($user)->exists());
     }
+
+    public static function canSeeDeployNotes(User $user): bool
+    {
+        return $user->isSuperAdmin() && $user->actingAsSuperAdmin();
+    }
 }

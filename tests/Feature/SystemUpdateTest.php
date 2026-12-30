@@ -81,3 +81,33 @@ test('unread system updates are counted until the page is opened', function () {
 
     expect(SystemUpdate::unreadCountFor($admin))->toBe(0);
 });
+
+test('super administrators can read the latest update notes for the deploy notice', function () {
+    SystemUpdate::query()->delete();
+    $admin = updatesUser(UserLevel::SUPER_ADMIN);
+    SystemUpdate::create([
+        'title' => 'Email templates and compose drafts',
+        'summary' => 'Saved templates keep their layout.',
+        'category' => 'Improvement',
+        'released_on' => now()->toDateString(),
+    ]);
+
+    $this->actingAs($admin)
+        ->getJson(route('admin.system-updates.latest'))
+        ->assertOk()
+        ->assertJsonPath('updates.0.title', 'Email templates and compose drafts')
+        ->assertJsonPath('updates.0.summary', 'Saved templates keep their layout.')
+        ->assertJsonPath('href', route('admin.system-updates.index'));
+});
+
+test('other levels cannot read the deploy update notes', function () {
+    $foreman = updatesUser(UserLevel::FOREMAN);
+
+    $this->actingAs($foreman)
+        ->getJson(route('admin.system-updates.latest'))
+        ->assertForbidden();
+});
+
+test('guests cannot read the deploy update notes', function () {
+    $this->getJson(route('admin.system-updates.latest'))->assertUnauthorized();
+});

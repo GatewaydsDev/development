@@ -163,7 +163,7 @@ Route::get('/contact', [ContactSubmissionController::class, 'create'])
 Route::get('/register-request', [ContactSubmissionController::class, 'registerRequest'])
     ->name('register-request');
 Route::post('/contact', [ContactSubmissionController::class, 'store'])
-    ->middleware('throttle:5,1')
+    ->middleware('throttle:5,1,contact-store')
     ->name('contact.store');
 
 Route::post('/presence/ping', [PresenceController::class, 'ping'])
@@ -179,7 +179,7 @@ Route::get('/presence/{user}/activities', [PresenceController::class, 'activitie
 Route::post('/authorize-net/webhook', [ClientPaymentController::class, 'webhook'])
     ->name('authorize-net.webhook');
 Route::post('/webhooks/twilio', [TwilioWebhookController::class, 'store'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:60,1,twilio-webhook-status')
     ->name('twilio.webhook.status');
 
 Route::get('/contract-signature/{signing}', [ContractSigningController::class, 'sign'])
@@ -205,7 +205,7 @@ Route::post('/api/ai-chat', [AiAssistantController::class, 'store'])
     ->name('ai-assistant.chat');
 
 Route::post('/api/public-help', [PublicHelpController::class, 'store'])
-    ->middleware('throttle:12,1')
+    ->middleware('throttle:12,1,public-help')
     ->name('public-help.chat');
 
 Route::middleware(['auth', 'verified', 'prevent-back-history', 'can:view-client-portal'])
@@ -301,7 +301,7 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
             ->middleware('throttle:8,1,mailbox-ai-draft')
             ->name('mailbox.ai-draft');
         Route::post('/email/ai-compose', [MailboxAiComposeController::class, 'store'])
-            ->middleware('throttle:6,1,mailbox-ai-compose')
+            ->middleware('throttle:20,1,mailbox-ai-compose')
             ->name('mailbox.ai-compose');
         Route::post('/email/reply-check', [MailboxReplyAssistController::class, 'check'])
             ->middleware('throttle:8,1,mailbox-reply-check')
@@ -377,13 +377,13 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
 
 Route::middleware(['auth', 'prevent-back-history'])->group(function () {
     Route::post('/security-quiz/answers', [SecurityQuizController::class, 'answer'])
-        ->middleware('throttle:30,1')
+        ->middleware('throttle:30,1,security-quiz-answers')
         ->name('security-quiz.answers');
     Route::post('/security-quiz/refresher', [SecurityQuizController::class, 'refresher'])
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:20,1,security-quiz-refresher')
         ->name('security-quiz.refresher');
     Route::post('/security-quiz/dismiss', [SecurityQuizController::class, 'dismiss'])
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:20,1,security-quiz-dismiss')
         ->name('security-quiz.dismiss');
 });
 
@@ -395,10 +395,10 @@ Route::middleware(['auth', 'prevent-back-history', 'can:manage-profile'])->group
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
     Route::post('/profile/two-factor/phone', [TwoFactorSettingsController::class, 'sendPhone'])
-        ->middleware('throttle:6,1')
+        ->middleware('throttle:6,1,profile-two-factor-phone')
         ->name('profile.two-factor.phone');
     Route::post('/profile/two-factor/phone/confirm', [TwoFactorSettingsController::class, 'confirmPhone'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:10,1,profile-two-factor-phone-confirm')
         ->name('profile.two-factor.phone.confirm');
     Route::put('/profile/two-factor', [TwoFactorSettingsController::class, 'update'])
         ->name('profile.two-factor.update');
@@ -572,10 +572,10 @@ Route::middleware(['prevent-back-history', 'database-manager'])
     ->name('admin.')
     ->group(function () {
         Route::get('/database', [DatabaseController::class, 'edit'])->name('database.edit');
-        Route::post('/database/test', [DatabaseController::class, 'test'])->middleware('throttle:10,1')->name('database.test');
-        Route::post('/database/preview', [DatabaseController::class, 'preview'])->middleware('throttle:10,1')->name('database.preview');
-        Route::post('/database/prepare', [DatabaseController::class, 'prepare'])->middleware('throttle:5,1')->name('database.prepare');
-        Route::post('/database/use', [DatabaseController::class, 'use'])->middleware('throttle:10,1')->name('database.use');
+        Route::post('/database/test', [DatabaseController::class, 'test'])->middleware('throttle:10,1,database-test')->name('database.test');
+        Route::post('/database/preview', [DatabaseController::class, 'preview'])->middleware('throttle:10,1,database-preview')->name('database.preview');
+        Route::post('/database/prepare', [DatabaseController::class, 'prepare'])->middleware('throttle:5,1,database-prepare')->name('database.prepare');
+        Route::post('/database/use', [DatabaseController::class, 'use'])->middleware('throttle:10,1,database-use')->name('database.use');
         Route::get('/database/enter', [DatabaseController::class, 'enter'])->name('database.enter');
     });
 
@@ -806,6 +806,7 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/contractor-contacts/availability', [ContractorController::class, 'contactAvailability'])
             ->name('contractor-contacts.availability');
 
+        Route::get('/system-updates/latest', [SystemUpdateController::class, 'latest'])->name('system-updates.latest');
         Route::get('/system-updates', [SystemUpdateController::class, 'index'])->middleware('can:view-system-updates')->name('system-updates.index');
         Route::post('/system-updates', [SystemUpdateController::class, 'store'])->middleware('can:view-system-updates')->name('system-updates.store');
         Route::post('/system-updates/share', [SystemUpdateController::class, 'share'])->middleware('can:view-system-updates')->name('system-updates.share');

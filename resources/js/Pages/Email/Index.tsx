@@ -98,6 +98,7 @@ type Props = {
     footerColors?: string[];
     stationery?: MailStationeryData;
     emailTemplates?: MailTemplateOption[];
+    composeTemplateValues?: Record<string, string>;
     unreadCount?: number;
     blockedCount?: number;
     deliveryProblems?: string[];
@@ -576,6 +577,7 @@ export default function Index({
     savedRecipients = [],
     stationery = emptyStationery,
     emailTemplates = [],
+    composeTemplateValues = {},
     unreadCount = 0,
     blockedCount = 0,
     deliveryProblems = [],
@@ -612,8 +614,8 @@ export default function Index({
             to: composeParams.get('to') ?? '',
             cc: composeParams.get('cc') ?? '',
             bcc: '',
-            subject: composeTemplate?.subject ?? '',
-            body: composeTemplate?.body ?? '',
+            subject: composeTemplate?.source_subject ?? composeTemplate?.subject ?? '',
+            body: composeTemplate?.source_body ?? composeTemplate?.body ?? '',
             ...(composeTemplate ? { templateUuid: composeTemplate.uuid } : {}),
         };
     });
@@ -727,8 +729,8 @@ export default function Index({
             to: params.get('to') ?? '',
             cc: params.get('cc') ?? '',
             bcc: '',
-            subject: template?.subject ?? '',
-            body: template?.body ?? '',
+            subject: template?.source_subject ?? template?.subject ?? '',
+            body: template?.source_body ?? template?.body ?? '',
             ...(template ? { templateUuid: template.uuid } : {}),
         });
         setDraftKey((key) => key + 1);
@@ -1160,24 +1162,19 @@ export default function Index({
     return (
         <AuthenticatedLayout
             header={
-                <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-start xl:justify-between xl:gap-4">
-                    <div className="min-w-0 xl:flex-1">
+                <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+                    <div className="min-w-0">
                         <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
                             {t('title')}
                         </h2>
                         {mailbox ? (
-                            <>
-                                <p className="break-all text-sm text-muted-foreground">
-                                    {t('mailbox')}: {mailbox}
-                                </p>
-                                <p className="mt-1 max-w-3xl text-sm leading-snug text-muted-foreground">
-                                    {t('received')}
-                                </p>
-                            </>
+                            <p className="break-all text-sm text-muted-foreground">
+                                {mailbox}
+                            </p>
                         ) : null}
                     </div>
                     {mailbox ? (
-                        <div className="hidden min-w-0 items-center gap-2 sm:flex sm:flex-wrap xl:shrink-0 xl:flex-nowrap">
+                        <div className="hidden min-w-0 items-center gap-2 sm:flex sm:flex-wrap lg:shrink-0 lg:flex-nowrap">
                             <Button className="min-h-11 shrink-0 touch-manipulation" variant={folder === 'inbox' ? 'default' : 'outline'} asChild>
                                 <Link href={folderHref('inbox')}><InboxIcon className="size-4" />{t('inbox')}</Link>
                             </Button>
@@ -1299,6 +1296,7 @@ export default function Index({
                                     draft={draft}
                                     stationery={stationery}
                                     emailTemplates={emailTemplates}
+                                    templateValues={composeTemplateValues}
                                     onDiscard={() => {
                                         setShowCompose(false);
                                         if (composeRequested) {

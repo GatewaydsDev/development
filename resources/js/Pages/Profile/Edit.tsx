@@ -13,9 +13,11 @@ export default function Edit({
     passkeys,
     titles = [],
     twoFactor,
+    smsProcess,
 }: PageProps<{
     mustVerifyEmail: boolean;
     status?: string;
+    smsProcess?: string | null;
     passkeys: Passkey[];
     titles?: { id: number; name: string }[];
     twoFactor: {
@@ -54,7 +56,7 @@ export default function Edit({
                     </div>
 
                     <div className="rounded-lg border border-teal-200 bg-teal-50/70 dark:border-teal-900 dark:bg-teal-950/30 p-4 text-card-foreground shadow-sm sm:p-8">
-                        <TwoFactorForm twoFactor={twoFactor} status={status} className="max-w-xl" />
+                        <TwoFactorForm twoFactor={twoFactor} status={status} smsProcess={smsProcess} />
                     </div>
 
                     <div className="rounded-lg border border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30 p-4 text-card-foreground shadow-sm sm:p-8">

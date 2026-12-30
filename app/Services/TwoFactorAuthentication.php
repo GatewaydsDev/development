@@ -11,6 +11,7 @@ use App\Models\UserLevel;
 use App\Services\Sms\SmsSender;
 use App\Support\MicrosoftAccountMail;
 use App\Support\PhoneNumber;
+use App\Support\SmsSendTrace;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
@@ -242,9 +243,12 @@ class TwoFactorAuthentication
 
     public function requestPhoneCode(User $user, string $phone): void
     {
+        $trace = app(SmsSendTrace::class);
+        $trace->add('Checking the mobile number for a sign-in text.');
         $e164 = PhoneNumber::usE164($phone);
 
         if ($e164 === null) {
+            $trace->add('The mobile number is not a valid US number.');
             throw ValidationException::withMessages([
                 'phone' => 'Enter a valid mobile number, including the area code.',
             ]);
@@ -253,6 +257,7 @@ class TwoFactorAuthentication
         $key = $this->phoneKey($user);
 
         if (RateLimiter::tooManyAttempts($key.':send', 5)) {
+            $trace->add('Too many text messages were requested, so Twilio was not contacted.');
             throw ValidationException::withMessages([
                 'phone' => 'Too many text messages were requested. Try again in a few minutes.',
             ]);
@@ -262,6 +267,7 @@ class TwoFactorAuthentication
         $sentAt = is_array($existing) ? (int) ($existing['sent_at'] ?? 0) : 0;
 
         if ($sentAt > 0 && (time() - $sentAt) < self::RESEND_SECONDS && ($existing['phone'] ?? '') === $e164) {
+            $trace->add('A code was already sent less than a minute ago, so Twilio was not contacted.');
             throw ValidationException::withMessages([
                 'phone' => 'Wait a minute before sending another code.',
             ]);
@@ -275,7 +281,9 @@ class TwoFactorAuthentication
             'attempts' => 0,
         ], now()->addMinutes(self::TTL_MINUTES));
         RateLimiter::hit($key.':send', 600);
+        $trace->add('A one-time code was created. The code itself is not shown in this log.');
         $this->sms->send($e164, $this->smsBody($code), true);
+        $trace->add('The sign-in text request finished.');
     }
 
     public function confirmPhone(User $user, string $code): void

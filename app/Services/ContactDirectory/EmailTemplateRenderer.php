@@ -19,7 +19,7 @@ class EmailTemplateRenderer
     public function render(EmailTemplate $template, array $values): array
     {
         $values = $this->withAliases($values);
-        $allowed = [...array_keys(EmailTemplate::placeholders()), 'name', 'company', 'project'];
+        $allowed = [...array_keys(EmailTemplate::placeholders()), 'name', 'company', 'project', 'contact_name'];
 
         $subject = $template->subject;
         $body = $template->body;
@@ -271,6 +271,8 @@ class EmailTemplateRenderer
                     'subject' => $subject,
                     'body' => $body,
                     'unresolved' => $unresolved,
+                    'source_subject' => $template->subject,
+                    'source_body' => $this->toHtml($template->body),
                 ];
             })
             ->all();
@@ -324,7 +326,11 @@ class EmailTemplateRenderer
      */
     private function withAliases(array $values): array
     {
+        $values['contact_name'] ??= $values['lead_contact_name']
+            ?? trim(($values['contact_first_name'] ?? '').' '.($values['contact_last_name'] ?? ''))
+            ?: ($values['recipient_name'] ?? null);
         $values['name'] ??= $values['contact_first_name']
+            ?? $values['contact_name']
             ?? $values['lead_contact_name']
             ?? $values['recipient_name']
             ?? null;

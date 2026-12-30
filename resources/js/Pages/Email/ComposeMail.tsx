@@ -1,6 +1,20 @@
 import ComposeAiHelper from '@/Components/ComposeAiHelper';
+import ComposeSavedRecipients from '@/Components/Email/ComposeSavedRecipients';
+import ComposeTemplatePanel from '@/Components/Email/ComposeTemplatePanel';
+import ComposeTemplatePreview, { type ComposeTemplatePreviewHandle } from '@/Components/Email/ComposeTemplatePreview';
+import ComposeVariablesBar from '@/Components/Email/ComposeVariablesBar';
 import InputError from '@/Components/InputError';
 import EmailStationery from '@/Pages/Email/EmailStationery';
+import {
+    extractTemplateTokens,
+    fillTemplateTokens,
+    highlightUnfilledTokens,
+    knownNamesInBody,
+    removeTemplateToken,
+    replaceTemplateValues,
+    restoreTemplateTokens,
+    unfilledTemplateTokens,
+} from '@/lib/composeTemplateTokens';
 import {
     applyLayout,
     buildLayout,
@@ -9,7 +23,6 @@ import {
     layoutForTemplate,
     placeReplySignature,
     signatureHtml,
-    templateDocument,
     withoutStationery,
     type MailLayoutId,
     type MailStationeryData,
@@ -38,7 +51,6 @@ import {
     BoldIcon,
     CalendarDaysIcon,
     ClockIcon,
-    FlagIcon,
     HighlighterIcon,
     ImageIcon,
     ListIndentDecreaseIcon,
@@ -55,15 +67,14 @@ import {
     BookmarkPlusIcon,
     RemoveFormattingIcon,
     SendIcon,
+    SparklesIcon,
     Settings2Icon,
     StrikethroughIcon,
     SubscriptIcon,
     SuperscriptIcon,
-    Trash2Icon,
     TypeIcon,
     UnderlineIcon,
     Undo2Icon,
-    UserPlusIcon,
     XIcon,
 } from 'lucide-react';
 import { DragEvent as ReactDragEvent, FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
@@ -93,6 +104,8 @@ export type MailTemplateOption = {
     subject: string;
     body: string;
     unresolved: string[];
+    source_subject?: string;
+    source_body?: string;
 };
 
 type ComposeMailProps = {
@@ -101,7 +114,24 @@ type ComposeMailProps = {
     recipients: SavedRecipient[];
     draft?: ComposeDraft;
     stationery?: MailStationeryData;
+    templateValues?: Record<string, string>;
     onDiscard: () => void;
+};
+
+const templateSource = (template: MailTemplateOption) => {
+    const source = {
+        subject: template.source_subject?.trim() ? template.source_subject : template.subject,
+        body: template.source_body?.trim() ? template.source_body : template.body,
+    };
+
+    if (hasTemplateLayout(source.body) || !hasTemplateLayout(template.body)) {
+        return source;
+    }
+
+    return {
+        subject: source.subject,
+        body: template.body,
+    };
 };
 
 type AddressFieldName = 'to' | 'cc' | 'bcc';
@@ -601,6 +631,7 @@ function ToolButton({
             aria-label={label}
             aria-pressed={pressed}
             title={label}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={onClick}
             className={`inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-md text-foreground hover:bg-muted lg:size-8 ${pressed ? 'bg-muted' : ''}`}
         >
@@ -611,40 +642,6 @@ function ToolButton({
 
 function ToolDivider() {
     return <span className="mx-1 h-6 w-px shrink-0 bg-border" aria-hidden="true" />;
-}
-
-function SectionCard({
-    label,
-    selected = false,
-    disabled = false,
-    onClick,
-    children,
-}: {
-    label: string;
-    selected?: boolean;
-    disabled?: boolean;
-    onClick: () => void;
-    children: ReactNode;
-}) {
-    return (
-        <button
-            type="button"
-            title={label}
-            disabled={disabled}
-            aria-pressed={selected}
-            onClick={onClick}
-            className={`group flex w-20 shrink-0 flex-col items-center gap-1 rounded-md p-1 text-center disabled:cursor-not-allowed disabled:opacity-50 ${
-                selected ? 'bg-emerald-100 dark:bg-emerald-950/60' : 'hover:bg-background/80'
-            }`}
-        >
-            <span className={`flex h-10 w-16 flex-col rounded border bg-white p-1 shadow-sm ${
-                selected ? 'border-emerald-600 ring-1 ring-emerald-600' : 'border-border group-hover:border-emerald-600'
-            }`}>
-                {children}
-            </span>
-            <span className="line-clamp-2 text-[10px] font-medium leading-3 text-foreground">{label}</span>
-        </button>
-    );
 }
 
 function Swatches({
@@ -703,17 +700,27 @@ export default function ComposeMail({
     draft,
     stationery = emptyStationery,
     emailTemplates = [],
+    templateValues = {},
     onDiscard,
 }: ComposeMailProps) {
     const { t } = useTranslation('mail');
     const fileRef = useRef<HTMLInputElement>(null);
+    const previewRef = useRef<ComposeTemplatePreviewHandle>(null);
     const openedTemplate = emailTemplates.find((template) => template.uuid === draft?.templateUuid);
-    const openedLayout = openedTemplate ? layoutForTemplate(openedTemplate) : null;
-    const openedDocument = openedTemplate && hasTemplateLayout(openedTemplate.body) ? openedTemplate.body : null;
+    const openedSource = openedTemplate ? templateSource(openedTemplate) : null;
+    const openedFilledBody = openedSource ? fillTemplateTokens(openedSource.body, templateValues) : '';
+    const openedLayout = openedTemplate ? layoutForTemplate({ ...openedTemplate, body: openedFilledBody || openedTemplate.body }) : null;
+    const openedDocument = openedTemplate
+        ? (hasTemplateLayout(openedFilledBody || openedTemplate.body)
+            ? (openedFilledBody || openedTemplate.body)
+            : buildLayout(openedLayout ?? 'letter', stationery, openedFilledBody || openedTemplate.body))
+        : draft?.body && hasTemplateLayout(draft.body)
+          ? draft.body
+          : null;
     const initialBody = openedDocument
         ? openedDocument
         : openedTemplate && openedLayout
-          ? buildLayout(openedLayout, stationery, openedTemplate.body)
+          ? buildLayout(openedLayout, stationery, openedFilledBody || openedTemplate.body)
           : draft?.saved
             ? (draft.body ?? '')
             : draft
@@ -729,9 +736,10 @@ export default function ComposeMail({
         stationery.newSignatureId ?? stationery.signatures[0]?.id ?? null,
     );
     const [includeFooter, setIncludeFooter] = useState(stationery.footer.trim() !== '');
-    const [ribbonTab, setRibbonTab] = useState<'message' | 'format' | 'insert' | 'sections'>('message');
     const stationerySnapshot = useRef(stationery);
     const layoutSnapshot = useRef(initialBody);
+    const sourceSubject = useRef(openedSource?.subject ?? draft?.subject ?? '');
+    const sourceBody = useRef(openedSource?.body ?? '');
     const [stationeryOpen, setStationeryOpen] = useState(false);
     const [showBcc, setShowBcc] = useState(Boolean(draft?.bcc));
     const [activeField, setActiveField] = useState<AddressFieldName>('to');
@@ -739,9 +747,13 @@ export default function ComposeMail({
     const [linkOpen, setLinkOpen] = useState(false);
     const [linkUrl, setLinkUrl] = useState('');
     const [pickedTemplateUuid, setPickedTemplateUuid] = useState(draft?.templateUuid ?? '');
-    const [templateReferenceOpen, setTemplateReferenceOpen] = useState(false);
+    const [templatesOpen, setTemplatesOpen] = useState(true);
+    const [aiOpen, setAiOpen] = useState(false);
+    const [variableValues, setVariableValues] = useState<Record<string, string>>(templateValues);
+    const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
     const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
     const [templateName, setTemplateName] = useState('');
+    const [templateCategory, setTemplateCategory] = useState('mailbox');
     const [savingTemplate, setSavingTemplate] = useState(false);
     const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
     const [shrinkingImages, setShrinkingImages] = useState(false);
@@ -753,7 +765,7 @@ export default function ComposeMail({
         to: draft?.to ?? '',
         cc: draft?.cc ?? '',
         bcc: draft?.bcc ?? '',
-        subject: draft?.subject ?? '',
+        subject: openedSource ? fillTemplateTokens(openedSource.subject, templateValues) : (draft?.subject ?? ''),
         body: initialBody,
         importance: 'normal' as 'low' | 'normal' | 'high',
         save_recipients: true,
@@ -829,6 +841,19 @@ export default function ComposeMail({
         newSignatureId: signatureId,
     });
 
+    const templateCanvas = (body: string, layout: MailLayoutId = selectedLayout ?? 'letter') =>
+        hasTemplateLayout(body) ? body : buildLayout(layout, selectedStationery(), body);
+
+    const showTemplatePreview = (html: string, subject?: string) => {
+        layoutLock.current = html;
+        setTemplatePreview(html);
+        form.setData((data) => ({
+            ...data,
+            subject: subject ?? data.subject,
+            body: html,
+        }));
+    };
+
     const applySections = ({
         base = composeStationery,
         header = includeHeader,
@@ -849,6 +874,19 @@ export default function ComposeMail({
         setIncludeHeader(header);
         setSelectedSignatureId(signatureId);
         setIncludeFooter(footer);
+
+        if (templatePreview) {
+            if (sourceBody.current.trim() !== '' && !hasTemplateLayout(sourceBody.current)) {
+                const html = buildLayout(
+                    selectedLayout ?? 'letter',
+                    selectedStationery(base, header, signatureId, footer),
+                    fillTemplateTokens(sourceBody.current, variableValues),
+                );
+                showTemplatePreview(html);
+            }
+
+            return;
+        }
 
         if (draft || !selectedLayout) {
             return;
@@ -937,6 +975,23 @@ export default function ComposeMail({
 
         if ([...composedMessageText(body)].length < 8) {
             form.setError('body', t('messageRequired'));
+            requestValidationScroll();
+
+            return;
+        }
+
+        const leftover = unfilledTemplateTokens(body, form.data.subject, dismissedTokens);
+
+        if (leftover.length > 0) {
+            const highlighted = highlightUnfilledTokens(body);
+
+            if (templatePreview) {
+                showTemplatePreview(highlighted);
+            } else {
+                editor?.commands.setContent(highlighted);
+            }
+
+            form.setError('body', t('composeHighlightUnfilled', { count: leftover.length }));
             requestValidationScroll();
 
             return;
@@ -1051,14 +1106,16 @@ export default function ComposeMail({
         addDroppedFilesRef.current(files);
     };
 
-    const cycleImportance = () => {
-        const order = ['normal', 'high', 'low'] as const;
-        const index = order.indexOf(form.data.importance);
-
-        form.setData('importance', order[(index + 1) % order.length]);
+    const runPreviewCommand = (command: string, value?: string) => {
+        previewRef.current?.command(command, value);
     };
 
     const changeFontSize = (delta: number) => {
+        if (templatePreview) {
+            runPreviewCommand('fontSize', delta > 0 ? '4' : '2');
+            return;
+        }
+
         if (!editor) {
             return;
         }
@@ -1075,42 +1132,41 @@ export default function ComposeMail({
         setLinkOpen(true);
     };
 
-    const chooseLayout = (layout: MailLayoutId) => {
-        layoutLock.current = null;
-        setTemplatePreview(null);
-        const current = editor?.getHTML() ?? '';
-        const activeStationery = selectedStationery();
-        const html = selectedLayout === null
-            ? buildLayout(layout, activeStationery)
-            : applyLayout(layout, activeStationery, current, layoutSnapshot.current);
-        editor?.commands.setContent(html);
-        const normalized = editor?.getHTML() ?? html;
-        layoutSnapshot.current = normalized;
-        form.setData('body', normalized);
-        setSelectedLayout(layout);
+    const applyFilledTemplate = (template: MailTemplateOption, mode: 'replace' | 'append') => {
+        const source = templateSource(template);
+        const filledSubject = fillTemplateTokens(source.subject, variableValues);
+        const filledBody = fillTemplateTokens(source.body, variableValues);
+        sourceSubject.current = source.subject;
+        sourceBody.current = source.body;
+        setDismissedTokens([]);
+        setPickedTemplateUuid(template.uuid);
+        setAiOpen(true);
+
+        if (mode === 'append') {
+            insertTemplate({ ...template, subject: filledSubject, body: filledBody });
+
+            return;
+        }
+
+        chooseTemplate({ ...template, subject: filledSubject, body: filledBody });
+    };
+
+    const applyVariableValues = (nextValues: Record<string, string>) => {
+        setVariableValues(nextValues);
+
+        if (sourceBody.current.trim() === '') {
+            return;
+        }
+
+        const filledSubject = fillTemplateTokens(sourceSubject.current, nextValues);
+        const filledBody = fillTemplateTokens(sourceBody.current, nextValues);
+        showTemplatePreview(templateCanvas(filledBody), filledSubject);
     };
 
     const chooseTemplate = (template: MailTemplateOption) => {
         const layout = layoutForTemplate(template);
         setSelectedLayout(layout);
-
-        if (hasTemplateLayout(template.body)) {
-            layoutLock.current = template.body;
-            setTemplatePreview(template.body);
-            form.setData((data) => ({ ...data, subject: template.subject, body: template.body }));
-            setPickedTemplateUuid(template.uuid);
-
-            return;
-        }
-
-        layoutLock.current = null;
-        setTemplatePreview(null);
-        const activeStationery = selectedStationery();
-        const html = buildLayout(layout, activeStationery, template.body);
-        editor?.commands.setContent(html);
-        const normalized = editor?.getHTML() ?? html;
-        layoutSnapshot.current = buildLayout(layout, activeStationery);
-        form.setData((data) => ({ ...data, subject: template.subject, body: normalized }));
+        showTemplatePreview(templateCanvas(template.body, layout), template.subject);
         setPickedTemplateUuid(template.uuid);
     };
 
@@ -1119,23 +1175,56 @@ export default function ComposeMail({
     const insertTemplate = (template: MailTemplateOption) => {
         const current = currentComposeBody();
         const empty = current.replace(/<[^>]+>/g, '').trim() === '';
-        const next = empty ? template.body : `${current}<p></p>${template.body}`;
+        const incoming = templateCanvas(template.body, layoutForTemplate(template));
+        const next = empty ? incoming : `${current}<p></p>${incoming}`;
 
-        layoutLock.current = null;
-        setTemplatePreview(null);
-        editor?.commands.setContent(next);
-        const normalized = editor?.getHTML() ?? next;
-        form.setData((data) => ({
-            ...data,
-            subject: data.subject.trim() === '' ? template.subject : data.subject,
-            body: normalized,
-        }));
+        showTemplatePreview(next, form.data.subject.trim() === '' ? template.subject : form.data.subject);
         setPickedTemplateUuid(template.uuid);
-        setTemplateReferenceOpen(false);
     };
 
-    const applyGeneratedDraft = (subject: string, body: string) => {
+    const applyGeneratedDraft = (subject: string, body: string, values?: Record<string, string>, replaceOnly = false) => {
+        if (values) {
+            const nextValues = { ...variableValues };
+
+            Object.entries(values).forEach(([key, value]) => {
+                if (value.trim() !== '') {
+                    nextValues[key] = value;
+                }
+            });
+
+            setVariableValues(nextValues);
+
+            if (replaceOnly || sourceBody.current.trim() !== '' || templatePreview) {
+                const currentBody = currentComposeBody();
+                const nextBody = replaceTemplateValues(currentBody, variableValues, nextValues);
+                const nextSubject = replaceTemplateValues(form.data.subject, variableValues, nextValues);
+
+                if (templatePreview || hasTemplateLayout(nextBody) || sourceBody.current.trim() !== '') {
+                    showTemplatePreview(nextBody, nextSubject);
+                } else {
+                    editor?.commands.setContent(nextBody);
+                    form.setData((data) => ({
+                        ...data,
+                        subject: nextSubject,
+                        body: editor?.getHTML() ?? nextBody,
+                    }));
+                }
+
+                return;
+            }
+        }
+
         const writing = draftHtml(body);
+
+        if (hasTemplateLayout(writing) || templatePreview) {
+            showTemplatePreview(
+                hasTemplateLayout(writing) ? writing : templateCanvas(writing),
+                subject.trim() !== '' ? subject : undefined,
+            );
+
+            return;
+        }
+
         const html = writing.includes('data-gateway-mail')
             ? writing
             : buildLayout(selectedLayout ?? 'letter', composeStationery, writing);
@@ -1151,8 +1240,8 @@ export default function ComposeMail({
 
     const saveAsTemplate = () => {
         const name = templateName.trim();
-        const subject = form.data.subject.trim() || name;
-        const body = currentComposeBody();
+        const subject = restoreTemplateTokens(form.data.subject.trim() || name, variableValues);
+        const body = restoreTemplateTokens(currentComposeBody(), variableValues);
 
         if (name === '' || savingTemplate) {
             return;
@@ -1161,7 +1250,7 @@ export default function ComposeMail({
         setSavingTemplate(true);
         router.post(
             route('mailbox.templates.store'),
-            { name, subject, body },
+            { name, subject, body, category: templateCategory.trim() || 'mailbox' },
             {
                 preserveScroll: true,
                 preserveState: true,
@@ -1174,14 +1263,6 @@ export default function ComposeMail({
         );
     };
 
-    const layouts: Array<{ id: MailLayoutId; title: string; detail: string }> = [
-        { id: 'blank', title: t('layoutBlank'), detail: t('layoutBlankDetail') },
-        { id: 'letter', title: t('layoutLetter'), detail: t('layoutLetterDetail') },
-        { id: 'note', title: t('layoutNote'), detail: t('layoutNoteDetail') },
-        { id: 'announcement', title: t('layoutAnnouncement'), detail: t('layoutAnnouncementDetail') },
-        { id: 'project', title: t('layoutProject'), detail: t('layoutProjectDetail') },
-        { id: 'followUp', title: t('layoutFollowUp'), detail: t('layoutFollowUpDetail') },
-    ];
     const builtInTemplates: MailTemplateOption[] = [
         {
             uuid: 'built-in-general',
@@ -1258,15 +1339,52 @@ export default function ComposeMail({
         return () => window.removeEventListener(INSERT_COMPOSE_EVENT, onInsert);
     }, [editor]);
 
-    const ribbonTabs = [
-        { id: 'message', label: t('ribbonMessage') },
-        { id: 'format', label: t('ribbonFormat') },
-        { id: 'insert', label: t('ribbonInsert') },
-        { id: 'sections', label: t('messageSections') },
-    ] as const;
+    const liveBody = templatePreview ?? form.data.body;
+    const variableTokens = extractTemplateTokens(sourceSubject.current, sourceBody.current, form.data.subject, liveBody)
+        .filter((token) => !dismissedTokens.includes(token));
+    const leftoverTokens = unfilledTemplateTokens(liveBody, form.data.subject, dismissedTokens);
+
+    const removeVariable = (key: string) => {
+        const token = key.toLowerCase();
+        sourceSubject.current = removeTemplateToken(sourceSubject.current, token);
+        sourceBody.current = removeTemplateToken(sourceBody.current, token);
+        setDismissedTokens((current) => current.includes(token) ? current : [...current, token]);
+
+        const nextSubject = removeTemplateToken(form.data.subject, token);
+        const nextBody = removeTemplateToken(liveBody, token);
+
+        if (templatePreview || hasTemplateLayout(nextBody)) {
+            showTemplatePreview(nextBody, nextSubject);
+        } else {
+            editor?.commands.setContent(nextBody);
+        }
+
+        form.setData((data) => ({ ...data, subject: nextSubject, body: nextBody }));
+        form.clearErrors('body');
+    };
+    const senderSignature = signatureHtml(composeStationery, draft ? 'reply' : 'new');
+    const signaturePlain = senderSignature.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const signatureAlreadyInBody = signaturePlain !== '' && liveBody.replace(/<[^>]+>/g, ' ').includes(signaturePlain.slice(0, 24));
+    const hardcodedNames = knownNamesInBody(liveBody, [
+        variableValues.lead_company ?? '',
+        variableValues.lead_contact_name ?? '',
+        variableValues.company_name ?? '',
+        templateValues.lead_company ?? '',
+        templateValues.lead_contact_name ?? '',
+        templateValues.company_name ?? '',
+        templateValues.contact_name ?? '',
+    ]);
 
     const applyLink = () => {
         const url = linkUrl.trim();
+
+        if (templatePreview) {
+            runPreviewCommand(url === '' ? 'unlink' : 'createLink', url === '' ? undefined : url);
+            setLinkOpen(false);
+            setLinkUrl('');
+
+            return;
+        }
 
         if (url === '') {
             editor?.chain().focus().unsetLink().run();
@@ -1394,7 +1512,22 @@ export default function ComposeMail({
             ) : null}
             <InputError message={form.errors.attachments} className="px-3" />
 
-            <div className="px-3">
+            <div className={`grid gap-3 p-3 ${templatesOpen ? 'lg:grid-cols-[minmax(0,7fr)_minmax(16rem,3fr)]' : 'lg:grid-cols-[minmax(0,1fr)_auto]'}`}>
+            <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-background">
+            <div className="border-b border-border px-3 py-2">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('to')}</p>
+                    <ComposeSavedRecipients
+                        recipients={recipients}
+                        recipientName={recipientName}
+                        saveRecipients={form.data.save_recipients}
+                        onRecipientName={setRecipientName}
+                        onSaveRecipients={(value) => form.setData('save_recipients', value)}
+                        onPick={addSavedRecipient}
+                        onSaveCurrent={saveCurrentRecipient}
+                        onRemove={(id) => router.delete(route('mailbox.recipients.destroy', id), { preserveScroll: true, preserveState: true })}
+                    />
+                </div>
                 <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 border-b border-border py-2 text-sm">
                     <span className="text-muted-foreground">{t('from')}</span>
                     <span className="break-all text-foreground">{mailbox}</span>
@@ -1444,7 +1577,7 @@ export default function ComposeMail({
                         ) : null}
                     </div>
                 ) : null}
-                <label className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 border-b border-border py-2 text-sm">
+                <label className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-2 py-2 text-sm">
                     <span className="text-muted-foreground">{t('subject')}</span>
                     <input
                         id="mail-subject"
@@ -1455,6 +1588,15 @@ export default function ComposeMail({
                         aria-invalid={Boolean(form.errors.subject)}
                         className={`h-11 min-w-0 bg-transparent text-base text-foreground outline-none md:text-sm ${form.errors.subject ? 'validation-invalid rounded-md px-2' : ''}`}
                     />
+                    <Button
+                        type="button"
+                        variant={aiOpen ? 'default' : 'outline'}
+                        className={`h-9 px-3 ${pickedTemplateUuid !== '' ? 'compose-ai-attention' : ''}`}
+                        onClick={() => setAiOpen((open) => !open)}
+                        aria-label={t('composeAiDraft')}
+                    >
+                        <SparklesIcon className="size-4" />
+                    </Button>
                 </label>
                 <InputError fieldId="mail-subject" message={form.errors.subject} />
             </div>
@@ -1464,109 +1606,15 @@ export default function ComposeMail({
                 subject={form.data.subject}
                 body={currentComposeBody()}
                 templates={emailTemplates}
-                onApply={(draft) => applyGeneratedDraft(draft.subject, draft.body)}
+                selectedTemplateUuid={pickedTemplateUuid}
+                selectedTemplateName={emailTemplates.find((template) => template.uuid === pickedTemplateUuid)?.name ?? ''}
+                selectedTemplateCategory={emailTemplates.find((template) => template.uuid === pickedTemplateUuid)?.category ?? ''}
+                knownValues={variableValues}
+                open={aiOpen}
+                onApply={(draft) => applyGeneratedDraft(draft.subject, draft.body, draft.values, Boolean(draft.replaceOnly))}
             />
 
-            <div className="border-b border-sky-200 bg-sky-50 max-sm:sticky max-sm:top-14 max-sm:z-20 dark:border-sky-900 dark:bg-sky-950/30">
-                <div role="tablist" aria-label={t('composeRibbon')} className="grid grid-cols-4 border-b border-sky-200 px-1 dark:border-sky-900 sm:flex sm:snap-x sm:overflow-x-auto sm:touch-pan-x sm:px-2 sm:[-ms-overflow-style:none] sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden">
-                    {ribbonTabs.map((tab) => (
-                        <button
-                            key={tab.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={ribbonTab === tab.id}
-                            onClick={() => setRibbonTab(tab.id)}
-                            className={`min-h-11 min-w-0 shrink-0 border-b-2 px-1 text-[11px] font-medium leading-tight sm:h-10 sm:snap-start sm:px-3 sm:text-sm ${
-                                ribbonTab === tab.id
-                                    ? 'border-emerald-700 text-emerald-800 dark:border-emerald-300 dark:text-emerald-200'
-                                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                            }`}
-                        >
-                            {tab.label}
-                        </button>
-                    ))}
-                </div>
-                <div className="flex min-h-14 items-center gap-1 overflow-x-auto overscroll-x-contain px-2 py-1.5 touch-pan-x [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                    {ribbonTab === 'message' ? (
-                        <>
-                            <Button type="submit" disabled={form.processing || shrinkingImages} className="h-10 shrink-0 bg-emerald-700 px-4 text-white hover:bg-emerald-800 max-sm:hidden">
-                                <SendIcon className="size-4" />
-                                {form.processing ? t('sending') : t('send')}
-                            </Button>
-                            <Button type="button" variant="outline" className="h-10 shrink-0" disabled={form.processing || shrinkingImages} onClick={saveDraft}>
-                                <SaveIcon className="size-4" />
-                                {shrinkingImages ? t('shrinkingImages') : form.processing ? t('savingDraft') : t('saveDraft')}
-                            </Button>
-                            <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => setSaveTemplateOpen((open) => !open)}>
-                                <BookmarkPlusIcon className="size-4" />
-                                {t('saveAsTemplate')}
-                            </Button>
-                            <Button type="button" variant="outline" className="h-10 shrink-0 max-sm:hidden" onClick={onDiscard}>
-                                <XIcon className="size-4" />
-                                {t('discard')}
-                            </Button>
-                            <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => fileRef.current?.click()}>
-                                <PaperclipIcon className="size-4" />
-                                {t('attach')}
-                            </Button>
-                            <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => setRibbonTab('sections')}>
-                                {t('messageSections')}
-                            </Button>
-                            <Button
-                                className="h-10 shrink-0"
-                                type="button"
-                                variant={form.data.importance === 'normal' ? 'outline' : 'secondary'}
-                                onClick={cycleImportance}
-                            >
-                                <FlagIcon className="size-4" />
-                                {t(
-                                    form.data.importance === 'high'
-                                        ? 'importanceHigh'
-                                        : form.data.importance === 'low'
-                                          ? 'importanceLow'
-                                          : 'importanceNormal',
-                                )}
-                            </Button>
-                            <ToolDivider />
-                            <ToolButton label={t('undo')} onClick={() => editor?.chain().focus().undo().run()}>
-                                <Undo2Icon className="size-4" />
-                            </ToolButton>
-                            <ToolButton label={t('redo')} onClick={() => editor?.chain().focus().redo().run()}>
-                                <Redo2Icon className="size-4" />
-                            </ToolButton>
-                            <ToolDivider />
-                            <span className="shrink-0 self-start pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                {t('template')}
-                            </span>
-                            {availableTemplates.map((template, index) => (
-                                <button
-                                    key={template.uuid}
-                                    type="button"
-                                    title={`${template.name}: ${template.subject}`}
-                                    className="group flex w-20 shrink-0 flex-col items-center gap-1 rounded-md p-1 text-center hover:bg-background/80"
-                                    onClick={() => chooseTemplate(template)}
-                                >
-                                    <span
-                                        className={`flex h-10 w-16 flex-col rounded border bg-white p-1 shadow-sm group-hover:border-emerald-600 ${
-                                            template.category === 'built_in'
-                                                ? 'border-emerald-300'
-                                                : 'border-violet-300'
-                                        }`}
-                                    >
-                                        <span className={`h-1.5 rounded-sm ${index % 3 === 0 ? 'w-3/4 bg-emerald-600' : index % 3 === 1 ? 'w-1/2 bg-sky-600' : 'w-2/3 bg-violet-600'}`} />
-                                        <span className="mt-1 h-1 w-full rounded-sm bg-slate-200" />
-                                        <span className="mt-1 h-1 w-4/5 rounded-sm bg-slate-200" />
-                                        <span className="mt-auto h-1 w-1/2 rounded-sm bg-slate-300" />
-                                    </span>
-                                    <span className="line-clamp-2 text-[10px] font-medium leading-3 text-foreground">
-                                        {template.name}
-                                    </span>
-                                </button>
-                            ))}
-                        </>
-                    ) : null}
-                    {ribbonTab === 'format' ? (
-                        <>
+            <div className="flex min-h-12 items-center gap-1 overflow-x-auto border-b border-border px-2 py-1.5">
                             <select
                                 aria-label={t('paragraphStyle')}
                                 value={
@@ -1649,16 +1697,21 @@ export default function ComposeMail({
                                 <span className="text-sm font-semibold">A+</span>
                             </ToolButton>
                             <ToolDivider />
-                            <ToolButton label={t('bold')} pressed={editor?.isActive('bold')} onClick={() => editor?.chain().focus().toggleBold().run()}><BoldIcon className="size-4" /></ToolButton>
-                            <ToolButton label={t('italic')} pressed={editor?.isActive('italic')} onClick={() => editor?.chain().focus().toggleItalic().run()}><ItalicIcon className="size-4" /></ToolButton>
-                            <ToolButton label={t('underline')} pressed={editor?.isActive('underline')} onClick={() => editor?.chain().focus().toggleUnderline().run()}><UnderlineIcon className="size-4" /></ToolButton>
-                            <ToolButton label={t('strike')} pressed={editor?.isActive('strike')} onClick={() => editor?.chain().focus().toggleStrike().run()}><StrikethroughIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('bold')} pressed={editor?.isActive('bold')} onClick={() => templatePreview ? runPreviewCommand('bold') : editor?.chain().focus().toggleBold().run()}><BoldIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('italic')} pressed={editor?.isActive('italic')} onClick={() => templatePreview ? runPreviewCommand('italic') : editor?.chain().focus().toggleItalic().run()}><ItalicIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('underline')} pressed={editor?.isActive('underline')} onClick={() => templatePreview ? runPreviewCommand('underline') : editor?.chain().focus().toggleUnderline().run()}><UnderlineIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('strike')} pressed={editor?.isActive('strike')} onClick={() => templatePreview ? runPreviewCommand('strikeThrough') : editor?.chain().focus().toggleStrike().run()}><StrikethroughIcon className="size-4" /></ToolButton>
                             <ToolButton label={t('subscript')} pressed={editor?.isActive('subscript')} onClick={() => editor?.chain().focus().toggleSubscript().run()}><SubscriptIcon className="size-4" /></ToolButton>
                             <ToolButton label={t('superscript')} pressed={editor?.isActive('superscript')} onClick={() => editor?.chain().focus().toggleSuperscript().run()}><SuperscriptIcon className="size-4" /></ToolButton>
                             <Swatches
                                 label={t('textColor')}
                                 colors={TEXT_COLORS}
                                 onPick={(color) => {
+                                    if (templatePreview) {
+                                        runPreviewCommand('foreColor', color || '#111827');
+                                        return;
+                                    }
+
                                     if (!editor) return;
                                     const style = editor.getAttributes('textStyle');
                                     color
@@ -1672,6 +1725,11 @@ export default function ComposeMail({
                                 label={t('highlight')}
                                 colors={HIGHLIGHT_COLORS}
                                 onPick={(color) => {
+                                    if (templatePreview) {
+                                        runPreviewCommand('hiliteColor', color || 'transparent');
+                                        return;
+                                    }
+
                                     if (!editor) return;
                                     color
                                         ? editor.chain().focus().setHighlight({ color }).run()
@@ -1681,9 +1739,9 @@ export default function ComposeMail({
                                 <HighlighterIcon className="size-4" />
                             </Swatches>
                             <ToolDivider />
-                            <ToolButton label={t('bulletList')} pressed={editor?.isActive('bulletList')} onClick={() => editor?.chain().focus().toggleBulletList().run()}><ListIcon className="size-4" /></ToolButton>
-                            <ToolButton label={t('numberedList')} pressed={editor?.isActive('orderedList')} onClick={() => editor?.chain().focus().toggleOrderedList().run()}><ListOrderedIcon className="size-4" /></ToolButton>
-                            <ToolButton label={t('quote')} pressed={editor?.isActive('blockquote')} onClick={() => editor?.chain().focus().toggleBlockquote().run()}><QuoteIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('bulletList')} pressed={editor?.isActive('bulletList')} onClick={() => templatePreview ? runPreviewCommand('insertUnorderedList') : editor?.chain().focus().toggleBulletList().run()}><ListIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('numberedList')} pressed={editor?.isActive('orderedList')} onClick={() => templatePreview ? runPreviewCommand('insertOrderedList') : editor?.chain().focus().toggleOrderedList().run()}><ListOrderedIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('quote')} pressed={editor?.isActive('blockquote')} onClick={() => templatePreview ? runPreviewCommand('formatBlock', 'blockquote') : editor?.chain().focus().toggleBlockquote().run()}><QuoteIcon className="size-4" /></ToolButton>
                             <ToolButton
                                 label={t('outdent')}
                                 onClick={() => {
@@ -1708,192 +1766,40 @@ export default function ComposeMail({
                                     editor.chain().focus().updateAttributes('paragraph', { indent: Math.min(8, indent + 1) }).run();
                                 }}
                             ><ListIndentIncreaseIcon className="size-4" /></ToolButton>
-                            <ToolButton label={t('alignLeft')} pressed={editor?.isActive({ textAlign: 'left' })} onClick={() => editor?.chain().focus().setTextAlign('left').run()}><AlignLeftIcon className="size-4" /></ToolButton>
-                            <ToolButton label={t('alignCenter')} pressed={editor?.isActive({ textAlign: 'center' })} onClick={() => editor?.chain().focus().setTextAlign('center').run()}><AlignCenterIcon className="size-4" /></ToolButton>
-                            <ToolButton label={t('alignRight')} pressed={editor?.isActive({ textAlign: 'right' })} onClick={() => editor?.chain().focus().setTextAlign('right').run()}><AlignRightIcon className="size-4" /></ToolButton>
-                            <ToolButton label={t('alignJustify')} pressed={editor?.isActive({ textAlign: 'justify' })} onClick={() => editor?.chain().focus().setTextAlign('justify').run()}><AlignJustifyIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('alignLeft')} pressed={editor?.isActive({ textAlign: 'left' })} onClick={() => templatePreview ? runPreviewCommand('justifyLeft') : editor?.chain().focus().setTextAlign('left').run()}><AlignLeftIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('alignCenter')} pressed={editor?.isActive({ textAlign: 'center' })} onClick={() => templatePreview ? runPreviewCommand('justifyCenter') : editor?.chain().focus().setTextAlign('center').run()}><AlignCenterIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('alignRight')} pressed={editor?.isActive({ textAlign: 'right' })} onClick={() => templatePreview ? runPreviewCommand('justifyRight') : editor?.chain().focus().setTextAlign('right').run()}><AlignRightIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('alignJustify')} pressed={editor?.isActive({ textAlign: 'justify' })} onClick={() => templatePreview ? runPreviewCommand('justifyFull') : editor?.chain().focus().setTextAlign('justify').run()}><AlignJustifyIcon className="size-4" /></ToolButton>
                             <ToolDivider />
-                            <ToolButton label={t('clearFormatting')} onClick={() => editor?.chain().focus().unsetAllMarks().setTextAlign('left').updateAttributes('paragraph', { indent: 0 }).run()}>
+                            <ToolButton label={t('clearFormatting')} onClick={() => templatePreview ? runPreviewCommand('removeFormat') : editor?.chain().focus().unsetAllMarks().setTextAlign('left').updateAttributes('paragraph', { indent: 0 }).run()}>
                                 <RemoveFormattingIcon className="size-4" />
                             </ToolButton>
-                        </>
-                    ) : null}
-                    {ribbonTab === 'insert' ? (
-                        <>
-                            <Button type="button" variant="outline" className="h-9 shrink-0" onClick={() => fileRef.current?.click()}>
-                                <PaperclipIcon className="size-4" />
-                                {t('attach')}
-                            </Button>
-                            <Button type="button" variant={linkOpen ? 'secondary' : 'outline'} className="h-9 shrink-0" onClick={openLink}>
-                                <LinkIcon className="size-4" />
-                                {t('link')}
-                            </Button>
-                            <Button type="button" variant="outline" className="h-9 shrink-0" onClick={() => editor?.chain().focus().setHorizontalRule().run()}>
-                                <MinusIcon className="size-4" />
-                                {t('horizontalLine')}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="h-9 shrink-0"
-                                onClick={() =>
-                                    editor?.chain().focus().insertContent(
-                                        new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date()),
-                                    ).run()
-                                }
+
+                            <ToolDivider />
+                            <ToolButton label={t('link')} pressed={linkOpen} onClick={openLink}><LinkIcon className="size-4" /></ToolButton>
+                            <ToolButton label={t('horizontalLine')} onClick={() => templatePreview ? runPreviewCommand('insertHorizontalRule') : editor?.chain().focus().setHorizontalRule().run()}><MinusIcon className="size-4" /></ToolButton>
+                            <ToolButton
+                                label={t('insertDate')}
+                                onClick={() => {
+                                    const value = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date());
+                                    templatePreview ? runPreviewCommand('insertText', value) : editor?.chain().focus().insertContent(value).run();
+                                }}
                             >
                                 <CalendarDaysIcon className="size-4" />
-                                {t('insertDate')}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="h-9 shrink-0"
-                                onClick={() =>
-                                    editor?.chain().focus().insertContent(
-                                        new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date()),
-                                    ).run()
-                                }
+                            </ToolButton>
+                            <ToolButton
+                                label={t('insertTime')}
+                                onClick={() => {
+                                    const value = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date());
+                                    templatePreview ? runPreviewCommand('insertText', value) : editor?.chain().focus().insertContent(value).run();
+                                }}
                             >
                                 <ClockIcon className="size-4" />
-                                {t('insertTime')}
+                            </ToolButton>
+                            <Button type="button" variant="outline" className="h-9 shrink-0" onClick={() => setStationeryOpen(true)}>
+                                <Settings2Icon className="size-4" />
+                                {t('editStationery')}
                             </Button>
-                        </>
-                    ) : null}
-                    {ribbonTab === 'sections' ? (
-                        <>
-                            {!draft ? (
-                                <label className="grid shrink-0 gap-0.5 text-[10px] text-muted-foreground">
-                                    {t('layouts')}
-                                    <select
-                                        value={selectedLayout ?? 'letter'}
-                                        onChange={(event) => chooseLayout(event.target.value as MailLayoutId)}
-                                        className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground"
-                                    >
-                                        {layouts.map((layout) => (
-                                            <option key={layout.id} value={layout.id}>{layout.title}</option>
-                                        ))}
-                                    </select>
-                                </label>
-                            ) : null}
-                            {!draft ? (
-                                <>
-                                    <ToolDivider />
-                                    <SectionCard
-                                        label={t('header')}
-                                        selected={includeHeader && composeStationery.header.trim() !== ''}
-                                        disabled={composeStationery.header.trim() === ''}
-                                        onClick={() => applySections({ header: !includeHeader })}
-                                    >
-                                        <span className="h-2 w-full rounded-sm bg-emerald-700" />
-                                        <span className="mt-1 h-1 w-3/4 rounded-sm bg-slate-200" />
-                                        <span className="mt-1 h-1 w-full rounded-sm bg-slate-200" />
-                                    </SectionCard>
-                                    {composeStationery.signatures.map((signature) => (
-                                        <SectionCard
-                                            key={signature.id}
-                                            label={signature.name}
-                                            selected={selectedSignatureId === signature.id}
-                                            onClick={() =>
-                                                applySections({
-                                                    signatureId: selectedSignatureId === signature.id ? null : signature.id,
-                                                })
-                                            }
-                                        >
-                                            <span className="mt-auto h-1.5 w-3/4 rounded-sm bg-slate-500" />
-                                            <span className="mt-1 h-1 w-1/2 rounded-sm bg-emerald-600" />
-                                        </SectionCard>
-                                    ))}
-                                    <SectionCard
-                                        label={t('footer')}
-                                        selected={includeFooter && composeStationery.footer.trim() !== ''}
-                                        disabled={composeStationery.footer.trim() === ''}
-                                        onClick={() => applySections({ footer: !includeFooter })}
-                                    >
-                                        <span className="mt-auto h-1 w-full rounded-sm bg-slate-200" />
-                                        <span className="mt-1 h-2 w-full rounded-sm bg-emerald-700" />
-                                    </SectionCard>
-                                </>
-                            ) : null}
-                            <ToolDivider />
-                            <SectionCard
-                                label={t('sectionHeading')}
-                                onClick={() => editor?.chain().focus().insertContent(`<h2>${t('sectionHeadingPlaceholder')}</h2><p></p>`).run()}
-                            >
-                                <span className="h-2 w-4/5 rounded-sm bg-slate-800" />
-                                <span className="mt-2 h-1 w-full rounded-sm bg-slate-200" />
-                                <span className="mt-1 h-1 w-3/4 rounded-sm bg-slate-200" />
-                            </SectionCard>
-                            <SectionCard
-                                label={t('sectionSubheading')}
-                                onClick={() => editor?.chain().focus().insertContent(`<h3>${t('sectionSubheadingPlaceholder')}</h3><p></p>`).run()}
-                            >
-                                <span className="h-1.5 w-3/4 rounded-sm bg-slate-700" />
-                                <span className="mt-2 h-1 w-full rounded-sm bg-slate-200" />
-                                <span className="mt-1 h-1 w-2/3 rounded-sm bg-slate-200" />
-                            </SectionCard>
-                            <SectionCard
-                                label={t('sectionTextBlock')}
-                                onClick={() => editor?.chain().focus().insertContent(`<p>${t('sectionTextPlaceholder')}</p><p></p>`).run()}
-                            >
-                                <span className="h-1 w-full rounded-sm bg-slate-300" />
-                                <span className="mt-1 h-1 w-5/6 rounded-sm bg-slate-300" />
-                                <span className="mt-1 h-1 w-full rounded-sm bg-slate-300" />
-                                <span className="mt-1 h-1 w-2/3 rounded-sm bg-slate-300" />
-                            </SectionCard>
-                            <SectionCard
-                                label={t('sectionBulletList')}
-                                onClick={() => editor?.chain().focus().insertContent(`<ul><li>${t('sectionFirstItem')}</li><li>${t('sectionSecondItem')}</li></ul><p></p>`).run()}
-                            >
-                                <span className="flex items-center gap-1"><span className="size-1 rounded-full bg-emerald-700" /><span className="h-1 w-12 rounded-sm bg-slate-300" /></span>
-                                <span className="mt-1 flex items-center gap-1"><span className="size-1 rounded-full bg-emerald-700" /><span className="h-1 w-10 rounded-sm bg-slate-300" /></span>
-                                <span className="mt-1 flex items-center gap-1"><span className="size-1 rounded-full bg-emerald-700" /><span className="h-1 w-11 rounded-sm bg-slate-300" /></span>
-                            </SectionCard>
-                            <SectionCard
-                                label={t('sectionNumberedSteps')}
-                                onClick={() => editor?.chain().focus().insertContent(`<ol><li>${t('sectionFirstStep')}</li><li>${t('sectionSecondStep')}</li></ol><p></p>`).run()}
-                            >
-                                <span className="flex items-center gap-1 text-[7px] text-slate-700"><span>1.</span><span className="h-1 w-11 rounded-sm bg-slate-300" /></span>
-                                <span className="mt-1 flex items-center gap-1 text-[7px] text-slate-700"><span>2.</span><span className="h-1 w-10 rounded-sm bg-slate-300" /></span>
-                                <span className="mt-1 flex items-center gap-1 text-[7px] text-slate-700"><span>3.</span><span className="h-1 w-9 rounded-sm bg-slate-300" /></span>
-                            </SectionCard>
-                            <SectionCard
-                                label={t('sectionCallToAction')}
-                                onClick={() => editor?.chain().focus().insertContent(`<p style="text-align:center"><strong>${t('sectionCallToActionPlaceholder')}</strong></p><p style="text-align:center">${t('sectionCallToActionDetail')}</p><p></p>`).run()}
-                            >
-                                <span className="mx-auto h-2 w-4/5 rounded-sm bg-emerald-700" />
-                                <span className="mx-auto mt-2 h-1 w-3/4 rounded-sm bg-slate-300" />
-                                <span className="mx-auto mt-1 h-1 w-1/2 rounded-sm bg-slate-300" />
-                            </SectionCard>
-                            <SectionCard
-                                label={t('horizontalLine')}
-                                onClick={() => editor?.chain().focus().setHorizontalRule().run()}
-                            >
-                                <span className="my-auto h-0.5 w-full bg-slate-600" />
-                            </SectionCard>
-                            <SectionCard
-                                label={t('highlightedNote')}
-                                onClick={() => editor?.chain().focus().insertContent(`<blockquote><p><strong>${t('sectionNotePlaceholder')}</strong></p></blockquote><p></p>`).run()}
-                            >
-                                <span className="h-full w-full rounded-sm border-s-4 border-amber-500 bg-amber-100" />
-                            </SectionCard>
-                            <SectionCard
-                                label={t('spacer')}
-                                onClick={() => editor?.chain().focus().insertContent('<p><br></p><p><br></p>').run()}
-                            >
-                                <span className="h-1 w-full rounded-sm bg-slate-200" />
-                                <span className="my-auto h-4 w-full border-y border-dashed border-slate-300" />
-                                <span className="h-1 w-full rounded-sm bg-slate-200" />
-                            </SectionCard>
-                            <div className="sticky end-0 ms-auto flex self-stretch items-center bg-sky-50 ps-3 dark:bg-sky-950/30">
-                                <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => setStationeryOpen(true)}>
-                                    <Settings2Icon className="size-4" />
-                                    {t('editAndSaveSections')}
-                                </Button>
-                            </div>
-                        </>
-                    ) : null}
-                </div>
             </div>
             {linkOpen ? (
                 <div className="grid gap-2 border-b border-border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
@@ -1930,113 +1836,32 @@ export default function ComposeMail({
                 </div>
             ) : null}
 
-            <div className="grid gap-2 border-b border-border px-3 py-3">
-                <div className="flex flex-wrap items-end gap-2">
-                    <label className="grid min-w-0 flex-1 gap-1 text-sm text-foreground">
-                        <span className="font-medium">{t('savedTemplates')}</span>
-                        <select
-                            value={pickedTemplateUuid}
-                            onChange={(event) => {
-                                setPickedTemplateUuid(event.target.value);
-                                setTemplateReferenceOpen(event.target.value !== '');
-                            }}
-                            className="h-11 min-w-0 rounded-md border border-border bg-background px-2 text-sm text-foreground"
-                        >
-                            <option value="">{t('insertTemplate')}</option>
-                            {availableTemplates.map((template) => (
-                                <option key={template.uuid} value={template.uuid}>
-                                    {template.name}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        className="h-11"
-                        disabled={pickedTemplateUuid === ''}
-                        onClick={() => setTemplateReferenceOpen((open) => !open)}
-                    >
-                        {t('previewTemplate')}
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        className="h-11"
-                        disabled={pickedTemplateUuid === ''}
-                        onClick={() => {
-                            const template = availableTemplates.find((item) => item.uuid === pickedTemplateUuid);
-                            if (template) {
-                                chooseTemplate(template);
-                            }
-                        }}
-                    >
-                        {t('useTemplate')}
-                    </Button>
-                    <Button
-                        type="button"
-                        className="h-11 bg-emerald-700 text-white hover:bg-emerald-800"
-                        disabled={pickedTemplateUuid === ''}
-                        onClick={() => {
-                            const template = availableTemplates.find((item) => item.uuid === pickedTemplateUuid);
-                            if (template) {
-                                insertTemplate(template);
-                            }
-                        }}
-                    >
-                        {t('insertIntoDraft')}
-                    </Button>
-                </div>
-                {templateReferenceOpen ? (
-                    <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
-                        {(() => {
-                            const template = availableTemplates.find((item) => item.uuid === pickedTemplateUuid);
-                            if (!template) {
-                                return <p className="text-muted-foreground">{t('insertTemplate')}</p>;
-                            }
-
-                            return (
-                                <>
-                                    <p className="font-medium text-foreground">{template.subject}</p>
-                                    <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
-                                        {template.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
-                                    </p>
-                                    <p className="mt-2 text-xs text-muted-foreground">{t('templateReferenceHelp')}</p>
-                                </>
-                            );
-                        })()}
-                    </div>
-                ) : null}
-                {saveTemplateOpen ? (
-                    <div className="flex flex-wrap items-end gap-2">
-                        <label className="grid min-w-0 flex-1 gap-1 text-sm text-foreground">
-                            <span className="font-medium">{t('templateName')}</span>
-                            <input
-                                value={templateName}
-                                onChange={(event) => setTemplateName(event.target.value)}
-                                maxLength={255}
-                                className="h-11 rounded-md border border-border bg-background px-2 text-sm"
-                            />
-                        </label>
-                        <Button type="button" className="h-11" disabled={savingTemplate || templateName.trim() === ''} onClick={saveAsTemplate}>
-                            {savingTemplate ? t('savingTemplate') : t('saveTemplate')}
-                        </Button>
-                    </div>
-                ) : null}
-            </div>
-
-            {(openedTemplate?.unresolved.length ?? 0) > 0 ? (
-                <p role="status" className="border-b border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
-                    Still open: {openedTemplate?.unresolved.join(', ')}. Fill these in before you send.
-                </p>
-            ) : null}
+            <ComposeVariablesBar
+                tokens={variableTokens}
+                values={variableValues}
+                unfilled={leftoverTokens}
+                onChange={(key, value) => applyVariableValues({ ...variableValues, [key]: value })}
+                onRemove={removeVariable}
+                onHighlightUnfilled={() => {
+                    const highlighted = highlightUnfilledTokens(currentComposeBody());
+                    if (templatePreview) {
+                        showTemplatePreview(highlighted);
+                    } else {
+                        editor?.commands.setContent(highlighted);
+                    }
+                }}
+            />
             {templatePreview ? (
-                <iframe
-                    title={openedTemplate?.name ?? 'Email template'}
-                    sandbox=""
-                    referrerPolicy="no-referrer"
-                    srcDoc={templateDocument(templatePreview)}
-                    className="min-h-96 w-full border-0 bg-white"
+                <ComposeTemplatePreview
+                    ref={previewRef}
+                    html={templatePreview}
+                    invalid={Boolean(form.errors.body)}
+                    label={t('composePreviewEdit')}
+                    onChange={(html) => {
+                        layoutLock.current = html;
+                        setTemplatePreview(html);
+                        form.setData('body', html);
+                    }}
                 />
             ) : draft || selectedLayout ? (
                 <div id="mail-body" className={form.errors.body ? 'validation-invalid' : undefined}>
@@ -2046,79 +1871,76 @@ export default function ComposeMail({
                 <div id="mail-body" />
             )}
             <InputError fieldId="mail-body" message={form.errors.body} className="px-3" />
-
-            <details className="border-t border-border px-3 py-3">
-            <summary className="min-h-11 cursor-pointer list-none text-sm font-medium text-foreground touch-manipulation [&::-webkit-details-marker]:hidden">
-                {t('savedRecipients')}
-            </summary>
-            <div className="grid gap-3 pt-3 md:grid-cols-[minmax(0,1fr)_minmax(14rem,18rem)]">
-                <label className="flex items-center gap-2 text-sm text-foreground">
-                    <input
-                        type="checkbox"
-                        checked={form.data.save_recipients}
-                        onChange={(event) => form.setData('save_recipients', event.target.checked)}
-                        className="rounded border-border text-emerald-700 focus:ring-ring"
-                    />
-                    {t('saveRecipients')}
-                </label>
-                <div className="grid gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-medium text-foreground">{t('savedRecipients')}</p>
-                        <button
-                            type="button"
-                            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                            onClick={saveCurrentRecipient}
-                        >
-                            <UserPlusIcon className="size-3.5" />
-                            {t('saveRecipient')}
-                        </button>
-                    </div>
-                    <input
-                        value={recipientName}
-                        onChange={(event) => setRecipientName(event.target.value)}
-                        placeholder={t('recipientName')}
-                        className="h-11 rounded-md border border-border bg-background px-2 text-base text-foreground md:h-8 md:text-xs"
-                    />
-                    {recipients.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">{t('noSavedRecipients')}</p>
-                    ) : (
-                        <ul className="grid max-h-40 gap-1 overflow-auto">
-                            {recipients.map((recipient) => (
-                                <li key={recipient.id} className="flex items-center gap-1">
-                                    <button
-                                        type="button"
-                                        className="min-h-11 min-w-0 flex-1 truncate rounded-md px-2 py-2 text-left text-sm touch-manipulation hover:bg-muted"
-                                        onClick={() => addSavedRecipient(recipient.email)}
-                                    >
-                                        <span className="block truncate text-foreground">
-                                            {recipient.name || recipient.email}
-                                        </span>
-                                        {recipient.name ? (
-                                            <span className="block truncate text-muted-foreground">
-                                                {recipient.email}
-                                            </span>
-                                        ) : null}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="inline-flex size-11 shrink-0 items-center justify-center text-muted-foreground touch-manipulation hover:text-foreground"
-                                        aria-label={`${t('removeRecipient')} ${recipient.email}`}
-                                        onClick={() =>
-                                            router.delete(route('mailbox.recipients.destroy', recipient.id), {
-                                                preserveScroll: true,
-                                                preserveState: true,
-                                            })
-                                        }
-                                    >
-                                        <Trash2Icon className="size-3.5" />
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </div>
+            {senderSignature.trim() !== '' && !signatureAlreadyInBody ? (
+                <div className="border-t border-border px-3 py-3 text-sm text-muted-foreground" dangerouslySetInnerHTML={{ __html: senderSignature }} />
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-3">
+                <Button type="submit" disabled={form.processing || shrinkingImages} className="h-10 bg-emerald-700 px-4 text-white hover:bg-emerald-800">
+                    <SendIcon className="size-4" />
+                    {form.processing ? t('sending') : t('send')}
+                </Button>
+                <Button type="button" variant="outline" className="h-10" disabled={form.processing || shrinkingImages} onClick={saveDraft}>
+                    <SaveIcon className="size-4" />
+                    {shrinkingImages ? t('shrinkingImages') : form.processing ? t('savingDraft') : t('saveDraft')}
+                </Button>
+                <Button type="button" variant="outline" className="h-10" onClick={() => setSaveTemplateOpen(true)}>
+                    <BookmarkPlusIcon className="size-4" />
+                    {t('saveAsTemplate')}
+                </Button>
+                <Button type="button" variant="outline" className="h-10" onClick={() => fileRef.current?.click()}>
+                    <PaperclipIcon className="size-4" />
+                    {t('attach')}
+                </Button>
+                <Button type="button" variant="outline" className="h-10" onClick={onDiscard}>
+                    <XIcon className="size-4" />
+                    {t('discard')}
+                </Button>
+                <p className="text-xs text-muted-foreground">{t('composeNothingSent')}</p>
             </div>
-            </details>
+            </div>
+            <ComposeTemplatePanel
+                open={templatesOpen}
+                templates={availableTemplates}
+                selectedUuid={pickedTemplateUuid}
+                onToggle={() => setTemplatesOpen((open) => !open)}
+                onSelect={setPickedTemplateUuid}
+                onInsert={(template) => applyFilledTemplate(template, 'replace')}
+                onAppend={(template) => applyFilledTemplate(template, 'append')}
+            />
+            </div>
+            {saveTemplateOpen ? (
+                <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-3 sm:items-center">
+                    <div className="w-full max-w-lg rounded-lg border border-border bg-background p-4 shadow-lg">
+                        <p className="text-base font-semibold text-foreground">{t('saveAsTemplate')}</p>
+                        <div className="mt-3 grid gap-3">
+                            <label className="grid gap-1 text-sm">
+                                <span>{t('templateName')}</span>
+                                <input value={templateName} onChange={(event) => setTemplateName(event.target.value)} maxLength={255} className="h-11 rounded-md border border-border bg-background px-2" />
+                            </label>
+                            <label className="grid gap-1 text-sm">
+                                <span>{t('composeTemplateCategory')}</span>
+                                <input value={templateCategory} onChange={(event) => setTemplateCategory(event.target.value)} maxLength={255} className="h-11 rounded-md border border-border bg-background px-2" />
+                            </label>
+                            <p className="text-sm text-muted-foreground">{form.data.subject}</p>
+                            <p className="max-h-28 overflow-auto rounded-md border border-border bg-muted/40 px-2 py-2 text-xs text-muted-foreground">
+                                {currentComposeBody().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
+                            </p>
+                            {variableTokens.length > 0 ? (
+                                <p className="text-xs text-muted-foreground">{t('composeDetectedVariables')}: {variableTokens.map((token) => `{{${token}}}`).join(', ')}</p>
+                            ) : null}
+                            {hardcodedNames.length > 0 ? (
+                                <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">{t('composeHardcodedNameWarning')}</p>
+                            ) : null}
+                        </div>
+                        <div className="mt-4 flex justify-end gap-2">
+                            <Button type="button" variant="outline" onClick={() => setSaveTemplateOpen(false)}>{t('cancel')}</Button>
+                            <Button type="button" disabled={savingTemplate || templateName.trim() === ''} onClick={saveAsTemplate}>
+                                {savingTemplate ? t('savingTemplate') : t('saveTemplate')}
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            ) : null}
             </div>
 
             <EmailStationery open={stationeryOpen} stationery={stationery} onClose={() => setStationeryOpen(false)} />

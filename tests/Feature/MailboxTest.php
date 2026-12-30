@@ -2271,6 +2271,77 @@ test('a mailbox user can save a private template from compose', function () {
         ->and($template?->body)->toContain('{{name}}');
 });
 
+test('mailbox compose keeps stored template tokens for the variables bar', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+    EmailTemplate::query()->create([
+        'name' => 'Client Introduction',
+        'category' => 'introduction',
+        'subject' => 'Introduction for {{lead_company}}',
+        'body' => '<p>Hello {{lead_contact_name}} at {{lead_company}} in {{lead_city}}.</p>',
+        'is_active' => true,
+        'owner_id' => $user->id,
+        'visibility' => 'private',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'inbox', 'compose' => 1]))
+        ->assertOk()
+        ->assertInertia(function (Assert $page) {
+            $page->has('composeTemplateValues');
+            $templates = collect($page->toArray()['props']['emailTemplates'] ?? []);
+            $intro = $templates->firstWhere('name', 'Client Introduction');
+
+            expect($intro['source_subject'] ?? null)->toBe('Introduction for {{lead_company}}')
+                ->and($intro['source_body'] ?? null)->toContain('{{lead_contact_name}}')
+                ->and($intro['source_body'] ?? null)->toContain('{{lead_company}}')
+                ->and($intro['source_body'] ?? null)->toContain('{{lead_city}}');
+        });
+});
+
+test('mailbox compose keeps designed template colors and images', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+    EmailTemplate::query()->create([
+        'name' => 'Designed Introduction',
+        'category' => 'introduction',
+        'subject' => 'Hello {{lead_company}}',
+        'body' => '<table role="presentation" data-gw-section="header" bgcolor="#065f46" style="background-color:#065f46;"><tr><td><img src="/images/Gateway_Door_Systems_Logo.png" alt=""><p style="color:#ffffff;">Hello {{lead_contact_name}}</p></td></tr></table>',
+        'is_active' => true,
+        'owner_id' => $user->id,
+        'visibility' => 'private',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'inbox', 'compose' => 1]))
+        ->assertOk()
+        ->assertInertia(function (Assert $page) {
+            $templates = collect($page->toArray()['props']['emailTemplates'] ?? []);
+            $designed = $templates->firstWhere('name', 'Designed Introduction');
+
+            expect($designed['source_body'] ?? null)->toContain('background-color:#065f46')
+                ->and($designed['source_body'] ?? null)->toContain('bgcolor="#065f46"')
+                ->and($designed['source_body'] ?? null)->toContain('/images/Gateway_Door_Systems_Logo.png')
+                ->and($designed['source_body'] ?? null)->toContain('{{lead_contact_name}}');
+        });
+});
+
+test('mailbox compose includes stationery so a plain template can keep the logo and footer colors', function () {
+    $user = mailboxUser();
+    fakeMailboxGraph();
+
+    $this->actingAs($user)
+        ->get(route('mailbox.index', ['folder' => 'inbox', 'compose' => 1]))
+        ->assertOk()
+        ->assertInertia(function (Assert $page) {
+            $page->has('stationery.header')
+                ->has('stationery.footer')
+                ->has('stationery.logoUrl');
+
+            expect((string) $page->toArray()['props']['stationery']['logoUrl'])->toContain('Gateway_Door_Systems_Logo.png');
+        });
+});
+
 test('a user without the mailbox cannot save a compose template', function () {
     $user = User::factory()->create([
         'permission_overrides' => ['view-mailbox' => false],

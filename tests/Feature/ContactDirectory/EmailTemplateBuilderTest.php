@@ -106,7 +106,7 @@ it('uses the ai model when it returns template json', function () {
         ]),
     ]);
 
-    $this->actingAs($this->admin)
+    $response = $this->actingAs($this->admin)
         ->postJson(route('contact-directory.email-templates.ai-build'), [
             'prompt' => 'Write a supplier RFQ follow-up',
             'mode' => 'full',
@@ -114,7 +114,12 @@ it('uses the ai model when it returns template json', function () {
         ->assertOk()
         ->assertJsonPath('fallback', false)
         ->assertJsonPath('subject', 'RFQ {{rfq_number}}')
-        ->assertJsonPath('sections.0.type', 'text');
+        ->assertJsonPath('sections.0.type', 'header')
+        ->assertJsonPath('sections.1.type', 'text');
+
+    expect($response->json('body'))->toContain('data-gw-section=')
+        ->and($response->json('body'))->toContain('background-color:')
+        ->and($response->json('sections.2.type'))->toBe('footer');
 });
 
 it('refuses template ai for a user who cannot manage templates', function () {

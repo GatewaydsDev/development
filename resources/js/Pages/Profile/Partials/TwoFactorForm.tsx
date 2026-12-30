@@ -22,10 +22,12 @@ type TwoFactorSettings = {
 export default function TwoFactorForm({
     twoFactor,
     status,
+    smsProcess,
     className = '',
 }: {
     twoFactor: TwoFactorSettings;
     status?: string;
+    smsProcess?: string | null;
     className?: string;
 }) {
     const phone = useForm({ phone: '', sms_consent: false });
@@ -132,19 +134,32 @@ export default function TwoFactorForm({
                     </span>
                 </label>
                 <InputError message={phone.errors.sms_consent} />
-                <div className="rounded-xl border border-border bg-background px-3 py-3 text-xs leading-5 text-muted-foreground">
-                    <p>Gateway Door Systems LLC sends one-time two-factor authentication (2FA) login verification codes.</p>
-                    <p className="mt-1">Message frequency varies based on login activity.</p>
-                    <p className="mt-1">Message and data rates may apply.</p>
-                    <p className="mt-1">Reply STOP to opt out or HELP for help.</p>
-                    <p className="mt-2">
-                        <Link href="/privacy-policy" className="font-medium text-foreground underline-offset-4 hover:underline">{tLegal('privacyPolicy')}</Link>
-                        {' · '}
-                        <Link href="/terms-and-conditions" className="font-medium text-foreground underline-offset-4 hover:underline">{tLegal('termsAndConditions')}</Link>
-                    </p>
-                    <p className="mt-2 text-foreground">
-                        Message preview: Gateway Door Systems LLC sign-in code: 123456. It expires in 10 minutes. Reply STOP to opt out, HELP for help.
-                    </p>
+                <div className="grid gap-3 lg:grid-cols-2">
+                    <div className="rounded-xl border border-border bg-background px-3 py-3 text-xs leading-5 text-muted-foreground">
+                        <p>Gateway Door Systems LLC sends one-time two-factor authentication (2FA) login verification codes.</p>
+                        <p className="mt-1">Message frequency varies based on login activity.</p>
+                        <p className="mt-1">Message and data rates may apply.</p>
+                        <p className="mt-1">Reply STOP to opt out or HELP for help.</p>
+                        <p className="mt-2">
+                            <Link href="/privacy-policy" className="font-medium text-foreground underline-offset-4 hover:underline">{tLegal('privacyPolicy')}</Link>
+                            {' · '}
+                            <Link href="/terms-and-conditions" className="font-medium text-foreground underline-offset-4 hover:underline">{tLegal('termsAndConditions')}</Link>
+                        </p>
+                        <p className="mt-2 text-foreground">
+                            Message preview: Gateway Door Systems LLC sign-in code: 123456. It expires in 10 minutes. Reply STOP to opt out, HELP for help.
+                        </p>
+                    </div>
+                    <div>
+                        <InputLabel htmlFor="sms-process-log" value="Twilio send steps" />
+                        <textarea
+                            id="sms-process-log"
+                            readOnly
+                            disabled
+                            rows={10}
+                            value={smsProcess?.trim() ? smsProcess : 'Send a verification code to see each step of the Twilio connection and text delivery.'}
+                            className="mt-1 block min-h-40 w-full resize-y rounded-md border border-border bg-muted/40 px-3 py-2 font-mono text-xs leading-5 text-foreground disabled:cursor-default disabled:opacity-100"
+                        />
+                    </div>
                 </div>
                 <PrimaryButton disabled={phone.processing || wait > 0 || !phone.data.sms_consent}>
                     {wait > 0 ? `Send again in ${wait}s` : twoFactor.phoneVerified ? 'Send a new code' : 'Send verification code'}

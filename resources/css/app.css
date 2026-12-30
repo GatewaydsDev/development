@@ -2841,7 +2841,66 @@ html[data-page-skeleton] main .page-skeleton-media * {
   outline-offset: 2px;
 }
 
+.compose-ai-attention {
+  position: relative;
+  animation: compose-ai-pop 0.45s ease-out;
+}
+
+.compose-ai-attention::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 2px solid rgb(16 185 129 / 0.75);
+  animation: compose-ai-pulse 1.6s ease-out infinite;
+  pointer-events: none;
+}
+
+.compose-ai-panel {
+  animation: compose-ai-slide 0.28s ease-out;
+}
+
+@keyframes compose-ai-pulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+@keyframes compose-ai-pop {
+  0% {
+    transform: scale(0.86);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes compose-ai-slide {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .compose-ai-attention,
+  .compose-ai-attention::after,
+  .compose-ai-panel {
+    animation: none;
+  }
+
   .ai-assistant-tab,
   .internal-chat-tab {
     transition: none;

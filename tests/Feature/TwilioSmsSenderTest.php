@@ -4,6 +4,7 @@ use App\Exceptions\TwoFactorDeliveryException;
 use App\Services\Sms\LogSmsSender;
 use App\Services\Sms\SmsSender;
 use App\Services\Sms\TwilioSmsSender;
+use App\Support\SmsSendTrace;
 use Illuminate\Support\Facades\RateLimiter;
 use Twilio\Rest\Client;
 
@@ -52,10 +53,16 @@ test('twilio sms sender can send a sign-in code with a from number', function ()
 
     $sender->send('+15705550199', 'Gateway Door Systems LLC sign-in code: 123456.', true);
 
+    $trace = (string) app(SmsSendTrace::class)->text();
+
     expect($sender->sent)->toHaveCount(1)
         ->and($sender->sent[0]['to'])->toBe('+15705550199')
         ->and($sender->sent[0]['payload']['from'])->toBe('+15705550100')
-        ->and($sender->sent[0]['payload'])->not->toHaveKey('messagingServiceSid');
+        ->and($sender->sent[0]['payload'])->not->toHaveKey('messagingServiceSid')
+        ->and($trace)->toContain('Connecting to Twilio.')
+        ->and($trace)->toContain('Twilio accepted the message')
+        ->and($trace)->not->toContain('twilio-test-token')
+        ->and($trace)->not->toContain('123456');
 });
 
 test('twilio sms sender prefers the messaging service for sign-in codes', function () {

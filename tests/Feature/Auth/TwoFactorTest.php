@@ -142,9 +142,13 @@ test('a mobile number is verified before it can be used', function () {
     $this->actingAs($user)
         ->post(route('profile.two-factor.phone'), ['phone' => '(570) 555-0199', 'sms_consent' => true])
         ->assertRedirect()
-        ->assertSessionHas('status');
+        ->assertSessionHas('status')
+        ->assertSessionHas('smsProcess');
 
     expect($sender->latestCode())->toHaveLength(6)
+        ->and((string) session('smsProcess'))->toContain('Send verification code was clicked.')
+        ->and((string) session('smsProcess'))->toContain('The sign-in text request finished.')
+        ->and((string) session('smsProcess'))->not->toContain($sender->latestCode())
         ->and($sender->messages[0]['message'])->toContain('Gateway Door Systems LLC')
         ->and($sender->messages[0]['message'])->toContain('STOP')
         ->and($sender->messages[0]['message'])->toContain('HELP')
