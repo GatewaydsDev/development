@@ -1,17 +1,17 @@
 import PaginationNav, { type Paginator } from '@/Components/PaginationNav';
 import EmailTemplateBuilder from '@/Components/EmailTemplates/EmailTemplateBuilder';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Link, router, usePage } from '@inertiajs/react';
-import { FileUpIcon, MailIcon, PencilIcon, PowerIcon, Trash2Icon } from 'lucide-react';
+import { Head, router, usePage } from '@inertiajs/react';
+import { FileUpIcon, MailIcon, PencilIcon, PlusIcon, PowerIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/Components/ui/collapsible';
+import { Card, CardContent } from '@/Components/ui/card';
 import SimpleSelect from '@/Components/ContactDirectory/SimpleSelect';
 import ListSearchInput, { listSearchButtonClassName } from '@/Components/ListSearchInput';
 import ActionHint from '@/Components/ActionHint';
+import { EntityMark, ManagementCard, ManagementHeader, ManagementPage, ManagementStats } from '@/Components/ManagementIndex';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -23,7 +23,7 @@ import {
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
 import { createSection, renderTemplateBody, type CompanyBrand } from '@/lib/emailTemplateBuilder';
-import { cn } from '@/lib/utils';
+import { requestValidationScroll } from '@/lib/scrollToValidationError';
 import type { PageProps } from '@/types';
 
 type Template = {
@@ -43,6 +43,15 @@ type Paginated<T> = Paginator & { data: T[] };
 type Props = PageProps<{
     filters: { search?: string; category?: string; is_active?: string; visibility?: string };
     templates: Paginated<Template>;
+    statistics?: {
+        total: number;
+        active: number;
+        inactive: number;
+        organization: number;
+        private: number;
+        supplier_request: number;
+        contact_email: number;
+    };
     categories: string[];
     placeholders: Record<string, string>;
     fieldTables?: { table: string; fields: { key: string; label: string }[] }[];
@@ -66,6 +75,7 @@ const EMPTY_BRAND: CompanyBrand = {
 export default function EmailTemplatesIndex({
     filters,
     templates,
+    statistics,
     categories,
     placeholders,
     fieldTables = [],
@@ -85,7 +95,6 @@ export default function EmailTemplatesIndex({
     const [draftBody, setDraftBody] = useState('');
     const [draftVisibility, setDraftVisibility] = useState('organization');
     const [createOpen, setCreateOpen] = useState(false);
-    const [listOpen, setListOpen] = useState(true);
     const [editingId, setEditingId] = useState<number | null>(null);
     const [editorKey, setEditorKey] = useState(0);
     const [toDelete, setToDelete] = useState<Template | null>(null);
@@ -151,7 +160,6 @@ export default function EmailTemplatesIndex({
         setDraftBody('');
         setDraftCategory('');
         setDraftVisibility('organization');
-        setListOpen(true);
     };
 
     const loadIntoForm = (template: { name: string; category: string; subject: string; body: string; visibility?: string }, id: number | null = null) => {
@@ -163,7 +171,6 @@ export default function EmailTemplatesIndex({
         setDraftVisibility(template.visibility ?? 'organization');
         setEditorKey((key) => key + 1);
         setCreateOpen(true);
-        setListOpen(false);
         setErrors({});
     };
 
@@ -176,7 +183,6 @@ export default function EmailTemplatesIndex({
         setDraftVisibility('organization');
         setEditorKey((key) => key + 1);
         setCreateOpen(true);
-        setListOpen(false);
         setErrors({});
     };
 
@@ -219,7 +225,7 @@ export default function EmailTemplatesIndex({
             is_active: true,
         };
         const options = {
-            preserveScroll: true, onStart: () => { setSaving(true); setErrors({}); }, onError: setErrors, onFinish: () => setSaving(false), onSuccess: closeEditor };
+            preserveScroll: true, onStart: () => { setSaving(true); setErrors({}); }, onError: (nextErrors: Record<string, string>) => { setErrors(nextErrors); requestValidationScroll(); }, onFinish: () => setSaving(false), onSuccess: closeEditor };
 
         if (editingId !== null) {
             const current = templates.data.find((item) => item.id === editingId);
@@ -256,7 +262,6 @@ export default function EmailTemplatesIndex({
                 setDraftSubject((current) => current.trim() === '' ? loadedName : current);
                 setEditorKey((key) => key + 1);
                 setCreateOpen(true);
-                setListOpen(false);
                 setErrors({});
             },
         });
@@ -264,162 +269,183 @@ export default function EmailTemplatesIndex({
 
     const editing = createOpen && editingId !== null;
     const pageTitle = createOpen ? (editing ? 'Edit email template' : 'Add email template') : 'Email templates';
+    const stats = {
+        total: statistics?.total ?? templates.total,
+        active: statistics?.active ?? 0,
+        inactive: statistics?.inactive ?? 0,
+        organization: statistics?.organization ?? 0,
+        private: statistics?.private ?? 0,
+        supplier_request: statistics?.supplier_request ?? 0,
+        contact_email: statistics?.contact_email ?? 0,
+    };
+    const visibilityLabel = (value: string) => visibilityOptions.find((option) => option.value === value)?.label ?? value;
+    const headerActions = canManage ? (
+        <div className="flex flex-wrap gap-2">
+            {!createOpen ? (
+                <Button type="button" onClick={openNew}>
+                    <PlusIcon data-icon="inline-start" />
+                    New template
+                </Button>
+            ) : null}
+            <Button type="button" variant="outline" disabled={importing} onClick={() => fileRef.current?.click()}>
+                <FileUpIcon data-icon="inline-start" />
+                {importing ? 'Loading…' : 'Load file'}
+            </Button>
+        </div>
+    ) : null;
 
     return (
         <AuthenticatedLayout
             stickyTitle={pageTitle}
+            stickyActions={headerActions}
             header={(
-                <div>
-                    <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                        <span>Email</span>
-                        <span>/</span>
-                        {createOpen ? (
-                            <Link href={route('contact-directory.email-templates.index')} className="hover:text-foreground">Email templates</Link>
-                        ) : (
-                            <span className="text-foreground">Email templates</span>
-                        )}
-                        {createOpen ? (
-                            <>
-                                <span>/</span>
-                                <span className="text-foreground">{editing ? 'Edit' : 'Add new'}</span>
-                            </>
-                        ) : null}
-                    </nav>
-                    <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">{pageTitle}</h2>
-                </div>
+                <ManagementHeader
+                    section="Email"
+                    title={pageTitle}
+                    action={headerActions}
+                />
             )}
         >
-            <div className="flex flex-col gap-6 px-4 py-6 lg:px-8">
+            <Head title={pageTitle} />
+            <ManagementPage>
                 {flash?.success && (
                     <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
                         {flash.success}
                     </div>
                 )}
 
-                <form onSubmit={submitSearch} className="flex flex-wrap items-end gap-3">
-                    <ListSearchInput
-                        value={search}
-                        onChange={setSearch}
-                        onClear={() => applyFilters({ search: '' })}
-                        placeholder="Search templates by name or subject"
-                        ariaLabel="Search email templates"
-                    />
-                    <SimpleSelect
-                        label="Category"
-                        value={filters.category ?? ''}
-                        options={categories.map((category) => ({
-                            value: category,
-                            label: CATEGORY_LABELS[category] ?? category,
-                        }))}
-                        placeholder="All categories"
-                        onChange={(value) => applyFilters({ category: value })}
-                        className="w-[200px]"
-                    />
-                    <SimpleSelect
-                        label="Visibility"
-                        value={filters.visibility ?? ''}
-                        options={visibilityOptions}
-                        placeholder="All"
-                        onChange={(value) => applyFilters({ visibility: value })}
-                        className="w-[220px]"
-                    />
-                    <Button type="submit" className={listSearchButtonClassName}>Search</Button>
-                </form>
+                <input
+                    ref={fileRef}
+                    type="file"
+                    accept=".txt,.text,.pdf,application/pdf,text/plain"
+                    className="hidden"
+                    onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        if (file) {
+                            loadFile(file);
+                        }
+                    }}
+                />
 
-                {canManage && (
-                    <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
-                        <CardHeader>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <CardTitle className="text-base">{editingId !== null ? 'Edit template' : 'Create a template'}</CardTitle>
-                                <div className="flex flex-wrap gap-2">
-                                    {!createOpen && <Button type="button" onClick={openNew}>New template</Button>}
-                                    <Button type="button" variant="outline" disabled={importing} onClick={() => fileRef.current?.click()}>
-                                        <FileUpIcon data-icon="inline-start" />
-                                        {importing ? 'Loading…' : 'Load file'}
-                                    </Button>
-                                </div>
-                            </div>
-                            <input
-                                ref={fileRef}
-                                type="file"
-                                accept=".txt,.text,.pdf,application/pdf,text/plain"
-                                className="hidden"
-                                onChange={(event) => {
-                                    const file = event.target.files?.[0];
-                                    event.target.value = '';
-                                    if (file) {
-                                        loadFile(file);
-                                    }
-                                }}
+                {createOpen ? (
+                    <Card className="shadow-sm">
+                        <CardContent className="pt-6">
+                            <EmailTemplateBuilder
+                                editing={editing}
+                                saving={saving}
+                                importing={importing}
+                                errors={errors}
+                                categories={categoryOptions}
+                                visibilityOptions={visibilityOptions}
+                                fieldTables={fieldTables}
+                                canPickTableFields={canPickTableFields}
+                                placeholders={placeholders}
+                                companyBrand={companyBrand}
+                                editorKey={editorKey}
+                                draftName={draftName}
+                                draftCategory={draftCategory}
+                                draftSubject={draftSubject}
+                                draftBody={draftBody}
+                                draftVisibility={draftVisibility}
+                                onName={setDraftName}
+                                onCategory={setDraftCategory}
+                                onSubject={setDraftSubject}
+                                onBody={setDraftBody}
+                                onVisibility={setDraftVisibility}
+                                onLoadFile={() => fileRef.current?.click()}
+                                onCancel={closeEditor}
+                                onSubmit={createTemplate}
                             />
-                        </CardHeader>
-                        {createOpen && (
-                            <CardContent>
-                                <EmailTemplateBuilder
-                                    editing={editing}
-                                    saving={saving}
-                                    importing={importing}
-                                    errors={errors}
-                                    categories={categoryOptions}
-                                    visibilityOptions={visibilityOptions}
-                                    fieldTables={fieldTables}
-                                    canPickTableFields={canPickTableFields}
-                                    placeholders={placeholders}
-                                    companyBrand={companyBrand}
-                                    editorKey={editorKey}
-                                    draftName={draftName}
-                                    draftCategory={draftCategory}
-                                    draftSubject={draftSubject}
-                                    draftBody={draftBody}
-                                    draftVisibility={draftVisibility}
-                                    onName={setDraftName}
-                                    onCategory={setDraftCategory}
-                                    onSubject={setDraftSubject}
-                                    onBody={setDraftBody}
-                                    onVisibility={setDraftVisibility}
-                                    onLoadFile={() => fileRef.current?.click()}
-                                    onCancel={closeEditor}
-                                    onSubmit={createTemplate}
-                                />
-                            </CardContent>
-                        )}
+                        </CardContent>
                     </Card>
-                )}
+                ) : (
+                    <>
+                        <ManagementStats
+                            groups={[
+                                {
+                                    title: 'Templates',
+                                    hint: `${stats.total} ${stats.total === 1 ? 'template' : 'templates'}`,
+                                    items: [
+                                        { label: 'Active', value: stats.active },
+                                        { label: 'Inactive', value: stats.inactive },
+                                    ],
+                                },
+                                {
+                                    title: 'Visibility',
+                                    hint: 'Who can use each template',
+                                    items: [
+                                        { label: 'Everyone', value: stats.organization },
+                                        { label: 'Only me', value: stats.private },
+                                        { label: 'Suppliers', value: stats.supplier_request },
+                                        { label: 'Contacts', value: stats.contact_email },
+                                    ],
+                                },
+                            ]}
+                        />
 
-                <Collapsible open={listOpen} onOpenChange={setListOpen} className="overflow-hidden rounded-lg border border-emerald-200 bg-card dark:border-emerald-900">
-                    <div className="flex items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/40">
-                        <CollapsibleTrigger className="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
-                            <MailIcon className="size-4" aria-hidden="true" />
-                            Email templates
-                        </CollapsibleTrigger>
-                        <span className="text-xs text-emerald-800 dark:text-emerald-300">{templates.total} total</span>
-                    </div>
-                    <CollapsibleContent>
-                        {templates.data.length === 0 ? (
-                            <p className="px-4 py-10 text-center text-sm text-muted-foreground">No email templates yet.</p>
-                        ) : (
-                            <ul className="divide-y divide-border">
-                                <li className={cn(
-                                    'hidden items-center gap-4 bg-muted/40 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid',
-                                    canManage ? 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem_7.5rem]' : 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem]',
-                                )}>
-                                    <span>Name</span>
+                        <ManagementCard
+                            title="Email templates"
+                            description="Search, review, and update saved email templates."
+                            toolbar={(
+                                <form onSubmit={submitSearch} className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
+                                    <ListSearchInput
+                                        value={search}
+                                        onChange={setSearch}
+                                        onClear={() => applyFilters({ search: '' })}
+                                        placeholder="Search templates by name or subject"
+                                        ariaLabel="Search email templates"
+                                    />
+                                    <SimpleSelect
+                                        label="Category"
+                                        value={filters.category ?? ''}
+                                        options={categories.map((category) => ({
+                                            value: category,
+                                            label: CATEGORY_LABELS[category] ?? category,
+                                        }))}
+                                        placeholder="All categories"
+                                        onChange={(value) => applyFilters({ category: value })}
+                                        className="w-full sm:w-[200px]"
+                                    />
+                                    <SimpleSelect
+                                        label="Visibility"
+                                        value={filters.visibility ?? ''}
+                                        options={visibilityOptions}
+                                        placeholder="All"
+                                        onChange={(value) => applyFilters({ visibility: value })}
+                                        className="w-full sm:w-[220px]"
+                                    />
+                                    <Button type="submit" variant="outline" className={listSearchButtonClassName}>
+                                        <SearchIcon data-icon="inline-start" />
+                                        Search
+                                    </Button>
+                                </form>
+                            )}
+                        >
+                            <div className="overflow-hidden rounded-lg border border-border bg-card dark:bg-background">
+                                <div className="hidden grid-cols-[minmax(12rem,1.3fr)_minmax(12rem,1.4fr)_minmax(8rem,0.9fr)_minmax(8rem,0.9fr)_7rem_9rem] items-center gap-4 border-b border-border bg-muted px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground lg:grid dark:bg-card">
+                                    <span>Template</span>
                                     <span>Subject</span>
                                     <span>Category</span>
+                                    <span>Visibility</span>
                                     <span>Status</span>
-                                    {canManage ? <span className="text-right">Actions</span> : null}
-                                </li>
-                                {templates.data.map((template) => (
-                                    <li
+                                    {canManage ? <span className="text-right">Actions</span> : <span />}
+                                </div>
+                                {templates.data.length === 0 ? (
+                                    <div className="px-4 py-12 text-center">
+                                        <MailIcon className="mx-auto size-10 text-muted-foreground" />
+                                        <p className="mt-3 font-medium">No email templates found</p>
+                                        <p className="mt-1 text-sm text-muted-foreground">Try another search or create the first template.</p>
+                                    </div>
+                                ) : templates.data.map((template) => (
+                                    <div
                                         key={template.id}
-                                        className={cn(
-                                            'grid min-w-0 items-center gap-2 px-4 py-3 hover:bg-emerald-50/40 lg:gap-4 dark:hover:bg-emerald-950/20',
-                                            canManage ? 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem_7.5rem]' : 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_6.5rem]',
-                                        )}
+                                        className="grid items-center gap-3 border-b border-border px-4 py-4 last:border-b-0 hover:bg-muted/40 lg:grid-cols-[minmax(12rem,1.3fr)_minmax(12rem,1.4fr)_minmax(8rem,0.9fr)_minmax(8rem,0.9fr)_7rem_9rem] lg:gap-4 dark:hover:bg-muted/25"
                                     >
-                                        <p className="truncate text-sm font-semibold">{template.name}</p>
-                                        <p className="truncate text-sm text-muted-foreground">{template.subject}</p>
+                                        <EntityMark name={template.name} subtitle={template.owner?.name ?? 'No owner'} seed={template.id} />
+                                        <p className="truncate text-sm text-foreground">{template.subject}</p>
                                         <div><Badge variant="secondary">{CATEGORY_LABELS[template.category] ?? template.category}</Badge></div>
+                                        <p className="text-sm text-muted-foreground">{visibilityLabel(template.visibility)}</p>
                                         <div><Badge variant={template.is_active ? 'default' : 'outline'}>{template.is_active ? 'Active' : 'Inactive'}</Badge></div>
                                         {canManage ? (
                                             <div className="flex justify-start gap-2 lg:justify-end">
@@ -439,17 +465,15 @@ export default function EmailTemplatesIndex({
                                                     </Button>
                                                 </ActionHint>
                                             </div>
-                                        ) : null}
-                                    </li>
+                                        ) : <span />}
+                                    </div>
                                 ))}
-                            </ul>
-                        )}
-                        <div className="px-4 pb-1">
+                            </div>
                             <PaginationNav paginator={templates} itemLabel="templates" />
-                        </div>
-                    </CollapsibleContent>
-                </Collapsible>
-            </div>
+                        </ManagementCard>
+                    </>
+                )}
+            </ManagementPage>
 
             <AlertDialog open={toDelete !== null} onOpenChange={(open) => !open && setToDelete(null)}>
                 <AlertDialogContent>

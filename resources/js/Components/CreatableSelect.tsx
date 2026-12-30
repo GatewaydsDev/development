@@ -621,10 +621,12 @@ export default function CreatableSelect({
                         aria-expanded={isOpen}
                         aria-controls={listboxId}
                         aria-haspopup="listbox"
+                        aria-invalid={Boolean(error)}
                         disabled={disabled}
                         className={cn(
                             'flex h-11 w-full min-w-0 items-center rounded-md border border-border bg-background px-3 pr-10 text-left text-base text-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring sm:text-sm',
                             !selectedLabel && 'text-muted-foreground',
+                            error && 'border-destructive validation-invalid',
                             inputClassName,
                         )}
                         onClick={() => {
@@ -667,6 +669,7 @@ export default function CreatableSelect({
                     aria-autocomplete="list"
                     aria-expanded={isOpen}
                     aria-controls={listboxId}
+                    aria-invalid={Boolean(error)}
                     disabled={disabled}
                     value={query}
                     autoFocus={autoFocus}
@@ -682,6 +685,7 @@ export default function CreatableSelect({
                     className={cn(
                         'h-11 w-full min-w-0 border-border bg-background pr-10 text-base text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-ring sm:text-sm',
                         stateInitials && stateInitialsInputClassName,
+                        error && 'border-destructive validation-invalid',
                         inputClassName,
                     )}
                     onFocus={() => {
@@ -1015,6 +1019,7 @@ export default function CreatableSelect({
                 <p className="text-sm text-muted-foreground">{hint}</p>
             ) : null}
             <InputError
+                fieldId={id}
                 message={
                     error ||
                     (hasTyped && exactMatchAlreadyAdded

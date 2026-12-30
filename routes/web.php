@@ -86,6 +86,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DashboardThemeController;
 use App\Http\Controllers\InternalChatController;
 use App\Http\Controllers\LegalPageController;
+use App\Http\Controllers\MailboxAiComposeController;
 use App\Http\Controllers\MailboxAiDraftController;
 use App\Http\Controllers\MailboxController;
 use App\Http\Controllers\MailboxReplyAssistController;
@@ -299,6 +300,9 @@ Route::middleware(['auth', 'prevent-back-history'])->group(function () {
         Route::post('/email/ai-draft', [MailboxAiDraftController::class, 'store'])
             ->middleware('throttle:8,1,mailbox-ai-draft')
             ->name('mailbox.ai-draft');
+        Route::post('/email/ai-compose', [MailboxAiComposeController::class, 'store'])
+            ->middleware('throttle:6,1,mailbox-ai-compose')
+            ->name('mailbox.ai-compose');
         Route::post('/email/reply-check', [MailboxReplyAssistController::class, 'check'])
             ->middleware('throttle:8,1,mailbox-reply-check')
             ->name('mailbox.reply-check');
@@ -522,7 +526,7 @@ Route::middleware(['auth', 'prevent-back-history', 'can:view-contacts-directory'
             Route::post('/import', [EmailTemplateController::class, 'import'])->name('import')
                 ->middleware('can:manage-email-templates');
             Route::post('/ai-build', [EmailTemplateController::class, 'aiBuild'])->name('ai-build')
-                ->middleware(['can:manage-email-templates', 'throttle:8,1,email-template-ai']);
+                ->middleware(['can:manage-email-templates', 'throttle:6,1,email-template-ai']);
             Route::post('/image', [EmailTemplateController::class, 'uploadImage'])->name('image')
                 ->middleware('can:manage-email-templates');
             Route::patch('/{emailTemplate}', [EmailTemplateController::class, 'update'])->name('update')

@@ -817,7 +817,7 @@ export default function AiAssistant() {
                         rows={1}
                         maxLength={MESSAGE_LIMIT}
                         placeholder="Ask anything"
-                        className="ai-assistant-prompt max-h-24 min-h-14 w-full resize-none rounded-[1.6rem] border border-border bg-background px-4 pb-10 pt-3 text-sm shadow-none outline-none ring-0 placeholder:text-muted-foreground focus:outline-none focus:ring-0 sm:max-h-36"
+                        className="ai-assistant-prompt max-h-24 min-h-14 w-full resize-none rounded-[1.6rem] border border-border bg-background py-3 pl-4 pr-14 pb-12 text-sm shadow-none outline-none ring-0 placeholder:text-muted-foreground focus:outline-none focus:ring-0 sm:max-h-36"
                         onChange={(event) => {
                             setDraft(event.target.value);
                             resizeField();
@@ -831,7 +831,7 @@ export default function AiAssistant() {
                     ) : null}
                     <button
                         type="submit"
-                        className="absolute bottom-2 right-2 inline-flex size-8 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30"
+                        className="absolute bottom-3 right-4 inline-flex size-8 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30"
                         disabled={sending || draft.trim() === ''}
                         aria-label="Send message"
                     >

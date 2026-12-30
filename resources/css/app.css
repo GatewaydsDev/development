@@ -191,6 +191,15 @@
   }
 }
 
+.validation-invalid,
+[aria-invalid='true'] {
+  border-color: var(--destructive) !important;
+  background-color: color-mix(in oklch, var(--destructive) 12%, var(--background)) !important;
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--destructive) 28%, transparent) !important;
+  outline: 2px solid color-mix(in oklch, var(--destructive) 72%, transparent) !important;
+  outline-offset: 1px;
+}
+
 @layer utilities {
   @keyframes bell-shake {
     0%,

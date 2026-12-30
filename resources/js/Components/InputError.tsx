@@ -5,8 +5,9 @@ import { HTMLAttributes, useLayoutEffect } from 'react';
 export default function InputError({
     message,
     className = '',
+    fieldId,
     ...props
-}: HTMLAttributes<HTMLParagraphElement> & { message?: string }) {
+}: HTMLAttributes<HTMLParagraphElement> & { message?: string; fieldId?: string }) {
     useLayoutEffect(() => {
         if (!message) {
             return;
@@ -19,6 +20,7 @@ export default function InputError({
         <p
             {...props}
             data-validation-error=""
+            data-validation-for={fieldId}
             className={cn('scroll-mt-24 text-sm text-destructive', className)}
         >
             {message}

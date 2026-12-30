@@ -37,7 +37,9 @@ it('shares company brand details with the template builder and keeps a blank web
             ->component('ContactDirectory/EmailTemplates/Index')
             ->where('companyBrand.name', 'Gateway Door Systems LLC')
             ->where('companyBrand.website', '')
-            ->where('companyBrand.phone', '305-555-0100'));
+            ->where('companyBrand.phone', '305-555-0100')
+            ->has('statistics.total')
+            ->has('statistics.active'));
 });
 
 it('builds a starter template with ai fallback and does not save it', function () {
@@ -55,6 +57,27 @@ it('builds a starter template with ai fallback and does not save it', function (
         ->assertJsonPath('subject', 'RFQ {{rfq_number}}: {{price_request_title}}');
 
     expect(EmailTemplate::count())->toBe($before);
+});
+
+it('uses a starter layout for a template chip without calling the model', function () {
+    config([
+        'services.ai.base_url' => 'https://ai.example.test',
+        'services.ai.model' => 'demo',
+        'services.ai.key' => '',
+    ]);
+    Http::fake();
+
+    $this->actingAs($this->admin)
+        ->postJson(route('contact-directory.email-templates.ai-build'), [
+            'prompt' => 'Supplier Quote Request (RFQ)',
+            'mode' => 'full',
+            'chip' => 'rfq',
+        ])
+        ->assertOk()
+        ->assertJsonPath('fallback', true)
+        ->assertJsonPath('subject', 'RFQ {{rfq_number}}: {{price_request_title}}');
+
+    Http::assertNothingSent();
 });
 
 it('uses the ai model when it returns template json', function () {

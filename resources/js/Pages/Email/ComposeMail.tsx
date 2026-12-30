@@ -1,3 +1,4 @@
+import ComposeAiHelper from '@/Components/ComposeAiHelper';
 import InputError from '@/Components/InputError';
 import EmailStationery from '@/Pages/Email/EmailStationery';
 import {
@@ -15,6 +16,7 @@ import {
 } from '@/Pages/Email/mailLayouts';
 import { Button } from '@/Components/ui/button';
 import { INSERT_COMPOSE_EVENT, draftHtml, publishComposeSnapshot, type ComposeInsert } from '@/lib/composeBridge';
+import { requestValidationScroll } from '@/lib/scrollToValidationError';
 import { router, useForm } from '@inertiajs/react';
 import { Extension } from '@tiptap/core';
 import Color from '@tiptap/extension-color';
@@ -480,7 +482,7 @@ function AddressField({
     return (
         <label className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-2 border-b border-border py-2 text-sm">
             <span className="pt-1.5 text-muted-foreground">{label}</span>
-            <span className="relative grid gap-1">
+            <span className={`relative grid gap-1 ${error ? 'validation-invalid rounded-md px-2' : ''}`}>
                 <span className="flex min-h-9 flex-wrap items-center gap-1">
                     {addresses.map((address) => (
                         <span
@@ -500,6 +502,7 @@ function AddressField({
                     ))}
                     <input
                         id={id}
+                        aria-invalid={Boolean(error)}
                         value={entry}
                         onChange={(event) => {
                             setEntry(event.target.value);
@@ -575,7 +578,7 @@ function AddressField({
                         })}
                     </span>
                 ) : null}
-                <InputError message={error} />
+                <InputError fieldId={id} message={error} />
             </span>
         </label>
     );
@@ -934,6 +937,7 @@ export default function ComposeMail({
 
         if ([...composedMessageText(body)].length < 8) {
             form.setError('body', t('messageRequired'));
+            requestValidationScroll();
 
             return;
         }
@@ -947,6 +951,7 @@ export default function ComposeMail({
         form.post(route('mailbox.send'), {
             preserveScroll: true,
             forceFormData: true,
+            onError: () => requestValidationScroll(),
             onSuccess: () => onDiscard(),
         });
     };
@@ -1130,7 +1135,10 @@ export default function ComposeMail({
     };
 
     const applyGeneratedDraft = (subject: string, body: string) => {
-        const html = draftHtml(body);
+        const writing = draftHtml(body);
+        const html = writing.includes('data-gateway-mail')
+            ? writing
+            : buildLayout(selectedLayout ?? 'letter', composeStationery, writing);
         layoutLock.current = null;
         setTemplatePreview(null);
         editor?.commands.setContent(html);
@@ -1271,6 +1279,7 @@ export default function ComposeMail({
 
     return (
         <form
+            noValidate
             onSubmit={submit}
             onDragOver={acceptDroppedFiles}
             onDrop={attachDroppedFiles}
@@ -1438,16 +1447,25 @@ export default function ComposeMail({
                 <label className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 border-b border-border py-2 text-sm">
                     <span className="text-muted-foreground">{t('subject')}</span>
                     <input
+                        id="mail-subject"
                         value={form.data.subject}
                         onChange={(event) => form.setData('subject', event.target.value)}
                         maxLength={255}
                         enterKeyHint="next"
-                        className="h-11 min-w-0 bg-transparent text-base text-foreground outline-none md:text-sm"
-                        required
+                        aria-invalid={Boolean(form.errors.subject)}
+                        className={`h-11 min-w-0 bg-transparent text-base text-foreground outline-none md:text-sm ${form.errors.subject ? 'validation-invalid rounded-md px-2' : ''}`}
                     />
                 </label>
-                <InputError message={form.errors.subject} />
+                <InputError fieldId="mail-subject" message={form.errors.subject} />
             </div>
+
+            <ComposeAiHelper
+                to={form.data.to}
+                subject={form.data.subject}
+                body={currentComposeBody()}
+                templates={emailTemplates}
+                onApply={(draft) => applyGeneratedDraft(draft.subject, draft.body)}
+            />
 
             <div className="border-b border-sky-200 bg-sky-50 max-sm:sticky max-sm:top-14 max-sm:z-20 dark:border-sky-900 dark:bg-sky-950/30">
                 <div role="tablist" aria-label={t('composeRibbon')} className="grid grid-cols-4 border-b border-sky-200 px-1 dark:border-sky-900 sm:flex sm:snap-x sm:overflow-x-auto sm:touch-pan-x sm:px-2 sm:[-ms-overflow-style:none] sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden">
@@ -2021,9 +2039,13 @@ export default function ComposeMail({
                     className="min-h-96 w-full border-0 bg-white"
                 />
             ) : draft || selectedLayout ? (
-                <EditorContent editor={editor} />
-            ) : null}
-            <InputError message={form.errors.body} className="px-3" />
+                <div id="mail-body" className={form.errors.body ? 'validation-invalid' : undefined}>
+                    <EditorContent editor={editor} />
+                </div>
+            ) : (
+                <div id="mail-body" />
+            )}
+            <InputError fieldId="mail-body" message={form.errors.body} className="px-3" />
 
             <details className="border-t border-border px-3 py-3">
             <summary className="min-h-11 cursor-pointer list-none text-sm font-medium text-foreground touch-manipulation [&::-webkit-details-marker]:hidden">

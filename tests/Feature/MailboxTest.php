@@ -2396,3 +2396,20 @@ test('mailbox refresh can run a delta sync and a full sync', function () {
         ->assertOk()
         ->assertJsonPath('full', true);
 });
+
+test('compose send uses the app validation for a missing recipient or subject', function () {
+    fakeMailboxGraph();
+    $user = mailboxUser();
+
+    $this->actingAs($user)
+        ->from(route('mailbox.index'))
+        ->post(route('mailbox.send'), [
+            'to' => '',
+            'subject' => '',
+            'body' => '<p>The opening is ready.</p>',
+        ])
+        ->assertRedirect(route('mailbox.index'))
+        ->assertSessionHasErrors(['to', 'subject']);
+
+    Http::assertNotSent(fn ($request) => savedMailboxMessage($request, 'ricardo@gateway-ds.com'));
+});

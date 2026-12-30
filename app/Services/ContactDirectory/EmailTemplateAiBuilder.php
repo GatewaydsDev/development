@@ -3,7 +3,6 @@
 namespace App\Services\ContactDirectory;
 
 use App\Exceptions\AiDraftException;
-use App\Models\ContactDirectory\EmailTemplate;
 use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
@@ -20,8 +19,24 @@ class EmailTemplateAiBuilder
         $brand = $this->renderer->brandPayload();
         $starter = $this->starter($chip !== '' ? $chip : $this->chipFromPrompt($prompt), $brand);
 
+        $chipLabels = [
+            'Supplier Quote Request (RFQ)',
+            'Bid Follow-Up',
+            'Client Introduction',
+            'Project Schedule Update',
+            'Add Company Info & NDA Footer',
+        ];
+
+        if (trim($prompt) === '' || ($chip !== '' && in_array(trim($prompt), $chipLabels, true))) {
+            return [
+                ...$starter,
+                'fallback' => true,
+                'body' => $this->renderer->sanitize((string) $starter['body']),
+            ];
+        }
+
         try {
-            $generated = $this->fromModel($prompt, $mode, $brand);
+            $generated = $this->fromModel(mb_substr(trim($prompt), 0, 500), $mode, $brand);
         } catch (AiDraftException) {
             $generated = null;
         }
@@ -46,9 +61,7 @@ class EmailTemplateAiBuilder
             return null;
         }
 
-        $tokens = collect(EmailTemplate::placeholders())
-            ->map(fn (string $label, string $key): string => '{{'.$key.'}} '.$label)
-            ->implode(', ');
+        $tokens = '{{contact_first_name}}, {{company_name}}, {{project_name}}, {{project_number}}, {{rfq_number}}, {{price_request_title}}, {{response_due_date}}, {{current_user_name}}';
 
         $request = Http::connectTimeout(8)->timeout(25)->acceptJson();
         $key = trim((string) config('services.ai.key'));
@@ -62,6 +75,7 @@ class EmailTemplateAiBuilder
                 'model' => $model,
                 'temperature' => 0.3,
                 'stream' => false,
+                'max_tokens' => 900,
                 'messages' => [
                     ['role' => 'system', 'content' => $this->instructions($mode, $tokens)],
                     ['role' => 'user', 'content' => $this->userPrompt($prompt, $brand)],

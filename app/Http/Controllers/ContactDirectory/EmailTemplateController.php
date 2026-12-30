@@ -47,9 +47,20 @@ class EmailTemplateController extends Controller
                 return $template;
             });
 
+        $visible = EmailTemplate::query()->visibleTo($request->user());
+
         return Inertia::render('ContactDirectory/EmailTemplates/Index', [
             'filters' => $filters,
             'templates' => $templates,
+            'statistics' => [
+                'total' => (clone $visible)->count(),
+                'active' => (clone $visible)->where('is_active', true)->count(),
+                'inactive' => (clone $visible)->where('is_active', false)->count(),
+                'organization' => (clone $visible)->where('visibility', 'organization')->count(),
+                'private' => (clone $visible)->where('visibility', 'private')->count(),
+                'supplier_request' => (clone $visible)->where('visibility', 'supplier_request')->count(),
+                'contact_email' => (clone $visible)->where('visibility', 'contact_email')->count(),
+            ],
             'categories' => EmailTemplate::categoryChoices(),
             'placeholders' => EmailTemplate::placeholders(),
             'fieldTables' => $request->user()?->bypassesPermissionChecks() ? EmailTemplate::fieldTables() : [],

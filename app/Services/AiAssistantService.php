@@ -51,7 +51,7 @@ class AiAssistantService
                 'temperature' => 0.2,
                 'stream' => false,
                 'store' => false,
-                'max_tokens' => $systemOverride !== null ? 1600 : ($composeContext === null ? 700 : 1400),
+                'max_tokens' => $systemOverride !== null ? 1600 : ($composeContext === null ? 700 : 800),
                 'messages' => $messages,
             ]);
         } catch (ConnectionException) {

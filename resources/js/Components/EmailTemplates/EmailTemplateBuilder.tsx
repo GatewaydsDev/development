@@ -1,9 +1,9 @@
 import CreatableSelect from '@/Components/CreatableSelect';
+import Steps from '@/Components/Steps';
 import SimpleSelect from '@/Components/ContactDirectory/SimpleSelect';
 import FormActionFab from '@/Components/FormActionFab';
 import InputError from '@/Components/InputError';
 import TextInput from '@/Components/TextInput';
-import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import {
@@ -22,6 +22,7 @@ import {
     type EmailSectionPadding,
     type EmailSectionType,
 } from '@/lib/emailTemplateBuilder';
+import { requestValidationScroll } from '@/lib/scrollToValidationError';
 import { cn } from '@/lib/utils';
 import {
     ArrowDownIcon,
@@ -33,7 +34,7 @@ import {
     SparklesIcon,
     Trash2Icon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
 import { toast } from 'sonner';
 
 type FieldTable = { table: string; fields: { key: string; label: string }[] };
@@ -65,11 +66,9 @@ type Props = {
     onSubmit: (event: FormEvent) => void;
 };
 
-const STEPS = [
-    { id: 1, label: 'Details' },
-    { id: 2, label: 'Design & sections' },
-    { id: 3, label: 'Live preview' },
-];
+const STEP_DETAILS = 'details';
+const STEP_DESIGN = 'design';
+const STEP_PREVIEW = 'preview';
 
 const CHIPS = [
     { id: 'rfq', label: 'Supplier Quote Request (RFQ)' },
@@ -111,7 +110,7 @@ export default function EmailTemplateBuilder({
     onCancel,
     onSubmit,
 }: Props) {
-    const [step, setStep] = useState(1);
+    const [step, setStep] = useState(STEP_DETAILS);
     const [sections, setSections] = useState<EmailSection[]>(() => parseTemplateBody(draftBody, companyBrand));
     const [selectedId, setSelectedId] = useState<string | null>(sections[0]?.id ?? null);
     const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('desktop');
@@ -119,6 +118,13 @@ export default function EmailTemplateBuilder({
     const [sampleTable, setSampleTable] = useState('Contacts');
     const [aiPrompt, setAiPrompt] = useState('');
     const [aiBusy, setAiBusy] = useState(false);
+    const [aiMode, setAiMode] = useState<'full' | 'section'>('full');
+    const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
+    const fieldErrors = { ...stepErrors, ...errors };
+    const [aiTurns, setAiTurns] = useState<Array<{ id: number; role: 'user' | 'assistant'; content: string }>>([]);
+    const aiNextId = useRef(1);
+    const aiScroller = useRef<HTMLDivElement>(null);
+    const aiField = useRef<HTMLTextAreaElement>(null);
     const [fieldName, setFieldName] = useState('');
     const [selectedTable, setSelectedTable] = useState('');
     const [fieldRows, setFieldRows] = useState<{ key: string; label: string }[]>([]);
@@ -129,8 +135,28 @@ export default function EmailTemplateBuilder({
         const next = parseTemplateBody(draftBody, companyBrand);
         setSections(next);
         setSelectedId(next[0]?.id ?? null);
-        setStep(1);
+        setStep(STEP_DETAILS);
+        setAiPrompt('');
+        setAiTurns([]);
+        setAiMode('full');
+        setStepErrors({});
     }, [editorKey]);
+
+    useEffect(() => {
+        if (errors.name || errors.category || errors.subject || errors.visibility) {
+            setStep(STEP_DETAILS);
+        } else if (errors.body) {
+            setStep(STEP_DESIGN);
+        }
+
+        if (Object.keys(errors).length > 0) {
+            requestValidationScroll();
+        }
+    }, [errors]);
+
+    useEffect(() => {
+        aiScroller.current?.scrollTo({ top: aiScroller.current.scrollHeight, behavior: 'smooth' });
+    }, [aiTurns, aiBusy]);
 
     const selected = sections.find((section) => section.id === selectedId) ?? sections[0] ?? null;
     const html = useMemo(() => renderTemplateBody(sections), [sections]);
@@ -161,7 +187,7 @@ export default function EmailTemplateBuilder({
         const next = [...sections, section];
         commit(next);
         setSelectedId(section.id);
-        setStep(2);
+        setStep(STEP_DESIGN);
     };
 
     const moveSection = (id: string, direction: -1 | 1) => {
@@ -216,15 +242,44 @@ export default function EmailTemplateBuilder({
         }
     };
 
-    const runAi = async (mode: 'full' | 'section', chip = '') => {
-        const prompt = aiPrompt.trim() || CHIPS.find((item) => item.id === chip)?.label || '';
+    const applyChip = (chip: (typeof CHIPS)[number]) => {
+        if (aiBusy) {
+            return;
+        }
+
+        const mode = chip.id === 'footer' ? 'section' : 'full';
+        const userId = aiNextId.current;
+        aiNextId.current += 1;
+        setAiTurns((current) => [...current, { id: userId, role: 'user', content: chip.label }]);
+        applyStarter(mode, starterSections(chip.id, companyBrand));
+        const assistantId = aiNextId.current;
+        aiNextId.current += 1;
+        setAiTurns((current) => [...current, { id: assistantId, role: 'assistant', content: 'A starter layout was added. Review Design & sections, then save when you are ready.' }]);
+    };
+
+    const runAi = async (mode: 'full' | 'section', chip = '', promptOverride = '') => {
+        if (aiBusy) {
+            return;
+        }
+
+        const prompt = promptOverride.trim() || aiPrompt.trim() || CHIPS.find((item) => item.id === chip)?.label || '';
 
         if (prompt === '') {
             toast.error('Describe the email you want to build.');
             return;
         }
 
+        const userId = aiNextId.current;
+        aiNextId.current += 1;
+        setAiTurns((current) => [...current, { id: userId, role: 'user', content: prompt }]);
+        setAiPrompt('');
         setAiBusy(true);
+
+        const reply = (content: string) => {
+            const assistantId = aiNextId.current;
+            aiNextId.current += 1;
+            setAiTurns((current) => [...current, { id: assistantId, role: 'assistant', content }]);
+        };
 
         try {
             const response = await fetch(route('contact-directory.email-templates.ai-build'), {
@@ -251,6 +306,7 @@ export default function EmailTemplateBuilder({
             if (!response.ok) {
                 const starter = starterSections(chip || 'footer', companyBrand);
                 applyStarter(mode, starter);
+                reply('AI was unavailable, so a starter layout was added. Review Design & sections, then save when you are ready.');
                 toast.error(payload.message || 'AI was unavailable, so a starter layout was added.');
                 return;
             }
@@ -267,14 +323,19 @@ export default function EmailTemplateBuilder({
 
             commit(nextSections);
             setSelectedId(nextSections[0]?.id ?? null);
-            setStep(2);
+            setStep(STEP_DESIGN);
+            reply(payload.fallback
+                ? 'A starter layout was added. Review Design & sections, then save when you are ready.'
+                : 'The template is ready in Design & sections. Review it, then save when you are ready.');
             toast.success(payload.fallback ? 'Starter layout added.' : 'AI filled the template.');
         } catch {
             const starter = starterSections(chip || 'footer', companyBrand);
             applyStarter(mode, starter);
+            reply('AI was unavailable, so a starter layout was added. Review Design & sections, then save when you are ready.');
             toast.error('AI was unavailable, so a starter layout was added.');
         } finally {
             setAiBusy(false);
+            requestAnimationFrame(() => aiField.current?.focus());
         }
     };
 
@@ -290,7 +351,7 @@ export default function EmailTemplateBuilder({
             commit([...sections, ...extra]);
         }
 
-        setStep(2);
+        setStep(STEP_DESIGN);
     };
 
     const uploadBackground = async (file: File) => {
@@ -325,53 +386,176 @@ export default function EmailTemplateBuilder({
             <FormActionFab form="directory-template-form" cancelHref={route('contact-directory.email-templates.index')} saveLabel={editing ? 'Save changes' : 'Save template'} onCancel={onCancel} disabled={saving} />
             {Object.keys(errors).length > 0 && <div role="alert" className="text-sm text-destructive">{Object.values(errors).join(' ')}</div>}
 
-            <Card className="border-emerald-200 dark:border-emerald-900">
-                <CardHeader className="gap-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <CardTitle className="flex items-center gap-2 text-base">
-                            <SparklesIcon className="size-4 text-emerald-700" aria-hidden="true" />
-                            Help me build with AI
-                        </CardTitle>
-                        <Badge variant="secondary">Does not send email</Badge>
-                    </div>
-                    <textarea
-                        value={aiPrompt}
-                        onChange={(event) => setAiPrompt(event.target.value)}
-                        placeholder="Write a supplier RFQ follow-up for a ballistic door bid"
-                        className="min-h-20 w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-                    />
-                    <div className="flex flex-wrap gap-2">
+            <div className="rounded-3xl border border-border bg-background px-3 py-3 shadow-sm">
+                <div className="mb-2 flex items-center gap-2">
+                    <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+                        <SparklesIcon className="size-3.5" aria-hidden="true" />
+                    </span>
+                    <p className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">Help me build with AI</p>
+                    <p className="hidden text-xs text-muted-foreground sm:block">Does not send email</p>
+                </div>
+
+                <div ref={aiScroller} className="mb-3 flex max-h-64 min-h-[9.5rem] flex-col gap-4 overflow-y-auto px-1 py-1" aria-live="polite">
+                    {aiTurns.length === 0 && !aiBusy ? (
+                        <div className="flex flex-1 flex-col items-center justify-center px-2 py-3 text-center">
+                            <p className="text-lg font-medium tracking-tight text-foreground">How can I help you build?</p>
+                            <p className="mt-1 max-w-md text-sm text-muted-foreground">Write a supplier RFQ follow-up for a ballistic door bid</p>
+                            <div className="mt-4 flex flex-wrap justify-center gap-2">
+                                {CHIPS.map((chip) => (
+                                    <button
+                                        key={chip.id}
+                                        type="button"
+                                        disabled={aiBusy}
+                                        className="rounded-full border border-border px-3 py-1.5 text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                                        onClick={() => applyChip(chip)}
+                                    >
+                                        {chip.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    ) : (
+                        aiTurns.map((turn) => (
+                            turn.role === 'user' ? (
+                                <div key={turn.id} className="ml-auto max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-sm leading-6 text-foreground">
+                                    {turn.content}
+                                </div>
+                            ) : (
+                                <div key={turn.id} className="flex items-start gap-2.5">
+                                    <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+                                        <SparklesIcon className="size-3" aria-hidden="true" />
+                                    </span>
+                                    <p className="min-w-0 flex-1 text-sm leading-6 text-foreground">{turn.content}</p>
+                                </div>
+                            )
+                        ))
+                    )}
+                    {aiBusy ? (
+                        <div className="flex items-center gap-2.5 text-muted-foreground" role="status">
+                            <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+                                <SparklesIcon className="size-3" aria-hidden="true" />
+                            </span>
+                            <span className="ai-assistant-typing inline-flex items-center gap-1" aria-label="Building">
+                                <span />
+                                <span />
+                                <span />
+                            </span>
+                        </div>
+                    ) : null}
+                </div>
+
+                {aiTurns.length > 0 ? (
+                    <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
                         {CHIPS.map((chip) => (
-                            <Button key={chip.id} type="button" size="sm" variant="outline" disabled={aiBusy} onClick={() => { setAiPrompt(chip.label); void runAi(chip.id === 'footer' ? 'section' : 'full', chip.id); }}>
+                            <button
+                                key={chip.id}
+                                type="button"
+                                disabled={aiBusy}
+                                className="shrink-0 rounded-full border border-border px-3 py-1 text-xs text-foreground hover:bg-muted disabled:opacity-50"
+                                onClick={() => applyChip(chip)}
+                            >
                                 {chip.label}
-                            </Button>
+                            </button>
                         ))}
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                        <Button type="button" disabled={aiBusy} onClick={() => void runAi('full')}>{aiBusy ? 'Building…' : 'Generate full template'}</Button>
-                        <Button type="button" variant="outline" disabled={aiBusy} onClick={() => void runAi('section')}>Add section with AI</Button>
-                    </div>
-                </CardHeader>
-            </Card>
+                ) : null}
 
-            <div className="flex flex-wrap gap-2">
-                {STEPS.map((item) => (
-                    <Button key={item.id} type="button" variant={step === item.id ? 'default' : 'outline'} onClick={() => setStep(item.id)}>
-                        {item.id}. {item.label}
-                    </Button>
-                ))}
+                <div className="mb-2 flex flex-wrap gap-2">
+                    <button
+                        type="button"
+                        className={cn('rounded-full border px-3 py-1 text-xs', aiMode === 'full' ? 'border-foreground bg-foreground text-background' : 'border-border text-foreground hover:bg-muted')}
+                        onClick={() => setAiMode('full')}
+                    >
+                        Full template
+                    </button>
+                    <button
+                        type="button"
+                        className={cn('rounded-full border px-3 py-1 text-xs', aiMode === 'section' ? 'border-foreground bg-foreground text-background' : 'border-border text-foreground hover:bg-muted')}
+                        onClick={() => setAiMode('section')}
+                    >
+                        Add section
+                    </button>
+                </div>
+
+                <div className="relative">
+                    <textarea
+                        ref={aiField}
+                        value={aiPrompt}
+                        rows={1}
+                        maxLength={2000}
+                        placeholder="Ask anything"
+                        className="max-h-28 min-h-14 w-full resize-none rounded-[1.6rem] border border-border bg-background py-3 pl-4 pr-14 pb-12 text-sm shadow-sm outline-none ring-0 placeholder:text-muted-foreground focus:outline-none focus:ring-0"
+                        onChange={(event) => setAiPrompt(event.target.value)}
+                        onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+                            if (event.key === 'Enter' && !event.shiftKey) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                void runAi(aiMode);
+                            }
+                        }}
+                    />
+                    <button
+                        type="button"
+                        className="absolute bottom-3 right-4 inline-flex size-8 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30"
+                        disabled={aiBusy || aiPrompt.trim() === ''}
+                        aria-label="Build template"
+                        onClick={() => void runAi(aiMode)}
+                    >
+                        <ArrowUpIcon className="size-4" />
+                    </button>
+                </div>
+                <p className="mt-2 px-2 text-center text-[11px] leading-4 text-muted-foreground">Enter to send. Shift+Enter for a new line. This does not send email.</p>
             </div>
 
-            {step === 1 && (
+            <Steps
+                key={editorKey}
+                value={step}
+                onValueChange={setStep}
+                linear={!editing}
+                finishLabel={editing ? 'Save changes' : 'Save template'}
+                onFinish={() => {
+                    const form = document.getElementById('directory-template-form');
+
+                    if (form instanceof HTMLFormElement) {
+                        form.requestSubmit();
+                    }
+                }}
+                steps={[
+                    {
+                        id: STEP_DETAILS,
+                        label: 'Details',
+                        description: 'Name the template, choose a category, and write the subject.',
+                        onBeforeNext: () => {
+                            const nextErrors: Record<string, string> = {};
+
+                            if (draftName.trim() === '') {
+                                nextErrors.name = 'Enter a template name.';
+                            }
+
+                            if (draftCategory.trim() === '') {
+                                nextErrors.category = 'Choose or add a category.';
+                            }
+
+                            if (draftSubject.trim() === '') {
+                                nextErrors.subject = 'Enter a subject.';
+                            }
+
+                            setStepErrors(nextErrors);
+
+                            if (Object.keys(nextErrors).length > 0) {
+                                requestValidationScroll();
+                                return false;
+                            }
+
+                            return true;
+                        },
+                        content: (
                 <Card>
-                    <CardHeader>
-                        <CardTitle className="text-base">Step 1 · Details</CardTitle>
-                    </CardHeader>
-                    <CardContent className="grid gap-4 md:grid-cols-2">
+                    <CardContent className="grid gap-4 pt-6 md:grid-cols-2">
                         <div>
                             <label htmlFor="template-name" className="mb-2 block text-sm font-medium text-emerald-700 dark:text-emerald-300">Name</label>
-                            <TextInput id="template-name" className="h-11 w-full min-w-0 border-border" value={draftName} onChange={(event) => onName(event.target.value)} />
-                            <InputError message={errors.name} />
+                            <TextInput id="template-name" aria-invalid={Boolean(fieldErrors.name)} className={cn('h-11 w-full min-w-0 border-border', fieldErrors.name && 'validation-invalid')} value={draftName} onChange={(event) => { onName(event.target.value); setStepErrors((current) => ({ ...current, name: '' })); }} />
+                            <InputError fieldId="template-name" message={fieldErrors.name} />
                         </div>
                         <CreatableSelect
                             id="template-category"
@@ -384,31 +568,38 @@ export default function EmailTemplateBuilder({
                             entityLabel="category"
                             placeholder="Select or add a category"
                             hint="Select an existing category, or add a new one."
-                            error={errors.category}
+                            error={fieldErrors.category}
                             onChange={(id) => {
                                 const next = categories.find((option) => String(option.id) === String(id));
                                 onCategory(next ? String(next.id) : String(id));
+                                setStepErrors((current) => ({ ...current, category: '' }));
                             }}
-                            onCreateName={(name) => onCategory(name.trim().slice(0, 255))}
+                            onCreateName={(name) => {
+                                onCategory(name.trim().slice(0, 255));
+                                setStepErrors((current) => ({ ...current, category: '' }));
+                            }}
                         />
-                        <SimpleSelect label="Visibility" value={draftVisibility} onChange={onVisibility} error={errors.visibility} options={visibilityOptions} />
+                        <SimpleSelect id="template-visibility" label="Visibility" value={draftVisibility} onChange={onVisibility} error={fieldErrors.visibility} options={visibilityOptions} />
                         <div className="flex items-end">
                             <Button type="button" variant="outline" disabled={importing} onClick={onLoadFile}>{importing ? 'Loading…' : 'Load file'}</Button>
                         </div>
                         <div className="md:col-span-2">
                             <label htmlFor="template-subject" className="mb-2 block text-sm font-medium text-emerald-700 dark:text-emerald-300">Subject</label>
-                            <TextInput id="template-subject" className="h-11 w-full min-w-0 border-border" value={draftSubject} onChange={(event) => onSubject(event.target.value)} />
-                            <InputError message={errors.subject} />
+                            <TextInput id="template-subject" aria-invalid={Boolean(fieldErrors.subject)} className={cn('h-11 w-full min-w-0 border-border', fieldErrors.subject && 'validation-invalid')} value={draftSubject} onChange={(event) => { onSubject(event.target.value); setStepErrors((current) => ({ ...current, subject: '' })); }} />
+                            <InputError fieldId="template-subject" message={fieldErrors.subject} />
                         </div>
                     </CardContent>
                 </Card>
-            )}
-
-            {step === 2 && (
+                        ),
+                    },
+                    {
+                        id: STEP_DESIGN,
+                        label: 'Design & sections',
+                        description: 'Add sections, style them, and insert merge fields.',
+                        content: (
                 <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
                     <Card>
                         <CardHeader className="gap-3">
-                            <CardTitle className="text-base">Step 2 · Design & sections</CardTitle>
                             <div className="flex flex-wrap gap-2">
                                 {(Object.keys(EMAIL_SECTION_LABELS) as EmailSectionType[]).map((type) => (
                                     <Button key={type} type="button" size="sm" variant="outline" onClick={() => addSection(type)}>
@@ -528,13 +719,16 @@ export default function EmailTemplateBuilder({
                         </CardContent>
                     </Card>
                 </div>
-            )}
-
-            {step === 3 && (
+                        ),
+                    },
+                    {
+                        id: STEP_PREVIEW,
+                        label: 'Live preview',
+                        description: 'Check the template on desktop and mobile before saving.',
+                        content: (
                 <Card>
                     <CardHeader className="gap-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                            <CardTitle className="text-base">Step 3 · Live preview</CardTitle>
                             <div className="flex flex-wrap gap-2">
                                 <Button type="button" size="sm" variant={previewMode === 'desktop' ? 'default' : 'outline'} onClick={() => setPreviewMode('desktop')}><MonitorIcon data-icon="inline-start" />Desktop</Button>
                                 <Button type="button" size="sm" variant={previewMode === 'mobile' ? 'default' : 'outline'} onClick={() => setPreviewMode('mobile')}><SmartphoneIcon data-icon="inline-start" />Mobile</Button>
@@ -555,7 +749,10 @@ export default function EmailTemplateBuilder({
                         </div>
                     </CardContent>
                 </Card>
-            )}
+                        ),
+                    },
+                ]}
+            />
 
             <input ref={imageRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void uploadBackground(file); }} />
         </form>

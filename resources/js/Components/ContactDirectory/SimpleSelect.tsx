@@ -48,11 +48,12 @@ export default function SimpleSelect({
                 value={value}
                 required={required}
                 aria-label={ariaLabel ?? label}
+                aria-invalid={Boolean(error)}
                 onChange={(event) => onChange(event.target.value)}
                 className={cn(
                     'h-11 w-full min-w-0 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground',
                     'focus:border-ring focus:ring-2 focus:ring-ring/40 focus:outline-none',
-                    error && 'border-destructive',
+                    error && 'border-destructive validation-invalid',
                 )}
             >
                 {placeholder !== undefined && (
@@ -64,7 +65,7 @@ export default function SimpleSelect({
                     </option>
                 ))}
             </select>
-            {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
+            {error && <p className="mt-1 text-xs text-destructive" data-validation-error="" data-validation-for={selectId}>{error}</p>}
         </div>
     );
 }
