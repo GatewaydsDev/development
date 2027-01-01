@@ -8,6 +8,7 @@ import {
     serviceGroups,
     type CatalogItem,
 } from '@/data/services';
+import { publicHref } from '@/lib/publicLocale';
 import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
 import { ChevronDownIcon, WrenchIcon } from 'lucide-react';
@@ -72,8 +73,8 @@ export function PublicServicesNavigationContent({
             <div className="grid min-w-0 gap-6 pb-2 md:grid-cols-2 xl:grid-cols-4">
                 {serviceGroups.map((group) => {
                     const groupHref = group.slug
-                        ? route('services.show', group.slug)
-                        : '/#services';
+                        ? publicHref(route('services.show', group.slug))
+                        : publicHref('/#services');
                     const isSpecialty = group.key === 'specialty';
 
                     return (
@@ -171,7 +172,7 @@ export function PublicMobileServiceLinks({
                     {serviceGroups.map((group) => {
                         const groupOpen = openGroup === group.key;
                         const groupHref = group.slug
-                            ? route('services.show', group.slug)
+                            ? publicHref(route('services.show', group.slug))
                             : null;
                         const items = catalogItemsForGroup(group.key);
 

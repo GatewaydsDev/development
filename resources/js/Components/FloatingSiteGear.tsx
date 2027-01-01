@@ -25,10 +25,6 @@ function buildGearPath(teeth: number, rOuter: number, rInner: number) {
     return `M ${points[0]} L ${points.slice(1).join(' L ')} Z`;
 }
 
-type FloatingSiteGearProps = {
-    delayMs?: number;
-};
-
 const driveTeeth = 12;
 
 const gears = [
@@ -55,9 +51,7 @@ const gears = [
     },
 ] as const;
 
-export default function FloatingSiteGear({
-    delayMs = 0,
-}: FloatingSiteGearProps) {
+export default function FloatingSiteGear() {
     const paths = useMemo(
         () =>
             Object.fromEntries(
@@ -70,15 +64,7 @@ export default function FloatingSiteGear({
     );
 
     return (
-        <div
-            className="floating-site-gears"
-            style={
-                {
-                    '--floating-gear-delay': `${delayMs}ms`,
-                } as CSSProperties
-            }
-            aria-hidden="true"
-        >
+        <div className="floating-site-gears" aria-hidden="true">
             {gears.map((gear) => {
                 const turns = 3 * (driveTeeth / gear.teeth) * gear.direction;
 

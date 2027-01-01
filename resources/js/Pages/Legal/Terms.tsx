@@ -1,4 +1,5 @@
 import PublicLayout from '@/Layouts/PublicLayout';
+import { publicHref } from '@/lib/publicLocale';
 import { Head, Link } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 
@@ -42,11 +43,11 @@ export default function Terms({
                         ))}
                     </ul>
                     <p className="mt-4 text-sm leading-7 text-muted-foreground">
-                        <Link href="/privacy-policy" className="font-medium text-foreground underline-offset-4 hover:underline">
+                        <Link href={publicHref('/privacy-policy')} className="font-medium text-foreground underline-offset-4 hover:underline">
                             {t('privacyPolicy')}
                         </Link>
                         {' · '}
-                        <Link href="/terms-and-conditions" className="font-medium text-foreground underline-offset-4 hover:underline">
+                        <Link href={publicHref('/terms-and-conditions')} className="font-medium text-foreground underline-offset-4 hover:underline">
                             {t('termsAndConditions')}
                         </Link>
                     </p>

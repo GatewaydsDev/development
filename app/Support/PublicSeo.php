@@ -42,6 +42,13 @@ class PublicSeo
      *     descriptions: array{en: string, es: string},
      *     canonical: string,
      *     image: string,
+     *     imageAlt: string,
+     *     imageWidth: int,
+     *     imageHeight: int,
+     *     locale: string,
+     *     heading: string,
+     *     summary: string,
+     *     alternates: array{en: string, es: string, xDefault: string},
      *     jsonLd: string
      * }|null
      */
@@ -64,15 +71,27 @@ class PublicSeo
      *     descriptions: array{en: string, es: string},
      *     canonical: string,
      *     image: string,
+     *     imageAlt: string,
+     *     imageWidth: int,
+     *     imageHeight: int,
+     *     locale: string,
+     *     heading: string,
+     *     summary: string,
+     *     alternates: array{en: string, es: string, xDefault: string},
      *     jsonLd: string
      * }|null
      */
     private function build(): ?array
     {
-        return match ($this->request->route()?->getName()) {
-            'home' => $this->fromMeta('home', '/images/products/hero.svg', $this->homeGraph()),
-            'about' => $this->fromMeta('about', '/images/products/door-row.svg', $this->aboutGraph()),
-            'certifications' => $this->fromMeta('certifications', '/images/products/kaba-mas-x10.svg', $this->certificationsGraph()),
+        return match (PublicLocale::routeName($this->request->route()?->getName())) {
+            'home' => $this->fromMeta('home', $this->homeGraph()),
+            'about' => $this->fromMeta('about', $this->aboutGraph()),
+            'certifications' => $this->fromMeta('certifications', $this->certificationsGraph()),
+            'contact' => $this->contactPage(false),
+            'register-request' => $this->contactPage(true),
+            'privacy-policy' => $this->legalPage('privacy'),
+            'terms-and-conditions' => $this->legalPage('terms'),
+            'sms-opt-in' => $this->legalPage('smsOptIn'),
             'services.show' => $this->servicePage(),
             default => null,
         };
@@ -85,10 +104,17 @@ class PublicSeo
      *     descriptions: array{en: string, es: string},
      *     canonical: string,
      *     image: string,
+     *     imageAlt: string,
+     *     imageWidth: int,
+     *     imageHeight: int,
+     *     locale: string,
+     *     heading: string,
+     *     summary: string,
+     *     alternates: array{en: string, es: string, xDefault: string},
      *     jsonLd: string
      * }
      */
-    private function fromMeta(string $file, string $imagePath, array $graph): array
+    private function fromMeta(string $file, array $graph): array
     {
         $en = $this->file($file, 'en')['meta'] ?? [];
         $es = $this->file($file, 'es')['meta'] ?? [];
@@ -98,7 +124,6 @@ class PublicSeo
             (string) ($es['title'] ?? ''),
             (string) ($en['description'] ?? ''),
             (string) ($es['description'] ?? ''),
-            $imagePath,
             $graph,
         );
     }
@@ -109,6 +134,13 @@ class PublicSeo
      *     descriptions: array{en: string, es: string},
      *     canonical: string,
      *     image: string,
+     *     imageAlt: string,
+     *     imageWidth: int,
+     *     imageHeight: int,
+     *     locale: string,
+     *     heading: string,
+     *     summary: string,
+     *     alternates: array{en: string, es: string, xDefault: string},
      *     jsonLd: string
      * }|null
      */
@@ -135,6 +167,13 @@ class PublicSeo
      *     descriptions: array{en: string, es: string},
      *     canonical: string,
      *     image: string,
+     *     imageAlt: string,
+     *     imageWidth: int,
+     *     imageHeight: int,
+     *     locale: string,
+     *     heading: string,
+     *     summary: string,
+     *     alternates: array{en: string, es: string, xDefault: string},
      *     jsonLd: string
      * }|null
      */
@@ -147,7 +186,7 @@ class PublicSeo
             return null;
         }
 
-        $imagePath = self::SERVICE_IMAGES[$key] ?? '/images/products/hero.svg';
+        $imagePath = self::SERVICE_IMAGES[$key] ?? '/images/og-share.jpg';
         $title = (string) ($en['title'] ?? '');
         $description = (string) ($en['metaDescription'] ?? '');
 
@@ -156,8 +195,84 @@ class PublicSeo
             (string) (is_array($es) ? ($es['metaTitle'] ?? $en['metaTitle'] ?? $title) : $title),
             $description,
             (string) (is_array($es) ? ($es['metaDescription'] ?? $description) : $description),
-            $imagePath,
             $this->serviceGraph($title, $description, $imagePath, $slug, $group === 'groups'),
+        );
+    }
+
+    /**
+     * @return array{
+     *     titles: array{en: string, es: string},
+     *     descriptions: array{en: string, es: string},
+     *     canonical: string,
+     *     image: string,
+     *     imageAlt: string,
+     *     imageWidth: int,
+     *     imageHeight: int,
+     *     locale: string,
+     *     heading: string,
+     *     summary: string,
+     *     alternates: array{en: string, es: string, xDefault: string},
+     *     jsonLd: string
+     * }
+     */
+    private function contactPage(bool $registerRequest): array
+    {
+        $en = $this->file('common', 'en')['contactPage'] ?? [];
+        $es = $this->file('common', 'es')['contactPage'] ?? [];
+        $titleKey = $registerRequest ? 'registerTitle' : 'title';
+        $descriptionKey = $registerRequest ? 'registerMetaDescription' : 'metaDescription';
+        $path = $registerRequest ? '/register-request' : '/contact';
+
+        return $this->payload(
+            (string) ($en[$titleKey] ?? $en['title'] ?? 'Contact'),
+            (string) ($es[$titleKey] ?? $es['title'] ?? $en[$titleKey] ?? 'Contact'),
+            (string) ($en[$descriptionKey] ?? $en['metaDescription'] ?? ''),
+            (string) ($es[$descriptionKey] ?? $es['metaDescription'] ?? $en[$descriptionKey] ?? ''),
+            $this->simplePageGraph(
+                (string) ($en[$titleKey] ?? 'Contact'),
+                (string) ($en[$descriptionKey] ?? ''),
+                $path,
+            ),
+        );
+    }
+
+    /**
+     * @return array{
+     *     titles: array{en: string, es: string},
+     *     descriptions: array{en: string, es: string},
+     *     canonical: string,
+     *     image: string,
+     *     imageAlt: string,
+     *     imageWidth: int,
+     *     imageHeight: int,
+     *     locale: string,
+     *     heading: string,
+     *     summary: string,
+     *     alternates: array{en: string, es: string, xDefault: string},
+     *     jsonLd: string
+     * }
+     */
+    private function legalPage(string $key): array
+    {
+        $en = $this->file('legal', 'en')[$key] ?? [];
+        $es = $this->file('legal', 'es')[$key] ?? [];
+        $company = 'Gateway Door Systems LLC';
+        $path = match ($key) {
+            'terms' => '/terms-and-conditions',
+            'smsOptIn' => '/sms-opt-in',
+            default => '/privacy-policy',
+        };
+        $titleEn = (string) ($en['title'] ?? 'Legal');
+        $titleEs = (string) ($es['title'] ?? $titleEn);
+        $descriptionEn = str_replace('{{company}}', $company, (string) ($en['metaDescription'] ?? ''));
+        $descriptionEs = str_replace('{{company}}', $company, (string) ($es['metaDescription'] ?? $descriptionEn));
+
+        return $this->payload(
+            $titleEn,
+            $titleEs,
+            $descriptionEn,
+            $descriptionEs,
+            $this->simplePageGraph($titleEn, $descriptionEn, $path),
         );
     }
 
@@ -168,6 +283,13 @@ class PublicSeo
      *     descriptions: array{en: string, es: string},
      *     canonical: string,
      *     image: string,
+     *     imageAlt: string,
+     *     imageWidth: int,
+     *     imageHeight: int,
+     *     locale: string,
+     *     heading: string,
+     *     summary: string,
+     *     alternates: array{en: string, es: string, xDefault: string},
      *     jsonLd: string
      * }
      */
@@ -176,20 +298,35 @@ class PublicSeo
         string $titleEs,
         string $descriptionEn,
         string $descriptionEs,
-        string $imagePath,
         array $graph,
     ): array {
+        $locale = PublicLocale::current($this->request);
+        $path = PublicLocale::strip(PublicLocale::path($this->request));
+        $titles = [
+            'en' => $this->short($titleEn),
+            'es' => $this->short($titleEs !== '' ? $titleEs : $titleEn),
+        ];
+        $descriptions = [
+            'en' => $descriptionEn,
+            'es' => $descriptionEs !== '' ? $descriptionEs : $descriptionEn,
+        ];
+
         return [
-            'titles' => [
-                'en' => $this->short($titleEn),
-                'es' => $this->short($titleEs !== '' ? $titleEs : $titleEn),
+            'titles' => $titles,
+            'descriptions' => $descriptions,
+            'canonical' => PublicLocale::url($path, $locale),
+            'image' => url('/images/og-share.jpg'),
+            'imageAlt' => 'Gateway Door Systems specialty doors and windows in New York, New Jersey, and Pennsylvania',
+            'imageWidth' => 1200,
+            'imageHeight' => 630,
+            'locale' => $locale,
+            'heading' => $titles[$locale],
+            'summary' => $descriptions[$locale],
+            'alternates' => [
+                'en' => PublicLocale::url($path, 'en'),
+                'es' => PublicLocale::url($path, 'es'),
+                'xDefault' => PublicLocale::url($path, 'en'),
             ],
-            'descriptions' => [
-                'en' => $descriptionEn,
-                'es' => $descriptionEs !== '' ? $descriptionEs : $descriptionEn,
-            ],
-            'canonical' => url()->current(),
-            'image' => url($imagePath),
             'jsonLd' => $this->document($graph),
         ];
     }
@@ -216,7 +353,7 @@ class PublicSeo
                     '@type' => 'Service',
                     'name' => $item['title'] ?? $key,
                     'description' => $item['metaDescription'] ?? '',
-                    'url' => url('/services/'.$slug),
+                    'url' => PublicLocale::url('/services/'.$slug),
                 ],
             ];
         }
@@ -237,7 +374,7 @@ class PublicSeo
                     '@type' => 'Service',
                     'name' => $item['title'] ?? $key,
                     'description' => $item['description'] ?? '',
-                    'url' => url('/certifications').'#'.$anchor,
+                    'url' => PublicLocale::url('/certifications').'#'.$anchor,
                 ],
             ];
         }
@@ -248,7 +385,7 @@ class PublicSeo
                 '@type' => 'WebSite',
                 '@id' => $this->id('website'),
                 'name' => 'Gateway Door Systems',
-                'url' => url('/'),
+                'url' => PublicLocale::url('/'),
                 'publisher' => ['@id' => $this->id('business')],
                 'inLanguage' => ['en', 'es'],
             ],
@@ -273,8 +410,8 @@ class PublicSeo
                 '@type' => 'AboutPage',
                 'name' => $this->short((string) ($meta['title'] ?? 'About')),
                 'description' => (string) ($meta['description'] ?? ''),
-                'url' => url('/about'),
-                'primaryImageOfPage' => url('/images/products/door-row.svg'),
+                'url' => PublicLocale::url('/about'),
+                'primaryImageOfPage' => url('/images/og-share.jpg'),
                 'publisher' => ['@id' => $this->id('business')],
                 'mainEntity' => [
                     $this->person('Larry Deminski'),
@@ -311,7 +448,7 @@ class PublicSeo
                 '@type' => 'EducationalOccupationalCredential',
                 'name' => $item['title'] ?? $key,
                 'description' => $item['summary'] ?? '',
-                'url' => url('/certifications').'#'.$anchor,
+                'url' => PublicLocale::url('/certifications').'#'.$anchor,
             ];
         }
 
@@ -321,7 +458,7 @@ class PublicSeo
                 '@type' => 'WebPage',
                 'name' => $this->short((string) ($meta['title'] ?? 'Certifications')),
                 'description' => (string) ($meta['description'] ?? ''),
-                'url' => url('/certifications'),
+                'url' => PublicLocale::url('/certifications'),
                 'about' => $credentials,
                 'publisher' => ['@id' => $this->id('business')],
             ],
@@ -338,14 +475,14 @@ class PublicSeo
         string $slug,
         bool $isGroup,
     ): array {
-        $canonical = url('/services/'.$slug);
+        $canonical = PublicLocale::url('/services/'.$slug);
 
         $crumbs = [
             [
                 '@type' => 'ListItem',
                 'position' => 1,
                 'name' => 'Home',
-                'item' => url('/'),
+                'item' => PublicLocale::url('/'),
             ],
         ];
 
@@ -354,7 +491,7 @@ class PublicSeo
                 '@type' => 'ListItem',
                 'position' => 2,
                 'name' => 'Services',
-                'item' => url('/').'#services',
+                'item' => PublicLocale::url('/').'#services',
             ];
         }
 
@@ -395,8 +532,8 @@ class PublicSeo
             '@type' => 'LocalBusiness',
             '@id' => $this->id('business'),
             'name' => 'Gateway Door Systems',
-            'url' => url('/'),
-            'image' => url('/images/products/hero.svg'),
+            'url' => PublicLocale::url('/', 'en'),
+            'image' => url('/images/og-share.jpg'),
             'logo' => url('/images/Gateway_Door_Systems_Logo.png'),
             'areaServed' => $this->areas(),
             'knowsAbout' => [
@@ -411,7 +548,7 @@ class PublicSeo
             ],
         ];
 
-        $phone = $company?->contact_phone_number;
+        $phone = $company?->contact_phone_number ?: $company?->phone_number;
         if (is_string($phone) && $phone !== '') {
             $node['telephone'] = $phone;
         }
@@ -437,7 +574,7 @@ class PublicSeo
                 'addressLocality' => $company->city,
                 'addressRegion' => $company->state,
                 'postalCode' => $company->postal_code,
-                'addressCountry' => $company->country ?: 'US',
+                'addressCountry' => $this->countryCode($company->country),
             ];
         }
 
@@ -453,7 +590,7 @@ class PublicSeo
             '@type' => 'Person',
             'name' => $name,
             'jobTitle' => 'Owner',
-                'worksFor' => ['@id' => $this->id('business')],
+            'worksFor' => ['@id' => $this->id('business')],
         ];
     }
 
@@ -483,9 +620,37 @@ class PublicSeo
         );
     }
 
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function simplePageGraph(string $title, string $description, string $path): array
+    {
+        return [
+            $this->business(),
+            [
+                '@type' => 'WebPage',
+                'name' => $this->short($title),
+                'description' => $description,
+                'url' => PublicLocale::url($path),
+                'primaryImageOfPage' => url('/images/og-share.jpg'),
+                'publisher' => ['@id' => $this->id('business')],
+            ],
+        ];
+    }
+
+    private function countryCode(?string $country): string
+    {
+        $value = strtoupper(trim((string) $country));
+
+        return match ($value) {
+            '', 'US', 'USA', 'UNITED STATES', 'UNITED STATES OF AMERICA' => 'US',
+            default => strlen($value) === 2 ? $value : 'US',
+        };
+    }
+
     private function id(string $fragment): string
     {
-        return rtrim(url('/'), '/').'/#'.$fragment;
+        return rtrim(PublicLocale::url('/', 'en'), '/').'/#'.$fragment;
     }
 
     private function short(string $title): string

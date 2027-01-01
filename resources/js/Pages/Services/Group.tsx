@@ -11,6 +11,7 @@ import {
 } from '@/data/services';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { openContactForm } from '@/lib/contact';
+import { publicHref } from '@/lib/publicLocale';
 import { Head, Link } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 
@@ -83,7 +84,7 @@ export default function Group({
                                 size="lg"
                                 className="w-full bg-background/70 sm:w-auto"
                             >
-                                <a href="/#services">
+                                <a href={publicHref('/#services')}>
                                     {t('shared.secondaryCta')}
                                 </a>
                             </Button>
@@ -162,7 +163,7 @@ export default function Group({
                                         </p>
                                         <Link
                                             href={catalogItemHref(item)}
-                                            className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline decoration-[#3FCF8E] underline-offset-4 dark:text-foreground"
+                                            className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline decoration-[var(--public-accent)] underline-offset-4 dark:text-foreground"
                                         >
                                             {tHome('publicSite.categories.view')}
                                         </Link>

@@ -57,6 +57,15 @@
     "dark": "Dark",
     "system": "System"
   },
+  "publicTheme": {
+    "label": "Color theme",
+    "change": "Change color theme",
+    "gateway": "Gateway",
+    "ocean": "Ocean",
+    "sunset": "Sunset",
+    "violet": "Violet",
+    "slate": "Slate"
+  },
   "language": {
     "label": "Language",
     "change": "Change language",
@@ -128,6 +137,8 @@
   "contactPage": {
     "title": "Contact Gateway Door Systems",
     "metaDescription": "Send a general inquiry, request portal access, ask for a quote, or start a project review with Gateway Door Systems.",
+    "registerTitle": "Request Gateway Door Systems portal access",
+    "registerMetaDescription": "Request customer portal access for Gateway Door Systems. An administrator reviews each registration request before an account is created.",
     "eyebrow": "Public contact",
     "heading": "Contact us or request account access",
     "description": "Use this form to reach Gateway Door Systems. For portal access, choose Registration / Portal Access. Accounts are created by an administrator after review.",
@@ -164,11 +175,12 @@
     "human": "I am a person sending this request, not an automated program."
   },
   "publicActions": {
-    "toggle": "Open quick actions",
-    "caption": "Actions",
+    "toggle": "Open AI prompt",
+    "caption": "Ask AI",
     "callNow": "Call now",
     "contactUs": "Contact us",
-    "help": "Help"
+    "help": "Help",
+    "askAi": "Ask AI"
   },
   "helpCenter": {
     "button": "Help",

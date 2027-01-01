@@ -17,6 +17,7 @@ import {
 } from '@/data/services';
 import PublicLayout from '@/Layouts/PublicLayout';
 import { openContactForm } from '@/lib/contact';
+import { publicHref } from '@/lib/publicLocale';
 import { Head } from '@inertiajs/react';
 import {
     CheckCircle2Icon,
@@ -127,7 +128,7 @@ export default function ServiceShow({
                             : 'w-full bg-background/70 sm:w-auto'
                     }
                 >
-                    <a href="/#services">{t('shared.secondaryCta')}</a>
+                    <a href={publicHref('/#services')}>{t('shared.secondaryCta')}</a>
                 </Button>
             </div>
         </>
@@ -217,7 +218,7 @@ export default function ServiceShow({
                                     {facts.map((fact) => (
                                         <li
                                             key={fact}
-                                            className="border-l-4 border-[#3FCF8E] bg-[#F3F4F6] px-4 py-3 text-sm leading-6 text-[#111827] dark:bg-white/5 dark:text-foreground"
+                                            className="border-l-4 border-[var(--public-accent)] bg-[#F3F4F6] px-4 py-3 text-sm leading-6 text-[#111827] dark:bg-white/5 dark:text-foreground"
                                         >
                                             {fact}
                                         </li>

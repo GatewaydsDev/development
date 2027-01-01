@@ -28,7 +28,41 @@ export const languages = [
 
 export type LanguageCode = (typeof languages)[number]['code'];
 
-i18n.use(LanguageDetector)
+const pathLanguageDetector = {
+    name: 'publicPath',
+    lookup() {
+        if (typeof window === 'undefined') {
+            return undefined;
+        }
+
+        const path = window.location.pathname;
+
+        if (path === '/es' || path.startsWith('/es/')) {
+            return 'es';
+        }
+
+        if (
+            path === '/' ||
+            path === '/about' ||
+            path === '/certifications' ||
+            path === '/contact' ||
+            path === '/register-request' ||
+            path === '/privacy-policy' ||
+            path === '/terms-and-conditions' ||
+            path === '/sms-opt-in' ||
+            path.startsWith('/services/')
+        ) {
+            return 'en';
+        }
+
+        return undefined;
+    },
+};
+
+const languageDetector = new LanguageDetector();
+languageDetector.addDetector(pathLanguageDetector);
+
+i18n.use(languageDetector)
     .use(initReactI18next)
     .init({
         fallbackLng: 'en',
@@ -60,7 +94,8 @@ i18n.use(LanguageDetector)
             },
         },
         detection: {
-            order: ['localStorage', 'navigator'],
+            order: ['publicPath', 'localStorage', 'navigator'],
+            lookupFromPathIndex: 0,
             caches: ['localStorage'],
         },
         interpolation: {
@@ -78,5 +113,10 @@ function syncDocumentLanguage(language?: string) {
 
 syncDocumentLanguage(i18n.resolvedLanguage || i18n.language);
 i18n.on('languageChanged', syncDocumentLanguage);
+
+const forcedPublicLanguage = pathLanguageDetector.lookup();
+if (forcedPublicLanguage && i18n.language !== forcedPublicLanguage) {
+    void i18n.changeLanguage(forcedPublicLanguage);
+}
 
 export default i18n;

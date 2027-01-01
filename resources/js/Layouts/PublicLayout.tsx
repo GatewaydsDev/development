@@ -8,11 +8,17 @@ import LanguageSwitcher from '@/Components/LanguageSwitcher';
 import PublicActionFab from '@/Components/PublicActionFab';
 import PublicSeoHead from '@/Components/PublicSeoHead';
 import { openContactForm } from '@/lib/contact';
+import { isPublicRoute, publicHref } from '@/lib/publicLocale';
 import {
     PublicMobileServiceLinks,
     PublicServicesNavigationContent,
 } from '@/Components/PublicServicesNavigation';
+import PublicThemeToggle from '@/Components/PublicThemeToggle';
 import ThemeModeToggle from '@/Components/ThemeModeToggle';
+import {
+    applyPublicTheme,
+    getStoredPublicTheme,
+} from '@/lib/publicTheme';
 import {
     NavigationMenu,
     NavigationMenuItem,
@@ -39,10 +45,6 @@ import {
     WrenchIcon,
 } from 'lucide-react';
 import {
-    isSiteVaultIntroPending,
-    SITE_VAULT_INTRO_MS,
-} from '@/lib/siteVaultIntro';
-import {
     PropsWithChildren,
     useEffect,
     useLayoutEffect,
@@ -59,7 +61,7 @@ const navigation = [
 ];
 
 const quoteButtonClass =
-    'inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-md bg-[#3FCF8E] px-4 py-2 text-sm font-semibold text-[#111827] transition hover:bg-[#35b87d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FCF8E]';
+    'inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-md bg-[var(--public-accent)] px-4 py-2 text-sm font-semibold text-[var(--public-on-accent)] transition hover:bg-[var(--public-accent-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--public-accent)]';
 
 const footerMarkets = [
     { key: 'commercial', Icon: Building2Icon },
@@ -80,14 +82,17 @@ export default function PublicLayout({ children }: PropsWithChildren) {
             companyEmail?: string | null;
         }>
     >().props;
-    const isHome = route().current('home');
+    const isHome = isPublicRoute('home');
     const isAuthPage = route().current('login');
+    const isAuthChrome =
+        isAuthPage ||
+        Boolean(route().current('password.request')) ||
+        Boolean(route().current('password.reset')) ||
+        Boolean(route().current('two-factor.login')) ||
+        isPublicRoute('register-request');
     const quotePhoneNumber = companyPhoneNumber?.replace(/\D/g, '') ?? '';
     const [showingNavigationDropdown, setShowingNavigationDropdown] =
         useState(false);
-    const [delayGearsForIntro] = useState(
-        () => !isAuthPage && isSiteVaultIntroPending(),
-    );
     const headerRef = useRef<HTMLElement>(null);
     const navRowRef = useRef<HTMLDivElement>(null);
     const navClusterRef = useRef<HTMLDivElement>(null);
@@ -167,6 +172,21 @@ export default function PublicLayout({ children }: PropsWithChildren) {
             window.removeEventListener('resize', measure);
         };
     }, [auth.user, i18n.language]);
+
+    useLayoutEffect(() => {
+        const root = document.documentElement;
+
+        root.dataset.publicSite = 'true';
+        if (!isAuthChrome) {
+            root.dataset.publicMarketing = 'true';
+        }
+        applyPublicTheme(getStoredPublicTheme());
+
+        return () => {
+            delete root.dataset.publicSite;
+            delete root.dataset.publicMarketing;
+        };
+    }, [isAuthChrome]);
 
     useEffect(() => {
         if (!isAuthPage) {
@@ -256,22 +276,17 @@ export default function PublicLayout({ children }: PropsWithChildren) {
         <div className="min-h-screen max-w-full overflow-x-clip bg-background text-foreground">
             <PublicSeoHead />
             {!isAuthPage && <SiteVaultIntro />}
-            {!isAuthPage && (
-                <FloatingSiteGear
-                    delayMs={delayGearsForIntro ? SITE_VAULT_INTRO_MS : 400}
-                />
-            )}
             <header
                 ref={headerRef}
                 className={cn(
                     'sticky top-0 z-50 max-w-full',
                     showingNavigationDropdown &&
                         !desktopNavFits &&
-                        'fixed inset-0 flex h-svh flex-col bg-[#111827]',
+                        'fixed inset-0 flex h-svh flex-col bg-[var(--public-header)]',
                 )}
             >
                 {isHome ? (
-                    <div className="bg-[#111827] text-center text-sm font-medium tracking-wide text-white">
+                    <div className="bg-[var(--public-header)] text-center text-sm font-medium tracking-wide text-white">
                         <p className="px-4 py-2.5 sm:text-base">
                             {tHome('serviceArea.banner')}
                         </p>
@@ -280,7 +295,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
 
                 <nav
                     className={cn(
-                        'max-w-full border-b border-white/10 bg-[#111827] text-white',
+                        'max-w-full border-b border-white/10 bg-[var(--public-header)] text-white',
                         showingNavigationDropdown &&
                             !desktopNavFits &&
                             'flex min-h-0 flex-1 flex-col',
@@ -292,7 +307,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                         className="relative flex max-w-full items-center justify-between gap-3 overflow-visible py-2 sm:py-2.5 md:py-3"
                     >
                         <div className="flex shrink-0 items-center" data-public-logo>
-                            <Link href={route('home')} className="shrink-0">
+                            <Link href={publicHref(route('home'))} className="shrink-0">
                                 <ApplicationLogo className="block size-12 sm:size-16 lg:size-20" />
                             </Link>
                         </div>
@@ -320,7 +335,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                                     'rounded-full bg-transparent px-3 text-white hover:bg-white/10 hover:text-white focus:bg-white/10 focus:text-white',
                                                 )}
                                             >
-                                                <Link href={item.href}>
+                                                <Link href={publicHref(item.href)}>
                                                     {t(item.labelKey)}
                                                 </Link>
                                             </NavigationMenuLink>
@@ -351,11 +366,12 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                             </button>
                             <LanguageSwitcher onDarkHeader />
                             <ThemeModeToggle onDarkHeader />
+                            <PublicThemeToggle onDarkHeader />
 
                             {auth.user ? (
                                 <Link
                                     href={route('dashboard')}
-                                    className="group inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-white/30 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/20 hover:text-white focus:outline-none focus:ring-2 focus:ring-[#3FCF8E] focus:ring-offset-2 focus:ring-offset-[#111827]"
+                                    className="group inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-white/30 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/20 hover:text-white focus:outline-none focus:ring-2 focus:ring-[var(--public-accent)] focus:ring-offset-2 focus:ring-offset-[var(--public-header)]"
                                 >
                                     <LayoutDashboardIcon className="size-4 shrink-0 transition group-hover:animate-bell-shake group-focus-visible:animate-bell-shake" />
                                     {t('auth.dashboard')}
@@ -363,7 +379,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                             ) : (
                                 <Link
                                     href={route('login')}
-                                    className="group inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium text-white transition hover:text-[#3FCF8E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FCF8E]"
+                                    className="group inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium text-white transition hover:text-[var(--public-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--public-accent)]"
                                 >
                                     <LogInIcon className="size-4 shrink-0 transition group-hover:animate-bell-shake group-focus-visible:animate-bell-shake" />
                                     {t('auth.login')}
@@ -374,10 +390,11 @@ export default function PublicLayout({ children }: PropsWithChildren) {
 
                         <div
                             className={cn(
-                                '-me-2 items-center',
+                                '-me-2 items-center gap-1',
                                 desktopNavFits ? 'hidden' : 'flex',
                             )}
                         >
+                            <PublicThemeToggle onDarkHeader />
                             <button
                                 type="button"
                                 onClick={() =>
@@ -387,7 +404,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                 }
                                 aria-expanded={showingNavigationDropdown}
                                 aria-label={showingNavigationDropdown ? t('contact.close') : t('navigation.menu')}
-                                className="inline-flex size-11 items-center justify-center rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FCF8E]"
+                                className="inline-flex size-11 items-center justify-center rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--public-accent)]"
                             >
                                 <svg
                                     className="h-6 w-6"
@@ -431,7 +448,10 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                 >
                     <div className="flex items-center justify-between gap-3 px-4 pt-4">
                         <LanguageSwitcher />
-                        <ThemeModeToggle />
+                        <div className="flex items-center gap-2">
+                            <ThemeModeToggle />
+                            <PublicThemeToggle />
+                        </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-1 px-4 pb-3 pt-4">
@@ -448,7 +468,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                         {navigation.map((item) => (
                             <Link
                                 key={item.href}
-                                href={item.href}
+                                href={publicHref(item.href)}
                                 onClick={() =>
                                     setShowingNavigationDropdown(false)
                                 }
@@ -501,11 +521,14 @@ export default function PublicLayout({ children }: PropsWithChildren) {
 
             <main className="relative z-0 min-w-0 max-w-full overflow-x-clip">{children}</main>
 
-            <footer className="border-t border-white/10 bg-[#111827] pb-28 text-white">
+            <footer className="border-t border-white/10 bg-[var(--public-header)] pb-28 text-white">
                 <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-14 lg:px-8 lg:py-16">
                     <div className="grid gap-12 lg:grid-cols-[1.2fr_2fr]">
                         <div>
-                            <ApplicationLogo className="size-16 sm:size-20 md:size-24" />
+                            <div className="flex items-end gap-3">
+                                <ApplicationLogo className="size-16 sm:size-20 md:size-24" />
+                                <FloatingSiteGear />
+                            </div>
                             <p className="mt-6 max-w-md leading-7 text-white/75">
                                 {t('footer.description')}
                             </p>
@@ -515,7 +538,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                             {companyPhoneNumber ? (
                                 <a
                                     href={`tel:${quotePhoneNumber}`}
-                                    className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#3FCF8E]"
+                                    className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[var(--public-accent)]"
                                 >
                                     {t('footer.phone')}: {companyPhoneNumber}
                                 </a>
@@ -523,7 +546,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                             {companyEmail ? (
                                 <a
                                     href={`mailto:${companyEmail}`}
-                                    className="mt-1 block min-h-11 text-sm font-semibold text-[#3FCF8E]"
+                                    className="mt-1 block min-h-11 text-sm font-semibold text-[var(--public-accent)]"
                                 >
                                     {t('footer.email')}: {companyEmail}
                                 </a>
@@ -547,14 +570,14 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                     {navigation.map((item) => (
                                         <Link
                                             key={item.href}
-                                            href={item.href}
+                                            href={publicHref(item.href)}
                                             className="inline-flex min-h-11 items-center text-white/75 transition hover:text-white"
                                         >
                                             {t(item.labelKey)}
                                         </Link>
                                     ))}
                                     <Link
-                                        href={route('certifications')}
+                                        href={publicHref(route('certifications'))}
                                         className="inline-flex min-h-11 items-center text-white/75 transition hover:text-white"
                                     >
                                         {t('navigation.certifications')}
@@ -572,11 +595,13 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                             key={group.key}
                                             href={
                                                 group.slug
-                                                    ? route(
-                                                          'services.show',
-                                                          group.slug,
+                                                    ? publicHref(
+                                                          route(
+                                                              'services.show',
+                                                              group.slug,
+                                                          ),
                                                       )
-                                                    : '/#services'
+                                                    : publicHref('/#services')
                                             }
                                             className="group inline-flex items-center gap-2 transition hover:text-white"
                                         >
@@ -589,9 +614,11 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                         </Link>
                                     ))}
                                     <Link
-                                        href={route(
-                                            'services.show',
-                                            'scif-rooms-construction',
+                                        href={publicHref(
+                                            route(
+                                                'services.show',
+                                                'scif-rooms-construction',
+                                            ),
                                         )}
                                         className="group inline-flex items-center gap-2 transition hover:text-white"
                                     >
@@ -603,9 +630,11 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                         </span>
                                     </Link>
                                     <Link
-                                        href={route(
-                                            'services.show',
-                                            'radio-frequency-doors',
+                                        href={publicHref(
+                                            route(
+                                                'services.show',
+                                                'radio-frequency-doors',
+                                            ),
                                         )}
                                         className="group inline-flex items-center gap-2 transition hover:text-white"
                                     >

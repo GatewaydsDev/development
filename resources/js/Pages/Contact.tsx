@@ -206,7 +206,7 @@ export default function Contact({ canonicalUrl, inquiryType }: ContactPageProps)
 
             <section className="border-b border-border bg-background">
                 <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
-                    <p className="text-sm font-medium text-[#3FCF8E]">
+                    <p className="text-sm font-medium text-[var(--public-accent)]">
                         {t('contactPage.eyebrow')}
                     </p>
                     <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
@@ -232,7 +232,7 @@ export default function Contact({ canonicalUrl, inquiryType }: ContactPageProps)
                         >
                             <div className="flex items-start gap-3">
                                 <CheckCircle2Icon
-                                    className="mt-0.5 size-6 text-[#3FCF8E]"
+                                    className="mt-0.5 size-6 text-[var(--public-accent)]"
                                     aria-hidden="true"
                                 />
                                 <div>
@@ -428,7 +428,7 @@ export default function Contact({ canonicalUrl, inquiryType }: ContactPageProps)
                             <Button
                                 type="submit"
                                 disabled={processing}
-                                className="bg-[#3FCF8E] text-[#111827] hover:bg-[#35b87d]"
+                                className="bg-[var(--public-accent)] text-[var(--public-on-accent)] hover:bg-[var(--public-accent-hover)]"
                             >
                                 {processing ? (
                                     <>

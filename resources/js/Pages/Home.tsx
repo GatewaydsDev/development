@@ -6,6 +6,7 @@ import PublicLayout from '@/Layouts/PublicLayout';
 import { certifications } from '@/data/certifications';
 import { serviceVisuals, type ServiceVisualKey } from '@/data/serviceVisuals';
 import { openContactForm } from '@/lib/contact';
+import { publicHref } from '@/lib/publicLocale';
 import { Link } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 
@@ -74,7 +75,7 @@ export default function Home() {
                         </p>
                     ))}
                     <p className="text-sm leading-6 text-foreground/80">
-                        <Link href={route('certifications')} className="underline decoration-[#3FCF8E] underline-offset-4">
+                        <Link href={publicHref(route('certifications'))} className="underline decoration-[var(--public-accent)] underline-offset-4">
                             {t('publicSite.strip.credential')}
                         </Link>
                     </p>
@@ -118,8 +119,8 @@ export default function Home() {
                                         {t(`publicSite.categories.${category.key}.description`)}
                                     </p>
                                     <Link
-                                        href={category.href}
-                                        className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline decoration-[#3FCF8E] underline-offset-4"
+                                        href={publicHref(category.href)}
+                                        className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline decoration-[var(--public-accent)] underline-offset-4"
                                     >
                                         {t('publicSite.categories.view')}
                                     </Link>
@@ -161,8 +162,8 @@ export default function Home() {
                                             {t(`publicSite.supplies.${item.key}.description`)}
                                         </p>
                                         <Link
-                                            href={`/certifications#${item.anchor}`}
-                                            className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline decoration-[#3FCF8E] underline-offset-4"
+                                            href={publicHref(`/certifications#${item.anchor}`)}
+                                            className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline decoration-[var(--public-accent)] underline-offset-4"
                                         >
                                             {t('publicSite.supplies.details')}
                                         </Link>
@@ -210,8 +211,8 @@ export default function Home() {
                             ))}
                         </div>
                         <Link
-                            href={route('certifications')}
-                            className="mt-6 inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline decoration-[#3FCF8E] underline-offset-4"
+                            href={publicHref(route('certifications'))}
+                            className="mt-6 inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline decoration-[var(--public-accent)] underline-offset-4"
                         >
                             {tCertifications('preview.viewAll')}
                         </Link>
@@ -277,7 +278,7 @@ export default function Home() {
                     <Button
                         type="button"
                         size="lg"
-                        className="mt-8 h-12 bg-[#3FCF8E] text-[#111827] hover:bg-[#35b87d]"
+                        className="mt-8 h-12 bg-[var(--public-accent)] text-[var(--public-on-accent)] hover:bg-[var(--public-accent-hover)]"
                         onClick={() => openContactForm()}
                     >
                         {t('publicSite.government.button')}
@@ -296,7 +297,7 @@ export default function Home() {
                 </div>
             </section>
 
-            <section id="process" className="bg-[#111827] text-white">
+            <section id="process" className="bg-[var(--public-header)] text-white">
                 <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
                     <h2 className="text-3xl font-semibold tracking-tight">
                         {t('publicSite.process.title')}
@@ -304,7 +305,7 @@ export default function Home() {
                     <ol className="mt-10 grid gap-8 md:grid-cols-3">
                         {steps.map((step, index) => (
                             <li key={step}>
-                                <p className="text-sm font-semibold text-[#3FCF8E]">
+                                <p className="text-sm font-semibold text-[var(--public-accent)]">
                                     {String(index + 1).padStart(2, '0')}
                                 </p>
                                 <h3 className="mt-2 text-xl font-semibold">
@@ -332,7 +333,7 @@ export default function Home() {
                     <Button
                         type="button"
                         size="lg"
-                        className="h-12 bg-[#3FCF8E] text-[#111827] hover:bg-[#35b87d]"
+                        className="h-12 bg-[var(--public-accent)] text-[var(--public-on-accent)] hover:bg-[var(--public-accent-hover)]"
                         onClick={() => openContactForm()}
                     >
                         {t('publicSite.quote.button')}

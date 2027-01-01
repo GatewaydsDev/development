@@ -108,60 +108,67 @@ use Inertia\Inertia;
 Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('sitemap');
 Route::get('/robots.txt', [SeoController::class, 'robots'])->name('robots');
 
-Route::get('/', function () {
-    $company = Company::query()
-        ->where('is_active', true)
-        ->latest()
-        ->first();
+$publicPages = function (string $namePrefix = ''): void {
+    Route::get('/', function () {
+        $company = Company::query()
+            ->where('is_active', true)
+            ->latest()
+            ->first();
 
-    return Inertia::render('Home', [
-        'companyPhoneNumber' => $company?->contact_phone_number,
-        'canonicalUrl' => url()->current(),
-    ]);
-})->name('home');
-
-Route::get('/about', function () {
-    return Inertia::render('About', [
-        'canonicalUrl' => url()->current(),
-    ]);
-})->name('about');
-
-Route::get('/certifications', function () {
-    return Inertia::render('Certifications', [
-        'canonicalUrl' => url()->current(),
-    ]);
-})->name('certifications');
-
-Route::get('/privacy-policy', [LegalPageController::class, 'privacy'])->name('privacy-policy');
-Route::get('/terms-and-conditions', [LegalPageController::class, 'terms'])->name('terms-and-conditions');
-Route::get('/sms-opt-in', [LegalPageController::class, 'smsOptIn'])->name('sms-opt-in');
-
-Route::get('/services/{service}', function (string $service) {
-    $groups = config('public_service_groups');
-
-    if (is_array($groups) && array_key_exists($service, $groups)) {
-        return Inertia::render('Services/Group', [
-            'groupKey' => $groups[$service],
-            'groupSlug' => $service,
+        return Inertia::render('Home', [
+            'companyPhoneNumber' => $company?->contact_phone_number,
             'canonicalUrl' => url()->current(),
         ]);
-    }
+    })->name($namePrefix.'home');
 
-    $services = config('public_services');
+    Route::get('/about', function () {
+        return Inertia::render('About', [
+            'canonicalUrl' => url()->current(),
+        ]);
+    })->name($namePrefix.'about');
 
-    abort_unless(is_array($services) && array_key_exists($service, $services), 404);
+    Route::get('/certifications', function () {
+        return Inertia::render('Certifications', [
+            'canonicalUrl' => url()->current(),
+        ]);
+    })->name($namePrefix.'certifications');
 
-    return Inertia::render('Services/Show', [
-        'serviceKey' => $services[$service],
-        'serviceSlug' => $service,
-        'canonicalUrl' => url()->current(),
-    ]);
-})->name('services.show');
+    Route::get('/privacy-policy', [LegalPageController::class, 'privacy'])->name($namePrefix.'privacy-policy');
+    Route::get('/terms-and-conditions', [LegalPageController::class, 'terms'])->name($namePrefix.'terms-and-conditions');
+    Route::get('/sms-opt-in', [LegalPageController::class, 'smsOptIn'])->name($namePrefix.'sms-opt-in');
 
-Route::get('/contact', [ContactSubmissionController::class, 'create'])
-    ->name('contact');
-Route::get('/register-request', [ContactSubmissionController::class, 'registerRequest'])
-    ->name('register-request');
+    Route::get('/services/{service}', function (string $service) {
+        $groups = config('public_service_groups');
+
+        if (is_array($groups) && array_key_exists($service, $groups)) {
+            return Inertia::render('Services/Group', [
+                'groupKey' => $groups[$service],
+                'groupSlug' => $service,
+                'canonicalUrl' => url()->current(),
+            ]);
+        }
+
+        $services = config('public_services');
+
+        abort_unless(is_array($services) && array_key_exists($service, $services), 404);
+
+        return Inertia::render('Services/Show', [
+            'serviceKey' => $services[$service],
+            'serviceSlug' => $service,
+            'canonicalUrl' => url()->current(),
+        ]);
+    })->name($namePrefix.'services.show');
+
+    Route::get('/contact', [ContactSubmissionController::class, 'create'])
+        ->name($namePrefix.'contact');
+    Route::get('/register-request', [ContactSubmissionController::class, 'registerRequest'])
+        ->name($namePrefix.'register-request');
+};
+
+$publicPages();
+Route::prefix('es')->group(function () use ($publicPages): void {
+    $publicPages('es.');
+});
 Route::post('/contact', [ContactSubmissionController::class, 'store'])
     ->middleware('throttle:5,1,contact-store')
     ->name('contact.store');

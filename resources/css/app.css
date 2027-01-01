@@ -9,12 +9,6 @@
 /*noinspection ALL*/
 @tailwind utilities;
 
-@property --floating-gear-delay {
-  syntax: "<time>";
-  inherits: true;
-  initial-value: 0ms;
-}
-
 @property --gear-offset {
   syntax: "<angle>";
   inherits: true;
@@ -498,8 +492,8 @@
     z-index: 2;
     width: 2px;
     height: 100%;
-    background: #3fcf8e;
-    box-shadow: 0 0 18px 2px rgba(63, 207, 142, 0.85);
+    background: var(--public-accent);
+    box-shadow: 0 0 18px 2px color-mix(in srgb, var(--public-accent) 85%, transparent);
     transform: translateX(-50%) scaleY(0);
     transform-origin: top center;
   }
@@ -624,17 +618,12 @@
   }
 
   .floating-site-gears {
-    --floating-gear-delay: 0ms;
     pointer-events: none;
-    position: fixed;
-    right: 1.25rem;
-    bottom: 6.5rem;
-    z-index: 30;
+    position: relative;
+    flex-shrink: 0;
     width: 6.6rem;
     height: 3rem;
-    opacity: 0;
-    animation: floating-site-gears-fade 7.2s ease both;
-    animation-delay: var(--floating-gear-delay);
+    opacity: 0.92;
   }
 
   .floating-site-gear {
@@ -668,38 +657,25 @@
     width: 100%;
     height: 100%;
     fill: #1e293b;
-    stroke: #34d399;
+    stroke: var(--public-accent, #34d399);
     stroke-width: 1.8;
-    filter: drop-shadow(0 0 10px rgba(52, 211, 153, 0.45));
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--public-accent, #34d399) 45%, transparent));
     transform-origin: center;
-    animation: floating-site-gear-mesh 7.2s linear both;
-    animation-delay: var(--floating-gear-delay);
+    animation: floating-site-gear-mesh 8s linear infinite;
   }
 
   .floating-site-gear__mark circle:nth-of-type(1) {
     fill: #0f172a;
-    stroke: #6ee7b7;
+    stroke: var(--public-accent, #6ee7b7);
   }
 
   .floating-site-gear__mark circle:nth-of-type(2) {
-    fill: #34d399;
+    fill: var(--public-accent, #34d399);
     stroke: none;
   }
 
   .dark .floating-site-gear__mark {
     fill: #334155;
-  }
-
-  @keyframes floating-site-gears-fade {
-    0%,
-    100% {
-      opacity: 0;
-    }
-
-    10%,
-    86% {
-      opacity: 0.92;
-    }
   }
 
   @keyframes floating-site-gear-mesh {
@@ -712,10 +688,15 @@
     }
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .floating-site-gear__mark {
+      animation: none;
+      rotate: var(--gear-offset);
+    }
+  }
+
   @media (max-width: 640px) {
     .floating-site-gears {
-      right: 0.75rem;
-      bottom: 6rem;
       width: 5.3rem;
       height: 2.4rem;
     }
@@ -737,12 +718,6 @@
       left: 3.26rem;
       width: 2rem;
       height: 2rem;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .floating-site-gears {
-      display: none;
     }
   }
 }

@@ -1,0 +1,22 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /administration
+Disallow: /profile
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /confirm-password
+Disallow: /notifications
+Disallow: /api/webhooks
+Disallow: /portal
+Disallow: /email
+Disallow: /internal-chat
+Disallow: /contact-directory
+Disallow: /presence
+Disallow: /appearance
+Disallow: /up
+
+Sitemap: https://gateway-ds.com/sitemap.xml

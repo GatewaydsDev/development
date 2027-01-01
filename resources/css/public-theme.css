@@ -1,0 +1,162 @@
+:root,
+html[data-public-theme='gateway'] {
+  --public-accent: #3fcf8e;
+  --public-accent-hover: #35b87d;
+  --public-accent-soft: rgb(16 185 129 / 0.12);
+  --public-accent-border: rgb(16 185 129 / 0.28);
+  --public-accent-text: #047857;
+  --public-on-accent: #111827;
+  --public-header: #111827;
+}
+
+html[data-public-theme='ocean'] {
+  --public-accent: #38bdf8;
+  --public-accent-hover: #0ea5e9;
+  --public-accent-soft: rgb(14 165 233 / 0.12);
+  --public-accent-border: rgb(14 165 233 / 0.3);
+  --public-accent-text: #0369a1;
+  --public-on-accent: #082f49;
+  --public-header: #0b1f33;
+}
+
+html[data-public-theme='sunset'] {
+  --public-accent: #fb923c;
+  --public-accent-hover: #f97316;
+  --public-accent-soft: rgb(249 115 22 / 0.12);
+  --public-accent-border: rgb(249 115 22 / 0.3);
+  --public-accent-text: #c2410c;
+  --public-on-accent: #1c1410;
+  --public-header: #1c1410;
+}
+
+html[data-public-theme='violet'] {
+  --public-accent: #a78bfa;
+  --public-accent-hover: #8b5cf6;
+  --public-accent-soft: rgb(139 92 246 / 0.12);
+  --public-accent-border: rgb(139 92 246 / 0.3);
+  --public-accent-text: #6d28d9;
+  --public-on-accent: #1e1b4b;
+  --public-header: #1a1428;
+}
+
+html[data-public-theme='slate'] {
+  --public-accent: #cbd5e1;
+  --public-accent-hover: #94a3b8;
+  --public-accent-soft: rgb(100 116 139 / 0.14);
+  --public-accent-border: rgb(100 116 139 / 0.32);
+  --public-accent-text: #334155;
+  --public-on-accent: #0f172a;
+  --public-header: #0f172a;
+}
+
+html.dark[data-public-theme='gateway'] {
+  --public-accent-text: #6ee7b7;
+}
+
+html.dark[data-public-theme='ocean'] {
+  --public-accent-text: #7dd3fc;
+}
+
+html.dark[data-public-theme='sunset'] {
+  --public-accent-text: #fdba74;
+}
+
+html.dark[data-public-theme='violet'] {
+  --public-accent-text: #c4b5fd;
+}
+
+html.dark[data-public-theme='slate'] {
+  --public-accent-text: #e2e8f0;
+}
+
+html[data-public-site] .bg-\[\#111827\],
+html[data-public-site] .bg-\[\#111827\]\/95 {
+  background-color: var(--public-header);
+}
+
+html[data-public-site] .bg-\[\#111827\]\/95 {
+  background-color: color-mix(in srgb, var(--public-header) 95%, transparent);
+}
+
+html[data-public-site] .bg-\[\#3FCF8E\],
+html[data-public-site] .bg-\[\#3fcf8e\] {
+  background-color: var(--public-accent);
+}
+
+html[data-public-site] .hover\:bg-\[\#35b87d\]:hover {
+  background-color: var(--public-accent-hover);
+}
+
+html[data-public-site] .text-\[\#3FCF8E\],
+html[data-public-site] .text-\[\#3fcf8e\],
+html[data-public-site] .hover\:text-\[\#3FCF8E\]:hover {
+  color: var(--public-accent);
+}
+
+html[data-public-site] .decoration-\[\#3FCF8E\] {
+  text-decoration-color: var(--public-accent);
+}
+
+html[data-public-site] .border-\[\#3FCF8E\],
+html[data-public-site] .focus-visible\:outline-\[\#3FCF8E\]:focus-visible,
+html[data-public-site] .focus\:ring-\[\#3FCF8E\]:focus {
+  border-color: var(--public-accent);
+  outline-color: var(--public-accent);
+  --tw-ring-color: var(--public-accent);
+}
+
+html[data-public-site] .focus\:ring-offset-\[\#111827\]:focus {
+  --tw-ring-offset-color: var(--public-header);
+}
+
+html[data-public-marketing] .text-emerald-700,
+html[data-public-marketing] .text-emerald-600 {
+  color: var(--public-accent-text);
+}
+
+html.dark[data-public-marketing] .dark\:text-emerald-300,
+html.dark[data-public-marketing] .text-emerald-700,
+html.dark[data-public-marketing] .text-emerald-600 {
+  color: var(--public-accent-text);
+}
+
+html[data-public-marketing] .bg-emerald-400,
+html[data-public-marketing] .bg-emerald-600 {
+  background-color: var(--public-accent);
+  color: var(--public-on-accent);
+}
+
+html[data-public-marketing] .hover\:bg-emerald-700:hover,
+html[data-public-marketing] .hover\:bg-\[\#35b87d\]:hover {
+  background-color: var(--public-accent-hover);
+}
+
+html[data-public-marketing] .bg-emerald-500\/10,
+html[data-public-marketing] .bg-emerald-500\/15 {
+  background-color: var(--public-accent-soft);
+}
+
+html[data-public-marketing] .border-emerald-500\/20,
+html[data-public-marketing] .border-emerald-400\/20,
+html[data-public-marketing] .border-emerald-400\/30,
+html[data-public-marketing] .ring-emerald-500\/10 {
+  border-color: var(--public-accent-border);
+  --tw-ring-color: var(--public-accent-border);
+}
+
+html[data-public-marketing] .decoration-emerald-500 {
+  text-decoration-color: var(--public-accent);
+}
+
+html[data-public-marketing] .bg-emerald-950 {
+  background-color: var(--public-header);
+}
+
+html[data-public-marketing] .text-emerald-50,
+html[data-public-marketing] .text-emerald-100,
+html[data-public-marketing] .text-emerald-200,
+html[data-public-marketing] .text-emerald-50\/70,
+html[data-public-marketing] .text-emerald-50\/75,
+html[data-public-marketing] .text-emerald-50\/80 {
+  color: rgb(255 255 255 / 0.82);
+}

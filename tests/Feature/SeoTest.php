@@ -16,7 +16,12 @@ it('serves a sitemap with public pages and services', function () {
         ->assertSee(url('/services/scif-rooms-construction'), false)
         ->assertSee(url('/services/radio-frequency-doors'), false)
         ->assertSee(url('/services/commercial-doors'), false)
-        ->assertSee(url('/services/facility-equipment'), false);
+        ->assertSee(url('/services/facility-equipment'), false)
+        ->assertSee(url('/es'), false)
+        ->assertSee(url('/es/about'), false)
+        ->assertSee(url('/sms-opt-in'), false)
+        ->assertSee('<lastmod>', false)
+        ->assertSee('hreflang="es"', false);
 });
 
 it('serves robots.txt with a sitemap directive and private path blocks', function () {
@@ -28,7 +33,8 @@ it('serves robots.txt with a sitemap directive and private path blocks', functio
         ->assertSee('Disallow: /portal', false)
         ->assertSee('Disallow: /email', false)
         ->assertSee('Disallow: /contact-directory', false)
-        ->assertSee('Sitemap: '.url('/sitemap.xml'), false);
+        ->assertSee('Sitemap: '.url('/sitemap.xml'), false)
+        ->assertSee('Disallow: /up', false);
 });
 
 it('renders the commercial doors group page', function () {
@@ -70,11 +76,60 @@ it('prints indexable metadata for the home page before javascript runs', functio
         ->assertSee('Kaba Mas X-10', false)
         ->assertSee('Lockmasters LKM10K', false)
         ->assertSee('application/ld+json', false)
-        ->assertSee('content="index, follow"', false);
+        ->assertSee('content="index, follow"', false)
+        ->assertSee('hreflang="es"', false)
+        ->assertSee('/images/og-share.jpg', false)
+        ->assertSee('id="public-seo-prerender"', false);
+});
+
+it('prints indexable metadata for contact and legal pages before javascript runs', function (string $path, string $title) {
+    $this->get($path)
+        ->assertOk()
+        ->assertSee('<title inertia>'.$title.' - '.e(config('app.name')).'</title>', false)
+        ->assertSee('name="description"', false)
+        ->assertSee('rel="canonical"', false)
+        ->assertSee('content="index, follow"', false)
+        ->assertDontSee('content="noindex, nofollow"', false);
+})->with([
+    ['/contact', 'Contact Gateway Door Systems'],
+    ['/register-request', 'Request Gateway Door Systems portal access'],
+    ['/privacy-policy', 'Privacy Policy'],
+    ['/terms-and-conditions', 'Terms &amp; Conditions'],
+    ['/sms-opt-in', 'SMS 2FA enrollment'],
+]);
+
+it('prints Spanish metadata and a Spanish canonical for localized public pages', function () {
+    $this->get('/es/about')
+        ->assertOk()
+        ->assertSee('<html lang="es"', false)
+        ->assertSee('Empresa de instalación de puertas seguras', false)
+        ->assertSee('rel="canonical" href="'.url('/es/about').'"', false)
+        ->assertSee('hreflang="en"', false)
+        ->assertSee('hreflang="x-default"', false);
+});
+
+it('keeps the canonical URL when a public page is requested with a trailing slash', function () {
+    $response = $this->get('/about/');
+
+    if ($response->isRedirect()) {
+        $response->assertRedirect('/about');
+
+        return;
+    }
+
+    $response
+        ->assertOk()
+        ->assertSee('rel="canonical" href="'.url('/about').'"', false);
 });
 
 it('asks search engines not to index the sign-in page', function () {
     $this->get('/login')
         ->assertOk()
         ->assertSee('name="robots" content="noindex, nofollow"', false);
+});
+
+it('asks search engines not to index the health check', function () {
+    $this->get('/up')
+        ->assertOk()
+        ->assertHeader('X-Robots-Tag', 'noindex, nofollow');
 });

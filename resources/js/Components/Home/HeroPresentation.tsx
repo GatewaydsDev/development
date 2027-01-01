@@ -153,7 +153,7 @@ export default function HeroPresentation() {
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0F172A] via-[#0F172A]/80 to-transparent sm:bg-gradient-to-r sm:from-[#0F172A] sm:via-[#0F172A]/80 sm:to-[#0F172A]/15" />
                 <div className="relative z-10 w-full min-w-0 max-w-3xl">
                     <div ref={(node) => { lineRefs.current[0] = node; }} className="overflow-hidden">
-                        <p className="max-w-full text-balance text-xs leading-5 font-semibold tracking-[0.12em] text-[#10B981] uppercase sm:text-sm sm:leading-6 sm:tracking-[0.16em]">
+                        <p className="max-w-full text-balance text-xs leading-5 font-semibold tracking-[0.12em] text-[var(--public-accent)] uppercase sm:text-sm sm:leading-6 sm:tracking-[0.16em]">
                             {t('serviceArea.banner').replaceAll('-', '\u2011')}
                         </p>
                     </div>
@@ -172,7 +172,7 @@ export default function HeroPresentation() {
                             <Button
                                 type="button"
                                 size="lg"
-                                className="h-12 bg-[#3FCF8E] text-[#111827] hover:bg-[#35b87d]"
+                                className="h-12 bg-[var(--public-accent)] text-[var(--public-on-accent)] hover:bg-[var(--public-accent-hover)]"
                                 onClick={() => openContactForm()}
                             >
                                 {t('publicSite.hero.quote')}

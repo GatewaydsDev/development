@@ -1,4 +1,5 @@
 import { serviceVisuals } from '@/data/serviceVisuals';
+import { publicHref } from '@/lib/publicLocale';
 import {
     BombIcon,
     Building2Icon,
@@ -254,14 +255,14 @@ export function quoteInterestForService(key: string): 'doors' | 'windows' | 'bot
 
 export function catalogItemHref(item: CatalogItem): string {
     if (item.slug) {
-        return `/services/${item.slug}`;
+        return publicHref(`/services/${item.slug}`);
     }
 
     const group = serviceGroupByKey[item.group];
 
     if (!group.slug) {
-        return '/#services';
+        return publicHref('/#services');
     }
 
-    return `/services/${group.slug}#${item.key}`;
+    return publicHref(`/services/${group.slug}#${item.key}`);
 }

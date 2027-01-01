@@ -1,7 +1,11 @@
 import '../css/app.css';
 import '../css/dashboard-theme-overrides.css';
+import '../css/public-theme.css';
 import '../css/object-inspector.css';
 import './i18n';
+import { applyPublicTheme, getStoredPublicTheme } from '@/lib/publicTheme';
+
+applyPublicTheme(getStoredPublicTheme());
 
 import PageSkeleton from '@/Components/PageSkeleton';
 import SavingNotice from '@/Components/SavingNotice';
@@ -44,6 +48,8 @@ router.on('before', (event) => {
         'X-Socket-ID': socketId,
     };
 });
+
+document.getElementById('public-seo-prerender')?.remove();
 
 createInertiaApp({
     title: (title) => title.trim() ? `${title.trim()} - ${appName}` : appName,

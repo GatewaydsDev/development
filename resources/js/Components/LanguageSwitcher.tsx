@@ -8,7 +8,12 @@ import {
 } from '@/Components/ui/dropdown-menu';
 import { buttonVariants } from '@/Components/ui/button';
 import { languages, LanguageCode } from '@/i18n';
+import {
+    isPublicPath,
+    localizedPublicUrl,
+} from '@/lib/publicLocale';
 import { cn } from '@/lib/utils';
+import { router } from '@inertiajs/react';
 import { ChevronDownIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -66,9 +71,17 @@ export default function LanguageSwitcher({
                 </DropdownMenuLabel>
                 <DropdownMenuRadioGroup
                     value={currentLanguage.code}
-                    onValueChange={(value) =>
-                        i18n.changeLanguage(value as LanguageCode)
-                    }
+                    onValueChange={(value) => {
+                        const language = value as LanguageCode;
+                        void i18n.changeLanguage(language);
+
+                        if (
+                            typeof window !== 'undefined' &&
+                            isPublicPath(window.location.pathname)
+                        ) {
+                            router.visit(localizedPublicUrl(language));
+                        }
+                    }}
                 >
                     {languages.map((language) => (
                         <DropdownMenuRadioItem

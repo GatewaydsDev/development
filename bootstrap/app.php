@@ -17,6 +17,7 @@ use App\Http\Middleware\LogAccessDenied;
 use App\Http\Middleware\LogUserPageAccess;
 use App\Http\Middleware\PreventBackHistory;
 use App\Http\Middleware\RecoverMissingDatabase;
+use App\Http\Middleware\RedirectPublicTrailingSlash;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\TrackPresence;
 use App\Support\ApplicationDatabase;
@@ -73,6 +74,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(prepend: [
             ForceHttps::class,
+            RedirectPublicTrailingSlash::class,
             RecoverMissingDatabase::class,
         ]);
 
@@ -90,6 +92,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->api(prepend: [
             ForceHttps::class,
         ]);
+
+        $middleware->append(SecurityHeaders::class);
 
         $middleware->api(append: [
             SecurityHeaders::class,

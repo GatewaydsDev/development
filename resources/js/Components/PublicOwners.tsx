@@ -26,7 +26,7 @@ export default function PublicOwners({ id = 'owners' }: { id?: string }) {
             <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8 lg:py-28">
                 <div className="grid items-end gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16">
                     <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.32em] text-[#0f6b45] dark:text-[#3FCF8E]">
+                        <p className="text-xs font-semibold uppercase tracking-[0.32em] text-[var(--public-accent-text)]">
                             {t('owners.badge')}
                         </p>
                         <h2
@@ -70,7 +70,7 @@ export default function PublicOwners({ id = 'owners' }: { id?: string }) {
                                 <h3 className="text-3xl font-semibold tracking-tight">
                                     {t(`owners.people.${owner.key}.name`)}
                                 </h3>
-                                <p className="mt-2 text-sm font-semibold uppercase tracking-[0.18em] text-[#0f6b45] dark:text-[#3FCF8E]">
+                                <p className="mt-2 text-sm font-semibold uppercase tracking-[0.18em] text-[var(--public-accent-text)]">
                                     {t(`owners.people.${owner.key}.role`)}
                                 </p>
                                 <p className="mt-5 text-base leading-7 text-[#14211c]/75 dark:text-white/75">

@@ -57,6 +57,15 @@
     "dark": "Oscuro",
     "system": "Sistema"
   },
+  "publicTheme": {
+    "label": "Tema de color",
+    "change": "Cambiar tema de color",
+    "gateway": "Gateway",
+    "ocean": "Océano",
+    "sunset": "Atardecer",
+    "violet": "Violeta",
+    "slate": "Pizarra"
+  },
   "language": {
     "label": "Idioma",
     "change": "Cambiar idioma",
@@ -128,6 +137,8 @@
   "contactPage": {
     "title": "Contacto Gateway Door Systems",
     "metaDescription": "Envía una consulta general, solicita acceso al portal, pide una cotización o inicia una revisión de proyecto con Gateway Door Systems.",
+    "registerTitle": "Solicitar acceso al portal de Gateway Door Systems",
+    "registerMetaDescription": "Solicita acceso al portal de clientes de Gateway Door Systems. Un administrador revisa cada solicitud de registro antes de crear una cuenta.",
     "eyebrow": "Contacto público",
     "heading": "Contáctanos o solicita acceso a una cuenta",
     "description": "Usa este formulario para comunicarte con Gateway Door Systems. Para acceso al portal, elige Registro / acceso al portal. Un administrador crea las cuentas después de revisar la solicitud.",
@@ -164,11 +175,12 @@
     "human": "Soy una persona enviando esta solicitud, no un programa automático."
   },
   "publicActions": {
-    "toggle": "Abrir acciones rápidas",
-    "caption": "Acciones",
+    "toggle": "Abrir el asistente de IA",
+    "caption": "Preguntar a la IA",
     "callNow": "Llamar ahora",
     "contactUs": "Contáctanos",
-    "help": "Ayuda"
+    "help": "Ayuda",
+    "askAi": "Preguntar a la IA"
   },
   "helpCenter": {
     "button": "Ayuda",
