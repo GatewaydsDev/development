@@ -267,7 +267,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                     'sticky top-0 z-50 max-w-full',
                     showingNavigationDropdown &&
                         !desktopNavFits &&
-                        'flex h-svh flex-col',
+                        'fixed inset-0 flex h-svh flex-col bg-[#111827]',
                 )}
             >
                 {isHome ? (
