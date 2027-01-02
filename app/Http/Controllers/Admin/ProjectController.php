@@ -9,6 +9,7 @@ use App\Models\ClientCompany;
 use App\Models\Company;
 use App\Models\ContactDirectory\ContactCompany;
 use App\Models\Contractor;
+use App\Models\EmployeePayRate;
 use App\Models\PricingClass;
 use App\Models\Product;
 use App\Models\Project;
@@ -22,6 +23,8 @@ use App\Models\ProjectScopeType;
 use App\Models\ProjectStatus;
 use App\Models\Quotation;
 use App\Models\Service;
+use App\Models\Skill;
+use App\Models\TakeoffOpening;
 use App\Models\User;
 use App\Models\UserLevel;
 use App\Services\UserActivityLogger;
@@ -29,6 +32,8 @@ use App\Support\AddendumDocumentReader;
 use App\Support\BidAccess;
 use App\Support\BidApplicationText;
 use App\Support\ClientCompanyTeam;
+use App\Support\InstallationEstimateCalculator;
+use App\Support\InstallationEstimateSync;
 use App\Support\NdaAccess;
 use App\Support\PostalCode;
 use App\Support\ProjectAccess;
@@ -255,6 +260,7 @@ class ProjectController extends Controller
 
             $this->syncProjectRelations($request, $project, $validated);
             $this->syncPrices($project, $validated);
+            $this->syncInstallationEstimates($request, $project, $validated);
             $this->syncNda($request, $project, $validated);
 
             return $project;
@@ -456,6 +462,7 @@ class ProjectController extends Controller
 
             $this->syncProjectRelations($request, $project, $validated);
             $this->syncPrices($project, $validated);
+            $this->syncInstallationEstimates($request, $project, $validated);
             ProjectTracker::sync($project, $validated, $request->user());
             $this->syncNda($request, $project, $validated, inherit: false);
         });
@@ -1009,6 +1016,11 @@ class ProjectController extends Controller
             ];
         }
 
+        $rules = [
+            ...$rules,
+            ...InstallationEstimateSync::rules(),
+        ];
+
         return $request->validate($rules);
     }
 
@@ -1204,6 +1216,22 @@ class ProjectController extends Controller
         if (array_key_exists('addendums', $validated) && ProjectAccess::canViewAddendums($request->user())) {
             $this->syncAddendums($project, $validated['addendums'], $request->user(), $request);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function syncInstallationEstimates(Request $request, Project $project, array $validated): void
+    {
+        if (! array_key_exists('installation_estimate_packages', $validated)) {
+            return;
+        }
+
+        InstallationEstimateSync::sync(
+            $project,
+            $validated['installation_estimate_packages'],
+            $request->user(),
+        );
     }
 
     /**
@@ -1793,6 +1821,14 @@ class ProjectController extends Controller
             'quotation' => $this->linkedQuotation($project),
             'bid' => $this->linkedBid($project),
             'takeoff' => $this->linkedTakeoff($project),
+            'takeoff_openings' => $summary ? [] : $this->linkedTakeoffOpenings($project),
+            'installation_estimates' => $this->linkedInstallationEstimates($project),
+            'installation_estimate_packages' => $summary
+                ? []
+                : $project->installationEstimatePackages()->with('lines')->get()
+                    ->map(fn ($package): array => $package->toEditorArray())
+                    ->values()
+                    ->all(),
             'work_schedule' => $this->linkedWorkSchedule($project),
             'bids_count' => (int) ($project->bids_count ?? $project->bids()->count()),
             'latest_bid_id' => $project->latest_bid_id
@@ -1944,6 +1980,23 @@ class ProjectController extends Controller
         ];
     }
 
+    /**
+     * @return array{count: int, total: float}|null
+     */
+    private function linkedInstallationEstimates(Project $project): ?array
+    {
+        $packages = $project->installationEstimatePackages()->with('lines')->get();
+
+        if ($packages->isEmpty()) {
+            return null;
+        }
+
+        return [
+            'count' => $packages->count(),
+            'total' => round($packages->sum(fn ($package): float => InstallationEstimateCalculator::packageTotals($package)['grand']), 2),
+        ];
+    }
+
     private function linkedTakeoff(Project $project): ?array
     {
         $takeoff = $project->relationLoaded('takeoffs')
@@ -1968,6 +2021,38 @@ class ProjectController extends Controller
                 default => Str::headline($status),
             },
         ];
+    }
+
+    /**
+     * @return list<array{uuid: string, tag: string, label: string, quantity: string, opening_type: string, hardware_set: string|null, location: string|null}>
+     */
+    private function linkedTakeoffOpenings(Project $project): array
+    {
+        $takeoff = $project->relationLoaded('takeoffs')
+            ? $project->takeoffs->sortByDesc('id')->first()
+            : $project->takeoffs()->latest('id')->first();
+
+        if (! $takeoff) {
+            return [];
+        }
+
+        return $takeoff->openings()
+            ->where(function ($query): void {
+                $query->whereNull('disposition')
+                    ->orWhereNotIn('disposition', ['excluded', 'not_applicable']);
+            })
+            ->get()
+            ->map(fn (TakeoffOpening $opening): array => [
+                'uuid' => $opening->uuid,
+                'tag' => (string) ($opening->tag ?: $opening->label()),
+                'label' => $opening->label(),
+                'quantity' => (string) ($opening->quantity ?: 1),
+                'opening_type' => (string) $opening->opening_type,
+                'hardware_set' => $opening->hardware_set,
+                'location' => $opening->location,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -2113,6 +2198,7 @@ class ProjectController extends Controller
                     'name' => $company->name,
                 ])
                 ->all(),
+            'laborSkills' => $this->laborSkillOptions(),
             'contractors' => Contractor::query()
                 ->with([
                     'contacts' => fn ($query) => $query->orderByDesc('is_primary')->orderBy('name'),
@@ -2185,6 +2271,50 @@ class ProjectController extends Controller
             'viewPrices' => ProjectAccess::canViewPrices($user),
             'viewRevisions' => ProjectAccess::canViewRevisions($user),
         ];
+    }
+
+    /**
+     * @return list<array{id: int, name: string, rates: list<array{id: string, rate_type: string, custom_rate_type: string|null, amount: string}>}>
+     */
+    private function laborSkillOptions(): array
+    {
+        $ratesBySkill = EmployeePayRate::query()
+            ->whereNotNull('skill_id')
+            ->orderBy('rate_type')
+            ->orderBy('amount')
+            ->get(['id', 'skill_id', 'rate_type', 'custom_rate_type', 'amount'])
+            ->groupBy('skill_id');
+
+        return Skill::query()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(function (Skill $skill) use ($ratesBySkill): array {
+                $rates = collect($ratesBySkill->get($skill->id, []))
+                    ->unique(fn (EmployeePayRate $rate): string => implode('|', [
+                        $rate->rate_type,
+                        strtolower(trim((string) $rate->custom_rate_type)),
+                        (string) $rate->amount,
+                    ]))
+                    ->values()
+                    ->map(fn (EmployeePayRate $rate): array => [
+                        'id' => implode(':', [
+                            $rate->rate_type,
+                            strtolower(trim((string) $rate->custom_rate_type)),
+                            (string) $rate->amount,
+                        ]),
+                        'rate_type' => $rate->rate_type,
+                        'custom_rate_type' => $rate->custom_rate_type,
+                        'amount' => (string) $rate->amount,
+                    ])
+                    ->all();
+
+                return [
+                    'id' => $skill->id,
+                    'name' => $skill->name,
+                    'rates' => $rates,
+                ];
+            })
+            ->all();
     }
 
     private function dropHiddenProjectSections(Request $request, User $user): void

@@ -29,6 +29,7 @@ use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\EmployeeWorkScheduleController;
 use App\Http\Controllers\Admin\ExpenseController;
 use App\Http\Controllers\Admin\ImpersonationController;
+use App\Http\Controllers\Admin\InstallationEstimateController;
 use App\Http\Controllers\Admin\JobProgressController;
 use App\Http\Controllers\Admin\JobTitleController;
 use App\Http\Controllers\Admin\LanguageController;
@@ -1674,6 +1675,51 @@ Route::middleware(['auth', 'prevent-back-history'])
         Route::get('/projects/{project}', [ProjectController::class, 'show'])
             ->middleware('can:view-projects')
             ->name('projects.show');
+        Route::get('/projects/{project}/installation-estimates', [InstallationEstimateController::class, 'index'])
+            ->middleware('can:view-projects')
+            ->name('projects.installation-estimates.index');
+        Route::post('/projects/{project}/installation-estimates', [InstallationEstimateController::class, 'store'])
+            ->middleware('can:update-projects')
+            ->name('projects.installation-estimates.store');
+        Route::get('/projects/{project}/installation-estimates/export/csv', [InstallationEstimateController::class, 'exportCsv'])
+            ->middleware('can:view-projects')
+            ->name('projects.installation-estimates.export.csv');
+        Route::get('/projects/{project}/installation-estimates/export/pdf', [InstallationEstimateController::class, 'exportPdf'])
+            ->middleware('can:view-projects')
+            ->name('projects.installation-estimates.export.pdf');
+        Route::get('/projects/{project}/installation-estimates/print', [InstallationEstimateController::class, 'print'])
+            ->middleware('can:view-projects')
+            ->name('projects.installation-estimates.print');
+        Route::post('/projects/{project}/installation-estimates/push-quotation', [InstallationEstimateController::class, 'pushQuotation'])
+            ->middleware('can:update-projects')
+            ->name('projects.installation-estimates.push-quotation');
+        Route::patch('/projects/{project}/installation-estimates/{installationEstimatePackage}', [InstallationEstimateController::class, 'update'])
+            ->middleware('can:update-projects')
+            ->name('projects.installation-estimates.update');
+        Route::post('/projects/{project}/installation-estimates/{installationEstimatePackage}/duplicate', [InstallationEstimateController::class, 'duplicate'])
+            ->middleware('can:update-projects')
+            ->name('projects.installation-estimates.duplicate');
+        Route::delete('/projects/{project}/installation-estimates/{installationEstimatePackage}', [InstallationEstimateController::class, 'destroy'])
+            ->middleware('can:update-projects')
+            ->name('projects.installation-estimates.destroy');
+        Route::get('/projects/{project}/installation-estimates/{installationEstimatePackage}/export/csv', [InstallationEstimateController::class, 'exportCsv'])
+            ->middleware('can:view-projects')
+            ->name('projects.installation-estimates.package.export.csv');
+        Route::get('/projects/{project}/installation-estimates/{installationEstimatePackage}/export/pdf', [InstallationEstimateController::class, 'exportPdf'])
+            ->middleware('can:view-projects')
+            ->name('projects.installation-estimates.package.export.pdf');
+        Route::get('/projects/{project}/installation-estimates/{installationEstimatePackage}/print', [InstallationEstimateController::class, 'print'])
+            ->middleware('can:view-projects')
+            ->name('projects.installation-estimates.package.print');
+        Route::post('/projects/{project}/installation-estimates/{installationEstimatePackage}/lines', [InstallationEstimateController::class, 'storeLine'])
+            ->middleware('can:update-projects')
+            ->name('projects.installation-estimates.lines.store');
+        Route::patch('/projects/{project}/installation-estimates/{installationEstimatePackage}/lines/{installationEstimateLine}', [InstallationEstimateController::class, 'updateLine'])
+            ->middleware('can:update-projects')
+            ->name('projects.installation-estimates.lines.update');
+        Route::delete('/projects/{project}/installation-estimates/{installationEstimatePackage}/lines/{installationEstimateLine}', [InstallationEstimateController::class, 'destroyLine'])
+            ->middleware('can:update-projects')
+            ->name('projects.installation-estimates.lines.destroy');
         Route::get('/projects/{project}/print', [ProjectController::class, 'printProject'])
             ->middleware('can:view-projects')
             ->name('projects.document.print');

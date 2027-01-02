@@ -27,8 +27,8 @@ export default function Edit({ project, options }: EditProps) {
         >
             <Head title={`Edit ${project.name}`} />
 
-            <div className="py-6 sm:py-8">
-                <div className="w-full px-4 sm:px-6 lg:px-8">
+            <div className="w-full py-3">
+                <div className="w-full px-3 sm:px-4">
                     <ProjectForm
                         action={route('admin.projects.update', project.uuid)}
                         method="patch"

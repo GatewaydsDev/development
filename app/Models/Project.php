@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Str;
 
 class Project extends Model
@@ -218,6 +219,19 @@ class Project extends Model
     public function takeoffs(): HasMany
     {
         return $this->hasMany(Takeoff::class)->latest();
+    }
+
+    public function installationEstimatePackages(): HasMany
+    {
+        return $this->hasMany(InstallationEstimatePackage::class)->orderBy('name');
+    }
+
+    public function installationEstimateLines(): HasManyThrough
+    {
+        return $this->hasManyThrough(
+            InstallationEstimateLine::class,
+            InstallationEstimatePackage::class,
+        );
     }
 
     public function clientCompany(): BelongsTo

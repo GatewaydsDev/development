@@ -25,13 +25,13 @@ export default function Create({ options }: CreateProps) {
         >
             <Head title="Add Project" />
 
-            <div className="py-6 sm:py-8">
-                <div className="flex w-full flex-col gap-4 px-4 sm:px-6 lg:px-8">
+            <div className="w-full py-3">
+                <div className="flex w-full flex-col gap-3 px-3 sm:px-4">
                     <ProjectForm
                         action={route('admin.projects.store')}
                         submitLabel="Create project"
                         title="Project information"
-                        description="Save the project after the lead is recorded and the introduction email has asked for the drawings and addendums. Open a step card beside each section to see that part of the process."
+                        description="Save the project after the lead is recorded and the introduction email has asked for the drawings and addendums. Use the process steps to jump to that part of the form."
                         options={options}
                         showCreateSteps
                     />

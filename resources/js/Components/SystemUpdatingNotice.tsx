@@ -3,6 +3,7 @@ import {
     nextPollDelay,
     readMetaAppVersion,
 } from '@/lib/appVersionWatch';
+import { CheckCircle2Icon, XIcon } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -74,6 +75,61 @@ function updateSummary(updates: LatestUpdate[], fallback: string): string {
     return lines.slice(0, 2).join(' ') || fallback;
 }
 
+function showSystemUpdatedToast({
+    title,
+    description,
+    moreInfoLabel,
+    closeLabel,
+    href,
+    duration,
+}: {
+    title: string;
+    description?: string;
+    moreInfoLabel?: string;
+    closeLabel: string;
+    href?: string;
+    duration: number;
+}) {
+    toast.custom((toastId) => (
+        <div className="flex w-[min(22.5rem,calc(100vw-1.5rem))] items-start gap-3 rounded-xl border border-emerald-500/35 bg-emerald-50 p-3 text-emerald-950 shadow-lg dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-50">
+            <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+            <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium leading-5">{title}</p>
+                {description ? (
+                    <p className="mt-1 break-words text-sm leading-5 text-emerald-900/85 dark:text-emerald-100/85">
+                        {description}
+                    </p>
+                ) : null}
+                {href && moreInfoLabel ? (
+                    <div className="mt-2 flex items-center">
+                        <button
+                            type="button"
+                            className="inline-flex h-8 items-center rounded-md bg-emerald-700 px-2.5 text-xs font-medium text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                            onClick={() => {
+                                toast.dismiss(toastId);
+                                window.location.assign(href);
+                            }}
+                        >
+                            {moreInfoLabel}
+                        </button>
+                    </div>
+                ) : null}
+            </div>
+            <button
+                type="button"
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-emerald-800 hover:bg-emerald-100 dark:text-emerald-100 dark:hover:bg-emerald-900"
+                aria-label={closeLabel}
+                onClick={() => toast.dismiss(toastId)}
+            >
+                <XIcon className="size-4" />
+            </button>
+        </div>
+    ), {
+        duration,
+        unstyled: true,
+    });
+}
+
 export default function SystemUpdatingNotice() {
     const { t } = useTranslation('common');
 
@@ -84,29 +140,31 @@ export default function SystemUpdatingNotice() {
                 void fetchLatestUpdates()
                     .then((payload) => {
                         if (payload === null) {
-                            toast.success(t('systemUpdatedAutomatically'), {
+                            showSystemUpdatedToast({
+                                title: t('systemUpdatedAutomatically'),
+                                closeLabel: t('systemUpdatedClose'),
                                 duration: 7000,
                             });
 
                             return;
                         }
 
-                        toast.success(t('systemUpdatedAutomatically'), {
-                            duration: 12000,
+                        showSystemUpdatedToast({
+                            title: t('systemUpdatedAutomatically'),
                             description: updateSummary(
                                 payload.updates,
                                 t('systemUpdatedSummaryFallback'),
                             ),
-                            action: {
-                                label: t('systemUpdatedMoreInfo'),
-                                onClick: () => {
-                                    window.location.assign(payload.href);
-                                },
-                            },
+                            moreInfoLabel: t('systemUpdatedMoreInfo'),
+                            closeLabel: t('systemUpdatedClose'),
+                            href: payload.href,
+                            duration: 12000,
                         });
                     })
                     .catch(() => {
-                        toast.success(t('systemUpdatedAutomatically'), {
+                        showSystemUpdatedToast({
+                            title: t('systemUpdatedAutomatically'),
+                            closeLabel: t('systemUpdatedClose'),
                             duration: 7000,
                         });
                     });

@@ -4,7 +4,7 @@ import {
     isMaskedNumericKey,
     sanitizeDecimal,
 } from '@/lib/money';
-import { ChangeEvent, ClipboardEvent, KeyboardEvent } from 'react';
+import { ChangeEvent, ClipboardEvent, FocusEvent, KeyboardEvent, MouseEvent, useRef } from 'react';
 
 type MaskedDecimalInputProps = {
     id: string;
@@ -18,6 +18,7 @@ type MaskedDecimalInputProps = {
     withThousands?: boolean;
     disabled?: boolean;
     onBlur?: () => void;
+    selectOnFocus?: boolean;
 };
 
 export default function MaskedDecimalInput({
@@ -32,13 +33,15 @@ export default function MaskedDecimalInput({
     withThousands = true,
     disabled = false,
     onBlur,
+    selectOnFocus = false,
 }: MaskedDecimalInputProps) {
     const displayValue = withThousands
         ? formatMoneyMask(value)
         : sanitizeDecimal(value, maxDecimals);
+    const selectOnMouseUp = useRef(false);
 
     return (
-        <div className="relative">
+        <div className="relative min-w-0 w-full">
             {prefix ? (
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
                     {prefix}
@@ -52,7 +55,7 @@ export default function MaskedDecimalInput({
                 placeholder={placeholder}
                 disabled={disabled}
                 readOnly={disabled}
-                className={`${className ?? ''} ${prefix ? 'pl-7' : ''} ${suffix ? 'pr-8' : ''} ${disabled ? 'cursor-not-allowed bg-muted' : ''}`}
+                className={`${className ?? 'h-11 w-full min-w-0'} ${prefix ? 'pl-7' : ''} ${suffix ? 'pr-8' : ''} ${disabled ? 'cursor-not-allowed bg-muted' : ''}`}
                 onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
                     if (!isMaskedNumericKey(event)) {
                         event.preventDefault();
@@ -68,6 +71,19 @@ export default function MaskedDecimalInput({
                 }}
                 onChange={(event: ChangeEvent<HTMLInputElement>) => {
                     onChange(sanitizeDecimal(event.target.value, maxDecimals));
+                }}
+                onFocus={(event: FocusEvent<HTMLInputElement>) => {
+                    if (selectOnFocus) {
+                        selectOnMouseUp.current = true;
+                        event.currentTarget.select();
+                    }
+                }}
+                onMouseUp={(event: MouseEvent<HTMLInputElement>) => {
+                    if (selectOnFocus && selectOnMouseUp.current) {
+                        event.preventDefault();
+                        event.currentTarget.select();
+                        selectOnMouseUp.current = false;
+                    }
                 }}
                 onBlur={onBlur}
             />

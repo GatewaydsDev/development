@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Skill;
 use App\Support\EmployeeAccess;
+use App\Support\ProjectAccess;
 use App\Support\SkillListVersion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -30,7 +31,10 @@ class SkillController extends Controller
     public function store(Request $request): RedirectResponse
     {
         abort_unless(
-            EmployeeAccess::canCreate($request->user()) || EmployeeAccess::canUpdate($request->user()),
+            EmployeeAccess::canCreate($request->user())
+                || EmployeeAccess::canUpdate($request->user())
+                || ProjectAccess::canCreate($request->user())
+                || ProjectAccess::canUpdate($request->user()),
             403,
         );
 

@@ -26,9 +26,11 @@ import {
 import ClientCompanyCard, { type ClientCompanyData } from '@/Components/ClientCompanyCard';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import type { PageProps } from '@/types';
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { formatCurrency } from '@/lib/money';
+import { projectSectionScrollClass } from '@/lib/projectSectionNav';
 import { cn } from '@/lib/utils';
+import ProjectSectionNav, { type ProjectSectionNavItem } from './Partials/ProjectSectionNav';
 import { NdaBadge, NdaBanner } from '@/Components/NdaFields';
 import {
     BriefcaseIcon,
@@ -184,39 +186,42 @@ export default function Show({ project, options, clientCompany = null, clientCom
     const { auth } = usePage<PageProps>().props;
     const [section, setSection] = useState('');
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+    const sectionNavItems = useMemo<ProjectSectionNavItem[]>(() => {
+        const items: ProjectSectionNavItem[] = [
+            { id: 'details', label: 'Details' },
+            { id: 'address', label: 'Address' },
+            { id: 'quotation', label: 'Quotation' },
+            { id: 'bid', label: 'Bid' },
+            { id: 'takeoff', label: 'Takeoff' },
+            { id: 'installation-estimates', label: 'Installation estimates' },
+            { id: 'schedule', label: 'Schedule' },
+            { id: 'bid-dates', label: 'Bid dates' },
+        ];
 
-    useEffect(() => {
-        const id = new URLSearchParams(window.location.search).get('section')
-            || window.location.hash.replace('#', '');
-
-        setSection(id);
-
-        if (!id) {
-            return;
+        if (options.can.viewAddendums) {
+            items.push({ id: 'addendums', label: 'Addendums' });
         }
 
-        const timer = window.setTimeout(() => {
-            const node = document.getElementById(id);
+        if (options.can.viewRevisions) {
+            items.push({ id: 'revisions', label: 'Revisions' });
+        }
 
-            if (!node) {
-                return;
-            }
+        items.push(
+            { id: 'contractors', label: 'Contractors' },
+            { id: 'scope', label: 'Scope of work' },
+            { id: 'notes', label: 'Notes' },
+        );
 
-            const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-                ? 'auto'
-                : 'smooth';
-
-            node.scrollIntoView({ behavior, block: 'start' });
-        }, 180);
-
-        return () => window.clearTimeout(timer);
-    }, []);
+        return items;
+    }, [options.can.viewAddendums, options.can.viewRevisions]);
     const removeProject = () => {
         router.delete(route('admin.projects.destroy', project.uuid));
     };
 
     return (
         <AuthenticatedLayout
+            fullWidth
+            collapseSidebar
             stickyTitle={`Project details — ${project.name}`}
             stickyActions={
                 <ProjectActions
@@ -260,12 +265,13 @@ export default function Show({ project, options, clientCompany = null, clientCom
         >
             <Head title={project.name} />
 
-            <div className="py-6 sm:py-8">
-                <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-8">
+            <div className="w-full py-3">
+                <div className="flex w-full flex-col gap-4 px-3 sm:px-4">
                     <PaymentChangeWarning />
                     <RecordEmailDrafts recordType="project" recordId={project.uuid} />
                     {project.nda ? <NdaBanner /> : null}
-                    <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
+                    <ProjectSectionNav items={sectionNavItems} onNavigate={setSection} />
+                    <Card id="details" className={cn('border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30', projectSectionScrollClass, section === 'details' && 'ring-2 ring-emerald-600')}>
                         <CardHeader className="gap-4 sm:grid sm:grid-cols-[1fr_auto] sm:items-start">
                             <div>
                                 <CardTitle className="flex items-center gap-2">
@@ -355,7 +361,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                             </dl>
 
                             {options.can.viewRevisions && (
-                            <div className="mt-6 border-t border-border pt-5">
+                            <div id="revisions" className={cn('mt-6 border-t border-border pt-5', projectSectionScrollClass, section === 'revisions' && 'rounded-lg ring-2 ring-sky-600')}>
                                 <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-foreground">
                                     <HistoryIcon className="size-4 text-muted-foreground" />
                                     Revisions
@@ -418,7 +424,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                         </CardContent>
                     </Card>
 
-                    <Card className="border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30">
+                    <Card id="address" className={cn('border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30', projectSectionScrollClass, section === 'address' && 'ring-2 ring-violet-600')}>
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2">
                                 <MapPinIcon className="size-5 text-muted-foreground" />
@@ -454,7 +460,8 @@ export default function Show({ project, options, clientCompany = null, clientCom
                         <Card
                             id="quotation"
                             className={cn(
-                                'scroll-mt-28 border-indigo-200 bg-indigo-50/70 dark:border-indigo-900 dark:bg-indigo-950/30',
+                                projectSectionScrollClass,
+                                'border-indigo-200 bg-indigo-50/70 dark:border-indigo-900 dark:bg-indigo-950/30',
                                 section === 'quotation' && 'ring-2 ring-indigo-600',
                             )}
                         >
@@ -488,7 +495,8 @@ export default function Show({ project, options, clientCompany = null, clientCom
                         <Card
                             id="bid"
                             className={cn(
-                                'scroll-mt-28 border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30',
+                                projectSectionScrollClass,
+                                'border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30',
                                 section === 'bid' && 'ring-2 ring-sky-600',
                             )}
                         >
@@ -521,7 +529,8 @@ export default function Show({ project, options, clientCompany = null, clientCom
                         <Card
                             id="takeoff"
                             className={cn(
-                                'scroll-mt-28 border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30',
+                                projectSectionScrollClass,
+                                'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30',
                                 section === 'takeoff' && 'ring-2 ring-amber-600',
                             )}
                         >
@@ -548,9 +557,69 @@ export default function Show({ project, options, clientCompany = null, clientCom
                             </CardContent>
                         </Card>
                         <Card
+                            id="installation-estimates"
+                            className={cn(
+                                projectSectionScrollClass,
+                                'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30',
+                                section === 'installation-estimates' && 'ring-2 ring-emerald-600',
+                            )}
+                        >
+                            <CardHeader>
+                                <CardTitle>Installation Estimates</CardTitle>
+                            </CardHeader>
+                            <CardContent className="flex flex-col gap-3">
+                                {project.installation_estimates ? (
+                                    <>
+                                        <p className="font-medium text-foreground">
+                                            {project.installation_estimates.count === 1
+                                                ? '1 package'
+                                                : `${project.installation_estimates.count} packages`}
+                                        </p>
+                                        <p className="text-sm text-muted-foreground">
+                                            {formatCurrency(project.installation_estimates.total)}
+                                        </p>
+                                    </>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">No installation estimate yet.</p>
+                                )}
+                                <Link
+                                    href={
+                                        options.can.update
+                                            ? `${route('admin.projects.edit', project.uuid)}?section=installation-estimates`
+                                            : `${route('admin.projects.show', project.uuid)}?section=installation-estimates`
+                                    }
+                                    className="text-sm font-medium text-emerald-800 underline dark:text-emerald-200"
+                                >
+                                    {options.can.update ? 'Edit installation estimates' : 'View installation estimates'}
+                                </Link>
+                                {project.installation_estimates ? (
+                                    <div className="flex flex-wrap gap-2">
+                                        <Button variant="outline" asChild>
+                                            <a href={route('admin.projects.installation-estimates.print', project.uuid)} target="_blank" rel="noreferrer">
+                                                <PrinterIcon className="size-4" />
+                                                Print estimate
+                                            </a>
+                                        </Button>
+                                        <Button variant="outline" asChild>
+                                            <a href={route('admin.projects.installation-estimates.export.pdf', project.uuid)}>
+                                                <FileTextIcon className="size-4" />
+                                                PDF
+                                            </a>
+                                        </Button>
+                                        <Button variant="outline" asChild>
+                                            <a href={route('admin.projects.installation-estimates.export.csv', project.uuid)}>
+                                                CSV
+                                            </a>
+                                        </Button>
+                                    </div>
+                                ) : null}
+                            </CardContent>
+                        </Card>
+                        <Card
                             id="schedule"
                             className={cn(
-                                'scroll-mt-28 border-blue-200 bg-blue-50/70 dark:border-blue-900 dark:bg-blue-950/30',
+                                projectSectionScrollClass,
+                                'border-blue-200 bg-blue-50/70 dark:border-blue-900 dark:bg-blue-950/30',
                                 section === 'schedule' && 'ring-2 ring-blue-600',
                             )}
                         >
@@ -593,7 +662,8 @@ export default function Show({ project, options, clientCompany = null, clientCom
                     <Card
                         id="bid-dates"
                         className={cn(
-                            'scroll-mt-28 border-orange-200 bg-orange-50/70 dark:border-orange-900 dark:bg-orange-950/30',
+                            projectSectionScrollClass,
+                            'border-orange-200 bg-orange-50/70 dark:border-orange-900 dark:bg-orange-950/30',
                             section === 'bid-dates' && 'ring-2 ring-orange-600',
                         )}
                     >
@@ -668,7 +738,8 @@ export default function Show({ project, options, clientCompany = null, clientCom
                     <Card
                         id="addendums"
                         className={cn(
-                            'scroll-mt-28 border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30',
+                            projectSectionScrollClass,
+                            'border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30',
                             section === 'addendums' && 'ring-2 ring-violet-600',
                         )}
                     >
@@ -755,7 +826,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                     </Card>
                     )}
 
-                    <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
+                    <Card id="contractors" className={cn('border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30', projectSectionScrollClass, section === 'contractors' && 'ring-2 ring-sky-600')}>
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2">
                                 <HammerIcon className="size-5 text-muted-foreground" />
@@ -820,7 +891,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                         </CardContent>
                     </Card>
 
-                    <Card className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
+                    <Card id="scope" className={cn('border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30', projectSectionScrollClass, section === 'scope' && 'ring-2 ring-amber-600')}>
                             <CardHeader>
                                 <CardTitle className="flex items-center gap-2">
                                     <BriefcaseIcon className="size-5 text-muted-foreground" />
@@ -855,7 +926,7 @@ export default function Show({ project, options, clientCompany = null, clientCom
                             </CardContent>
                         </Card>
 
-                    <Card className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
+                    <Card id="notes" className={cn('border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30', projectSectionScrollClass, section === 'notes' && 'ring-2 ring-amber-600')}>
                         <CardHeader>
                             <CardTitle>Notes</CardTitle>
                         </CardHeader>

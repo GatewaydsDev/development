@@ -777,7 +777,7 @@ export default function Index({
             messagePane.current.scrollTop = 0;
         }
 
-        if (!selectedId || window.matchMedia('(min-width: 768px)').matches) {
+        if (!selectedId || window.matchMedia('(min-width: 1024px)').matches) {
             return;
         }
 
@@ -1162,19 +1162,19 @@ export default function Index({
     return (
         <AuthenticatedLayout
             header={
-                <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-                    <div className="min-w-0">
-                        <h2 className="text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
+                <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-start lg:justify-between lg:gap-4">
+                    <div className="w-full min-w-0 lg:w-auto lg:max-w-full">
+                        <h2 className="whitespace-nowrap text-xl font-semibold leading-tight text-emerald-700 dark:text-emerald-300">
                             {t('title')}
                         </h2>
                         {mailbox ? (
-                            <p className="break-all text-sm text-muted-foreground">
+                            <p className="truncate text-sm text-muted-foreground" title={mailbox}>
                                 {mailbox}
                             </p>
                         ) : null}
                     </div>
                     {mailbox ? (
-                        <div className="hidden min-w-0 items-center gap-2 sm:flex sm:flex-wrap lg:shrink-0 lg:flex-nowrap">
+                        <div className="hidden min-w-0 w-full flex-wrap items-center gap-2 sm:flex lg:w-auto">
                             <Button className="min-h-11 shrink-0 touch-manipulation" variant={folder === 'inbox' ? 'default' : 'outline'} asChild>
                                 <Link href={folderHref('inbox')}><InboxIcon className="size-4" />{t('inbox')}</Link>
                             </Button>
@@ -1217,7 +1217,7 @@ export default function Index({
                         'flex w-full min-w-0 flex-col gap-2 px-0 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:gap-3 sm:px-6 sm:pb-0 lg:px-8',
                         showCompose
                             ? 'max-sm:pb-0'
-                            : 'md:h-[calc(100dvh-14rem)] md:overflow-hidden',
+                            : 'lg:h-[calc(100dvh-14rem)] lg:overflow-hidden',
                     )}
                 >
                     {mailbox === null ? (
@@ -1308,9 +1308,9 @@ export default function Index({
 
                             {showCompose ? null : (
                             <div
-                                className="grid min-w-0 gap-3 md:min-h-0 md:flex-1 md:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)] md:grid-rows-1 md:gap-4 md:overflow-hidden"
+                                className="grid min-w-0 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)] lg:grid-rows-1 lg:gap-4 lg:overflow-hidden"
                             >
-                                <Card className="flex flex-col gap-0 border-sky-200 py-0 max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900 md:h-full md:min-h-0 md:overflow-hidden">
+                                <Card className="flex flex-col gap-0 border-sky-200 py-0 max-sm:rounded-none max-sm:border-x-0 dark:border-sky-900 lg:h-full lg:min-h-0 lg:overflow-hidden">
                                     <CardHeader className="shrink-0 gap-2 border-b p-2.5 pb-2">
                                         <CardTitle>{folderTitle}</CardTitle>
                                         <form className="grid gap-1.5" onSubmit={searchMail}>
@@ -1409,10 +1409,10 @@ export default function Index({
                                             </div>
                                         ) : null}
                                     </CardHeader>
-                                    <CardContent className="flex flex-col p-0 md:min-h-0 md:flex-1 md:overflow-hidden">
+                                    <CardContent className="flex flex-col p-0 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
                                         <div
                                             ref={listPane}
-                                            className="grid min-h-[36rem] content-start gap-2 p-2 md:min-h-[28rem] md:flex-1 md:overflow-y-auto md:overscroll-y-contain"
+                                            className="grid min-h-[36rem] content-start gap-2 p-2 lg:min-h-[28rem] lg:flex-1 lg:overflow-y-auto lg:overscroll-y-contain"
                                         >
                                         {list.length === 0 && !graphError ? (
                                             <p className="text-sm text-muted-foreground">
@@ -1527,20 +1527,20 @@ export default function Index({
 
                                 <Card
                                     className={cn(
-                                        'flex flex-col gap-0 border-emerald-200 py-0 max-sm:rounded-none max-sm:border-x-0 dark:border-emerald-900 md:h-full md:min-h-0 md:overflow-hidden',
-                                        selectedId ? 'max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:bottom-[calc(5.25rem+env(safe-area-inset-bottom))] max-md:z-30 max-md:overflow-hidden' : 'max-md:hidden',
+                                        'flex flex-col gap-0 border-emerald-200 py-0 max-sm:rounded-none max-sm:border-x-0 dark:border-emerald-900 lg:h-full lg:min-h-0 lg:overflow-hidden',
+                                        selectedId ? 'max-lg:fixed max-lg:inset-x-0 max-lg:top-0 max-lg:bottom-[calc(5.25rem+env(safe-area-inset-bottom))] max-lg:z-30 max-lg:overflow-hidden' : 'max-lg:hidden',
                                     )}
                                 >
                                     <CardHeader className="shrink-0 gap-3 border-b p-3">
                                         {selectedId ? (
                                             <Button
                                                 variant="ghost"
-                                                className="mb-1 min-h-11 w-fit touch-manipulation px-2 md:hidden"
+                                                className="mb-1 min-h-11 w-fit touch-manipulation px-2 lg:hidden"
                                                 type="button"
                                                 onClick={closeReadingPane}
                                             >
                                                 <ArrowLeftIcon className="size-4" />
-                                                {t('back')}
+                                                {t('backToInbox')}
                                             </Button>
                                         ) : null}
                                         <div className="flex items-start justify-between gap-2">
@@ -1572,10 +1572,10 @@ export default function Index({
                                             </CardDescription>
                                         ) : null}
                                     </CardHeader>
-                                    <CardContent className="flex flex-col p-0 md:min-h-0 md:flex-1 md:overflow-hidden">
+                                    <CardContent className="flex flex-col p-0 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
                                         <div
                                             ref={messagePane}
-                                            className="min-h-[32rem] p-3 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-y-contain"
+                                            className="min-h-[32rem] p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-y-contain"
                                         >
                                         {loadingBody ? (
                                             <ReadingPaneSkeleton />

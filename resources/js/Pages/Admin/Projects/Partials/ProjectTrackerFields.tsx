@@ -2,6 +2,8 @@ import DateMaskInput from '@/Components/DateMaskInput';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
 import { FormAddButton, FormSectionHeading, formRemoveButtonClassName } from '@/Components/ContactDirectory/FormSection';
+import { projectSectionScrollClass } from '@/lib/projectSectionNav';
+import { cn } from '@/lib/utils';
 import { BanknoteIcon, ClipboardListIcon, LinkIcon, NotebookPenIcon } from 'lucide-react';
 import type { ProjectFormData, ProjectOptions } from '../types';
 
@@ -61,7 +63,7 @@ export default function ProjectTrackerFields({
 
     return (
         <div className="flex flex-col gap-4">
-            <section className="grid gap-4 rounded-lg border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900 dark:bg-sky-950/30 md:grid-cols-2 xl:grid-cols-4">
+            <section id="pipeline" className={cn('grid min-w-0 gap-4 rounded-lg border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900 dark:bg-sky-950/30 md:grid-cols-2 xl:grid-cols-4', projectSectionScrollClass)}>
                 <div className="md:col-span-2 xl:col-span-4">
                     <FormSectionHeading icon={ClipboardListIcon} title="Pipeline & Award" description="Job code, award status, probability, and follow-up for this project." />
                 </div>
@@ -118,7 +120,7 @@ export default function ProjectTrackerFields({
             </section>
 
             {canViewPrices ? (
-                <section className="grid gap-4 rounded-lg border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900 dark:bg-amber-950/30">
+                <section id="pricing-class" data-add-scope="" className={cn('grid gap-4 rounded-lg border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900 dark:bg-amber-950/30', projectSectionScrollClass)}>
                     <FormSectionHeading icon={BanknoteIcon} title="Pricing Class & Cost Items" description="Direct costs stay as separate lines. Totals are calculated from the active rows." />
                     <div className="flex flex-wrap gap-2">
                         {(data.flags ?? []).map((flag) => (
@@ -144,8 +146,9 @@ export default function ProjectTrackerFields({
                         <InputLabel value="Customer deposit %" className={labelClassName} />
                         <TextInput value={data.customer_deposit_pct} className={inputClassName} onChange={(event) => setData('customer_deposit_pct', event.target.value)} />
                     </label>
+                    <div data-add-list="" className="grid gap-3">
                     {(data.cost_items ?? []).map((item, index) => (
-                        <div key={`${item.id}-${index}`} className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-5">
+                        <div key={`${item.id}-${index}`} data-add-row="" className="grid min-w-0 gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                             <select value={item.cost_category} className={`${inputClassName} rounded-md border px-3`} onChange={(event) => updateRow('cost_items', index, 'cost_category', event.target.value)}>
                                 <option value="material">Material</option>
                                 <option value="freight_handling">Freight / handling</option>
@@ -170,19 +173,21 @@ export default function ProjectTrackerFields({
                             </div>
                         </div>
                     ))}
+                    </div>
                     <FormAddButton onClick={() => setData('cost_items', [...data.cost_items, blankCost()])}>Add cost item</FormAddButton>
                 </section>
             ) : null}
 
             {canViewPrices ? (
-                <section className="grid gap-4 rounded-lg border border-border p-4">
+                <section id="payment-milestones" data-add-scope="" className={cn('grid gap-4 rounded-lg border border-border p-4', projectSectionScrollClass)}>
                     <FormSectionHeading icon={BanknoteIcon} title="Payment Milestones" description="Receivable and payable dates for deposits, draws, and supplier releases." />
                     <label className="grid gap-2">
                         <InputLabel value="Payment / billing plan" className={labelClassName} />
                         <textarea value={data.payment_billing_plan} className={`${inputClassName} min-h-20 rounded-md border px-3 py-2`} onChange={(event) => setData('payment_billing_plan', event.target.value)} />
                     </label>
+                    <div data-add-list="" className="grid gap-3">
                     {(data.payment_milestones ?? []).map((item, index) => (
-                        <div key={`${item.id}-${index}`} className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-6">
+                        <div key={`${item.id}-${index}`} data-add-row="" className="grid min-w-0 gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-3">
                             <select value={item.direction} className={`${inputClassName} rounded-md border px-3`} onChange={(event) => updateRow('payment_milestones', index, 'direction', event.target.value)}>
                                 <option value="receivable">Receivable</option>
                                 <option value="payable">Payable</option>
@@ -194,11 +199,12 @@ export default function ProjectTrackerFields({
                             <button type="button" className={formRemoveButtonClassName} onClick={() => setData('payment_milestones', data.payment_milestones.filter((_, row) => row !== index))}>Remove</button>
                         </div>
                     ))}
+                    </div>
                     <FormAddButton onClick={() => setData('payment_milestones', [...data.payment_milestones, blankMilestone()])}>Add milestone</FormAddButton>
                 </section>
             ) : null}
 
-            <section className="grid gap-4 rounded-lg border border-border p-4 md:grid-cols-3">
+            <section id="lead-time" className={cn('grid min-w-0 gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 lg:grid-cols-3', projectSectionScrollClass)}>
                 <div className="md:col-span-3">
                     <FormSectionHeading icon={ClipboardListIcon} title="Lead Time" description="Minimum and maximum weeks, plus any lead-time notes." />
                 </div>
@@ -216,10 +222,11 @@ export default function ProjectTrackerFields({
                 </label>
             </section>
 
-            <section className="grid gap-4 rounded-lg border border-border p-4">
+            <section id="references" data-add-scope="" className={cn('grid gap-4 rounded-lg border border-border p-4', projectSectionScrollClass)}>
                 <FormSectionHeading icon={LinkIcon} title="References" description="Email threads, quote PDFs, drawings, and addenda stay as separate rows." />
+                <div data-add-list="" className="grid gap-3">
                 {(data.references ?? []).map((item, index) => (
-                    <div key={`${item.id}-${index}`} className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.4fr)_auto]">
+                    <div key={`${item.id}-${index}`} data-add-row="" className="grid min-w-0 gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 lg:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.4fr)_auto]">
                         <select value={item.reference_type} className={`${inputClassName} rounded-md border px-3`} onChange={(event) => updateRow('references', index, 'reference_type', event.target.value)}>
                             <option value="email_thread">Email thread</option>
                             <option value="quote_pdf">Quote PDF</option>
@@ -232,12 +239,13 @@ export default function ProjectTrackerFields({
                         <button type="button" className={formRemoveButtonClassName} onClick={() => setData('references', data.references.filter((_, row) => row !== index))}>Remove</button>
                     </div>
                 ))}
+                </div>
                 <FormAddButton onClick={() => setData('references', [...data.references, blankReference()])}>Add reference</FormAddButton>
             </section>
 
-            <section className="grid gap-4 rounded-lg border border-border p-4">
+            <section id="status-updates" className={cn('grid gap-4 rounded-lg border border-border p-4', projectSectionScrollClass)}>
                 <FormSectionHeading icon={NotebookPenIcon} title="Status Updates" description="Each update is saved as its own dated row." />
-                <div className="grid gap-3 md:grid-cols-[12rem_minmax(0,1fr)]">
+                <div className="grid min-w-0 gap-3 sm:grid-cols-[12rem_minmax(0,1fr)]">
                     <select value={data.status_update_type} className={`${inputClassName} rounded-md border px-3`} onChange={(event) => setData('status_update_type', event.target.value)}>
                         <option value="note">Note</option>
                         <option value="status_change">Status change</option>

@@ -6,6 +6,7 @@
   "systemUpdateComplete": "Update complete — refreshing…",
   "systemUpdatedAutomatically": "System has been updated automatically.",
   "systemUpdatedMoreInfo": "More info",
+  "systemUpdatedClose": "Close update notice",
   "systemUpdatedSummaryFallback": "Open System updates for the latest changes.",
   "navigation": {
     "home": "Home",

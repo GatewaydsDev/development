@@ -76,6 +76,16 @@ export type ProjectOptions = {
     nextProjectNumber?: string;
     pricingClasses?: Array<{ id: number; name: string; slug: string }>;
     vendorCompanies?: Array<{ id: number; name: string }>;
+    laborSkills?: Array<{
+        id: number;
+        name: string;
+        rates?: Array<{
+            id: string;
+            rate_type: string;
+            custom_rate_type?: string | null;
+            amount: string;
+        }>;
+    }>;
 };
 
 export type ProjectContractor = {
@@ -339,6 +349,37 @@ export type ProjectPayload = {
         status: string;
         status_label: string;
     } | null;
+    takeoff_openings?: Array<{
+        uuid: string;
+        tag: string;
+        label: string;
+        quantity: string;
+        opening_type: string;
+        hardware_set: string | null;
+        location: string | null;
+    }>;
+    installation_estimates?: {
+        count: number;
+        total: number;
+    } | null;
+    installation_estimate_packages?: Array<{
+        uuid: string;
+        name: string;
+        status: 'draft' | 'review' | 'final';
+        status_label: string;
+        notes: string | null;
+        contingency_enabled: boolean;
+        contingency_percent: number;
+        overhead_enabled: boolean;
+        overhead_percent: number;
+        lines: Array<{
+            uuid: string;
+            section: 'labor' | 'equipment' | 'opening_prep' | 'hardware';
+            sort_order: number;
+            payload: Record<string, string | number | null>;
+            subtotal: number;
+        }>;
+    }>;
     work_schedule?: {
         uuid: string;
         starts_on: string | null;
@@ -404,6 +445,24 @@ export type ProjectBidDateFormData = {
     user_name: string;
 };
 
+export type ProjectEstimateLineFormData = {
+    uuid: string;
+    section: 'labor' | 'equipment' | 'opening_prep' | 'hardware';
+    payload: Record<string, string>;
+};
+
+export type ProjectEstimatePackageFormData = {
+    uuid: string;
+    name: string;
+    status: 'draft' | 'review' | 'final';
+    notes: string;
+    contingency_enabled: boolean;
+    contingency_percent: string;
+    overhead_enabled: boolean;
+    overhead_percent: string;
+    lines: ProjectEstimateLineFormData[];
+};
+
 export type ProjectAddendumFormData = {
     id: string;
     number: string;
@@ -454,6 +513,7 @@ export type ProjectFormData = {
     revisions: ProjectRevisionFormData[];
     bid_dates: ProjectBidDateFormData[];
     addendums: ProjectAddendumFormData[];
+    installation_estimate_packages: ProjectEstimatePackageFormData[];
     job_code: string;
     award_status: string;
     probability: string;
@@ -583,6 +643,20 @@ export function blankAddendum(userId = '', userName = ''): ProjectAddendumFormDa
         remove_document: false,
         user_id: userId,
         user_name: userName,
+    };
+}
+
+export function blankEstimatePackage(): ProjectEstimatePackageFormData {
+    return {
+        uuid: `new-${crypto.randomUUID()}`,
+        name: '',
+        status: 'draft',
+        notes: '',
+        contingency_enabled: false,
+        contingency_percent: '0',
+        overhead_enabled: false,
+        overhead_percent: '0',
+        lines: [],
     };
 }
 
@@ -759,6 +833,23 @@ export function projectToFormData(
         status_updates: project?.status_updates ?? [],
         status_update_type: 'note',
         status_update_body: '',
+        installation_estimate_packages: (project?.installation_estimate_packages ?? []).map((estimatePackage) => ({
+            uuid: estimatePackage.uuid,
+            name: estimatePackage.name ?? '',
+            status: estimatePackage.status ?? 'draft',
+            notes: estimatePackage.notes ?? '',
+            contingency_enabled: Boolean(estimatePackage.contingency_enabled),
+            contingency_percent: String(estimatePackage.contingency_percent ?? 0),
+            overhead_enabled: Boolean(estimatePackage.overhead_enabled),
+            overhead_percent: String(estimatePackage.overhead_percent ?? 0),
+            lines: (estimatePackage.lines ?? []).map((line) => ({
+                uuid: line.uuid,
+                section: line.section,
+                payload: Object.fromEntries(
+                    Object.entries(line.payload ?? {}).map(([key, value]) => [key, value === null || value === undefined ? '' : String(value)]),
+                ),
+            })),
+        })),
         addendums:
             project?.addendums && project.addendums.length > 0
                 ? project.addendums.map((addendum) => ({

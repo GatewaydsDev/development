@@ -125,6 +125,17 @@
     @apply font-sans;
   }
 
+  .project-section-flash {
+    box-shadow: 0 0 0 2px rgb(4 120 87);
+    transition: box-shadow 280ms ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .project-section-flash {
+      transition: none;
+    }
+  }
+
   img,
   video,
   canvas,

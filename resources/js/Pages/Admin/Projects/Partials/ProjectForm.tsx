@@ -79,8 +79,12 @@ import {
     type ProjectRevisionFormData,
     type ProjectScopeFormData,
 } from '../types';
+import ProjectInstallationEstimatesSection from './ProjectInstallationEstimatesSection';
 import ProjectTrackerFields from './ProjectTrackerFields';
-import { ProjectFormStepLayout, stepsForSection } from './ProjectCreateSteps';
+import { ProjectCreateStepsRail } from './ProjectCreateSteps';
+import ProjectSectionNav, { type ProjectSectionNavItem } from './ProjectSectionNav';
+import { projectSectionScrollClass } from '@/lib/projectSectionNav';
+import { unmaskEstimateNumber, unmaskEstimatePayload } from '@/lib/installationEstimate';
 
 type ProjectFormProps = {
     action: string;
@@ -334,6 +338,25 @@ function projectSchema(options: ProjectOptions, canEditCoreFields: boolean) {
             ),
             status_update_type: z.string(),
             status_update_body: z.string(),
+            installation_estimate_packages: z.array(
+                z.object({
+                    uuid: z.string(),
+                    name: z.string(),
+                    status: z.enum(['draft', 'review', 'final']),
+                    notes: z.string(),
+                    contingency_enabled: z.boolean(),
+                    contingency_percent: z.string(),
+                    overhead_enabled: z.boolean(),
+                    overhead_percent: z.string(),
+                    lines: z.array(
+                        z.object({
+                            uuid: z.string(),
+                            section: z.enum(['labor', 'equipment', 'opening_prep', 'hardware']),
+                            payload: z.record(z.string(), z.string()),
+                        }),
+                    ),
+                }),
+            ),
         })
         .superRefine((values, context) => {
             if (
@@ -716,6 +739,7 @@ export default function ProjectForm({
     const [nameTaken, setNameTaken] = useState(false);
     const nameCheckRequest = useRef(0);
     const ndaTouched = useRef(Boolean(project?.id));
+    const estimatePackagesRef = useRef(projectToFormData(project, options).installation_estimate_packages);
     const canEditCoreFields = options.can.create || options.can.update;
     const canViewSensitive = options.can.viewSensitiveFields;
     const canViewCompanies = options.can.viewCompanies;
@@ -924,6 +948,39 @@ export default function ProjectForm({
                           })),
                   }
                 : {}),
+            installation_estimate_packages: (estimatePackagesRef.current ?? [])
+                .filter((estimatePackage) => estimatePackage.name.trim() !== '')
+                .map((estimatePackage) => ({
+                    uuid: estimatePackage.uuid.startsWith('new-') ? null : estimatePackage.uuid,
+                    name: estimatePackage.name,
+                    status: estimatePackage.status,
+                    notes: estimatePackage.notes,
+                    contingency_enabled: estimatePackage.contingency_enabled,
+                    contingency_percent: unmaskEstimateNumber(estimatePackage.contingency_percent) || 0,
+                    overhead_enabled: estimatePackage.overhead_enabled,
+                    overhead_percent: unmaskEstimateNumber(estimatePackage.overhead_percent) || 0,
+                    lines: estimatePackage.lines
+                        .filter((line) => {
+                            if (line.section === 'labor') {
+                                return (line.payload.role ?? '').trim() !== '';
+                            }
+
+                            if (line.section === 'equipment') {
+                                return (line.payload.item ?? '').trim() !== '';
+                            }
+
+                            if (line.section === 'opening_prep') {
+                                return (line.payload.opening_tag ?? '').trim() !== '' && (line.payload.prep_task ?? '').trim() !== '';
+                            }
+
+                            return (line.payload.description ?? '').trim() !== '';
+                        })
+                        .map((line) => ({
+                            uuid: line.uuid.startsWith('new-') ? null : line.uuid,
+                            section: line.section,
+                            payload: unmaskEstimatePayload(line.payload),
+                        })),
+                })),
             bid_dates: (values.bid_dates ?? [])
                 .filter(
                     (bidDate) =>
@@ -1284,31 +1341,85 @@ export default function ProjectForm({
         .filter((bidDate) => bidDate !== '')
         .sort()
         .at(-1);
+    const sectionNavItems = useMemo<ProjectSectionNavItem[]>(() => {
+        const items: ProjectSectionNavItem[] = [
+            { id: 'details', label: 'Details' },
+        ];
+
+        if (canEditCoreFields) {
+            items.push({ id: 'address', label: 'Address' });
+        }
+
+        items.push({ id: 'installation-estimates', label: 'Installation estimates' });
+
+        if (canEditCoreFields) {
+            items.push({ id: 'bid-dates', label: 'Bid dates' });
+        }
+
+        if (canEditCoreFields && canViewAddendums) {
+            items.push({ id: 'addendums', label: 'Addendums' });
+        }
+
+        if (canEditCoreFields && canViewCompanies) {
+            items.push({ id: 'companies', label: 'Companies' });
+        }
+
+        if (canEditCoreFields) {
+            items.push({ id: 'contractors', label: 'Contractors' });
+        }
+
+        if (canViewPrices) {
+            items.push({ id: 'prices', label: 'Prices' });
+        }
+
+        if (project?.id) {
+            items.push(
+                { id: 'pipeline', label: 'Pipeline' },
+                ...(canViewPrices
+                    ? [
+                        { id: 'pricing-class', label: 'Pricing class' },
+                        { id: 'payment-milestones', label: 'Payment milestones' },
+                    ]
+                    : []),
+                { id: 'lead-time', label: 'Lead time' },
+                { id: 'references', label: 'References' },
+                { id: 'status-updates', label: 'Status updates' },
+            );
+        }
+
+        if (canEditCoreFields) {
+            items.push({ id: 'scope', label: 'Scope of work' });
+        }
+
+        if (canEditCoreFields && canViewRevisions) {
+            items.push({ id: 'revisions', label: 'Revisions' });
+        }
+
+        items.push(
+            { id: 'nda', label: 'NDA' },
+            { id: 'notes', label: 'Notes' },
+        );
+
+        return items;
+    }, [canEditCoreFields, canViewAddendums, canViewCompanies, canViewPrices, canViewRevisions, project?.id]);
 
     return (
-        <Card className="shadow-sm">
-            <CardHeader>
+        <Card className="w-full max-w-none shadow-sm">
+            <CardHeader className="px-3 sm:px-4">
                 <CardTitle>{title}</CardTitle>
                 <CardDescription>{description}</CardDescription>
             </CardHeader>
-            <CardContent>
-                <form onSubmit={submit} className="flex w-full min-w-0 max-w-full flex-col gap-6 pr-4 pb-28 sm:pr-20 lg:pb-6">
+            <CardContent className="px-3 sm:px-4">
+                <form onSubmit={submit} className="flex w-full min-w-0 max-w-full flex-col gap-4 pb-28 lg:pb-4">
                     <FormActionFab
                         cancelHref={route('admin.projects.index')}
                         saveLabel={submitLabel}
                         disabled={processing || nameTaken || checkingName}
                     />
-                    <ProjectFormStepLayout
-                        section="details"
-                        enabled={showCreateSteps}
-                        extraSteps={[
-                            ...(!canEditCoreFields ? stepsForSection('bid-dates') : []),
-                            ...(!canEditCoreFields || !canViewAddendums ? stepsForSection('addendums') : []),
-                            ...(!canViewPrices ? stepsForSection('prices') : []),
-                            ...(!canEditCoreFields || !canViewRevisions ? stepsForSection('revisions') : []),
-                        ]}
-                    >
-                    <section className="flex flex-col gap-5 rounded-xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                    <ProjectSectionNav items={sectionNavItems} />
+                    <div className={cn('grid items-start gap-4', showCreateSteps && 'lg:grid-cols-[minmax(0,1fr)_13.5rem]')}>
+                    <div className="flex min-w-0 flex-col gap-5">
+                    <section id="details" className={cn('flex flex-col gap-5 rounded-xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30', projectSectionScrollClass)}>
                         <FormSectionHeading icon={BriefcaseIcon} title="Project details" description="Name, schedule, and who is responsible for this job." />
                         {canEditCoreFields && (
                             <div className="flex justify-end">
@@ -1470,7 +1581,7 @@ export default function ProjectForm({
 
 
                         {canEditCoreFields && (
-                            <div className="grid items-start gap-5 rounded-lg border border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30 p-4 md:grid-cols-2 xl:grid-cols-4">
+                            <div id="address" className={cn('grid min-w-0 items-start gap-5 rounded-lg border border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30 p-4 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0', projectSectionScrollClass)}>
                                 <div className="flex flex-col gap-2 md:col-span-2 xl:col-span-4">
                                     <FormSectionHeading icon={MapPinIcon} title="Address" description="Keep street, city, state, and postal code in their own fields." />
                                 </div>
@@ -1616,7 +1727,7 @@ export default function ProjectForm({
                             </div>
                         )}
 
-                        <div className="grid items-start gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                        <div className="grid min-w-0 items-start gap-5 sm:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
                             <div className="flex flex-col gap-2">
                                 <InputLabel
                                     htmlFor="estimated-start-date"
@@ -1673,11 +1784,21 @@ export default function ProjectForm({
                             </div>
                         </div>
                     </section>
-                    </ProjectFormStepLayout>
+
+                    <ProjectInstallationEstimatesSection
+                        packages={estimatePackagesRef.current ?? []}
+                        project={project}
+                        laborSkills={options.laborSkills ?? []}
+                        takeoffOpenings={project?.takeoff_openings ?? []}
+                        canUpdate={canEditCoreFields}
+                        canPushQuotation={Boolean(project?.uuid)}
+                        onChange={(packages) => {
+                            estimatePackagesRef.current = packages;
+                        }}
+                    />
 
                         {canEditCoreFields && (
-                            <ProjectFormStepLayout section="bid-dates" enabled={showCreateSteps}>
-                            <section data-add-scope className="flex flex-col gap-4 rounded-xl border border-orange-200 bg-orange-50/70 p-5 dark:border-orange-900 dark:bg-orange-950/30">
+                            <section id="bid-dates" data-add-scope className={cn('flex flex-col gap-4 rounded-xl border border-orange-200 bg-orange-50/70 p-5 dark:border-orange-900 dark:bg-orange-950/30', projectSectionScrollClass)}>
                                 <div>
                                     <FormSectionHeading icon={CalendarDaysIcon} title="Bid dates" description="Keep every bid date. When the date changes, add the new date here. The latest date stays the current bid date, and the days left update as you type the date. Opens at is the time the bid opens." />
                                 </div>
@@ -1830,12 +1951,10 @@ export default function ProjectForm({
                                     Add bid date
                                 </FormAddButton>
                             </section>
-                            </ProjectFormStepLayout>
                         )}
 
                         {canEditCoreFields && canViewAddendums && (
-                            <ProjectFormStepLayout section="addendums" enabled={showCreateSteps}>
-                            <section data-add-scope className="flex flex-col gap-4 rounded-xl border border-violet-200 bg-violet-50/70 p-5 dark:border-violet-900 dark:bg-violet-950/30">
+                            <section id="addendums" data-add-scope className={cn('flex flex-col gap-4 rounded-xl border border-violet-200 bg-violet-50/70 p-5 dark:border-violet-900 dark:bg-violet-950/30', projectSectionScrollClass)}>
                                 <div>
                                     <FormSectionHeading icon={FilePlus2Icon} title="Addendums" description="Choose the addendum file first. The number, issued date, and notes are filled from the document, and a revised bid date is added when the file states one." />
                                 </div>
@@ -2117,11 +2236,10 @@ export default function ProjectForm({
                                     Add addendum
                                 </FormAddButton>
                             </section>
-                            </ProjectFormStepLayout>
                         )}
 
                         {canEditCoreFields && canViewCompanies && (
-                            <section data-add-scope className="flex flex-col gap-4 rounded-xl border p-5 border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
+                            <section id="companies" data-add-scope className={cn('flex flex-col gap-4 rounded-xl border p-5 border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30', projectSectionScrollClass)}>
                                 <div>
                                     <FormSectionHeading icon={Building2Icon} title="Companies" description="Add each company on this job. Choose one company per row." />
                                 </div>
@@ -2210,7 +2328,7 @@ export default function ProjectForm({
                         )}
 
                         {canEditCoreFields && (
-                            <section data-add-scope className="flex flex-col gap-4 rounded-xl border p-5 border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
+                            <section id="contractors" data-add-scope className={cn('flex flex-col gap-4 rounded-xl border p-5 border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30', projectSectionScrollClass)}>
                                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                     <FormSectionHeading icon={UsersIcon} title="Contractors" description="Add contractors and their contacts for this job." />
                                     {Boolean(
@@ -2466,8 +2584,7 @@ export default function ProjectForm({
                         )}
 
                         {canViewPrices && (
-                            <ProjectFormStepLayout section="prices" enabled={showCreateSteps}>
-                            <div data-add-scope className="flex flex-col gap-4 rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30 p-4">
+                            <div id="prices" data-add-scope className={cn('flex flex-col gap-4 rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30 p-4', projectSectionScrollClass)}>
                                 <FormSectionHeading icon={TagsIcon} title="Prices" description="Add a price for each option, such as one for 2 windows and another for 3 windows. Quotes and bids can use these prices." />
                                 <div data-add-list className="flex flex-col gap-3">
                                     {priceFields.map((field, index) => (
@@ -2545,7 +2662,6 @@ export default function ProjectForm({
                                     Add price
                                 </FormAddButton>
                             </div>
-                            </ProjectFormStepLayout>
                         )}
 
                         {project?.id ? (
@@ -2560,7 +2676,7 @@ export default function ProjectForm({
                         ) : null}
 
                         {canEditCoreFields && (
-                            <div data-add-scope className="flex flex-col gap-4 rounded-lg border border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30 p-4">
+                            <div id="scope" data-add-scope className={cn('flex flex-col gap-4 rounded-lg border border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/30 p-4', projectSectionScrollClass)}>
                                 <FormSectionHeading icon={ListChecksIcon} title="Scope of work" description="Add a scope type." />
 
                                 {scopeFields.length > 0 && (
@@ -2661,8 +2777,7 @@ export default function ProjectForm({
                         )}
 
                         {canEditCoreFields && canViewRevisions && (
-                            <ProjectFormStepLayout section="revisions" enabled={showCreateSteps}>
-                            <div data-add-scope className="flex flex-col gap-4 rounded-lg border border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30 p-4">
+                            <div id="revisions" data-add-scope className={cn('flex flex-col gap-4 rounded-lg border border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30 p-4', projectSectionScrollClass)}>
                                 <FormSectionHeading icon={GitBranchIcon} title="Revisions" description="Track drawing or document revisions for this project." />
 
                                 {revisionFields.length > 0 && (
@@ -2827,9 +2942,9 @@ export default function ProjectForm({
                                     Add revision
                                 </FormAddButton>
                             </div>
-                            </ProjectFormStepLayout>
                         )}
 
+                    <section id="nda" className={projectSectionScrollClass}>
                     <NdaFields
                         value={{
                             is_nda: Boolean(data.is_nda),
@@ -2856,8 +2971,8 @@ export default function ProjectForm({
                             setData('nda_user_ids', next.nda_user_ids);
                         }}
                     />
-                    <ProjectFormStepLayout section="notes" enabled={showCreateSteps}>
-                    <section className="flex flex-col gap-5 rounded-xl border p-5 border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
+                    </section>
+                    <section id="notes" className={cn('flex flex-col gap-5 rounded-xl border p-5 border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30', projectSectionScrollClass)}>
                         <FormSectionHeading icon={NotebookPenIcon} title="Notes" description="Notes that stay with this project." />
                         <div className="flex flex-col gap-2">
                             <InputLabel
@@ -2899,7 +3014,9 @@ export default function ProjectForm({
                             </div>
                         )}
                     </section>
-                    </ProjectFormStepLayout>
+                    </div>
+                    {showCreateSteps ? <ProjectCreateStepsRail /> : null}
+                    </div>
                 </form>
             </CardContent>
         </Card>

@@ -21,4 +21,9 @@ class Skill extends Model
     {
         return $this->hasMany(EmployeeSkillShift::class);
     }
+
+    public function payRates(): HasMany
+    {
+        return $this->hasMany(EmployeePayRate::class);
+    }
 }

@@ -6,6 +6,7 @@
   "systemUpdateComplete": "Actualización lista — recargando…",
   "systemUpdatedAutomatically": "El sistema se actualizó automáticamente.",
   "systemUpdatedMoreInfo": "Más información",
+  "systemUpdatedClose": "Cerrar aviso de actualización",
   "systemUpdatedSummaryFallback": "Abra Actualizaciones del sistema para ver los cambios recientes.",
   "navigation": {
     "home": "Inicio",
