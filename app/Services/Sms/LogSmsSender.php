@@ -6,6 +6,7 @@ use App\Exceptions\TwoFactorDeliveryException;
 use App\Models\SmsSuppression;
 use App\Support\PhoneNumber;
 use App\Support\SmsSendTrace;
+use App\Support\TwilioConfig;
 use Illuminate\Support\Facades\Log;
 
 class LogSmsSender implements SmsSender
@@ -48,14 +49,10 @@ class LogSmsSender implements SmsSender
         }
 
         $trace->add('Twilio was not contacted because the SMS sender is not set up.');
-        Log::warning('SMS was not sent because Twilio is not configured.', [
+        Log::warning('SMS was not sent because Twilio is not configured.', array_merge([
             'to' => PhoneNumber::mask($to),
             'authentication' => $authentication,
-            'has_sid' => trim((string) config('services.twilio.sid')) !== '',
-            'has_token' => trim((string) config('services.twilio.token')) !== '',
-            'has_from' => trim((string) config('services.twilio.from')) !== '',
-            'has_messaging_service' => trim((string) config('services.twilio.messaging_service_sid')) !== '',
-        ]);
+        ], TwilioConfig::diagnostics()));
 
         throw new TwoFactorDeliveryException('Text messages are not set up yet. Use email, or ask an administrator to finish the SMS sender.');
     }

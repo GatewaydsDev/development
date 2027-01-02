@@ -60,8 +60,28 @@ return [
     ],
 
     'twilio' => [
-        'sid' => env('TWILIO_SID'),
-        'token' => env('TWILIO_AUTH_TOKEN', env('TWILIO_TOKEN')),
+        'sid' => (static function (): ?string {
+            foreach (['TWILIO_SID', 'TWILIO_ACCOUNT_SID'] as $key) {
+                $value = env($key);
+                if (is_string($value) && trim($value) !== '') {
+                    return trim($value);
+                }
+            }
+
+            return null;
+        })(),
+        'token' => (static function (): ?string {
+            foreach (['TWILIO_AUTH_TOKEN', 'TWILIO_TOKEN'] as $key) {
+                $value = env($key);
+                if (is_string($value) && trim($value) !== '') {
+                    return trim($value);
+                }
+            }
+
+            return null;
+        })(),
+        'api_key_sid' => env('TWILIO_API_KEY_SID'),
+        'api_key_secret' => env('TWILIO_API_KEY_SECRET'),
         'from' => env('TWILIO_FROM'),
         'to' => env('TWILIO_TO'),
         'messaging_service_sid' => env('TWILIO_MESSAGING_SERVICE_SID'),

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\SmsSuppression;
 use App\Services\UserActivityLogger;
 use App\Support\PhoneNumber;
+use App\Support\TwilioConfig;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Twilio\Security\RequestValidator;
@@ -13,7 +14,7 @@ class TwilioWebhookController extends Controller
 {
     public function store(Request $request, UserActivityLogger $activity): Response
     {
-        $token = config('services.twilio.token');
+        $token = TwilioConfig::token();
 
         if (! is_string($token) || $token === '' || ! $this->signatureMatches($request, $token)) {
             abort(403);

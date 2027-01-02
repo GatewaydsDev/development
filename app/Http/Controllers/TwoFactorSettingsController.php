@@ -7,6 +7,7 @@ use App\Services\Sms\SmsSender;
 use App\Services\TwoFactorAuthentication;
 use App\Support\PhoneNumber;
 use App\Support\SmsSendTrace;
+use App\Support\TwilioConfig;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -46,10 +47,7 @@ class TwoFactorSettingsController extends Controller
             Log::warning('Profile 2FA text delivery failed.', [
                 'user_id' => $request->user()?->id,
                 'sender' => app(SmsSender::class)::class,
-                'has_sid' => trim((string) config('services.twilio.sid')) !== '',
-                'has_token' => trim((string) config('services.twilio.token')) !== '',
-                'has_from' => trim((string) config('services.twilio.from')) !== '',
-                'has_messaging_service' => trim((string) config('services.twilio.messaging_service_sid')) !== '',
+                ...TwilioConfig::diagnostics(),
                 'reason' => $exception->getMessage(),
             ]);
 

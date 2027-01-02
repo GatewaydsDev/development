@@ -43,6 +43,7 @@ use App\Support\SessionControl;
 use App\Support\SmsSendTrace;
 use App\Support\TakeoffAccess;
 use App\Support\TakeoffOptionCache;
+use App\Support\TwilioConfig;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -76,25 +77,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SmsSendTrace::class);
 
         $this->app->bind(SmsSender::class, function ($app): SmsSender {
-            $sid = config('services.twilio.sid');
-            $token = config('services.twilio.token');
-            $from = config('services.twilio.from');
-            $messagingService = config('services.twilio.messaging_service_sid');
-            $configured = is_string($sid) && trim($sid) !== ''
-                && is_string($token) && trim($token) !== ''
-                && (
-                    (is_string($messagingService) && trim($messagingService) !== '')
-                    || (is_string($from) && trim($from) !== '')
-                );
-
-            if ($app->environment('testing') || ! $configured) {
+            if ($app->environment('testing') || ! TwilioConfig::configured()) {
                 if (! $app->environment('testing') && ! $app->environment('local')) {
-                    Log::warning('SMS sender is using the log fallback because Twilio is not fully configured.', [
-                        'has_sid' => is_string($sid) && trim($sid) !== '',
-                        'has_token' => is_string($token) && trim($token) !== '',
-                        'has_from' => is_string($from) && trim($from) !== '',
-                        'has_messaging_service' => is_string($messagingService) && trim($messagingService) !== '',
-                    ]);
+                    Log::warning('SMS sender is using the log fallback because Twilio is not fully configured.', TwilioConfig::diagnostics());
                 }
 
                 return new LogSmsSender;

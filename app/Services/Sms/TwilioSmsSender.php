@@ -7,6 +7,7 @@ use App\Models\SmsSuppression;
 use App\Services\UserActivityLogger;
 use App\Support\PhoneNumber;
 use App\Support\SmsSendTrace;
+use App\Support\TwilioConfig;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
@@ -39,18 +40,15 @@ class TwilioSmsSender implements SmsSender
         }
 
         try {
-            $hasSid = trim((string) config('services.twilio.sid')) !== '';
-            $hasToken = trim((string) config('services.twilio.token')) !== '';
-            $trace->add($hasSid ? 'Twilio account SID is configured.' : 'Twilio account SID is missing.');
-            $trace->add($hasToken ? 'Twilio auth token is configured.' : 'Twilio auth token is missing.');
+            $trace->add(TwilioConfig::hasAccountSid() ? 'Twilio account SID is configured.' : 'Twilio account SID is missing.');
+            $trace->add(TwilioConfig::hasAuthToken()
+                ? 'Twilio auth token is configured.'
+                : (TwilioConfig::hasApiKey() ? 'Twilio API key is configured.' : 'Twilio auth token is missing.'));
             $trace->add('Connecting to Twilio.');
 
-            $client = new Client(
-                (string) config('services.twilio.sid'),
-                (string) config('services.twilio.token'),
-            );
+            $client = TwilioConfig::client();
 
-            $payload = $this->payload($message, $authentication);
+            $payload = $this->payload($message);
             $trace->add(isset($payload['messagingServiceSid'])
                 ? 'Using the Twilio messaging service for this sign-in text.'
                 : 'Using the Twilio from-number for this text.');
@@ -84,17 +82,17 @@ class TwilioSmsSender implements SmsSender
     /**
      * @return array<string, string>
      */
-    private function payload(string $message, bool $authentication): array
+    private function payload(string $message): array
     {
         $payload = [
             'body' => $message,
             'statusCallback' => $this->statusCallback(),
         ];
 
-        $service = trim((string) config('services.twilio.messaging_service_sid'));
-        $from = trim((string) config('services.twilio.from'));
+        $service = TwilioConfig::messagingServiceSid();
+        $from = TwilioConfig::from();
 
-        if ($authentication && $service !== '') {
+        if ($service !== '') {
             $payload['messagingServiceSid'] = $service;
 
             return $payload;
@@ -102,12 +100,6 @@ class TwilioSmsSender implements SmsSender
 
         if ($from !== '') {
             $payload['from'] = $from;
-
-            return $payload;
-        }
-
-        if ($service !== '') {
-            $payload['messagingServiceSid'] = $service;
 
             return $payload;
         }
@@ -125,7 +117,7 @@ class TwilioSmsSender implements SmsSender
 
     private function statusCallback(): string
     {
-        $configured = trim((string) config('services.twilio.status_callback_url'));
+        $configured = TwilioConfig::statusCallbackUrl();
 
         return $configured !== '' ? $configured : route('twilio.webhook');
     }

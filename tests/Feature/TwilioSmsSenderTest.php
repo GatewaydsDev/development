@@ -5,6 +5,7 @@ use App\Services\Sms\LogSmsSender;
 use App\Services\Sms\SmsSender;
 use App\Services\Sms\TwilioSmsSender;
 use App\Support\SmsSendTrace;
+use App\Support\TwilioConfig;
 use Illuminate\Support\Facades\RateLimiter;
 use Twilio\Rest\Client;
 
@@ -18,6 +19,8 @@ function twilioSenderConfig(array $overrides = []): void
     config(array_merge([
         'services.twilio.sid' => 'ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
         'services.twilio.token' => 'twilio-test-token',
+        'services.twilio.api_key_sid' => '',
+        'services.twilio.api_key_secret' => '',
         'services.twilio.from' => '+15705550100',
         'services.twilio.messaging_service_sid' => '',
         'services.twilio.status_callback_url' => 'https://gateway-ds.com/webhooks/twilio',
@@ -109,4 +112,44 @@ test('sms sender resolution uses config and ignores company settings', function 
     ]);
 
     expect(app(SmsSender::class))->toBeInstanceOf(TwilioSmsSender::class);
+
+    twilioSenderConfig([
+        'services.twilio.token' => '',
+        'services.twilio.api_key_sid' => 'SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+        'services.twilio.api_key_secret' => 'twilio-test-api-secret',
+        'services.twilio.from' => '',
+        'services.twilio.messaging_service_sid' => 'MGxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+    ]);
+
+    expect(app(SmsSender::class))->toBeInstanceOf(TwilioSmsSender::class);
+});
+
+test('twilio sms sender uses the messaging service for ordinary texts too', function () {
+    twilioSenderConfig([
+        'services.twilio.messaging_service_sid' => 'MGxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+    ]);
+    $sender = fakeTwilioSender();
+
+    $sender->send('+15705550199', 'Gateway Door Systems LLC notice.');
+
+    expect($sender->sent)->toHaveCount(1)
+        ->and($sender->sent[0]['payload']['messagingServiceSid'])->toBe('MGxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')
+        ->and($sender->sent[0]['payload'])->not->toHaveKey('from');
+});
+
+test('twilio diagnostics name the missing account sid and auth token', function () {
+    twilioSenderConfig([
+        'services.twilio.sid' => '',
+        'services.twilio.token' => '',
+        'services.twilio.from' => '',
+        'services.twilio.messaging_service_sid' => 'MGxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+    ]);
+
+    expect(TwilioConfig::configured())->toBeFalse()
+        ->and(TwilioConfig::diagnostics())->toMatchArray([
+            'missing_account_sid' => true,
+            'missing_auth_token' => true,
+            'missing_messaging_service_or_from' => false,
+            'has_messaging_service' => true,
+        ]);
 });
