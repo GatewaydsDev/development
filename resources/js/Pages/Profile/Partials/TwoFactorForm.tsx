@@ -32,12 +32,20 @@ export default function TwoFactorForm({
 }) {
     const phone = useForm({ phone: '', sms_consent: false });
     const code = useForm({ code: '' });
+    const preferredChannel = (twoFactor.channel ?? (twoFactor.phoneVerified ? 'sms' : 'email')) as 'sms' | 'email';
     const settings = useForm({
         enabled: twoFactor.enabled,
-        channel: (twoFactor.channel ?? (twoFactor.phoneVerified ? 'sms' : 'email')) as 'sms' | 'email',
+        channel: preferredChannel,
     });
     const { t: tLegal } = useTranslation('legal');
     const [wait, setWait] = useState(0);
+
+    useEffect(() => {
+        settings.setData({
+            enabled: twoFactor.enabled,
+            channel: preferredChannel,
+        });
+    }, [preferredChannel, twoFactor.enabled]);
 
     useEffect(() => {
         if (wait <= 0) {
@@ -68,12 +76,21 @@ export default function TwoFactorForm({
         });
     };
 
-    const save = (enabled: boolean) => {
-        settings.transform((data) => ({
-            channel: data.channel,
+    const save = (enabled: boolean, channel: 'sms' | 'email' = settings.data.channel) => {
+        settings.setData({ enabled, channel });
+        settings.transform(() => ({
+            channel,
             enabled,
         }));
         settings.put(route('profile.two-factor.update'), { preserveScroll: true });
+    };
+
+    const chooseChannel = (channel: 'sms' | 'email') => {
+        settings.setData('channel', channel);
+
+        if (twoFactor.enabled) {
+            save(true, channel);
+        }
     };
 
     const saveOn: FormEventHandler = (event) => {
@@ -204,7 +221,7 @@ export default function TwoFactorForm({
                             value="sms"
                             checked={settings.data.channel === 'sms'}
                             disabled={!twoFactor.phoneVerified}
-                            onChange={() => settings.setData('channel', 'sms')}
+                            onChange={() => chooseChannel('sms')}
                             className="mt-1"
                         />
                         <span>
@@ -221,7 +238,7 @@ export default function TwoFactorForm({
                             value="email"
                             checked={settings.data.channel === 'email'}
                             disabled={!twoFactor.emailAvailable}
-                            onChange={() => settings.setData('channel', 'email')}
+                            onChange={() => chooseChannel('email')}
                             className="mt-1"
                         />
                         <span>
@@ -235,7 +252,7 @@ export default function TwoFactorForm({
                 </fieldset>
 
                 <div className="flex flex-wrap items-center gap-3">
-                    <PrimaryButton disabled={settings.processing}>Turn on</PrimaryButton>
+                    <PrimaryButton disabled={settings.processing}>{twoFactor.enabled ? 'Save' : 'Turn on'}</PrimaryButton>
                     {twoFactor.enabled && (
                         <button
                             type="button"
@@ -257,7 +274,7 @@ export default function TwoFactorForm({
                 </div>
                 <p className="text-xs text-muted-foreground">
                     {twoFactor.enabled
-                        ? `Sign-in codes are on. The usual choice is ${twoFactor.channel === 'sms' ? 'text' : 'email'}, and the other method can still be picked on the sign-in screen when it is verified.`
+                        ? `Sign-in codes are on. The usual choice is ${twoFactor.channel === 'sms' ? 'text' : 'email'}.`
                         : 'Sign-in codes are off. The password alone opens the account.'}
                 </p>
             </form>

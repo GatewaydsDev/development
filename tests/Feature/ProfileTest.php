@@ -21,7 +21,9 @@ test('the profile page includes the twilio send log field', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Profile/Edit')
-            ->has('smsProcess'));
+            ->has('smsProcess')
+            ->where('twoFactor.phoneVerified', false)
+            ->where('twoFactor.channel', null));
 });
 
 test('profile information can be updated', function () {

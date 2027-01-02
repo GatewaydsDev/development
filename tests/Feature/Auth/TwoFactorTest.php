@@ -5,6 +5,7 @@ use App\Models\User;
 use App\Models\UserActivity;
 use App\Services\MicrosoftGraphMailService;
 use App\Services\Sms\SmsSender;
+use App\Services\TwoFactorAuthentication;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\RateLimiter;
 use Tests\Support\ArraySmsSender;
@@ -167,6 +168,46 @@ test('a mobile number is verified before it can be used', function () {
     expect($user->two_factor_phone)->toBe('+15705550199')
         ->and($user->phone_verified_at)->not->toBeNull()
         ->and($user->getRawOriginal('two_factor_phone'))->not->toBe('+15705550199');
+});
+
+test('a verified mobile number can become the preferred sign-in code', function () {
+    $sender = twoFactorSms();
+    $user = User::factory()->create([
+        'two_factor_enabled' => true,
+        'two_factor_channel' => 'email',
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('profile.two-factor.phone'), ['phone' => '(570) 555-0199', 'sms_consent' => true])
+        ->assertRedirect();
+
+    $this->actingAs($user)
+        ->post(route('profile.two-factor.phone.confirm'), ['code' => $sender->latestCode()])
+        ->assertRedirect();
+
+    $this->actingAs($user)
+        ->get('/profile')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Profile/Edit')
+            ->where('twoFactor.phoneVerified', true)
+            ->where('twoFactor.channel', 'email'));
+
+    $this->actingAs($user)
+        ->put(route('profile.two-factor.update'), ['enabled' => true, 'channel' => 'sms'])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $user->refresh();
+
+    expect($user->two_factor_channel)->toBe('sms')
+        ->and(array_column(app(TwoFactorAuthentication::class)->channels($user), 'id'))->toContain('sms');
+
+    $this->actingAs($user)
+        ->get('/profile')
+        ->assertInertia(fn ($page) => $page
+            ->where('twoFactor.phoneVerified', true)
+            ->where('twoFactor.channel', 'sms'));
 });
 
 test('the master account uses a sign-in code when it is turned on', function () {
